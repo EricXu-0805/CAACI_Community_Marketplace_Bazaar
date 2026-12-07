@@ -1,7 +1,7 @@
 import { campusWallClockToInstant } from './_campus-time.js'
 
 const FIELDS = new Set(['UID', 'SUMMARY', 'DTSTART', 'DTEND', 'LOCATION', 'LAST-MODIFIED', 'TZID'])
-const unescapeText = value => value.replace(/\\([\\;,nN])/g, (_, char) => /[nN]/.test(char) ? '\n' : char)
+const unescapeText = value => value.replace(/\\([\\;,nN"])/g, (_, char) => /[nN]/.test(char) ? '\n' : char)
 
 function parseDate(property) {
   const allDay = property.params.VALUE === 'DATE'
@@ -26,8 +26,9 @@ function parseOccurrence(fields) {
   const end = fields.DTEND && parseDate(fields.DTEND)
   const modified = fields['LAST-MODIFIED'] && parseDate(fields['LAST-MODIFIED'])
   if (!uid || !title || !start || (fields.DTEND && !end)
-    || (fields['LAST-MODIFIED'] && !modified)
-    || (end && (start.allDay !== end.allDay || end.instant < start.instant))) return { error: 'bad_ics' }
+    || (fields['LAST-MODIFIED'] && !modified)) return { error: 'bad_ics' }
+  // D-62: one session whose end does not fit its start is skipped; the file stands only if the same event has good sessions.
+  if (end && (start.allDay !== end.allDay || end.instant < start.instant)) return { error: 'bad_ics', skip: uid[1] }
   let endsAt = end?.instant ?? null
   if (start.allDay && (!end || end.instant.getTime() === start.instant.getTime())) {
     const next = new Date(`${start.date}T00:00:00Z`)
@@ -50,6 +51,7 @@ export async function parseCampusIcs(text, { now, event_id } = {}) {
   const lines = text.replace(/\r?\n[ \t]/g, '').split(/\r?\n/)
   const stack = []
   const occurrences = []
+  const skipped = []
   let fields = null
   let calendars = 0
   for (const line of lines) {
@@ -69,9 +71,10 @@ export async function parseCampusIcs(text, { now, event_id } = {}) {
       if (!stack.length || stack.pop() !== value) return { error: 'bad_ics' }
       if (value === 'VEVENT') {
         const occurrence = parseOccurrence(fields)
-        if (occurrence.error) return occurrence
-        occurrences.push(occurrence)
-        if (occurrences.length > 400) return { error: 'campus_too_many_occurrences' }
+        if (occurrence.skip) skipped.push(occurrence.skip)
+        else if (occurrence.error) return occurrence
+        else occurrences.push(occurrence)
+        if (occurrences.length + skipped.length > 400) return { error: 'campus_too_many_occurrences' }
         fields = null
       }
     } else {
@@ -91,12 +94,13 @@ export async function parseCampusIcs(text, { now, event_id } = {}) {
     }
   }
   if (stack.length || calendars !== 1 || !occurrences.length) return { error: 'bad_ics' }
-  if (event_id != null && occurrences.some(row => row.event_id !== String(event_id))) return { error: 'campus_uid_mismatch' }
+  if (event_id != null && [...occurrences.map(row => row.event_id), ...skipped].some(id => id !== String(event_id))) return { error: 'campus_uid_mismatch' }
   const groups = new Map()
   for (const occurrence of occurrences) {
     if (!groups.has(occurrence.event_id)) groups.set(occurrence.event_id, [])
     groups.get(occurrence.event_id).push(occurrence)
   }
+  if (skipped.some(id => !groups.has(id))) return { error: 'bad_ics' }
   const rows = []
   for (const group of groups.values()) {
     if (group.some(row => row.all_day !== group[0].all_day)) return { error: 'bad_ics' }
@@ -112,5 +116,5 @@ export async function parseCampusIcs(text, { now, event_id } = {}) {
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(content))
     rows.push({ ...row, content_hash: [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('') })
   }
-  return { rows }
+  return { rows, skipped: skipped.length }
 }
