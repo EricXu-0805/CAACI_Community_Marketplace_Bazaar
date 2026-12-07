@@ -20,6 +20,22 @@ async function layoutFixture(page: Page) {
     organizer_is_illini_verified: index === 0 ? null : state.member.organizer_is_illini_verified,
     cancelled_at: index === 1 ? new Date(NOW).toISOString() : null,
   }))
+  // D-62: an English campus row, whose disclaimer has to wrap inside its card.
+  state.rows.push({
+    ...state.member,
+    id: '70000000-0000-4000-8000-000000000020',
+    source_type: 'campus' as const,
+    title: 'Synthetic campus listing',
+    title_en: 'Synthetic campus listing',
+    organizer_name: 'University Library',
+    starts_at: new Date(NOW + 1.5 * 86_400_000).toISOString(),
+    ends_at: new Date(NOW + 1.5 * 86_400_000 + 3_600_000).toISOString(),
+    organizer_user_id: null,
+    organizer_nickname: null,
+    organizer_avatar_url: null,
+    organizer_is_illini_verified: null,
+    discussion_post_id: null,
+  })
   await page.route(/https:\/\/(?:[^/]+\.)?caaciorg\.com\//, () => { throw new Error('Forbidden external request') })
 }
 
@@ -33,13 +49,17 @@ async function expectTagsInsideCards(tags: Locator) {
       const card = element.closest('.evc')
       if (!card) throw new TypeError('An event tag must belong to a card')
       const rect = element.getBoundingClientRect()
+      // A disclaimer wraps instead of being cut off, so its words can run past its own box: measure the words.
+      const words = document.createRange()
+      words.selectNodeContents(element)
+      const right = element.classList.contains('evc-note') ? Math.max(rect.right, words.getBoundingClientRect().right) : rect.right
       const edge = card.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(card).paddingRight)
       const hit = document.elementFromPoint(rect.right - 2, rect.top + rect.height / 2)
       return {
         text: element.textContent,
-        right: rect.right,
+        right,
         edge,
-        hitsTag: hit?.closest('.evc-tag') === element,
+        hitsTag: Boolean(hit && element.contains(hit)),
         hitsSidebar: Boolean(hit?.closest('.events-sidebar')),
       }
     })
@@ -60,6 +80,7 @@ for (const width of [390, 768, 1280]) {
       await expect(page.locator('.header .me-entry')).toBeVisible()
       await page.screenshot({ path: `test-results/d60-layout/list-${width}.png`, animations: 'disabled' })
       await expectTagsInsideCards(page.locator('.ev-main .evc-tag'))
+      await expectTagsInsideCards(page.locator('.ev-main .evc-note'))
     })
   })
 }
@@ -76,6 +97,7 @@ for (const width of [390, 1280]) {
       await block.evaluate(element => element.scrollIntoView({ block: 'center', inline: 'nearest' }))
       await page.screenshot({ path: `test-results/d60-layout/home-${width}.png`, animations: 'disabled' })
       await expectTagsInsideCards(block.locator('.evc-tag'))
+      await expectTagsInsideCards(block.locator('.evc-note'))
     })
   })
 }

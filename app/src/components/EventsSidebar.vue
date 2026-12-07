@@ -5,6 +5,7 @@
       <view v-for="source in sources" :key="source" class="ev-side-row">
         <text class="ev-side-tag">{{ t(`events.filter.${source}`) }}</text>
         <text class="ev-side-t">{{ t(`events.side.${source}`) }}</text>
+        <text v-if="source === 'campus'" class="ev-side-t">{{ t('events.campusNote') }}</text>
       </view>
     </view>
     <view v-if="creationOpen" class="ev-side ev-create">

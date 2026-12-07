@@ -36,7 +36,10 @@
     <view v-else class="ed" :data-event-id="event.id" :data-source="event.source_type" :data-state="state">
       <text :class="['ed-title', { 'ed-off': state === 'cancelled' }]" role="heading" aria-level="1">{{ title }}</text>
       <view class="ed-source">
-        <text class="ed-tag" data-test="event-source">{{ sourceLabel }}</text>
+        <view class="ed-source-head">
+          <text class="ed-tag" data-test="event-source">{{ sourceLabel }}</text>
+          <text v-if="event.source_type === 'campus'" class="ed-campus-note" data-test="event-campus-note">{{ t('events.campusNote') }}</text>
+        </view>
         <text class="ed-source-t">{{ sourceLine }}</text>
       </view>
       <view v-if="banner" class="ed-banner" role="status" data-test="event-banner">
@@ -252,6 +255,8 @@ function onCancelled(result: { readonly id: string; readonly cancelled_at: strin
 .ed-title { font-size: 22px; line-height: 30px; font-weight: 600; color: var(--ink); }
 .ed-off { text-decoration: line-through; color: var(--ink-quiet); }
 .ed-source { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+.ed-source-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.ed-campus-note { font-size: var(--t-meta); line-height: var(--lh-meta); color: var(--ink-soft); }
 .ed-tag {
   font-size: 12px; line-height: 18px; padding: 0 var(--space-2); border-radius: var(--radius-xs);
   color: var(--ink-soft); box-shadow: inset 0 0 0 1px var(--line-soft);

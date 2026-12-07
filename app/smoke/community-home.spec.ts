@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { supabaseRefForBuild } from './supabase-ref'
 import { visualAudit } from './visual-audit'
 import { CURRENT_CONSENT_VERSION } from '../src/legal'
+import zh from '../src/composables/i18n/messages/zh'
 import posts20 from './fixtures/community-home/20-posts.mjs'
 import posts60 from './fixtures/community-home/60-posts.mjs'
 import emptyBoard from './fixtures/community-home/empty-board.mjs'
@@ -608,6 +609,18 @@ for (const size of [PHONE, DESKTOP]) {
         expect(ids.length).toBe(20 + 15 + 2 + 5)
         expect(new Set(ids).size).toBe(ids.length)
         await captureStartHereThemes(page, size)
+      })
+
+      test('about block: the campus takedown line', async ({ page }) => {
+        await openHome(page, { posts: SHOWCASE, items: SHOWCASE_ITEMS })
+        const line = page.locator('.ch-side [data-test="about-campus-removal"]')
+        await expect(line).toBeVisible()
+        // The address comes from the app's configuration; the spec only checks that one stands where {email} does.
+        const [before, after] = (zh as Record<string, string>)['home.aboutCampusRemoval'].split('{email}')
+        const shown = (await line.textContent()) ?? ''
+        expect(shown.startsWith(before), shown).toBe(true)
+        expect(shown.endsWith(after), shown).toBe(true)
+        expect(shown.slice(before.length, shown.length - after.length)).toMatch(/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/)
       })
 
       test('④ 20 posts: six full cards and the latest block as one line; 60 posts: fifteen latest rows', async ({ page }) => {

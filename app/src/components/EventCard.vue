@@ -18,6 +18,7 @@
       <text class="evc-when">{{ when }}</text>
       <view class="evc-tags">
         <text class="evc-tag" data-test="event-source">{{ source }}</text>
+        <text v-if="event.source_type === 'campus'" class="evc-note" data-test="event-campus-note">{{ t('events.campusNote') }}</text>
         <view v-if="event.source_type === 'member' && event.organizer_nickname" class="evc-author">
           <UAvatar class="evc-avatar" :src="event.organizer_avatar_url" :owner="event.organizer_user_id"
             :fallback="isDark ? '/static/default-avatar-dark.svg' : '/static/default-avatar.svg'" aria-hidden="true" />
@@ -66,7 +67,8 @@ const when = computed(() => {
 const label = computed(() => {
   const date = language.value === 'zh' ? `${block.value.month}${block.value.day}日` : `${block.value.month} ${block.value.day}`
   return [title.value, block.value.runsOn ? t('events.runsOnSpoken', { date }) : date,
-    when.value, source.value, stateKey.value ? t(stateKey.value) : ''].filter(Boolean).join(' · ')
+    when.value, source.value, props.event.source_type === 'campus' ? t('events.campusNote') : '',
+    stateKey.value ? t(stateKey.value) : ''].filter(Boolean).join(' · ')
 })
 </script>
 
@@ -99,6 +101,8 @@ const label = computed(() => {
   max-width: 100%; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis;
 }
 .evc-tag-st { color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-bold); }
+/* Not a tag: the disclaimer wraps instead of being cut off. */
+.evc-note { font-size: 12px; line-height: 18px; color: var(--ink-quiet); min-width: 0; overflow-wrap: anywhere; }
 .evc-who { font-size: 12px; line-height: 18px; color: var(--ink-quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 120px; }
 .evc-replies { flex: none; align-self: center; font-size: 12px; line-height: 18px; color: var(--ink-soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .evc-off .evc-title { text-decoration: line-through; color: var(--ink-quiet); }

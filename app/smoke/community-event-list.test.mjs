@@ -17,7 +17,7 @@ const input = source('utils/communityEvents.ts')
   .replace("'./eventTime'", `'${compile(source('utils/eventTime.ts'))}'`)
   .replace("'./eventLinks'", `'${compile(source('utils/eventLinks.ts'))}'`)
 const {
-  EVENT_FILTERS, buildEventList, eventActions, eventDateBlock, eventEmptyLinks, eventSourceLabel, eventState, eventTitle, formatEventGroupHead,
+  EVENT_FILTERS, buildEventList, campusPageLink, eventActions, eventDateBlock, eventEmptyLinks, eventSourceLabel, eventState, eventTitle, formatEventGroupHead,
 } = await import(compile(input))
 // SPEC 6.7.7 as rows. api/_community-events.test.mjs reads the same file, so the two cannot drift apart.
 const STATE_ROWS = JSON.parse(readFileSync(new URL('../../api/__fixtures__/community-events/event-states.json', import.meta.url), 'utf8'))
@@ -251,4 +251,31 @@ test('buttons: registration stays with the organizer, and a link off the allowli
   assert.deepEqual(kinds(over), ['discuss'])
   const action = eventActions(event('partner', DAY, { ...partner, register_url: 'https://chess.example.test/signup' }), 'normal')[0]
   assert.deepEqual({ url: action.url, host: action.host }, { url: 'https://chess.example.test/signup', host: 'chess.example.test' })
+})
+
+test('a campus row links to its page the way the campus list does; any other address gets no button (D-33)', () => {
+  const page = 'https://calendars.illinois.edu/detail/3715/33558080'
+  const link = 'https://calendars.illinois.edu/detail/3715?eventId=33558080'
+  const campus = page_url => event('campus', DAY, { page_url, registration_mode: 'calendar_page' })
+  assert.equal(campusPageLink(page), link)
+  assert.deepEqual(eventActions(campus(page), 'normal'), [{ kind: 'campus', primary: false, url: link }])
+  for (const other of [
+    `${page}/`, `${page}?ref=list`, `${page}/1`, 'http://calendars.illinois.edu/detail/3715/33558080',
+    'https://calendars.illinois.edu.example.test/detail/3715/33558080', 'https://www.calendars.illinois.edu/detail/3715/33558080',
+    link, null,
+  ]) {
+    assert.equal(campusPageLink(other), null, String(other))
+    assert.deepEqual(eventActions(campus(other), 'normal'), [], String(other))
+  }
+  // Over: no way out to the campus page.
+  const over = event('campus', -3 * HOUR, { ends_at: iso(NOW - HOUR), page_url: page })
+  assert.deepEqual(eventActions(over, eventState(over, NOW)), [])
+})
+
+test('the card, the sidebar and the event page style no campus colour (SPEC 6.7.1)', () => {
+  for (const path of ['components/EventCard.vue', 'components/EventsSidebar.vue', 'pages/event/detail/index.vue']) {
+    const [, style = ''] = source(path).split('<style')
+    assert.notEqual(style, '', path)
+    assert.doesNotMatch(style, /--campus-/, path)
+  }
 })
