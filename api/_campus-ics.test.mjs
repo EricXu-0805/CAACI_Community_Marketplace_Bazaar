@@ -252,8 +252,12 @@ test('a quoted parameter containing a colon is rejected before source intake', a
 
 test('recurrence rules are refused in any letter case, and an alarm inside an event is not one', async () => {
   const insert = lines => sample.replace('END:VEVENT', `${lines}\nEND:VEVENT`)
-  assert.deepEqual(await parseCampusIcs(insert('rrule:FREQ=WEEKLY;COUNT=5'), clock), { error: 'bad_ics' })
-  assert.deepEqual(await parseCampusIcs(insert('EXRULE:FREQ=WEEKLY'), clock), { error: 'bad_ics' })
+  for (const name of ['RRULE', 'RDATE', 'EXDATE', 'EXRULE', 'RECURRENCE-ID', 'DURATION']) {
+    const mixed = [...name].map((char, i) => i % 2 ? char.toLowerCase() : char).join('')
+    for (const spelled of [name, name.toLowerCase(), mixed]) {
+      assert.deepEqual(await parseCampusIcs(insert(`${spelled}:X`), clock), { error: 'bad_ics' }, spelled)
+    }
+  }
   const alarm = await parseCampusIcs(insert('BEGIN:VALARM\nACTION:DISPLAY\nduration:PT15M\nTRIGGER:-PT15M\nEND:VALARM'), clock)
   assert.equal(alarm.rows?.length, 1)
 })
