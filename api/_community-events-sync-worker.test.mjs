@@ -246,8 +246,8 @@ test('failed, partial and rejected snapshots report once after status without le
 })
 
 const campusRows = [
-  { id: 'caac1127-2026-4000-8000-000000000001', source_key: '3715/90000001' },
-  { id: 'caac1127-2026-4000-8000-000000000002', source_key: '3715/90000003' },
+  { id: 'caac1127-2026-4000-8000-000000000001', source_key: '7/90000001' },
+  { id: 'caac1127-2026-4000-8000-000000000002', source_key: '7/90000003' },
 ]
 const campusRequests = result => result.calls.filter(call => call.url.hostname === 'calendars.illinois.edu').length
 const campusFinishes = result => result.calls.filter(call => call.url.pathname.endsWith('/finish_community_event_sync')
@@ -287,7 +287,7 @@ test('campus checks run after CAACI and before cleanup, and only with more than 
   }
 })
 
-test('the default allowlist requests nothing; partial and failed campus checks report once', async () => {
+test('a calendar off the allowlist requests nothing; partial and failed campus checks report once', async () => {
   const partial = await worker(undefined, { campusFlag: '1', campusRows })
   assert.equal(campusRequests(partial), 0)
   assert.equal(partial.body.community_campus_checks, 'partial')

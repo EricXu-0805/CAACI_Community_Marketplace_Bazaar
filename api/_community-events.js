@@ -1,5 +1,5 @@
 // Pure source adapters. No HTTP, database access, or inferred cancellation.
-export const CAMPUS_CALENDARS = Object.freeze([]) // D-33 has not selected any calendars.
+export const CAMPUS_CALENDARS = Object.freeze([Object.freeze({ id: '3715', name_en: 'International Student and Scholar Services' })]) // D-33: Eric 2026-11-28.
 const SOURCE_PRIORITY = { caaci: 0, partner: 1, campus: 2, member: 3 }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const TWO_WEEKS = 14 * 24 * 60 * 60 * 1000
