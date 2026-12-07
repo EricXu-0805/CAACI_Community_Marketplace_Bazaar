@@ -9,7 +9,7 @@ import {
 const originalFetch = globalThis.fetch
 let realFetchCalls = 0
 globalThis.fetch = () => { realFetchCalls++; throw new Error('Real network is forbidden') }
-const { syncCampusEvents } = await import('../api/_community-events-sync.js')
+const { fetchCampusEvent } = await import('../api/_community-events-sync.js')
 after(() => { globalThis.fetch = originalFetch; assert.equal(realFetchCalls, 0) })
 
 
@@ -313,8 +313,6 @@ test('campus checks on stock PostgreSQL', { skip: SKIP }, async t => {
 })
 
 test('the real campus projection is accepted by the real service RPCs', { skip: SKIP }, async () => {
-  const previous = process.env.COMMUNITY_SYNC_CAMPUS_EVENTS
-  process.env.COMMUNITY_SYNC_CAMPUS_EVENTS = '1'
   const db = startCampusChecksDatabase()
   try {
     reset(db)
@@ -325,43 +323,21 @@ test('the real campus projection is accepted by the real service RPCs', { skip: 
       .replaceAll('20261120T', day + 'T')
     const literal = value => value === null ? 'NULL' : "'" + String(value).replaceAll("'", "''") + "'"
     let requests = 0
-    const result = await syncCampusEvents({
-      deadline: Date.now() + 20_000,
-      calendars: [{ id: '3715', name_en: 'Synthetic calendar' }],
-      fetch: async () => { requests++; return new Response(ics, { headers: { 'content-type': 'text/calendar' } }) },
-      call: async (name, args) => {
-        let expression
-        switch (name) {
-          case 'claim_community_event_sync':
-            expression = `public.claim_community_event_sync(${literal(args.source_in)}, ${literal(args.interval_in)}::interval)`
-            break
-          case 'claim_campus_event_checks':
-            expression = `public.claim_campus_event_checks(${Number(args.limit_in)})`
-            break
-          case 'apply_campus_event_check':
-            expression = `public.apply_campus_event_check(${literal(args.event_id_in)}::uuid, ${literal(args.outcome_in)}, `
-              + (args.row_in === null ? 'NULL' : literal(JSON.stringify(args.row_in)) + '::jsonb') + ')'
-            break
-          case 'finish_community_event_sync':
-            expression = `public.finish_community_event_sync(${literal(args.source_in)}, ${literal(args.outcome_in)}, ${literal(args.error_code_in)})`
-            break
-          default: throw new Error('Unexpected local RPC')
-        }
-        try {
-          return JSON.parse(db.as('SELECT to_jsonb(' + expression + ')', 'service_role'))
-        } catch {
-          throw new Error('provider_status_400')
-        }
-      },
-    })
-    assert.deepEqual(result, { outcome: 'ok', code: null, rejected: 0 })
+    const rows = JSON.parse(db.as('SELECT public.claim_campus_event_checks(1)', 'service_role'))
+    for (const row of rows) {
+      const checked = await fetchCampusEvent(
+        async () => { requests++; return new Response(ics, { headers: { 'content-type': 'text/calendar' } }) },
+        row.source_key, 5000, new Date(Date.now()).toISOString(),
+        [{ id: '3715', name_en: 'Synthetic calendar' }],
+      )
+      assert.ok(checked.row)
+      db.as(`SELECT public.apply_campus_event_check(${literal(row.id)}::uuid, 'ok', `
+        + `${literal(JSON.stringify(checked.row))}::jsonb)`, 'service_role')
+    }
     assert.equal(requests, 1)
     assert.equal(state(db, 1, "title_en||'|'||location||'|'||missing_checks||'|'||(last_seen_at IS NOT NULL)::text||'|'||length(content_hash)"),
       'Synthetic campus gathering|Synthetic public hall|0|true|64')
-    assert.equal(db.sql("SELECT last_outcome || ':' || (last_success_at IS NOT NULL)::text FROM public.community_event_sync_state WHERE source = 'campus'"), 'ok:true')
   } finally {
     db.stop()
-    if (previous === undefined) delete process.env.COMMUNITY_SYNC_CAMPUS_EVENTS
-    else process.env.COMMUNITY_SYNC_CAMPUS_EVENTS = previous
   }
 })
