@@ -9,18 +9,27 @@ const syncRpcs = new Map([
   ['apply_caaci_event_snapshot', { complete_in: null, rows_in: null }],
   ['finish_community_event_sync', { source_in: null, outcome_in: null, error_code_in: null }],
 ])
+// D-62: the campus import, refresh and check functions are service-role only.
+const campusRpcs = new Map([
+  ['import_campus_event', { source_key_in: null, organizer_name_in: null, row_in: null, actor_in: null }],
+  ['begin_campus_event_refresh', { event_id_in: null }],
+  ['apply_campus_event_check', { event_id_in: null, outcome_in: null, row_in: null }],
+])
 const migrated = target => {
-  if (syncRpcs.has(target.pathname.split('/').at(-1))) return new Response(null, { status: 401 })
+  const routine = target.pathname.split('/').at(-1)
+  if (syncRpcs.has(routine) || campusRpcs.has(routine)) return new Response(null, { status: 401 })
+  if (routine === 'claim_campus_event_checks') return new Response(null, { status: 404 })
   return new Response(target.pathname.endsWith('/rpc/community_member_events_open') ? 'false'
-    : target.pathname.endsWith('/rpc/community_post_state') ? '"missing"' : '[]', { status: 200 })
+    : target.pathname.endsWith('/rpc/community_campus_event_checked_at') ? 'null'
+      : target.pathname.endsWith('/rpc/community_post_state') ? '"missing"' : '[]', { status: 200 })
 }
 test('public schema preflight checks listing, post and comment projections without write access', async () => {
   const seen = []
   const results = await verifyPublicReadSchema({ url, key, fetchImpl: async (target, init) => {
     seen.push({ target, init }); return migrated(target)
   } })
-  // Six projections, search, events, the member switch, three sync functions, and topic state.
-  assert.equal(results.length, 13)
+  // Six projections, search, events, the member switch, three sync functions, five campus probes, and topic state.
+  assert.equal(results.length, 18)
   const reads = seen.filter(({ target }) => !target.pathname.includes('/rpc/'))
   assert.equal(reads.length, 6)
   for (const { target, init } of reads) {
@@ -144,6 +153,58 @@ test('community sync probes require 401 for each function and send only null arg
     assert.equal(request.method, 'POST')
     assert.deepEqual(JSON.parse(request.body), args)
     assert.equal(request.headers['Content-Type'], 'application/json')
+    assert.equal(request.headers.Authorization, undefined)
+    assert.equal(request.redirect, 'error')
+    assert.ok(request.signal instanceof AbortSignal)
+  }
+})
+
+test('community campus probes: the service functions answer 401, the checked-at reader null, and the scheduled claim is gone', async () => {
+  for (const routine of campusRpcs.keys()) {
+    for (const status of [404, 200, 400]) {
+      await assert.rejects(verifyPublicReadSchema({ url, key, fetchImpl: async target =>
+        target.pathname === `/rest/v1/rpc/${routine}` ? new Response('{}', { status }) : migrated(target) }),
+      { message: status === 404
+        ? `public_schema_mismatch: community campus rpc ${routine} returned HTTP 404; apply the reviewed migrations to this test target before testing the candidate`
+        : 'public_schema_unexpected_response' }, `${routine}: HTTP ${status}`)
+    }
+  }
+  const checkedAt = '/rest/v1/rpc/community_campus_event_checked_at'
+  for (const status of [401, 404, 500]) {
+    await assert.rejects(verifyPublicReadSchema({ url, key, fetchImpl: async target =>
+      target.pathname === checkedAt ? new Response('null', { status }) : migrated(target) }),
+    { message: `public_schema_mismatch: community campus checked-at rpc returned HTTP ${status}; apply the reviewed migrations to this test target before testing the candidate` })
+  }
+  for (const body of ['"2026-11-12T20:05:00+00:00"', '[]', '{}', 'false']) {
+    await assert.rejects(verifyPublicReadSchema({ url, key, fetchImpl: async target =>
+      target.pathname === checkedAt ? new Response(body) : migrated(target) }),
+    { message: 'public_schema_unexpected_response' }, body)
+  }
+  const claim = '/rest/v1/rpc/claim_campus_event_checks'
+  await assert.rejects(verifyPublicReadSchema({ url, key, fetchImpl: async target =>
+    target.pathname === claim ? new Response('{}', { status: 401 }) : migrated(target) }),
+  { message: 'public_schema_mismatch: community campus claim rpc still exists (HTTP 401); apply migration D to this test target' })
+  await assert.rejects(verifyPublicReadSchema({ url, key, fetchImpl: async target =>
+    target.pathname === claim ? new Response('[]', { status: 200 }) : migrated(target) }),
+  { message: 'public_schema_unexpected_response' })
+  const requests = new Map()
+  const results = await verifyPublicReadSchema({ url, key, fetchImpl: async (target, init) => {
+    requests.set(target.pathname.split('/').at(-1), init)
+    return migrated(target)
+  } })
+  // The five campus probes come before the topic state, which stays last.
+  assert.deepEqual(results.filter(result => result.name.startsWith('community campus ')).map(result => result.status), [401, 401, 401, 200, 404])
+  assert.ok(results.findLastIndex(result => result.name.startsWith('community campus ')) < results.length - 1)
+  assert.deepEqual(results.at(-1), { name: 'community topic state rpc', status: 200 })
+  for (const [routine, body] of [
+    ...[...campusRpcs].map(([routine, args]) => [routine, JSON.stringify(args)]),
+    ['community_campus_event_checked_at', JSON.stringify({ event_id_in: '00000000-0000-0000-0000-000000000000' })],
+    ['claim_campus_event_checks', JSON.stringify({ limit_in: null })],
+  ]) {
+    const request = requests.get(routine)
+    assert.ok(request, routine)
+    assert.equal(request.method, 'POST')
+    assert.equal(request.body, body)
     assert.equal(request.headers.Authorization, undefined)
     assert.equal(request.redirect, 'error')
     assert.ok(request.signal instanceof AbortSignal)
