@@ -117,7 +117,7 @@ P1.5 改完 lockfile 之后，那个 worktree 的 smoke 只能在 pw1.65 镜像�
 | D-31 / E8（caaciorg fork 权限） | P4.3 推送 |
 | #369 合并 | P3.1 起的 P3 正式分支、P4.2 |
 | D-37 / LEGAL.1 | LEGAL.2 → LEGAL.4 → LEGAL.5 |
-| D-32、D-33 | P4.5 的真实数据、P4.7 第二步 |
+| D-32 | P4.5 的真实数据、P4.7 第二步 |
 | D-36 | BRAND.6 |
 
 ---
@@ -1345,7 +1345,7 @@ $RC ~/work/illini-events install test
 ### P4.7 学校活动（UIUC 日历）
 
 **目标**：先查清 UIUC 官方日历能怎么合规地接；Eric 定了之后，只收他选定的部分。
-依赖：第一步只依赖 P1.1；第二步依赖 P4.1、P4.2｜负责：OMO（调研、写代码）/ Eric（D-33）｜Eric：D-33（看来源说明后定收录哪些日历、用哪种接入方式，并确认使用条款允许）
+依赖：第一步只依赖 P1.1；第二步依赖 P4.1、P4.2｜负责：OMO（调研、写代码）/ Eric（D-33）｜Eric：D-33 已定（2026-11-28）
 **第一步（不等 D-33）**：
 - 只读 UIUC 官方日历的公开文档和 feed 说明，不抓 HTML 页面。
 - 写 `appendix/research/campus-events.md`：可用的 feed 格式和地址、使用条款原文链接、候选日历清单、每周条数估计、被撤下的活动返回什么（ENGINEERING §13 缺口 8；文档没写就记「未知」）。
@@ -1359,15 +1359,18 @@ $RC ~/work/illini-events install test
 
 **第三步（D-61，方式 A 刷新；导入留 D-62）**：前向迁移 C 的三个函数（ENGINEERING §9.3）；api/_community-events-sync.js 的 syncCampusEvents，由 background-jobs 在 `COMMUNITY_SYNC_CAMPUS_EVENTS` 为 '1' 时调用，默认关；仓库根 RUNBOOK「Community campus checks release」「Campus events checks」。
 
+**第四步（D-62）**：迁移 D、管理端预览/导入/手动刷新、C+D 发布节；不定时请求 calendars.illinois.edu，只在版主操作时发单次 GET（Eric 2026-11-28 决定）。
+
 **DoD**：
 - ① `campus-events.md` 已提交，每个事实都有来源链接和请求日期。
 - ② 第二步的 fixture 测试全部通过，`_campus-time` 的对照测试三个期望值全部通过。
 - ③ 只有抓 HTML 才拿得到数据时，停这条，不写代码。
-- ④ campus 行的撤下判断和 unhide 用同一个条件：missing_checks ≥ 2 且 missing_since 早于 12 小时前（D-55 3f）。D-61 起由迁移 C 的 not_found 规则加冻结的 unhide_event 满足（ENGINEERING §9.3）。
+- ④ campus 行的撤下判断和 unhide 用同一个条件：missing_checks ≥ 2 且 missing_since 早于 12 小时前（D-55 3f）。D-61 起由迁移 C 的 not_found 规则加冻结的 unhide_event 满足（ENGINEERING §9.3）。D-62 起：campus 行遇 404 只记录 missing_since，不自动撤下（D 的 not_found 规则）；下架由版主 hide_event（D-62 8b）。
 - ⑤ 没有 DTEND 的全天活动，结束时间是开始日期的下一个香槟本地 00:00，不是 +24 小时；配一个 2027-03-14 的夹具（D-55 3f）。
-- ⑥ DTEND;VALUE=DATE 等于 DTSTART 的全天活动按没有 DTEND 处理，结束是下一个香槟本地 00:00；全天活动的结束必须落在香槟本地 00:00，由导入函数保证并有测试；白名单打开之前，按 D-33 授权，对选定日历的若干条单条 ICS 各请求一次，核对 ALTREP 等写法，并查被撤下的活动返回什么（§13 缺口 8）。
+- ⑥ DTEND;VALUE=DATE 等于 DTSTART 的全天活动按没有 DTEND 处理，结束是下一个香槟本地 00:00；全天活动的结束必须落在香槟本地 00:00，由导入函数保证并有测试；白名单打开之前，按 D-33 授权，对选定日历的若干条单条 ICS 各请求一次，核对 ALTREP 等写法，并查被撤下的活动返回什么（§13 缺口 8）。D-62 起：单条 GET 已在 2026-11-28 请求 13 次，404 分不清撤下和地址错，已结束仍 200；全天活动的结束落在香槟本地 00:00 由 import_campus_event 检查（D-62 8b）。
 - ⑦ 第三步：迁移 C 的 node 测试、L-SQL（含 REGRESSION_C 11 例）和 VERIFY_C 负对照全部按期望；C 之后 VERIFY_20261125004742、VERIFY_20261122035253、VERIFY_reply_notice_switch 仍通过。
-- ⑧ 开关不是 '1' 时 worker 不请求、不调任何学校 RPC，background-jobs 响应的键不变；白名单为 [] 时即使开关打开也不发任何学校请求。
+- ⑧ 开关不是 '1' 时 worker 不请求、不调任何学校 RPC，background-jobs 响应的键不变；白名单为 [] 时即使开关打开也不发任何学校请求。D-62 起：仓库里没有定时请求 calendars.illinois.edu 的代码路径（D-62 8b）。
+- ⑨ C+D 发布节和清单测试：判据句、第 1 步前的开关检查、失败表、续跑表、所有发送文件的双哈希（D-62 8b）。
 
 **证据**：`campus-events.md`、test 日志。标签 [源码 SHA]（第二步为 [本地测]）
 **回退**：默认。
@@ -1444,9 +1447,10 @@ $RC ~/work/illini-events install test
 ### P4.11b Eric：活动来源上线、导航第二步和小程序
 
 **目标**：活动页在生产上有非网友来源的可见活动，导航第二步和小程序同一版发布。
-依赖：P4.11a、P4.10，以及 P4.3（E8）或学校导入（D-33、迁移 C 和 D-62 的导入）｜负责：Eric｜Eric：开同步开关或录入第一条学校活动；按 E13 发布
+依赖：P4.11a、P4.10，以及 P4.3（E8）或学校导入（C+D 两库九步、β 合并并发布）｜负责：Eric｜Eric：开同步开关或录入第一条学校活动；按 E13 发布
 **DoD**：
 - ① 生产 `community_event_sync_state` 里所开来源的 `last_outcome = 'ok'`。
+- ①b（学校路径，代替 ① 对学校来源的要求；学校来源没有 sync_state 行）：生产至少 1 条 3715 活动可见，详情第 11 行显示核对时间，署名和『非学校官方』标注在（D-62 8b）。
 - ② 生产活动页至少有 1 条非网友来源的可见活动。
 - ③ P4.10 和小程序同一版发布（D-12）。
 - ④ 结果写进 STATUS_LOG。

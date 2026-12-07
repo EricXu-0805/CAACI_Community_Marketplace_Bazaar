@@ -134,7 +134,7 @@ CAACI 的中文全称照 caaciorg.com 的写法，本文件不自造。
 | 已删除 | 已删除 | Deleted | 作者删帖 | 详情页「这条话题已被删除」 |
 | 申诉 | 申诉 | Appeal | 管理动作 decide_appeal（现有） | 沿用现有流程 |
 | 账号受限 | 账号受限 | Restricted | suspensions；`suspended.*` | 文案里「评论」改「回复」 |
-| 官方账号 | 玉米地站务（徽章「官方」） | Cornfield Team（badge Official） | admin@caaciorg.com 对应的 profile；`COMMUNITY_OFFICIAL_PROFILE_ID`；`posts.is_official` | 昵称设为「玉米地站务」，头像用印章（Eric 在 E6 登录时设）；客户端不能写 is_official（D-13） |
+| 官方账号 | 玉米地站务（徽章「官方」） | Cornfield Team（badge Official） | 号池登录地址（略） 对应的 profile；`COMMUNITY_OFFICIAL_PROFILE_ID`；`posts.is_official` | 昵称设为「玉米地站务」，头像用印章（Eric 在 E6 登录时设）；客户端不能写 is_official（D-13） |
 | 站务（角色） | 站务 | Site team | 无 | Eric 和轮值伙伴（D-08、D-28）；团队写的指南署名「整理：{实名}」 |
 | 校园邮箱验证徽章 | 校园邮箱已验证 | Campus email verified | `profiles.is_illini_verified` | 见 1.6 |
 | 活动 | 活动 | Events | public.community_events；pages/events/index、pages/event/detail/index、pages/event/create/index | 四类来源同一种卡片，见 6.7 |
@@ -323,7 +323,7 @@ slug 不改。卡片说明用于首页板块卡（≤16 字）；板块页说明
 | S1 新来先看 | ≥1 条（P3.5 起才可能有） | 3–5 条，每行 36px，14px 标题前加 12px 类型标签「守则」或「指南」 |
 | S2 近期活动 | 未来 30 天有 ≥1 场 CAACI、转发或学校活动（P4.8 起） | 最多 3 条，每条约 84px：44×48 日期块（月 12px，日 20px/600）、14px 标题（≤2 行）、12px 时间地点、来源标签。底部「全部活动 ›」。网友发起不进这里（它们的话题已在找搭子卡里） |
 | S3 本周热议 | 见 5.5 阈值 | 5 条，单行标题 ＋ 回复数 |
-| S4 关于本站 | 一直显示 | 13px `--ink-soft`，约 100px：1.2 节那句话；链接「社区守则 · 用户协议 · 隐私政策 · 版权投诉与撤稿（LEGAL.4 起）· 意见反馈」。意见反馈：H5 打开 mailto:help@illinimarket.com，小程序复制邮箱 |
+| S4 关于本站 | 一直显示 | 13px `--ink-soft`，约 100px：1.2 节那句话；学校日历活动被要求撤下的联系方式（home.aboutCampusRemoval，显示站点支持地址及 24 小时下架承诺）；链接「社区守则 · 用户协议 · 隐私政策 · 版权投诉与撤稿（LEGAL.4 起）· 意见反馈」。意见反馈：H5 打开 mailto:help@illinimarket.com，小程序复制邮箱 |
 
 侧栏不放广告、签到、排行榜、在线人数、统计数字。
 
@@ -624,8 +624,10 @@ slug 不改。卡片说明用于首页板块卡（≤16 字）；板块页说明
 |---|---|---|---|---|---|
 | CAACI `caaci` | CAACI 活动负责人在官网后台 | 定时同步官网公开活动接口（P4.3、P4.4） | CAACI 主办 / Hosted by CAACI | 「CAACI 主办。报名和名额以 CAACI 官网为准。」 | 官方账号（D-13） |
 | 转发 `partner` | 官方账号在管理端（P4.5） | 管理动作 create_partner_event；组织必须先有书面同意（D-32） | 转发 · {组织名} / Shared from {org} | 「由玉米地站务转发，主办方是 {组织名}。报名、名额和现场安排由 {组织名} 负责。」 | 官方账号 |
-| 学校 `campus` | D-33 定：站务逐条收录，或按选定日历同步 | 只收 D-33 选定的 UIUC 日历，接入方式见 ENGINEERING §9.3（P4.7） | 学校活动 / Campus event | 「收录自 UIUC 日历，主办方：{主办方}。列在学校日历上不等于学校主办。」 | 官方账号 |
+| 学校 `campus` | 版主在管理端逐条导入、手动刷新 | D-33 已定先开 3715（ISSS），只在版主操作时抓单条；接入方式见 ENGINEERING §9.3（P4.7） | 学校活动 / Campus event | 「来源：{日历名}，University of Illinois Urbana-Champaign 公开日历。列在学校日历上不等于学校主办。」；旁边：「非学校官方，与学校无隶属关系」 | 官方账号 |
 | 网友 `member` | 校园邮箱已验证的用户 | 活动页「发起」，RPC create_member_event 同时写活动和一条找搭子话题（P4.6） | 网友发起 / Member-organized，加发起人 20px 头像和昵称 | 「网友自发组织，不是 CAACI 或学校的活动。」 | 发起人本人，这条话题就是讨论帖 |
+
+学校活动不进广告位、付费置顶、精选或推广邮件（D-33）；现有横幅、置顶、精选靠版主规则排除学校活动和它的讨论帖，没有代码守卫。
 
 **6.7.4 活动列表**
 
@@ -641,7 +643,7 @@ slug 不改。卡片说明用于首页板块卡（≤16 字）；板块页说明
 
 默认只列未结束、可见（availability = 'visible'）的活动。
 
-桌面 1280：用 5.2 页头；容器 1200，主栏 876 / 侧栏 300。主栏标题行「活动」22px，下面是来源筛选，右侧描边按钮「发起活动」（主色只给发话题和报名按钮）。侧栏 S1「来源怎么看」：四行，每行一个来源标签后跟 6.7.3 的来源条那句话；S2「想发起活动？」：列出 6.7.1 第 7 条的限制，再放「发起活动」按钮。
+桌面 1280：用 5.2 页头；容器 1200，主栏 876 / 侧栏 300。主栏标题行「活动」22px，下面是来源筛选，右侧描边按钮「发起活动」（主色只给发话题和报名按钮）。侧栏 S1「来源怎么看」：四行，每行一个来源标签后跟 6.7.3 的来源条那句话，学校行另加「非学校官方，与学校无隶属关系」；S2「想发起活动？」：列出 6.7.1 第 7 条的限制，再放「发起活动」按钮。
 
 **6.7.5 卡片**
 
@@ -652,7 +654,7 @@ slug 不改。卡片说明用于首页板块卡（≤16 字）；板块页说明
 | 日期块 | 44×48，月 12px，日 20px/600；多日活动写首日，日期下加「起」 |
 | 第 1 行 | 标题 15px/500，最多 2 行；中文界面优先中文标题，没有就用英文；英文界面反过来；网友发起的标题就是话题标题 |
 | 第 2 行 | 13px `--ink-quiet`：「周六 14:00 · ARC」/ "Sat 2:00 PM · ARC" |
-| 第 3 行 | 来源标签 ＋ 状态标签（6.7.7） |
+| 第 3 行 | 来源标签 ＋ 状态标签（6.7.7）；学校卡在来源标签后加「非学校官方，与学校无隶属关系」声明 |
 | 右侧 | 讨论帖有回复时显示「{n} 条回复」，0 不显示 |
 | 已取消 | 标题加删除线，颜色 `--ink-quiet` |
 
@@ -670,7 +672,7 @@ slug 不改。卡片说明用于首页板块卡（≤16 字）；板块页说明
 | 8 | 按钮区（6.7.9） |
 | 9 | 讨论：有讨论帖时「参加讨论 · {n} 条回复 ›」；没有时不显示（官方账号在管理端「开讨论」后出现，P4.9） |
 | 10 | 安全提示（只在网友发起）：「见面选公共场所；费用当面 AA，不要提前转账给不认识的人；遇到问题点右上角「举报」。」 |
-| 11 | 同步来源：「来源信息核对于 {M月D日 HH:mm}」13px `--ink-quiet` |
+| 11 | CAACI 同步来源：「来源信息核对于 {M月D日 HH:mm}」；学校行：「来源信息核对于 {M月D日 HH:mm}，以学校页面为准」（来自 community_campus_event_checked_at）；13px `--ink-quiet` |
 | 12 | 页底「信息有误？告诉站务」：H5 打开 mailto:help@illinimarket.com（主题预填活动标题），小程序复制邮箱 |
 | 13 | 右上角菜单：复制链接；网友发起另有「举报」（举报对应话题）；发起人本人另有「取消活动」 |
 
@@ -773,7 +775,7 @@ P4.9由官方账号开讨论时，正文固定为「这里是这场活动的讨�
 |---|---|---|
 | CAACI | CAACI 2027 新春联欢会｜2027年2月6日（周六）17:00–20:00（美国中部时间）｜Champaign-Urbana, IL｜「去 CAACI 官网报名」 | fixture，不是真实安排 |
 | 转发 | CSSA 期末减压桌游夜｜2026年12月5日（周六）19:00–22:00｜Illini Union｜「转发 · CSSA」｜「去主办方报名（docs.google.com）」 | fixture；CSSA 书面同意前不得真实发布 |
-| 学校 | International Thanksgiving Dinner｜2026年11月20日（周五）11:30–13:30｜Latzer Hall, University YMCA｜主办方 Illinois International｜「查看学校页面」 | 真实，2026-11-12 读自 calendars.illinois.edu/detail/3715/33558080 |
+| 学校 | International Thanksgiving Dinner｜2026年11月20日（周五）11:30–13:30｜Latzer Hall, University YMCA｜主办方 Illinois International｜「查看学校页面」 | 真实，2026-11-12 读自单条 ICS；`/detail/<cal>/<id>` 路径式线上能否打开未验证（详情页本身也没请求过），回链用列表页的 `?eventId=` 写法 |
 | 学校（排除例） | Express Advising Fridays for Students!（咨询时段）；Thanksgiving Day（假日） | 真实条目，按 6.7.11 不收 |
 | 网友发起 | 周六下午 ARC 羽毛球，3 缺 3｜2026年11月14日（周六）14:00–16:00｜ARC｜「网友发起 · Kevin Z.」｜「参加讨论」「私信发起人」 | fixture |
 
@@ -1262,6 +1264,8 @@ key 名不改，只改值的标「改」；新 key 标「新」。zh.ts 与 en.t
 | events.source.caaci | CAACI 主办 | Hosted by CAACI |
 | events.source.partner | 转发 · {org} | Shared from {org} |
 | events.source.campus | 学校活动 | Campus event |
+| events.about.campus | 来源：{organizer}，University of Illinois Urbana-Champaign 公开日历。列在学校日历上不等于学校主办。 | Source: {organizer}, a public University of Illinois Urbana-Champaign calendar. Being on a campus calendar does not make it a university event. |
+| events.campusNote | 非学校官方，与学校无隶属关系 | Not an official university listing; not affiliated with the university |
 | events.source.member | 网友发起 | Member-organized |
 | events.status.live | 进行中 | Happening now |
 | events.status.rescheduled | 时间已更新 | Rescheduled |
@@ -1303,6 +1307,7 @@ key 名不改，只改值的标「改」；新 key 标「新」。zh.ts 与 en.t
 | events.cancelConfirm | 取消后不能恢复 | This can't be undone. |
 | events.wrongInfo | 信息有误？告诉站务 | Something wrong? Tell the site team |
 | events.checkedAt | 来源信息核对于 {when} | Source last checked {when} |
+| events.checkedAtCampus | 来源信息核对于 {when}，以学校页面为准 | Source last checked {when}. Check the campus page for changes. |
 | events.empty.* | 6.7.12 各行 | 照中文意思译 |
 | events.createShort（D-57） | 发起 | Organize |
 | events.goVerify（D-57） | 去验证 | Go verify |
@@ -1373,7 +1378,7 @@ RPC 错误码对应的 key（错误码清单在 ENGINEERING §9.9）：`member_e
 
 ### 流程 3：从活动进入讨论，去官网报名，不显示已报名
 
-最早可走通：P4.11（生产）。验证环境：L-UI fixture（四种来源各 1 张卡、四种状态）；真实官网接口只在生产。
+最早可走通：P4.11b（生产）。验证环境：L-UI fixture（四种来源各 1 张卡、四种状态）；真实官网接口只在生产。
 
 | 步 | 页面 | 动作 | 期望 | 失败分支 |
 |---|---|---|---|---|

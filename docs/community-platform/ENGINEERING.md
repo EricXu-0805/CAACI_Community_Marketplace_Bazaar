@@ -30,7 +30,7 @@
 | 官网文章、周报 | 官网 `articles`；周报由 OpenClaw cron 经 Brevo 发送 | V5 不接（P6.1 候选） | OMO 不碰 Brevo 和周报 cron |
 | 冷启动问题库、授权记录 | CAACI 名下 Google Drive 私有表格（E11） | 不进仓库、数据库、日志 | OMO 不访问 |
 | 法律文本 | `app/src/legal/{terms,privacy,guidelines}.{zh,en}.ts`；版本常量经 `app/src/legal/index.ts` 的 `CURRENT_CONSENT_VERSION` 驱动 reconsent | 公开页 `/terms`、`/privacy` 由 `app/public-brand-pages.ts` 构建时生成 | 版本号改动必须先过 §10.1 的数据库顺序 |
-| 官方账号 | 每个环境一个 profile（admin@caaciorg.com，D-13）；id 存 Vercel 环境变量 `COMMUNITY_OFFICIAL_PROFILE_ID` | api 层校验；`posts.is_official` 只由管理动作写 | 客户端写不了 `is_official`（`010_plaza_and_uid_and_chat_flags.sql:161` 的 `NOT is_official`） |
+| 官方账号 | 每个环境一个 profile（号池登录地址（略），D-13）；id 存 Vercel 环境变量 `COMMUNITY_OFFICIAL_PROFILE_ID` | api 层校验；`posts.is_official` 只由管理动作写 | 客户端写不了 `is_official`（`010_plaza_and_uid_and_chat_flags.sql:161` 的 `NOT is_official`） |
 | 试点指标 | `scripts/pilot-metrics.sql`（P5.5）从 Illini 库只读计算 | 定义见 DECISIONS.md 指标表 | |
 | 生产部署 | Vercel 项目，正式域名 illinimarket.com；`vercel.json` 的 `git.deploymentEnabled=false` | 发布见 §11 | 任何分支都不自动部署 |
 | 公开 demo | 独立的 Vercel 项目（illini-community-demo.vercel.app，静态原型，不连数据库）；项目名由 P1.13 记入 STATUS_LOG | | |
@@ -711,39 +711,44 @@ GRANT UPDATE (cancelled_at, status_note) ON TABLE public.community_events TO aut
 - failed、partial或rejected>0时，在background_job_status之后、return之前，按现有reportToSentry用法报告一次：message固定 `community events sync needs attention`，extra仅 `{ outcome, code, rejected }`；code与finish参数一致，没调finish的deadline/claim_failed也报告。不在同步与purge之间等待Sentry；日志、Sentry和finish参数不含上游正文。
 - 内容现状：2026-11-12活动设计调研从Mac请求官网 `/api/volunteer`，返回0场未结束的已发布活动。官网有活动之前，活动页主要靠学校和合作组织来源。
 
-### 9.3 UIUC 校历（P4.7；接入方式由 D-33 选）
+### 9.3 UIUC 校历（P4.7；D-33 已定，2026-11-28）
 
 2026-11-12 活动设计调研的只读请求（每个地址一次）测得下面这些事实，P4.7 第一步由 OMO 重新请求核对，写进 `appendix/research/campus-events.md`：
-- 单条活动的日历文件：`https://calendars.illinois.edu/icalGmail/{calendarId}/{eventId}.ics?hourOffset=0&timeZone=America%2FChicago`，不需要 key。`3715/33558080` 返回 200 `text/calendar`，1,359 字节；不存在的 id 返回 404 `text/html`。被撤下的活动返回什么没有验证（§13 缺口 8）。
-- 系列活动 `852/33560645` 返回 92 个 VEVENT、150,535 字节，UID 从 `33560645-1@illinois.edu` 排到 `-92@illinois.edu`。
+- 单条活动的日历文件：`https://calendars.illinois.edu/icalGmail/{calendarId}/{eventId}.ics?hourOffset=0&timeZone=America%2FChicago`，不需要 key。`3715/33558080` 返回 200 `text/calendar`，1,359 字节；不存在的 id 返回 404 `text/html`。11-28 实测：撤下、id 错、日历错、日历不存在的 404 逐字节相同（683 字节 Tomcat 页）；已结束的活动仍 200。
+- 系列活动 `852/33560645` 返回 92 个 VEVENT、150,535 字节，UID 从 `33560645-1@illinois.edu` 排到 `-92@illinois.edu`。11-28 已是 404。
 - 综合日历 7 的导出有 1,533 条、约 2.2 MB，跨天展览按天拆开，一场展览占 92 条；国际学生办公室日历（ISSS）3715 有 46 条，其中 11月12日至 12月14日的 22 条里有 14 条是咨询时段或学期日期。DTSTART 有三种写法：不带参数的浮动时间、`;VALUE=DATE-TIME`、`;VALUE=DATE`；每个 VEVENT 另有一行不合标准位置的 `TZID:America/Chicago` 属性。
 - 日历 7、3715、852 里都没有 STATUS 属性；ORGANIZER、CONTACT 是个人邮箱；URL 属性是带 key 参数的 http 地址。
 - XML 接口要向 Illinois Web Services 申请 key。V5 两种方式都只用公开的 ICS 导出，不申请 key。
 - 整本日历导出的地址格式没有记录，由 `campus-events.md` 给出；拿不到官方导出、只能抓 HTML 时，停（STOP 清单）。
 
-两种接入方式共用的部分：
-- 允许的日历写成常量 `CAMPUS_CALENDARS = [{ id, name_zh, name_en, exclude_patterns }]`（`api/_community-events.js`）。D-33 之前它为空，所有学校活动的写入都返回 `campus_calendar_not_allowed`。
-- 解析 `api/_campus-ics.js`：先展开折行（CRLF 后跟空格或 tab），再反转义 `\\`、`\;`、`\,`、`\n`；只读 UID、SUMMARY、DTSTART、DTEND、LOCATION、LAST-MODIFIED 和 TZID 属性；DESCRIPTION、ORGANIZER、CONTACT、URL 丢弃，不进返回对象。TZID 不是 America/Chicago → `campus_unexpected_tz`；一份文件里 VEVENT 累计超过 400 个（整份累计，不按 UID 分组，api/_campus-ics.js 第 74 行）→ `campus_too_many_occurrences`；normalizeCampusEvent 另外检查单行的 occurrence_count。VEVENT 层出现 RRULE、RDATE、EXDATE、EXRULE、RECURRENCE-ID、DURATION（不分大小写，D-61 第 8 项）整份报 bad_ics（v1 不展开重复规则，也不用 DURATION 推结束）；同一 UID 组全天和定时混用报 bad_ics；只读的七个属性（UID、SUMMARY、DTSTART、DTEND、LOCATION、LAST-MODIFIED、TZID）带引号且含冒号的参数值（如 `LOCATION;ALTREP="cid:…"`）整份报 bad_ics：解析器在第一个冒号处切行，切出的半截引号过不了参数正则（第 57、86 行）。其余属性在解析参数之前就整行丢弃（第 82 行），所以 `ORGANIZER;CN="Office: …"`、`DESCRIPTION;ALTREP="cid:…"` 不报错。方式 A 没有整本导出可核（campus-events.md §1）：白名单打开之前，按 D-33 授权，对选定日历的若干条单条 ICS 各请求一次，核对这几种写法。
+现行逐条收录方式的解析和投影：
+- `CAMPUS_CALENDARS` 在 α 保持 []，在 β 改为 `[{ id: '3715', name_en: 'International Student and Scholar Services' }]`（api/_community-events.js）。只开 3715，7 不开；不在白名单的写入返回 campus_calendar_not_allowed。
+- 解析 `api/_campus-ics.js`：先展开折行（CRLF 后跟空格或 tab），再反转义 `\\`、`\;`、`\,`、`\n`、`\"`；只读 UID、SUMMARY、DTSTART、DTEND、LOCATION、LAST-MODIFIED 和 TZID 属性；DESCRIPTION、ORGANIZER、CONTACT、URL 丢弃，不进返回对象。TZID 不是 America/Chicago → `campus_unexpected_tz`；一份文件里 VEVENT 累计超过 400 个（整份累计，不按 UID 分组，api/_campus-ics.js 第 74 行）→ `campus_too_many_occurrences`；normalizeCampusEvent 另外检查单行的 occurrence_count。VEVENT 层出现 RRULE、RDATE、EXDATE、EXRULE、RECURRENCE-ID、DURATION（不分大小写，D-61 第 8 项）整份报 bad_ics（v1 不展开重复规则，也不用 DURATION 推结束）；同一 UID 组全天和定时混用报 bad_ics；只读的七个属性（UID、SUMMARY、DTSTART、DTEND、LOCATION、LAST-MODIFIED、TZID）带引号且含冒号的参数值（如 `LOCATION;ALTREP="cid:…"`）整份报 bad_ics：解析器在第一个冒号处切行，切出的半截引号过不了参数正则（第 57、86 行）。其余属性在解析参数之前就整行丢弃（第 82 行），所以 `ORGANIZER;CN="Office: …"`、`DESCRIPTION;ALTREP="cid:…"` 不报错。方式 A 没有整本导出可核（campus-events.md §1）：白名单打开之前，按 D-33 授权，对选定日历的若干条单条 ICS 各请求一次，核对这几种写法。单场起止形状不对的跳过这一场，同一活动没有好场次时仍报 bad_ics（D-62 5b）；跳过场次仍计入整份 400 场上限和 UID 校验。单条 GET 核对已于 2026-11-28 经授权完成，本批不再请求学校站点。
 - 墙钟时间转 UTC 用 `api/_campus-time.js`（复制 `campusWallClockToInstant`）。对照值 [本地测 2026-11-12：Node 25.9.0 `--experimental-strip-types` 直接运行 7b18f20 的 `campusTime.ts`]：`2026-11-01 01:30 → 2026-11-01T07:30:00Z`（重复的那一小时取 CST）、`2027-03-14 02:30 → 2027-03-14T07:30:00Z`、`2026-11-20 11:30 → 2026-11-20T17:30:00Z`。
 - 全天活动（`VALUE=DATE`）：`all_day = true`，开始取当地 00:00，`ends_at` 取 DTEND 的当地 00:00；没有 DTEND 时取开始日期的下一个香槟本地 00:00，不是 +24 小时（2027-03-14 夏令时开始那天两者不同，配这一天的夹具；D-55 3f）。DTEND 等于 DTSTART 的全天活动按没有 DTEND 处理；全天活动的结束必须落在香槟本地 00:00，由导入函数保证（D-56 4i）。多场次：同一 UID 基础编号合成一行，`occurrence_count = N`，`starts_at` 取第一场未结束场次，`ends_at` 取最后一场的结束；定时系列最后一场没有 DTEND 时取它的开始时间；全天场次没有 DTEND 时 parseOccurrence 已补成下一个香槟本地 00:00（api/_campus-ics.js 第 32–36 行），系列结束随之取这个值。
-- 映射：`source_key = '<日历 id>/<活动 id>'`，`title_en ← SUMMARY`（trim 后不超过 160 个码点，截断不切开代理对），`location ← LOCATION`（同样按码点截到 160），`source_updated_at ← LAST-MODIFIED`；`content_hash` 对标题、开始、结束、地点、场次数求 sha256。标题匹配 `^(cancel+ed|postponed)\b`（不分大小写）时写 `review_flag = 'title_says_cancelled'`，系统不自动改状态，由管理员决定是否 `hide_event`。
-- 系列自然顺延（旧场次数 >1、场次数和结束时间都不变、开始时间后移、旧开始时间 ≤ now()，判据同下面的刷新一条）不算改期：apply 用第二条 UPDATE 把冻结的 community_events_schedule_change 触发器（20261120122054 第 344–369 行）写的 previous_starts_at 和 schedule_changed_at 写回原值，revision 仍 +1，不改触发器。
-- campus 行的详情第 11 行读 last_seen_at，经一个 SECURITY DEFINER 的只读函数给 anon、authenticated，不加列级授权（VERIFY 钉着 anon 的列清单）。D-61 的迁移 C 提供 `community_campus_event_checked_at(event_id_in uuid) returns timestamptz`：STABLE，statement_timeout 3s，只对 visible、有效结束时间在 180 天内的 campus 行返回 last_seen_at，只授 anon、authenticated；客户端调用和 public schema 探针留 D-62：PR 开 CI 之前 staging 要有 C（PR 的 public smoke 连 staging），合并之前生产也要有 C（main 的 public smoke 连生产，verify-public-read-schema 在浏览器之前跑；ci.yml@a60aa563 第 388–392、427–429 行）。学校的 26 小时灰字维持 D-59（只做 CAACI）。
+- 映射：`source_key = '<日历 id>/<活动 id>'`，`title_en ← SUMMARY`（trim 后不超过 160 个码点，截断不切开代理对），`location ← LOCATION`（同样按码点截到 160），source_updated_at 学校行一律 null（LAST-MODIFIED 不稳定，不在只存清单里）；`content_hash` 对标题、开始、结束、地点、场次数求 sha256。标题匹配 `^(cancel+ed|postponed)\b`（不分大小写）时写 `review_flag = 'title_says_cancelled'`，系统不自动改状态，由管理员决定是否 `hide_event`。
+- 系列自然顺延（旧场次数 >1、场次数和结束时间都不变、开始时间后移、旧开始时间 ≤ now()，判据同下面的刷新一条）不算改期：apply 用第二条 UPDATE 把冻结的 community_events_schedule_change 触发器（20261120122054 第 344–369 行）写的 previous_starts_at 和 schedule_changed_at 顺延时把两列置 NULL（D-62 m1），revision 仍 +1，不改触发器。
+- campus 行详情第 11 行读 last_seen_at，经 community_campus_event_checked_at(event_id_in uuid) 给 anon、authenticated，不加列级授权；只对 visible、有效结束时间在 180 天内的 campus 行返回值。C 提供的函数保持 STABLE 和原有 proconfig，函数级 3s 不提供调用超时保护，见下文 m4。发布按 C+D；客户端调用和探针在 β；β 先推草稿，在探针那一步有预期内的红；staging 第 9 步之后由 supervisor 取新的 PR run；生产第 9 步之后才合 β。学校的 26 小时灰字维持 D-59（只做 CAACI）。
 
-方式 A 逐条收录（管理端 `preview_campus_event` 只读预览 → `import_campus_event` 写入）（导入留 D-62）：
-- 链接匹配 `^https://calendars[.]illinois[.]edu/detail/([0-9]{1,6})/([0-9]{1,12})/?$`，日历 id 在白名单里；UID 基础编号不等于链接里的活动 id → `campus_uid_mismatch`。
-- `fetchBounded` 只请求上面的单条 ICS，origin 限 `https://calendars.illinois.edu`，超时 5 秒，上限 256 KB，不跟跳转。
-- 录入人填 `organizer_name`（照校历页的主办方）、`title`（可空）、`summary`（≤120 字，用自己的话写）。
-- 刷新（D-61 迁移 C 和 worker，默认关）：门复用 A 的 `claim_community_event_sync('campus', interval '30 seconds')` 和 `finish_community_event_sync('campus', …)`，两者一字不改，急停照 CAACI 写 `('campus', 'infinity')`；30 秒严格小于 cron 相邻两拍的最小间隔（约 50 秒），每拍都能领到。过了门以后 `claim_campus_event_checks(limit_in)`（limit_in 只许 1–2，worker 每次 2）领取：campus 行、`availability <> 'hidden'`、有效结束时间 ≥ now()、`last_checked_at` 为空或早于 6 小时前，按 `last_checked_at nulls first, id`，FOR UPDATE SKIP LOCKED，谓词与冻结的 community_events_campus_check_idx 一致；领取时就写 `last_checked_at = now()` 当租约，不论请求成败，每行每 6 小时最多请求一次。hidden 行不领取，缺席计数停在下架那一刻，unhide 后按冻结的 missing_checks 回到 visible 或 unavailable，下一轮再纠正。逐条请求单条 ICS（白名单在请求之前检查），结果交给 `apply_campus_event_check(event_id_in, outcome_in, row_in)`：`ok` 只更新 title_en、starts_at、ends_at、all_day、occurrence_count、location、source_updated_at、content_hash、review_flag 九列（row_in 的键必须恰好是这九个，review_flag 只许空或 title_says_cancelled，否则 22023），写 last_seen_at、last_checked_at，清零缺席计数，unavailable 回 visible，hidden 保持；行级子事务只捕获 23514、23502、23505、22001、22023，被拒时只写 last_checked_at（原 visible、hidden 的清缺席计数，unavailable 的不动），返回 rejected=true；系列自然顺延（旧场次数 >1、场次数和结束时间都不变、开始时间后移、旧开始时间 ≤ now()）用第二条 UPDATE 把 previous_starts_at、schedule_changed_at 写回原值，revision 仍 +1；不是顺延、而新开始时间在 48 小时内的写 source_time_changed_near_start，row_in 带 title_says_cancelled 的写它，其余保留原值。`not_found`（404）：写 last_checked_at；第一次写 missing_since、missing_checks = 1；只有 missing_since ≤ now() − interval '12 hours' 时才写 missing_checks = 2 并改 `unavailable`（hidden 保持 hidden），计数封顶 2，任何能走到的状态里 `missing_checks >= 2` 都意味着第一次 404 在 12 小时以前，冻结的 unhide_event（20261120122054 第 1249 行）不用改就满足 DoD ④。`error` 只写 last_checked_at；收到 503 时本次剩余请求全部停止。返回值恰好是 `{availability, missing_checks, rejected}`。worker 的 outcome：全部 ok、not_found 或零行为 ok；有行级错误或被拒为 partial，code 取第一个码（被拒记 rows_rejected）；claim_campus_event_checks 失败或返回形状不对为 failed（`checks_*`、`checks_result_invalid`），apply 失败或返回形状不对为 failed（`apply_*`、`apply_result_invalid`）；deadline 不调 finish。failed、partial 或 rejected>0 时报一次 Sentry，message 固定 `community campus checks need attention`，extra 只有 {outcome, code, rejected}。来源撤下之后最坏约 18 小时转 unavailable（最多 6 小时才轮到第一次 404，再加 12 小时窗口，推算）；从第一次 404 算起约 12 小时。sync_state 的 campus 行由第一次领取插入，anon 可读，只给 finish 记 last_outcome；学校的 26 小时灰字维持 D-59。空 VCALENDAR 报 bad_ics、按 error 处理，如果 UIUC 对撤下的活动返回 200 加空日历或 410，这一行永远撤不下来（§13 缺口 8）。
-- 方式 A 的单条 ICS 上限 256 KB：按 92 个 VEVENT 150,535 字节推算约装 160 场（推算，没实测），对真实数据先触发 too_large，400 场上限走不到。
+**定时与人工**：Eric 2026-11-28 决定：不定时抓取，只在版主操作时抓单条。理由：robots.txt 的 `Disallow: /ical` 按前缀覆盖 /icalGmail/。
 
-方式 B 按选定日历同步：
+方式 A 逐条收录：operator、owner 在管理端执行 preview_campus_event、import_campus_event、refresh_campus_event；导入、begin 和 apply 是 service_role RPC，经 /api/admin 的三个动作调用：
+- 接受学校列表页的 `/detail/<cal>?eventId=<id>`、路径式 `/detail/<cal>/<id>` 和 `/icalGmail/<cal>/<id>[.ics]` 三种链接写法，后者允许查询串但不保存。日历必须在白名单，UID 基础编号不等于链接活动 id 就返回 campus_uid_mismatch。数据库 page_url 保留冻结约束要求的路径式，界面回链一律用 `?eventId=`。
+- fetchCampusEvent 只请求单条 ICS，origin 限 https://calendars.illinois.edu，超时 5 秒，上限 512 KiB（学校专用，CAACI 仍 256 KiB），不跟跳转；UA 写站名和仓库已有的站点支持地址。
+- organizer_name 固定取白名单里的日历名；不收 title、summary（D-33 只存清单）。预览只请求一次，已导入的 key 不再抓取；导入使用绑定管理员、有效期 600 秒的签名预览，不再请求学校。
+- 手动刷新：先过个人每小时 20 次、全站每小时 60 次两个限流桶，限流存储异常时拒绝；再由 begin_campus_event_refresh 锁行并写 last_checked_at，单行一分钟最多一次，hidden 行也可刷新，已结束拒绝。随后只抓一次单条 ICS，再交 apply_campus_event_check。ok 使用九键投影，验证标题与地点；自然顺延清 previous_starts_at、schedule_changed_at，revision 仍 +1，整个系列已结束时保留旧 starts_at。被拒时只记本次检查、清缺席计数，不写 last_seen_at（m7）；第 11 行表示展示内容最后一次与来源一致的时间。not_found（404）只首次写 missing_since、missing_checks 至少为 1，不自动改 unavailable、不覆盖已有 missing_since，hidden 状态保持；版主打开原页核对，需要时用 hide_event 下架。error 只写 last_checked_at。D 删除 claim_campus_event_checks，学校没有 worker 请求路径，也不再用 campus sync_state 行。
+- 512 KiB 让 400 场上限先触发（R12 约每场 1,039 字节）；场次不合规则按上面的跳过规则处理，不为真实来源添加特例。
+
+方式 B 按选定日历同步（历史备选，D-33 已否决，不作为现行请求路径）：
 - 同步模块对白名单里每个日历按 60 分钟间隔（`claim_community_event_sync('campus', interval '60 minutes')`）请求一次整本导出，上限 1 MB；超过 1 MB 的日历（例如 2.2 MB 的综合日历 7）不能选。
 - 1 MB 按同一比例（约 1,636 字节/VEVENT）推算约 641 个 VEVENT（推算，没实测），先触发的是整份 400 个 VEVENT 的上限，不是 too_large；方式 B 选的日历，导出要同时满足 ≤1 MB 和 VEVENT ≤400。方式 A、B 共用 sync_state 的 campus 行（source 只许 caaci、campus，20261120122054 第 248 行）：方式 A 的刷新已经用了这一行的门和 last_outcome，D-33 只能二选一；两种都要的，另起前向迁移改这条约束。
 - 只收开始时间在未来 180 天内、标题不匹配该日历 `exclude_patterns`（D-33 一并定，例如咨询时段、学期日期）的条目；`organizer_name` 取白名单里的日历显示名；`summary` 为空，卡片只显示标题、时间、地点。
 - 对账照 §9.2 的规则：同一日历连续两次完整导出都缺席才改 `unavailable`。撤下时限约 2 小时。
 
-判断：选定日历的导出在 1 MB 以内时 B 省人力；条目多、噪声大的日历只能用 A。建议写在 DECISIONS D-33。「全部」视图里学校活动每周最多 10 条，由客户端分组时截断（SPEC.md「活动」）。
+D-33 现已选定人工逐条收录，上述方式 B 只保留为历史方案。「全部」视图里学校活动每周最多 10 条，由客户端分组时截断（SPEC.md「活动」）。
+
+- m4：函数级 SET statement_timeout 在 SECURITY DEFINER 函数里不起作用，实际上限是调用角色的设置；list_community_events、community_member_events_open、community_campus_event_checked_at 上的 3s 都不提供保护。托管角色的超时值本批未核，PRECHECK_D 不钉角色级设置。
+- m3：顺延判据假设单条 ICS 保留已结束场次，11-28 实测成立（7/33564089 共 228 场，61 场已结束）。
 
 ### 9.4 合作组织（P4.5）
 
@@ -764,7 +769,7 @@ GRANT UPDATE (cancelled_at, status_note) ON TABLE public.community_events TO aut
 
 ### 9.6 活动列表 RPC
 
-`list_community_events(region_in text default 'cu', source_in text default null, window_in text default 'upcoming', limit_in int default 200)`，SECURITY INVOKER、STABLE、固定 `search_path`、函数级 `statement_timeout = '3s'`，`limit_in` 上限 200：
+`list_community_events(region_in text default 'cu', source_in text default null, window_in text default 'upcoming', limit_in int default 200)`，SECURITY INVOKER、STABLE、固定 `search_path`、保留函数级 `statement_timeout = '3s'`（它不提供调用超时保护，实际上限取调用角色设置），`limit_in` 上限 200：
 - `upcoming`：有效结束时间 ≥ now()，`starts_at <= now() + 180 days`，`duplicate_of is null`；按 `starts_at`、来源优先级（caaci、partner、campus、member）、`id` 升序。
 - `past`：有效结束时间落在 `[now() - 180 days, now())`，按 `starts_at` 降序。
 - member 行 join `posts`（status active），在调用者权限下执行，沿用 posts 的 RLS：调用者看不到的话题，对应活动也不返回。
@@ -779,7 +784,7 @@ GRANT UPDATE (cancelled_at, status_note) ON TABLE public.community_events TO aut
   - 插入帖子：`user_id = COMMUNITY_OFFICIAL_PROFILE_ID`（api 层从环境变量传入；没设时返回 `official_profile_not_configured`）、`is_official = true`、`category = 'events-social'`、`title = left(coalesce(nullif(title, ''), title_en), 120)`，正文固定为「这里是这场活动的讨论帖，时间和地点以活动页为准。」（SPEC §6.7.6；D-59.9d按D-43采用20261120122054现有正文，不改冻结迁移；英文界面也为中文，撤回走前向迁移；不写具体时间地点，改期后仍有效）。官方帖不受 044 发帖限流（`044_rate_limit_window_buffer.sql:85-87`）。
   - 同一事务里 `update public.community_events set discussion_post_id = <新帖> where id = <事件> and discussion_post_id is null`；更新 0 行就回滚，返回已有的帖子。重复点击只产生 1 个话题。
 - `hide_event`、`unhide_event`（MODERATION 角色）写或清 `availability = 'hidden'`、`hidden_reason = 'admin'`。
-- `create_event_discussion`、`hide_event`、`unhide_event`，以及 `upsert_event_partner`、`set_event_partner_status`、`create_partner_event`、`update_partner_event`、`import_campus_event`（只在方式 A 下有）都按 §5.3 的五处同步；审计 event_kind 依次命名为 `event_discussion_created`、`event_hidden`、`event_unhidden`、`event_partner_changed`、`event_partner_status_changed`、`partner_event_created`、`partner_event_updated`、`campus_event_imported`。
+- create_event_discussion、hide_event、unhide_event、upsert_event_partner、set_event_partner_status、create_partner_event、update_partner_event 按 §5.3 五处同步，审计 event_kind 分别为 event_discussion_created、event_hidden、event_unhidden、event_partner_changed、event_partner_status_changed、partner_event_created、partner_event_updated。学校导入不走 admin_execute_mutation，不进管理审计；created_by 记版主；下架和恢复仍走有审计的 hide_event/unhide_event（D-62，supervisor 按 D-43 代定）。
 - member 行的讨论帖就是它自己的「找搭子」话题，不经这个动作。
 - 话题详情页用 `community_events?discussion_post_id=eq.<post_id>&select=<白名单列>&limit=1` 查关联活动，有就在正文上方渲染活动引用卡。首页「站务帖整页 ≤3 条」的规则把这些官方讨论帖也算在内。
 
@@ -788,6 +793,7 @@ GRANT UPDATE (cancelled_at, status_note) ON TABLE public.community_events TO aut
 - 写入时去重（`api/_community-events.js#duplicateCandidates`，P4.1）：新行与已有行的 `register_url` 或 `page_url` 规范化后相同（小写 scheme 和 host，去掉 fragment、末尾斜杠和 `utm_*` 参数），就给来源优先级低的那条写 `duplicate_of`，优先级 caaci > partner > campus > member。列表只返回 `duplicate_of is null` 的行。模糊匹配（时间相近、标题相似）和人工合并是 P6.1 候选。
 - `openExternalLink(url, extraHosts)`（`app/src/utils/eventLinks.ts`）：只接受 https，拒绝 userinfo 和端口；host 必须是 `caaciorg.com`、`illinois.edu` 或其子域，或在 `extraHosts`（该行合作组织的 `allowed_link_hosts`）里，否则不显示按钮。H5 用 `window.open(url, '_blank', 'noopener,noreferrer')`；mp-weixin 用 `uni.setClipboardData` 加提示，做法同 `OsmAttribution.vue:28-35`；不用 web-view。
 - 图片：v1 不同步、不渲染任何来源的图片，不改 CSP，不加小程序 downloadFile 域名。
+- `calendars.illinois.edu/detail/<cal>?eventId=<id>` 与 `/detail/<cal>/<id>` 是同一来源；跨来源去重目前不把两者归一，留 D-63。
 
 ### 9.9 错误码
 
@@ -797,7 +803,7 @@ GRANT UPDATE (cancelled_at, status_note) ON TABLE public.community_events TO aut
 |---|---|---|
 | `http_403_edge` | 403且是text/html或带cf-mitigated；推断为边缘拦截 | CAACI不动已入库行，last_outcome=failed |
 | `http_403`、`http_4xx` | 非边缘403；其余4xx（429另列） | CAACI不动已入库行，last_outcome=failed |
-| `http_404` | 来源返回404 | 学校方式 A 刷新记 not_found，本次 outcome 仍可为 ok；CAACI不动已入库行，last_outcome=failed |
+| `http_404` | 来源返回 404 | 学校手动刷新记 not_found，只记录 missing_since、不自动下架；CAACI 不动已入库行、last_outcome=failed |
 | `http_429`、`http_503`、`http_5xx` | 限流或服务端错误 | 不动；503时本次停止，CAACI记failed |
 | `timeout`、`too_large`、`upstream_redirect` | 超过预算超时（最多5秒）/正文上限/遇到跳转 | 不动，CAACI记failed |
 | `bad_json`、`bad_ics`、`schema_mismatch`、`unexpected_private_fields` | 200非JSON或解析失败、形状/隐私字段不合约 | 不动，last_outcome=failed |
@@ -807,11 +813,26 @@ GRANT UPDATE (cancelled_at, status_note) ON TABLE public.community_events TO aut
 | `rows_rejected` | apply拒绝了至少一行 | outcome仍为ok或partial；有效key算已见，unavailable被拒行保持状态及缺席计数，坏key使整份partial |
 | `campus_unexpected_tz`、`campus_uid_mismatch`、`campus_too_many_occurrences`、`campus_calendar_not_allowed` | 校历数据异常或日历不在白名单 | 写入时拒绝；刷新时不请求（白名单外）或按 error 只写 last_checked_at |
 | `event_link_not_allowed`、`partner_consent_mismatch`、`event_partner_not_active`、`partner_event_exists` | 合作组织写入未满足外链、授权编号、组织状态或唯一性条件 | 写入时拒绝 |
-| `apply_http_<状态码>`、`apply_timeout`、`apply_failed`、`apply_result_invalid` | Supabase 的 apply 调用失败或返回形状不对；apply_failed 也包括同一个 try 里、发出 apply 调用之前的投影异常（投影输入已由 normalizeCaaciEvents 校验），以及请求没到达 Supabase 的网络、DNS、TLS 失败（fetch 抛出的错误由 api/background-jobs.js 第 130–134 行原样重抛）；apply 是一个事务，本次快照没写入；400 通常是 apply 里行级名单以外的 SQL 错误，404 通常是函数不存在或 schema cache 没刷新（PostgREST 文档的映射，没实测）；学校刷新的 apply_campus_event_check 失败同样记 `apply_*`| 已入库行不动，last_outcome=failed；查 Supabase 的 Postgres/API 日志，不查官网；apply_failed 而 Supabase 日志里没有这次 apply 请求的，是投影异常或请求没到达 Supabase：同一次运行的 Vercel 函数日志里有 `[community-events-sync] finish not recorded` 或 `[background-jobs] worker incomplete` 的，多半是连不上 Supabase；两行都没有的，从日志分不出这两种（apply 失败本身不写日志，Sentry 只带 outcome、code、rejected） |
+| `apply_http_<状态码>`、`apply_timeout`、`apply_failed`、`apply_result_invalid` | Supabase 的 apply 调用失败或返回形状不对；apply_failed 也包括同一个 try 里、发出 apply 调用之前的投影异常（投影输入已由 normalizeCaaciEvents 校验），以及请求没到达 Supabase 的网络、DNS、TLS 失败（fetch 抛出的错误由 api/background-jobs.js 第 130–134 行原样重抛）；apply 是一个事务，本次快照没写入；400 通常是 apply 里行级名单以外的 SQL 错误，404 通常是函数不存在或 schema cache 没刷新（PostgREST 文档的映射，没实测）；学校管理端 RPC 使用下表的 campus_* 码，不再使用 worker 的 apply_* 码| 已入库行不动，last_outcome=failed；查 Supabase 的 Postgres/API 日志，不查官网；apply_failed 而 Supabase 日志里没有这次 apply 请求的，是投影异常或请求没到达 Supabase：同一次运行的 Vercel 函数日志里有 `[community-events-sync] finish not recorded` 或 `[background-jobs] worker incomplete` 的，多半是连不上 Supabase；两行都没有的，从日志分不出这两种（apply 失败本身不写日志，Sentry 只带 outcome、code、rejected） |
 | `empty_snapshot` | 最终完整、rows_in 为空的快照 | 照常记缺席；outcome=ok，不报 Sentry |
-| `checks_http_<状态码>`、`checks_timeout`、`checks_failed`、`checks_result_invalid` | 学校刷新的 claim_campus_event_checks 调用失败或返回形状不对 | 已入库行不动，已领取的行等满 6 小时租约；last_outcome=failed |
 
 `finish_*` 码只进日志，不写 sync_state；`schema_mismatch` 只指上游 schema 不符
+
+学校管理端三个动作的 HTTP 错误映射（不回传 PostgREST 原文）：
+
+| 码 | HTTP | 含义 / 动作 |
+|---|---:|---|
+| campus_request_invalid、campus_link_invalid、campus_import_invalid、campus_preview_invalid、campus_refresh_event_invalid | 400 | 请求、链接、预览或活动输入不合约，修正输入或重新预览 |
+| campus_calendar_not_allowed | 403 | 日历未在白名单，停止导入或刷新 |
+| campus_preview_expired | 409 | 预览超过 600 秒，重新预览 |
+| campus_import_ended、campus_refresh_ended | 409 | 活动已结束，不再导入或刷新 |
+| campus_refresh_too_soon | 409 | 单行一分钟节流，稍后再试 |
+| campus_moderation_block | 409 | 标题或地点被拒，保留旧内容并人工核对 |
+| campus_rate_limited | 429 | 个人或全站限流，稍后再试 |
+| campus_unavailable | 503 | RPC/表尚不可用，核对 C+D 发布步骤 |
+| campus_outcome_unknown、rate_limit_unavailable | 503 | 操作结果或限流存储不可确认，不放行新的抓取 |
+
+preview 的来源失败仍以 HTTP 200 的 data.status=error/not_found 和分类 code 返回；refresh 把抓取结果交给 apply 后返回 status、code、skipped、availability、missing_checks、rejected。五个 D 哨兵逐字映射，moderation_block 前缀转 campus_moderation_block，PGRST202/42883/42P01 转 campus_unavailable；其余转 campus_outcome_unknown。
 
 面向用户的错误码各对应一个 i18n key，key 与文案在 SPEC.md §11「P4 活动」：`member_event_rpc_required`、`member_event_not_eligible`、`member_event_time_out_of_range`、`member_event_active_limit`、`member_event_reserved_wording`、`member_event_link_not_allowed`、`member_event_title_too_long`、`member_event_location_invalid`、`member_event_cancel_final`、`event_discussion_closed`、`official_profile_not_configured`、`member_events_closed`（P0001，D-57）。
 
@@ -826,10 +847,11 @@ GRANT UPDATE (cancelled_at, status_note) ON TABLE public.community_events TO aut
 - `scripts/verify-public-read-schema.mjs` 加 `['community events', 'community_events', 'id,source_type,starts_at,availability']`，并对 `rpc/list_community_events` 发 `{ limit_in: 1 }` 探测；同步改 `scripts/public-read-schema.test.mjs`。候选库缺迁移时，CI 在启动浏览器前就失败。
 - Playwright `app/smoke/community-events.spec.ts` 用路由拦截喂 fixture，覆盖 390 与 1280。P4.8 合并后，公开巡检加入 `pages/events/index`。
 - D-61：scripts/community-campus-checks.test.mjs（普通 PostgreSQL：三个同步函数合同不变、新函数授权、guard 拒绝重复和缺 B、PRECHECK_C/VERIFY_C 和五个负对照、领取顺序与租约、两连接 SKIP LOCKED、not_found 四步与封顶、error、ok、系列顺延与真改期、地点被拒、详情第 11 行、真实投影进真实 RPC）；api/_community-campus-checks.test.mjs（开关、门、白名单、请求形状、九列投影、404/503/UID、结果与码、预算）；api/_community-events-sync-worker.test.mjs 的三条学校用例；REGRESSION_<C> 11 例（L-SQL）；发布清单测试的两节。所有测试真实 fetch 0 次，白名单只经参数注入。
+- D-62：scripts/community-campus-manual.test.mjs（九条普通 PostgreSQL 合同/并发/走查/删库测试）、api/_admin-campus-events.test.mjs（十二条管理端角色、预览、导入、刷新、限流与错误映射）、app/smoke/community-event-console.test.mjs 和 community-event-console.spec.ts（管理台状态、交互和视觉）。REGRESSION_D 16 例与 C+D 发布清单测试共同钉住发布步骤；β 的 public-read-schema、community-event-reads、freshness、events、layout 和首页关于块测试补客户端。所有测试真实 fetch 0 次。函数的 proconfig 仍可检验，但函数级 3s 不能当作运行超时保护。
 
 ### 9.11 禁止事项
 
-不建报名表，不存报名人数据，不显示「已报名」或人数；不直连官网 Supabase，不建第二个 Supabase client，不把 `/api/volunteer` 或 `/api/event-register` 当数据源；同步请求不带 Authorization 或 Cookie；不整本导入超过 1 MB 的日历，不存 DESCRIPTION、ORGANIZER、CONTACT，不直接链到 forms.illinois.edu；不显示、不热链任何来源的图片；同意书登记之前不建 partner 行；不给每场活动自动开讨论帖。
+不建报名表，不存报名人数据，不显示「已报名」或人数；不直连官网 Supabase，不建第二个 Supabase client，不把 `/api/volunteer` 或 `/api/event-register` 当数据源；同步请求不带 Authorization 或 Cookie；不整本导入超过 1 MB 的日历，不存 DESCRIPTION、ORGANIZER、CONTACT，不直接链到 forms.illinois.edu；不显示、不热链任何来源的图片；同意书登记之前不建 partner 行；不给每场活动自动开讨论帖。不定时请求 calendars.illinois.edu。学校活动不进广告位、付费置顶、精选或推广邮件（D-33）；现有置顶和精选只作用于帖子（app/src/utils/communityHome.ts:158–176），以后新增推广位要排除 source_type='campus'；现有横幅 upsert_banner、置顶 set_post_pinned 和精选 set_post_featured（20261120122054:860–907）能放进学校活动的讨论帖，靠版主规则（根 RUNBOOK「Campus events checks」①）排除，没有代码守卫。
 
 ---
 
@@ -916,7 +938,7 @@ OMO 的 GitHub 令牌没有 Variables 权限（D-07），读不到 `PR_SMOKE_SUP
 | 5 | 带用户发帖和网友发起活动的小程序要哪个服务类目和资质 | 提审能否通过 | Eric | D-30。BRAND.5、P5.2 之前 |
 | 6 | Google 登录的 OAuth 客户端：应用名称、授权域名改名后是否触发品牌重新验证 | 改名和新域名期间 Google 登录是否可用 | Eric | Google Cloud Console 的 OAuth 同意屏幕。BRAND.1 合并前 |
 | 7 | 官网维护者是否就是 GitHub a2751012962；Vercel 出口请求 `caaciorg.com/api/public-events` 会不会被 Cloudflare 拦截 | P4.3 审阅与上线验收 | Eric（确认维护者）/ 官网维护者（查 Cloudflare Security Events） | P4.3 开 PR 前 / 合并上线后 |
-| 8 | UIUC 校历里被撤下的活动，单条 ICS 返回什么（只测过不存在的 id，得到 404） | §9.3 缺席判定 | OMO | 只读官方文档写进 `appendix/research/campus-events.md`；文档没写就记「未知」，不靠抓 HTML 验证。P4.7 第一步 |
+| 8 | 已答：2026-11-28 的 13 次授权请求核得，撤下、id 错、日历错、日历不存在均为同一 683 字节 404 页，已结束仍 200 | 404 无法区分撤下与地址错误；D 只记录 missing_since，由版主核对后 hide_event | supervisor 已记录；OMO 不补请求 | D-62 第 0 项；§9.3 手动刷新规则 |
 | 9 | 官网生产库的 `events` RLS 和列是否与仓库迁移一致（官网没有迁移账本） | 9.1 的读取列 | 官网维护者 | 合并 P4.3 前在生产只读核对 |
 | 10 | Supabase 后台生效的 Auth 邮件模板是否等于仓库 `supabase/email-templates/` 副本 | BRAND.2 之后的邮件品牌 | Eric | E10 粘贴前先对比 |
 | 11 | Vercel `redirects` 用 host 条件加 `statusCode: 301`、排除 `/api/` 时的实际行为 | BRAND.6 的 DoD ①② | OMO | 在 demo 项目的预览部署上验证（不碰生产）。BRAND.6 开工后 |

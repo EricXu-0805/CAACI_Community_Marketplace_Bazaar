@@ -98,7 +98,7 @@ XML 额外限制（同一个 FAQ 页）：
 | 单条 ICS `3715/33558080` | 200，`text/calendar`，1,359 字节 | 200，`text/calendar;charset=UTF-8`，1,359 字节 | 无 |
 | 单条 ICS 的 DTSTART 写法 | 三种写法（浮动、`VALUE=DATE-TIME`、`VALUE=DATE`） | 这一条是浮动时间；其余两种没有重测 | 只核对了一种 |
 | 单条 ICS 的 STATUS | 7、3715、852 里没有 | 这条没有 | 无 |
-| ORGANIZER/CONTACT/URL | 个人邮箱、带 key 的 http 地址 | 一致：`ORGANIZER:iip-globalcom@illinois.edu`、URL 带 key、协议是 http | 无 |
+| ORGANIZER/CONTACT/URL | 个人邮箱、带 key 的 http 地址 | 一致：单位邮箱，略；URL 带 key、协议是 http | 无 |
 | 不存在 id 返回 404 `text/html` | 有 | 没重测 | 未核对 |
 | 系列活动 852/33560645 的 92 条、150,535 字节 | 有 | 没重测 | 未核对 |
 | 日历 7 整本 1,533 条、约 2.2 MB | 有 | 没拿到：整本 ICS 地址找不到（`/ical/7.ics` 返回 404） | **无法核对** |

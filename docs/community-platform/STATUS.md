@@ -2,14 +2,27 @@
 
 写于 2026-11-27 16:00 CT · 作者：OMO（tony-ws）。OMO 每完成一个任务改写本文件，并在 [STATUS_LOG.md](STATUS_LOG.md) 末尾追加一条。证据标签定义见 [README.md](README.md#证据标签)。
 
-`next_task_id: D-62（待 supervisor 写入 DECISIONS；D-61 已完成，本批不接 BACKLOG）`
+`next_task_id: D-62.2 followups 门禁；D-62.5a 解析器测试排队；第 0–9 项执行中`
 `latest_batch: appendix/batch/FINAL.md`
 
-D-61第十五批已完成：P3/P4已由supervisor squash进main（e46606b1、a60aa563）并发布到生产H5，五条迁移两库已应用并VERIFY（见「第十五批开工背景」）。三个代码分支都从a60aa563起、保持草稿：#385（1a5dd986）跟上main并补四条活动路由的STUB_READS，PR run 46059363614 success；campus（fac3b935，草稿PR #388）带迁移C、三份运维文件和默认关的学校刷新worker，C按L584冻结、未应用到任何托管库；followups（8d0e308c，草稿PR #387）只改第十四批的测试尾巴。FINAL第十五批与本版同一提交；收尾的STATUS_LOG是第三次材料推送。
+D-62 第十六批进行中：第 1 项基线及钩子对照已登记；followups 的 g1 094bb578、g2 175c9d61 本地提交与本项变异完成，首推 g1 全量门禁在跑；α 的 a1 已改待测，其余代码未完成。三个新 PR 尚未创建，各分支推送均为 0；基线 listing 两条失败待 supervisor 判定（阻塞 43），材料按第 8 项更新中。
+
+第十五批交付时的记录（现况以本批开工背景为准）：D-61第十五批已完成：P3/P4已由supervisor squash进main（e46606b1、a60aa563）并发布到生产H5，五条迁移两库已应用并VERIFY（见「第十五批开工背景」）。三个代码分支都从a60aa563起、保持草稿：#385（1a5dd986）跟上main并补四条活动路由的STUB_READS，PR run 46059363614 success；campus（fac3b935，草稿PR #388）带迁移C、三份运维文件和默认关的学校刷新worker，C按L584冻结、未应用到任何托管库；followups（8d0e308c，草稿PR #387）只改第十四批的测试尾巴。FINAL第十五批与本版同一提交；收尾的STATUS_LOG是第三次材料推送。
 
 D-60已完成：FINAL第十四批与STATUS同提交6fa22a3，L551收尾9720953；目标已结束、提醒已取消。FINAL第十四批不改，更正追加在STATUS_LOG L556–L558，并写进FINAL第十五批②。
 
 D-58已完成：FINAL与STATUS同提交baa2695，L369收尾7ecac74；目标已结束、提醒已取消。第十二批FINAL不改，第十三批另写更正。第十二批P4基线fe80882c的门禁、SQL与终审结果仍见L358–L369。
+
+## 第十六批开工背景（D-62 第 0 项，逐字照录）
+
+- 现场（supervisor 2026-12-04 00:25Z 实查，2026-12-07 11:30Z 复核）：main = c3b6ae6b（#388 squash，2026-11-28T01:52Z），之前依次是 #387 4ddd2a61、#385 e53505a9、#380 a60aa563。三个 squash 都带 --match-head-commit；树：e53505a9 = 1a5dd986 的树 e37a8461，4ddd2a61 = 999999db 的树 38a5dc9b，c3b6ae6b = 2aaa624a 的树 daf083ff。main 的 push run 46089334963、46092456481、46095270119 七个 job 全绿，之后的定时 CI run 46523247981（2026-11-30）success（12-06 三次 Dependabot Updates 失败，不是 CI）。三条已合并分支没删。supervisor 2026-12-07 11:30Z 复核：main、生产 H5、材料分支 e535c8a9 都没变。
+- 生产 H5：dpl_4ofAJcMtE8FfXZDVNJmyg5WuYDSd（c3b6ae6b），2026-11-28T02:24:27Z READY，两个正式域名自动指向它，www 02:24:35Z 切换；回读 deployment-identity、首页、广场、活动页 0 错误，background-jobs 每分钟 200。回滚目标 dpl_H8f7D4i8pzVfK3Gzcnoybfhp7FJw。
+- 迁移 C 在 main，没有应用到任何托管库。Eric 11-27 定：C 和 D 在同一次受监督执行里依次应用，逐库放行。
+- 开关：回复通知、成员活动两库都关；COMMUNITY_SYNC_CAACI_EVENTS、COMMUNITY_SYNC_CAMPUS_EVENTS 都没设；E6 没设；CAMPUS_CALENDARS = []。两个开关在两库都跑完 C+D 发布节第 9 步之前都不开。COMMUNITY_SYNC_CAMPUS_EVENTS 永远不设，本批删掉读它的代码。
+- D-33（Eric 2026-11-28）：白名单先开 3715（ISSS），不先问 ISSS；被要求就在 24 小时内下架并删库；7 不开。6 小时自动复查不开：robots.txt 的 `Disallow: /ical` 按前缀覆盖 /icalGmail/；改成版主粘贴链接时抓一次加版主手动刷新。只存标题、起止、地点、场次数、日历 id、活动 id、上次核对时间；不存 DESCRIPTION、ORGANIZER、CONTACT、URL 属性和图片。署名「来源：<日历名>，University of Illinois Urbana-Champaign 公开日历」；标签中性样式，旁边写「非学校官方，与学校无隶属关系」；显示「最后核对时间，以原页为准」；不进广告位、付费置顶、推广邮件；UA 写站名和站点联系地址；关于页留联系地址。
+- 11-28 实测（Eric 11-27 授权，13 次请求，supervisor 发）：/icalGmail 的 404 一律是同一个 683 字节的 Tomcat 页，「撤下」「id 错」「日历错」「日历不存在」逐字节相同；已结束的活动仍 200；系列保留已结束场次（7/33564089 共 228 场，236,896 字节，是 262,144 的 90%）；样本里没有 RRULE、RDATE、EXDATE、RECURRENCE-ID、STATUS、SEQUENCE；3715 的每周咨询各是独立 id、一个 VEVENT；c3b6ae6b 的解析器把 7/33564089 整条判 bad_ics（第 1 场全天开始配更早的带时间结束，先在 api/_campus-ics.js:28–30 判错、经 :72 返回，不是 :102）；SUMMARY 里的 `\"` 原样保留；LAST-MODIFIED 不稳定；发出的请求 URL 就是 fetchCampusEvent 的 `/icalGmail/<cal>/<id>.ics?hourOffset=0&timeZone=America%2FChicago`，都是 200 或 404。`/detail/<cal>/<id>` 路径式从没请求过；列表页上的链接是 `/detail/<cal>?eventId=<id>`。
+- 第十五批核查：0 blocker，3 条 major 复现后降为 minor。本批修的：report-views 定位（第 2 项）、k5 大小写（第 5 项 a）、发布节的五处缺口和 _ops 哈希没钉（第 4 项）、回放后钩子不传 rc（第 1 项 g）、REGRESSION_C 没有非 campus 行（第 3 项 REGRESSION_D 第 15 例）、学校设计的 M1、M2、m1、m2、m6、m8（第 3 项 D）；m5、m9（worker 的 429 和白名单外日历）随第 5 项 g 删 worker 路径消失、材料五个日志名和三处记录、STATUS_LOG 删行检查改成逐字节前缀 cmp、四条过程记录、npm 预测不成立、L581 补证（第 8 项 a）；#385、#387 的 PR 正文已由 supervisor 改正。m4（函数级 SET statement_timeout 不起作用）、m7（被拒不写 last_seen_at）只写进 ENGINEERING（第 8 项 b）。m3（顺延判据假设单条 ICS 保留已结束场次）：11-28 实测成立（7/33564089 共 228 场，61 场已结束），不改代码，写进 ENGINEERING §9.3。根 RUNBOOK:1076「Seen only in Sentry and the worker response」（worker 响应里没有 code）随第 4 项 e 整节改写消失；根 RUNBOOK:1003 CAACI claim_failed 一行「the SELECT above still shows the previous run」的措辞、清单测试不管时间戳早于 RELEASED_THROUGH 的新迁移（总数由 release-migration-count-boundary 钉住）本批不改，记进 FINAL ⑦。
+- 用号：OMO 主会话不变（5.1.84，claude-opus-5-5 xhigh，Claude 在前）；号池规则照 D-61 第 0 项（各 Claude 号 7 天 85%，login-3 排最后）。Eric 12-07 要求尽量用号池跑任务：本批起草和审阅由 supervisor 用号池跑，OMO 主会话只执行。公开材料只写槽位名。
 
 ## 第十五批开工背景（D-61 第 0 项，逐字照录）
 
@@ -252,18 +265,19 @@ tony-ws 本地 · 005ca9d · localhost/illini-dev:pw1.60-node22-pg17：install/t
 | D-47 第 5 项 | 通过，含冷启动补充 | 73cde94：空栈或取栈抛错不弹入站提示，页面恢复后正常；监听/计数/普通错误不变。旧实现43/39/4/0，修正后43/43；全量2208/2207/0/1。夹具修正单独8df14c5，#374合并adc6ee7后108/108及typecheck/mpci通过。依据属[OMO自决]，见L86、L88 |
 | D-47 第 7 项 | 通过 | #369、#374、#375、#370 的描述按各自最终 head 重写，包名加反引号，四个仍是草稿；D-49 没开 PR（L92） |
 | P3.1–P3.8 | 部分（P3.7两库已应用并VERIFY；DoD①的PR留言待Eric定替代；其余既有部分项保留） | P3.7两库已应用并VERIFY（staging 20261126031743、生产20261126044321，name 20261120100354_community_watch_save_activity）；#379已合e46606b1（合并前PR run 45760456744）并随a60aa563发布；回复开关两库false。P3.6 DoD②及client:P3-m8/m16/m17的部分状态不变；两条冻结列注释仍待后续涉及它们的迁移，L179、L499、L539；D-61第0项 |
-| P4.7 第一步 | 通过 | appendix/research/campus-events.md；D-33 已按 D-43 代定 A，第二步依赖 P4.1、P4.2 |
+| P4.7 第一步 | 通过 | appendix/research/campus-events.md；Eric 2026-11-28 定：先开 3715，不先问 ISSS；不定时抓取，只在版主操作时抓单条 |
 | P4.1 | 通过 | 本地 wip/P4.1 5f62ddd，容器 test 2015/2014/0/1 [本地测]；不推送；已 merge 进 #380（de2d281） |
 | P4.3 | 部分 | caaciorg 本地 28d59b1，Node 20/24 全部通过 [本地测]；推送等 E8，开 PR 由 Eric 做 |
 | P4.2、P4.9 | 部分（P4.9另一半等E6） | 已合a60aa563并上生产H5（dpl_H8f7）；A、B两库已应用并VERIFY；P4.9另一半等E6；D60本地验收见L537–L545，D-61第0项 |
 | P4.8 | 部分（iPad、微信归Eric） | 已随a60aa563上生产H5（dpl_H8f7）；iPad、微信归Eric；D60本地验收见L537–L540 |
 | P4.4 | 部分（已合并，开关没设） | A、B两库已应用并VERIFY，apply md5两库55227c4b；已随a60aa563合并；开关没设；真实dry-run等P4.3和一次授权GET；D60本地验收见L537–L545，D-61第0项 |
-| P4.7 第二步 | 部分 | D60 c12 bdc26d32修正系列结束、码点截断、地点上限和重复规则，13个控制完成；纯解析进入962f785b，工程§9.3定稿。白名单仍[]，学校fetch/写库和撤下判断留D61，完整导出及使用条款待Eric；L524、L529；DoD ④ 由 D-61 的迁移 C 在本地满足；DoD ⑥ 等 Eric 授权单条 ICS 的 GET |
-| P4.7 第三步 | 部分（D-61 本地完成） | campus 分支 fac3b935：迁移 C 与运维文件、worker（默认关）、L-SQL 和全部控制，门禁 check-20261127T205745Z（L583）、L-SQL lsql-20261127T193631Z（L573）；C 未应用到任何托管库，白名单仍 []，真实请求 0 次 |
+| P4.7 第二步 | 部分 | D60 c12 bdc26d32修正系列结束、码点截断、地点上限和重复规则，13个控制完成；纯解析进入962f785b，工程§9.3定稿。白名单仍[]，学校fetch/写库和撤下判断留D61，完整导出及使用条款待Eric；L524、L529；DoD ④ 由 D-61 的迁移 C 在本地满足；DoD ⑥ 的单条 GET 已在 2026-11-28 做完（13 次，supervisor 发，Eric 授权） |
+| P4.7 第三步 | 部分（D-61 本地完成） | C 已随 #388 进 main c3b6ae6b，未应用；worker 按 D-33 在 D-62 的 a4 删除，当前尚未完成该项 |
+| P4.7 第四步 | 进行中（D-62） | 迁移 D、导入和手动刷新、C+D 发布节尚在实现；未应用 |
 | P4.5 | 本批未验收 | 真实数据等 D-32 |
 | P4.11a | 通过 | 2026-11-26 两库 17 步、#379/#380 合并（PR run 45760456744、45765292898）、dpl_H8f7 发布（D-61 第 0 项） |
-| P4.11b | 未开始 | 依赖 P4.10，以及 P4.3 或学校导入 |
-| P4.10 | 本批不写代码，等Eric | 前提①仍不满足：生产community_events 0行；CAACI路径等P4.3上线并开同步，学校路径等C应用、D-33白名单和导入（D-62） |
+| P4.11b | 未开始 | 依赖 P4.10，以及 P4.3 或学校路径：C+D 两库九步、β 合并、受监督发布、Eric 导入第一条 |
+| P4.10 | 本批不写代码，等Eric | 前提①仍不满足：生产community_events 0行；CAACI路径等P4.3上线并开同步，学校路径等 C+D 两库九步、β 合并、受监督发布、Eric 导入第一条 |
 | P4.6 | 部分，DoD⑥等Eric | 成员迁移两库已应用、开关false（D-61第0项）；真机/开发者工具、wechat-seccheck、staging S-1仍归Eric；开关前提见阻塞33和FINAL④ |
 | LEGAL.1–LEGAL.6 | 未测 | 等 D-37、D-38、D-39、D-40、D-28 |
 | CONTENT.1–CONTENT.6、P5.1–P8.1 | 未测 | 依赖 LEGAL 与 P5.2 |
@@ -278,7 +292,7 @@ tony-ws 本地 · 005ca9d · localhost/illini-dev:pw1.60-node22-pg17：install/t
 6. D-35 已定（A 纸本书院），HOME.4、P2.12、BRAND.7 只剩各自的任务依赖；D-34 已按 D-43 代定（B 的单字「玉」），BRAND.4 ② 由 OMO 做。
 7. D-30（E7，微信后台核对）挡住 BRAND.5、P5.2；D-31 已定（A），E8（fork 与令牌权限）还没做，P4.3 只在本地写。D-40 已定（A，请律师审 LEGAL.2、LEGAL.4），LEGAL 组仍等 D-37。
 8. D-37（董事会同意）挡住 LEGAL.1–LEGAL.3；D-28（轮值伙伴）挡住 LEGAL.6 与 P5；D-36 已按 D-43 代定 D（延后），BRAND.6 等内测之后，P5.1 前 Eric 要重新答复。
-9. E6（官方账号 profile id）在 P3.5 与 P4.9 前需要；D-32、D-33、D-38、D-39、D-40 的截止任务见 [DECISIONS.md](DECISIONS.md)。
+9. E6（官方账号 profile id）在 P3.5 与 P4.9 前需要；D-32、D-38、D-39、D-40 的截止任务见 [DECISIONS.md](DECISIONS.md)。
 10. BRAND（#372）生产发布后：Eric 在 STATUS_LOG 记发布日；「原 Illini Market」（app.formerly，登录页与 /about）在发布日 + 90 天移除；同时做 E10（邮件模板、生产 DIGEST_FROM）。
 11. #372 要手工合：与 #369 冲突在 api/share-post.js、en.ts、zh.ts（#374 另有 app.name / app.desc / app.tagline / app.formerly 一块）；保留 #369 的 P2.9 topicTitle / headline 逻辑与 P2.2「回复 / reply」措辞；api/share-post.js 兜底的标题和描述都取 #372（无帖时标题「玉米地 · 社区」，没有正文时描述「A post on Cornfield」，无帖时描述取 #372 的双语一句），412e14d 就是这样合的。#374 与 #372 还在 app/src/pages/plaza/index.vue 冲突：c16f0a1 删了「关注的人」名单，#372 的 BRAND.3 徽章改的正是那段；保留 #374 的删除，这块的徽章改动丢弃（名单在 pages/following，那一页照 #372）。合 #372 时 app/src/components/CommunityHome.vue 两处 u-thumb-ph-seal 占位（第 108、123 行）的「集」改成「玉」，#372 d6f393d 的测试会拦住漏改（L101）。顺序上 #372 在 #374 之后任何时候合（第 1 条）。
 
@@ -309,7 +323,7 @@ tony-ws 本地 · 005ca9d · localhost/illini-dev:pw1.60-node22-pg17：install/t
 21. staging 上 posts_visible 的写权限是 041 建视图时的默认权限，没收回（security_invoker，不算提权）；要不要收回由 Eric 定。
 22. staging 账本另有两条对账（2026-11-25 经 Eric 批准，supervisor 做）：staging_reconcile_20260903070000_function_whitespace（20261126030631）和 20261003175231_admin_support_email_ledger（20261126031116）。staging 仍缺 20260811140018、20260811143207，另有十几处函数体与生产不同，本批不补；迁移 C 的 guard 不依赖它们（D-61 第 3 项）。
 23. 5 个留下的证明 worktree 要删得用 --force（RUNBOOK §3 不许 OMO 做）；改动和未跟踪文件已存进 ~/work/evidence/D51/worktrees/（L97）。
-24. 仓库 2026-11-20 07:15Z 起公开（D-52 第 4 项 a2）：材料分支、DECISIONS（含 D-51 里的账号邮箱缩写）和几个 PR 描述里已经有账号邮箱和工作站路径，现在任何人都能看到。OMO 不改写历史去删它们，要不要处理由 Eric 定。本批起不再往仓库加原始日志、带真实数据的截图、账号邮箱、凭据和 /home 开头的绝对路径。
+24. 仓库 2026-11-20 07:15Z 起公开（D-52 第 4 项 a2）：材料分支、DECISIONS（含 D-51 里的账号邮箱缩写）和几个 PR 描述里已经有账号邮箱和工作站路径，现在任何人都能看到。OMO 不改写历史去删它们，要不要处理由 Eric 定。本批起不再往仓库加原始日志、带真实数据的截图、账号邮箱、凭据和 /home 开头的绝对路径。现行文件已换成槽位名（D-62 8f），记录文件里剩下的去留见 FINAL 16 ④ 第 10 条。
 25. D-53 第 0 项（照抄）：a【Eric 选】生产上线走「先验收再上线」：合 #369 之前，P1.11、P1.12、P2.6、P2.11 要在 staging 上通过，P2.13 也要完成。b、c【supervisor 做】E2（D-29 定 A）、E3 已完成，见第 2 条。d【Eric 选】品牌和 demo 现在就上；E12 由 supervisor 做完，见第 18 条；#372 由 supervisor 按上线顺序手工合。e【Eric 选】vite 走 B 路线，见第 20 条。f【Eric 选】D-49 的 12 条政策问题全部按「不新增权限」定：行为类维持现在的服务端行为，措辞类沿用现有文字，代码不改。g【supervisor 做或将做，只授权 supervisor，不授权 OMO】合并：vite PR → #373 的分支 → #371 的分支 → main（E5）；验收通过后：生产应用 20261112120000 并 VERIFY，依次合 #369 → #375 → #374，staging、生产先后对 20261114015420 做 PRECHECK、应用、VERIFY 后合 #377，再手工合 #372，每步之后看生产。P3、P4 的迁移不在本批上线范围。RUNBOOK §11 的 E2、E3、E5、E12 已由 supervisor 在 362087f 按此标状态。
 26. D-53 第 9 项（照抄，【supervisor 做】）：#371 在 7c94a11 上的 CI（run 44731585297）只有 Build H5 失败，ubuntu-26.04 上 WebKit 起不来；所以先把 #376 squash 合进 main（b4d615b，12:35Z），再把 main 合进 #371 的分支（6d481d0）。#376 进 main、#371 还没进的这段时间，main 的依赖审计会因 intlify、follow-redirects、glob、minimatch、qs 的 6 条公告变红，属预期，#371 合进去就好。supervisor 已独立核过：#378 在容器里用自己下载的输入重建两次，与提交的归档逐字节相同；#376 的审计步骤过了 55 种输入和真实 registry 的测试。P1.8 仍按 D-53 第 7 项 a 看 #371 的 mergeCommit。
 
@@ -333,5 +347,7 @@ tony-ws 本地 · 005ca9d · localhost/illini-dev:pw1.60-node22-pg17：install/t
 38. 空的完整快照不加守卫，照常记缺席，empty_snapshot、outcome=ok、不报Sentry；supervisor按D43代定，Eric可推翻，见第十四批⑧。
 39. apply、finish失败已按调用位置改为apply_*、finish_*；上游码不变，finish_*仅进日志、不写sync_state，读法见根RUNBOOK“CAACI events sync”。
 40. 【已结：P4 已合并，~/work/illini-events-20261120 退役只读（D-61 第 1 项）】原记录：P4目录已在D60第1项对账，74caf746改名保留不推，D59 delivery-tree只读退役；本批按原名codex/community-events-20261120快进推962f785b，不改写旧分支。
-41. #385 由 supervisor 合并，合并前名单提交的 PR CI 必须全绿（规则见第 31 条）。迁移 C 只在 campus 分支（fac3b935），任何托管库都没有应用；应用照根 RUNBOOK『Community campus checks release』，由 supervisor 配执行脚本、Eric 逐库放行（FINAL 第十五批 ④）。
-42. community-report-views.spec.ts:51（1280px 那条）在 followups 门禁里失败 1 次，followups 上三连跑 6/6 通过，confirm-main（a60aa563）上三连跑失败 1 次、报错原文相同（strict mode：提示文字同时命中 sr-only 状态区和原生 toast），判为 main 上同样不稳定，不修、不挡推送（D-56 第 5 项，L579）；#385 带的 registerToastHost 修复合进 main 以后复查这条。
+41. 迁移 C 已随 #388 进 main（c3b6ae6b），两库都未应用；C 和 D 照根 RUNBOOK「Community campus checks release」九步一起应用，supervisor 配执行脚本，Eric 逐库放行（D-62）。
+42. community-report-views.spec.ts 的旧 :64 使用 getByText 同时命中 installToastAnnouncer 的 sr-only role=status 和原生 toast；与 #385 的 registerToastHost 无关。D-62 followups 本地提交 094bb578 已拆分两条断言，修前两宽度复现、修后 20/20 和 V1–V3 均完成（L600–L603）；首推门禁在跑，草稿 PR 尚未创建，PR 合并后由 supervisor 标「已结」。
+43. D-62 第 1 项 f 的 confirm-main 基线 c3b6ae6b 出现两条 smoke 失败：listing-numbers-are-readable.spec.ts:146、:179，原文分别为 `the seller rating has an unhittable right edge`、`the initially visible seller rating has an unhittable right edge`（Expected true / Received false，check-20261207T120938Z，L591–L592）。全量 smoke 最终 809 条、806 passed、2 failed、1 skipped；单 spec 原样复现 check-20261207T131210Z 仍 4 passed、同两条 failed（L599），g1 首推门禁 check-20261207T133418Z 也仅这两条同错（L615），根因未定。按原文交 supervisor，判定之前三个代码分支都不推送，本地工作照做。不修改或跳过现有断言。
+44. D-62 基线 npmaudit rc=1：10 项漏洞（1 low、5 moderate、4 high），报告含 GHSA-786j-gfwp-vhm5、GHSA-3924-r96c-gp9w、GHSA-6jpm-p5cq-9q44、GHSA-37g9-w4hg-h9qr（check-20261207T120938Z，L592）。g1 门禁报告 36 项（2 low、30 moderate、4 high），四个 advisory ID 集合与基线逐项相同，按 D-60 第 10 项 b 继承规则处理审计；计数变化原因未核（L615）。未改依赖；后续分支继续逐项核对 advisory，历史的 0 项不代表当前仍为 0 项。

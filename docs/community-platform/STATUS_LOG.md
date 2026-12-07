@@ -7903,3 +7903,509 @@ Failed to load resource: the server responded with a status of 501 (Not Implemen
 - ci_run_url: —
 - 未测项: —
 - 下一条: 无（等 supervisor 的 D-62）
+
+### L588 · 2026-12-07 06:09 CT · 【supervisor 指示】D-62第十六批开工并保存全文
+- task_id: D-62.0、D-62.1b
+- code_sha: c3b6ae6b8dc65ee9a53595b7a98bd5a013e81a28（main）
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: 主会话；~/work/illini-docs
+- 命令: git -C ~/work/illini-docs pull --ff-only（e535c8a9..fcd59c7a）；DECISIONS.md 第 2866–3362 行（fcd59c7a 新增的 497 行）存成 $EV/D-62.md，chmod 600
+- 计数: supervisor 指示要点：第十五批核完 0 blocker、3 条 major 复现后降为 minor；#385、#387、#388 已 squash 进 main c3b6ae6b，生产 H5 是 dpl_4ofAJ（c3b6ae6b）；迁移 C 在 main、两库都未应用；D-33 Eric 11-28 定白名单先开 3715、不定时请求学校日历、改成版主粘贴链接导入一次加手动刷新；第 1 项先做不推送；第 2 项 followups 只改 community-report-views.spec.ts:64；第 3–6 项在 α，第 7 项在 β，第 8 项材料，第 9 项门禁、冻结、推送、截止和收尾；三个 PR 都不转 ready、不改 base、不合并，不对代码分支 merge main，不写执行脚本，不连托管库，不请求 calendars.illinois.edu，COMMUNITY_SYNC_CAMPUS_EVENTS 永远不设；不提问，拿不准按 D-43 自决记【OMO自决】。D-62.md 497 行，sha256 4591238970032748c81d082c60b333d6d047f41d1dc6a1312b77811bca217d24，与 fcd59c7a 新增行逐字相同，权限 600。目标已设（范围第 0–9 项），续跑提醒 sch_c2fb28fde85d（3600 秒，先 list 为空，只留这一个）。
+- ci_run_url: —
+- 未测项: —
+- 下一条: 第 1 项 a、c、d
+
+### L589 · 2026-12-07 06:09 CT · D-62第1项a、c、d 开工对账
+- task_id: D-62.1a、D-62.1c、D-62.1d
+- code_sha: c3b6ae6b8dc65ee9a53595b7a98bd5a013e81a28
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；主会话
+- 命令: omo --version；omo doctor --models；bash_output 查 D-61 留下的四个 monitor id；pgrep；podman ps；git -C ~/work/illini fetch origin；三个 D-61 worktree 各 git status --porcelain --untracked-files=all；test -s 与 grep -cv 空行（号池文件只数不看）；git branch --list 'codex/community-*-20261207'
+- 计数: a：omo 5.1.84（engine senpi 2026.11.23）；omo.json 配置的 7 个 category 首选都是 Claude：architect、ultrabrain、visual-engineering 是 claude-fable-5-2，deep-high、deep-low、unspecified-high 是 claude-opus-5-5，unspecified-low 是 claude-sonnet-5-5（artistry、quick 是内置默认，不在这 7 个里）。c：在跑的 terminal monitor 0 个（D-61 留下的 mon_SC2S8JMHXH457V3T 已 killed，mon_8QNZ03SRPPW8ZJRX、mon_7HP1QK443HGRGKW3、mon_YRR89M56J2JFASGC 都 completed exit 0），子任务 0 个，残留进程 0，容器 0，无需 task_cancel。d：① origin/main = c3b6ae6b8dc65ee9a53595b7a98bd5a013e81a28；② ~/work/illini-smoke-fixture、~/work/illini-campus-20261127、~/work/illini-b14-followups 各 0 行；③ 号池文件非空，非空行 8；④ codex/community-*-20261207 分支为空。磁盘约 297 GB。
+- ci_run_url: —
+- 未测项: —
+- 下一条: 第 1 项 e 建四个 worktree
+
+### L590 · 2026-12-07 06:09 CT · D-62第1项e 四个 worktree
+- task_id: D-62.1e
+- code_sha: c3b6ae6b8dc65ee9a53595b7a98bd5a013e81a28
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；umask 022
+- 命令: git -C ~/work/illini worktree add -b codex/community-b15-followups-20261207 ~/work/illini-b15-followups c3b6ae6b；同样建 codex/community-campus-import-20261207（~/work/illini-campus-import）、codex/community-campus-client-20261207（~/work/illini-campus-client）；git worktree add --detach ~/work/confirm-main-c3b6ae6b c3b6ae6b；每个目录 stat -c %a 与 find <目录> -path '*/.git' -prune -o -type f -perm /022 -print | wc -l
+- 计数: 四个都建成，head 都是 c3b6ae6b：~/work/illini-b15-followups 755、组或其他可写文件 0；~/work/illini-campus-import 755、0；~/work/illini-campus-client 755、0；~/work/confirm-main-c3b6ae6b（detached）755、0。
+- ci_run_url: —
+- 未测项: —
+- 下一条: 第 1 项 f 基线、g 钩子重写
+
+### L591 · 2026-12-07 06:52 CT · D-62第1项f 基线 smoke 两条失败（运行中初报）
+- task_id: D-62.1f
+- code_sha: c3b6ae6b8dc65ee9a53595b7a98bd5a013e81a28
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；confirm-main 基线；四个代码工作区均无改动
+- 命令: 读取 check-20261207T120938Z-smoke.log 和两条失败的 error-context.md；只读核时间格式与测量断言，未修改测试、未重跑
+- 计数: 基线仍在运行，尚无最终 B_SMOKE 或 smoke STEP rc，不把中间计数当最终结果。已落盘的两条失败是 listing-numbers-are-readable.spec.ts:146 和 :179，分别报 `Error: the seller rating has an unhittable right edge`、`Error: the initially visible seller rating has an unhittable right edge`，均为 `Expected: true`、`Received: false`，失败断言在 :143 的 rightEdgeIsPainted。此前的文字宽度和祖先裁切断言未报错。日期标签格式在 30 天后固定，先前关于“跨过 90 天阈值”的猜测不成立；根因未定。依 D-62 第 1 项 f，判定前所有代码分支暂停推送，本地工作照做；失败原文在本条交 supervisor 判定，不改断言、不把失败算绿。
+- ci_run_url: —
+- 未测项: 单 spec 复现未跑；全量、六十轮、L-SQL、CI 边界与钩子对照的最终结论待各自回执。
+- 下一条: 收齐第 1 项 f、g 的结果，追加完整基线记录
+
+### L592 · 2026-12-07 07:00 CT · D-62第1项f 全量基线结束
+- task_id: D-62.1f
+- code_sha: c3b6ae6b8dc65ee9a53595b7a98bd5a013e81a28
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；confirm-main；镜像 localhost/illini-dev:pw1.65-node22-pg17；单容器、共享锁、umask 022
+- 命令: D-62 第 1 项 f 的全量命令，日志 check-20261207T120938Z；另读对应 smoke、npmaudit、mpci、h5accept 日志
+- 计数: install/typecheck/h5/h5accept/mp/mpci/migrations/test 均 rc=0，秒数依次 15/16/17/321/14/14/2/404；h5accept 52/52。B_TEST tests=3126 pass=3125 fail=0 skipped=1 pg_skips=0；B_SMOKE Running 809、passed 806、failed 2、skipped 1，smoke rc=1、2119 秒；两条失败及原文见 L591，没有其他 smoke 失败。`Failed to scan for dependencies` 0 条。mpci 主包 1,469,678 字节、event 分包 37,721 字节。npmaudit rc=1、13 秒，输出 `10 vulnerabilities (1 low, 5 moderate, 4 high)`；报告列出 GHSA-786j-gfwp-vhm5、GHSA-3924-r96c-gp9w、GHSA-6jpm-p5cq-9q44、GHSA-37g9-w4hg-h9qr。依 D-60 第 10 项 b 的继承规则保存基线 advisory，后续分支须逐项对照；本次未改依赖、未执行 audit fix，不能把旧记录的“0 个漏洞”当当前结果。全量回执 gate-baseline-full rc=1；磁盘前后 296,514,412,544 / 296,022,548,480 字节。
+- ci_run_url: —
+- 未测项: 六十轮、原版 L-SQL、CI 边界与 report-views 十轮仍待回执。包装器误把 CI 边界排在原版 L-SQL 之前；按实际顺序记录，不把已完成检查重跑来掩盖顺序偏差。
+- 下一条: 收齐剩余基线与 ctl-neg；mon_XZ1MCX0231W5C66V 已登记整套基线结束后的单次 listing spec 复现，沿用共享锁和前后磁盘检查
+
+### L593 · 2026-12-07 07:00 CT · D-62第1项g ctl-pos 对照通过
+- task_id: D-62.1g
+- code_sha: c3b6ae6b8dc65ee9a53595b7a98bd5a013e81a28
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；confirm-main；一次持锁；C 已回放、无 D
+- 命令: label ctl-pos、SKIP_PLAIN=1、HOOK_STEPS="1 2 3"；日志 lsql-20261207T125833Z；summary 为 $EV/lsql/ctl-pos/hook/summary.txt
+- 计数: files=188 replayed=188 errors=0 done=1 rc=0 hook_rc=0，CONTROLS rc=0。STEP 1 notice:community_event_sync_cap_verified、STEP 2 notice:community_member_events_switch|enabled=f、STEP 3 notice:community_reply_notice_switch|enabled=f，三行均 ok=t。未跑原版，故没有 PLAIN rc。主钩子 sha256 f7c4ea9dffd477aef4f4d6d05e6ea3c86e64ab09e730034f6632a6cbaebdee3e；neg 副本 16ab1ae273607100f677eec8f220560d1ce995a625eeebcb6f9fca6615554ea4；controls 副本 f15fae54d37777a991e14262bf7a5e5ef043ec2928a012edc6551f921482e4f9；lsql-run.sh 3e766d9ce1be3ccfbf0b687793824c1c983420748d783933fc01457560aa56bd。磁盘前后 296,008,945,664 / 295,967,019,008 字节。回放结束清理容器时 Podman 报 SIGINT 10 秒未退出后使用 SIGKILL；这是回放完成后的清理告警，未取消后台会话或监视器。
+- ci_run_url: —
+- 未测项: ctl-neg 尚未完成，不据 ctl-pos 单独判第 1 项 g 完成。
+- 下一条: ctl-neg 的 hook_rc=1 且恰好 STEP 2 ok=f
+
+### L594 · 2026-12-07 07:02 CT · D-62第1项f 六十轮通过
+- task_id: D-62.1f
+- code_sha: c3b6ae6b8dc65ee9a53595b7a98bd5a013e81a28
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；confirm-main 干净；共享锁、umask 022；镜像 localhost/illini-dev:pw1.65-node22-pg17
+- 命令: SMOKE_SPECS="marketplace-responsive.spec.ts:699 --repeat-each=60"；日志 check-20261207T125959Z
+- 计数: Running 60、60 passed、0 failed，STEP smoke rc=0、159 秒。磁盘前后 295,967,014,912 / 296,003,657,728 字节；回执 gate-baseline-repeat rc=0，2026-12-07T13:02:38Z。
+- ci_run_url: —
+- 未测项: 其余基线与 ctl-neg 仍待回执；本条不解除 L591–L592 的代码推送暂停。
+- 下一条: 原版 L-SQL、CI 边界、report-views 十轮与 ctl-neg
+
+### L595 · 2026-12-07 07:04 CT · D-62第1项g ctl-neg 按要求变红
+- task_id: D-62.1g
+- code_sha: c3b6ae6b8dc65ee9a53595b7a98bd5a013e81a28
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；confirm-main；一次持锁；C 已回放、无 D
+- 命令: label ctl-neg、SKIP_PLAIN=1、HOOK_STEPS="1 2 3"、HOOK_FILE 为规则 5 的 neg 副本；日志 lsql-20261207T130238Z；summary 为 $EV/lsql/ctl-neg/hook/summary.txt
+- 计数: files=188 replayed=188 errors=0 done=1 rc=0 hook_rc=1，CONTROLS rc=1；未跑原版，没有 PLAIN rc。STEP 1、3 均 ok=t；STEP 2 expect=notice:community_member_events_switch|enabled=t，got=notice:community_member_events_switch|enabled=f，ok=f。summary 恰好三行、仅 STEP 2 不匹配，证明钩子的不符会进入 controls 总判定。运行器外层 rc=0 按规则 4 保留，不作通过证据。主钩子的 25 个 EXPECT 变量名与原文逐项一致；neg 与主钩子恰差 EXPECT_2 一行（diff 的新增、删除共 2 行），四个脚本哈希同 L593 未变。磁盘前后 296,003,653,632 / 295,997,259,776 字节。容器清理仍报 SIGINT 10 秒后使用 SIGKILL，不影响已完成回放和钩子结果。
+- ci_run_url: —
+- 未测项: 钩子第 4–7 步已写入，但须在 D 出现后的正式前对照与 formal 回放验证；不能把本次第 1–3 步的通过扩展为 D 已验证。
+- 下一条: 第 1 项 g 完成；继续收齐第 1 项 f 的原版 L-SQL、CI 边界和 report-views 十轮
+
+### L596 · 2026-12-07 07:09 CT · D-62第1项f CI 边界通过
+- task_id: D-62.1f
+- code_sha: c3b6ae6b8dc65ee9a53595b7a98bd5a013e81a28
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；confirm-main 干净；镜像 localhost/illini-dev:pw1.65-node22-pg17
+- 命令: D-62 第 9 项 b 的 CI 边界命令；不挂 /dev-env，node --test --test-concurrency=3，单独取共享锁；日志 $EV/ci/gate-baseline.stdout
+- 计数: B_CI tests=3126 pass=3125 fail=0 skipped=1 cancelled=0，CI_BOUNDARY rc=0 secs=343；测试数与 L592 的 B_TEST 相同。manifest 校验没有失败。磁盘前后 296,003,649,536 / 295,977,742,336 字节；回执 ci-gate-baseline rc=0，2026-12-07T13:09:49Z。没有触发已知偶发的重跑。
+- ci_run_url: —
+- 未测项: 原版 L-SQL 与 report-views 十轮尚待回执；L591–L592 的代码推送暂停仍在。
+- 下一条: 原版 L-SQL 和 report-views 十轮
+
+### L597 · 2026-12-07 07:11 CT · D-62第1项f 原版 L-SQL 基线通过
+- task_id: D-62.1f
+- code_sha: c3b6ae6b8dc65ee9a53595b7a98bd5a013e81a28
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；confirm-main；共享锁、umask 022
+- 命令: 原版 lsql-replay.sh，回归时间戳依次 20261120100354、20261120122054、20261122035253、20261123201501、20261125004742、20261127175345；日志 lsql-20261207T130949Z
+- 计数: B_LSQL files=188 replayed=188 errors=0 done=1 rc=0。原文：`P3_TOTAL|cases=703|pass=703|fail=0|accepted=0|other_error=0|side_effects=0|refused=0|wrong_result=0|harness=0`；`EV_TOTAL|cases=855|pass=855|fail=0|accepted=0|other_error=0|side_effects=0|refused=0|wrong_result=0|harness=0`；`MEV_TOTAL 38/38`；`SYNC_TOTAL|cases=35|pass=35|fail=0`；`CAP_TOTAL|cases=8|pass=8|fail=0`；`CAMPUS_TOTAL|cases=11|pass=11|fail=0`。结束标记 REPLAY_DONE。磁盘前后 295,977,742,336 / 296,107,253,760 字节；回执 baseline-lsql rc=0，2026-12-07T13:11:11Z。回放后的容器清理报 SIGINT 10 秒未退出后使用 SIGKILL；原版回放结果已完成，无回放错误。
+- ci_run_url: —
+- 未测项: report-views 十轮与单次 listing spec 复现尚待回执；本条不解除代码推送暂停。
+- 下一条: 登记 report-views 十轮发生率，收齐第 1 项基线
+
+### L598 · 2026-12-07 07:13 CT · D-62第1项f report-views 十轮与基线完成
+- task_id: D-62.1f
+- code_sha: c3b6ae6b8dc65ee9a53595b7a98bd5a013e81a28
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；confirm-main；共享锁、umask 022
+- 命令: SMOKE_SPECS="community-report-views.spec.ts:51 --repeat-each=10"；日志 check-20261207T131111Z；git diff c3b6ae6b -- .github vercel.json；git status --porcelain --untracked-files=all
+- 计数: 修前自然发生率 0/20，390 与 1280 各十轮均通过；Running 20、20 passed，STEP smoke rc=0、59 秒，磁盘前后 296,107,253,760 / 296,105,877,504 字节。基线工作区与 .github/vercel.json 差异均为空。六组基线齐全：B_TEST 3126/3125/0/1、pg_skips=0；B_SMOKE 809/806/2/1；B_LSQL 188/188/0、六组 TOTAL 全过；B_CI 3126/3125/0/1、343 秒；主包 1,469,678 字节；event 分包 37,721 字节。对应记录 L592、L594、L596、L597，本条补发生率；第 1g 项正负对照见 L593、L595。baseline-all done 仅表示包装器跑完，不抹去 smoke 与 npmaudit 的 rc=1。
+- ci_run_url: —
+- 未测项: 代码推送仍等 supervisor 对 L591–L592 的判定；本地第 2–8 项按原文可继续。第 1 项完成前在证据目录起草了 D、三份 _ops 和发布节测试，没有改代码工作区；这仍属于提前开展后续项，记为过程偏差，不以草稿位置当作顺序例外。
+- 下一条: 第 2 项 g1 修前强制 300ms 对照
+
+### L599 · 2026-12-07 07:13 CT · D-62第1项f listing 单 spec 原样复现仍红
+- task_id: D-62.1f
+- code_sha: c3b6ae6b8dc65ee9a53595b7a98bd5a013e81a28
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；confirm-main；共享锁、umask 022；原测试与产品代码均未修改
+- 命令: 全套基线结束后单跑 SMOKE_SPECS="listing-numbers-are-readable.spec.ts"；label baseline-listing-confirm；日志 check-20261207T131210Z
+- 计数: 6 条中 4 passed、2 failed，STEP smoke rc=1、20 秒；:146 的 `Error: the seller rating has an unhittable right edge` 与 :179 的 `Error: the initially visible seller rating has an unhittable right edge` 均再次出现，Expected true / Received false，失败仍在 :143。磁盘前后 296,105,877,504 / 296,050,548,736 字节。复现与全量同错，未判为已知偶发、不改断言、不放行代码推送。监视器 mon_XZ1MCX0231W5C66V 随单次任务 rc=1 正常结束，未被取消。
+- ci_run_url: —
+- 未测项: 根因和 supervisor 判定仍未完成。
+- 下一条: 本地继续 g1，STATUS 第 43 条保持阻塞
+
+### L600 · 2026-12-07 07:16 CT · D-62第2项g1 修前对照按要求变红
+- task_id: D-62.2
+- code_sha: c3b6ae6b8dc65ee9a53595b7a98bd5a013e81a28
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；followups；单容器、共享锁、umask 022
+- 命令: 原 spec:64 前临时加 await page.waitForTimeout(300)，install 后只跑 community-report-views.spec.ts:51；日志 check-20261207T131524Z；完成后删除临时行并核 sha256
+- 计数: install rc=0、11 秒；smoke rc=1、12 秒，390 和 1280 两条都失败。原文：`Error: strict mode violation: getByText('Received. We\'ll review it within 48 hours.', { exact: true }) resolved to 2 elements:`；两个元素逐字为 `<div role="status" class="sr-only" aria-live="polite" aria-atomic="true">Received. We'll review it within 48 hours.</div>` 和 `<p class="uni-simple-toast__text">Received. We'll review it within 48 hours.</p>`。两条均失败在旧断言 toBeVisible，非安装或环境错误。还原后 spec sha256=2af1aed6c2f413f7bd7ed76dc3d2dd434a9c9071795f76592c4f93cbd5de2b43，与修前一致，git diff 为空。磁盘前后 296,100,831,232 / 295,714,123,776 字节。失败附件已保存，mon_K4KDYX16P7BNR3H5 正常以 rc=1 结束。
+- ci_run_url: —
+- 未测项: 修后对照、20/20 与三条变异尚未完成；编辑器 TypeScript language server 缺失，未安装新依赖，后续以仓库既有 typecheck 和浏览器测试验证。
+- 下一条: 按原文拆分 toast 与 announced 断言，先跑带 300ms 的修后对照
+
+### L601 · 2026-12-07 07:20 CT · D-62第2项g1 修后通过并提交
+- task_id: D-62.2
+- code_sha: 094bb5781f88973059cb81b021d20d0cad8679d1
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；followups；单容器、共享锁、umask 022
+- 命令: 同样临时插 300ms 跑两宽度；移除延迟后 typecheck 和 community-report-views.spec.ts:51 --repeat-each=10；随后只提交该 spec 的一行换两行，干跑 17d
+- 计数: check-20261207T131738Z 带延迟 2/2，smoke rc=0、12 秒；check-20261207T131833Z 无延迟 20/20，typecheck rc=0、16 秒，smoke rc=0、59 秒。永久改动逐字等于 D-62 g1 两行，sha256=a480527e7557639864c4904d99d65173c893dffe5df3b57a849a70ef6129a274，无临时延迟。测试通过后才创建 094bb578，作者与提交者均为指定身份；仅 1 文件、+2/-1。17d 干扫第 114 行 exit 0，各类命中 0、trailer_exempt 0；这不是推送记录，分支没有推送。带延迟磁盘前后 295,711,264,768 / 295,711,002,624 字节；二十轮前后 295,709,859,840 / 295,707,828,224 字节。
+- ci_run_url: —
+- 未测项: V1–V3 已在该提交上交给一次持锁脚本，结果待记录；基线的代码推送暂停仍有效。
+- 下一条: V1 改 toast 文案、V2 清空读屏播报、V3 恢复旧定位并加延迟，逐项恢复并核 sha256
+
+### L602 · 2026-12-07 07:20 CT · D-62第8项e 单位邮箱改略
+- task_id: D-62.8e
+- code_sha: —
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: 主会话；材料分支
+- 命令: 修改 appendix/research/campus-events.md 第 101 行；git diff --check
+- 计数: 单位地址改为“单位邮箱，略”，只改该表格一行，+1/-1；新增行不含地址，未请求学校站点。材料差异检查通过。
+- ci_run_url: —
+- 未测项: 第 8 项其他材料尚未完成、尚未推送。
+- 下一条: 第 8 项 a、f、g 的首次材料推送内容
+
+### L603 · 2026-12-07 07:27 CT · D-62第2项g1 三变异全部按期望
+- task_id: D-62.2
+- code_sha: 094bb5781f88973059cb81b021d20d0cad8679d1
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；followups；三轮由同一脚本一次持共享锁，主会话按阶段打补丁及恢复；单容器、umask 022
+- 命令: g1 三变异脚本；每轮只跑 community-report-views.spec.ts:51，完成后核 spec、post/index.vue、App.vue 三个文件的 sha256
+- 计数: V1 check-20261207T132207Z，2 failed、rc=1、32 秒，两种宽度均在 :64 的 `.uni-simple-toast__text` toHaveText 失败：Expected `Received. We'll review it within 48 hours.`，Received `Report submitted. Thank you.`，后面的 announced 未执行。V2 check-20261207T132341Z，2 failed、rc=1、33 秒，toast 断言通过，只有 :65 announced 的数组比较失败，Received []。V3 check-20261207T132526Z，2 failed、rc=1、14 秒，恢复旧定位并加 300ms 后两种宽度均再次 strict mode violation，命中两个元素。三轮每次恢复后脚本均报 sha256=ok、工作区干净；最终脚本 rc=0。原哈希：spec a480527e7557639864c4904d99d65173c893dffe5df3b57a849a70ef6129a274；post d962d7f062ee595a31e06c467bf9e7cd2969f9c70f202355dc7e18536b9998e9；App ec60a25b3b422b9215896f170bdb9b29f2aad82ed20e03b3a5009daa3fa56a5d。磁盘各轮前后都超过 295 GB；没有提交任何变异。g1 本项测试与变异已完成。
+- ci_run_url: —
+- 未测项: 分支最终全量、草稿 PR 和 PR CI 尚未完成；代码推送仍因基线失败暂停。
+- 下一条: g2 依赖说明改写及 license 负对照
+
+### L604 · 2026-12-07 07:27 CT · D-62第8项f 现行材料号池地址改为槽位名
+- task_id: D-62.8f
+- code_sha: —
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: 主会话；材料分支；匹配表只在替换进程内读取
+- 命令: redact-pool.py 以 re.escape 和 IGNORECASE 构造替换计划，再由补丁工具应用；按第 8 项 f 对三份文件和全部现行文本做只计数扫描
+- 计数: ENGINEERING:33 替换 1 次、RUNBOOK:695 替换 2 次、SPEC:137 替换 1 次；三行的槽位名集合前后相同，RUNBOOK 第 695 行恰好两个匹配并替换为指定整行。三份现行文件扫描输出为空；排除三份记录文件后，全部现行文本扫描输出也为空，没有其他现行文件需改。保留记录按命中行计：STATUS_LOG:57 共 1 行，DECISIONS:21、:3434 共 2 行；原文不改、历史不改。git diff --check 通过。
+- ci_run_url: —
+- 未测项: 过程偏差：主会话误打印了补丁工具的完整返回，工具预览含旧行；这是本地会话输出，未作为新文字加入材料、提交或 PR，后续只打印工具摘要和安全计数。记录文件残留是否改写仍等后续决定。
+- 下一条: 第 8 项 a 的四条更正与第 8 项 g 的工作区表
+
+### L605 · 2026-12-07 07:29 CT · 更正 L559
+- task_id: D-62.8a
+- code_sha: —
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: 主会话；只改材料
+- 命令: 只追加本条，不回改原条目
+- 计数: 同一地址在第十五批之前就在材料 RUNBOOK 第 695 行、SPEC、ENGINEERING、STATUS_LOG 各 1 处和 DECISIONS 2 处；第十五批删 1 处、没有新增。L559 对保留位置的说明不完整。第十六批已在 RUNBOOK、SPEC、ENGINEERING 里换成槽位名（L604），STATUS_LOG、DECISIONS 的记录残留保留，去向写入 FINAL 第十六批 ⑥；本条不写地址本身。
+- ci_run_url: —
+- 未测项: FINAL 第十六批的对应更正仍待收尾写入。
+- 下一条: 更正 L570、L574、L580、L581
+
+### L606 · 2026-12-07 07:29 CT · 更正 L570、L574、L580、L581
+- task_id: D-62.8a
+- code_sha: —
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: 主会话；只改材料
+- 命令: 只追加本条，不回改原条目
+- 计数: 五个日志名更正如下：L570 的 check-20261127T183232Z 应为 check-20261127T183217Z；L574 的 check-20261127T194008Z 应为 check-20261127T193958Z；L580 的 check-20261127T205320Z 应为 check-20261127T205316Z；L581 的 check-20261127T205643Z、check-20261127T205705Z 应为 check-20261127T205646Z、check-20261127T205710Z。五个正确日志名均已在本地逐个核实存在。
+- ci_run_url: —
+- 未测项: FINAL 第十六批的对应更正仍待收尾写入。
+- 下一条: 更正 L579
+
+### L607 · 2026-12-07 07:29 CT · 更正 L579
+- task_id: D-62.8a
+- code_sha: —
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: 主会话；只改材料
+- 命令: 只追加本条，不回改原条目
+- 计数: L579 将 community-report-views.spec.ts:51 的重复定位归因于 #385 的 registerToastHost，不对。旧 :64 的 getByText 同时命中 App.vue installToastAnnouncer 写入的 sr-only role=status 和 `.uni-simple-toast__text`；#385 未修改这条路径。第十六批 g1 已在本地提交 094bb578 拆分 toast 与播报断言，修前、修后及变异证据见 L600、L601、L603；仍待分支最终门禁与草稿 PR。
+- ci_run_url: —
+- 未测项: FINAL 第十六批的对应更正仍待收尾写入。
+- 下一条: 补记 D-61 第 1 项 e
+
+### L608 · 2026-12-07 07:29 CT · 补记 D-61 第 1 项 e
+- task_id: D-62.8a
+- code_sha: —
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: 主会话；只改材料
+- 命令: 只追加本条，不回改原条目
+- 计数: D-61 第 1 项 e 没有对应 STATUS_LOG 记录。按本批核查结论补记：当时创建的目录在盘上核过权限 755、组或其他可写文件 0 个；不把这次补记写成当时已记录。
+- ci_run_url: —
+- 未测项: FINAL 第十六批的对应更正仍待收尾写入。
+- 下一条: 第 8 项 g 工作区表与首次材料推送
+
+### L609 · 2026-12-07 07:35 CT · D-62第2项g2 依赖说明完成
+- task_id: D-62.2
+- code_sha: 175c9d616ab2713fcda33287fe24e597ac9e9fe1
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；followups；单容器、共享锁、umask 022
+- 命令: 只改 docs/NPM_DEPENDENCY_TRIAGE.md 原第 6–26 行；先跑 license-boundary.test.mjs，再提交，随后在提交上持锁做许可句负对照并恢复
+- 计数: check-20261207T132912Z，3/3、skipped 0、rc=0；负对照 check-20261207T133220Z，2 pass、1 fail、skipped 0、rc=1，只红 the removed H5 decoder stays absent from the production graph and current inventory，错误为缺少 no\s+dependency declaring a copyleft or source-available license。恢复后 sha256=46928c894ddc5316989f72e71dfa597a1b68a3c6e3bf62db091682068ab43a74，与变异前相同，工作区干净；脚本 rc=0。提交只装该文档；17d 第 115 行 exit 0、各类 0，是干扫、没有推送。[OMO自决] 原文“npm audit 0 项”与当前实测不一致，按 RUNBOOK §12 16a 保留为 11-27 历史结果，另写 12-07 实测 10 项，版本 6.4.6、route B 已完成及旧 Vite 放行未触发均照代码核过；未改依赖或 CI。撤回此文字要以新的实测审计结果替代，不能把旧零值当当前值。
+- ci_run_url: —
+- 未测项: 分支全量和 PR CI 未完成；代码推送暂停仍有效。
+- 下一条: 首推 g1 提交的全量门禁
+
+### L610 · 2026-12-07 07:35 CT · [OMO自决] 后续门禁保留失败状态并检查磁盘下限
+- task_id: D-62.9b
+- code_sha: 175c9d616ab2713fcda33287fe24e597ac9e9fe1
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: 主会话；本地门禁包装器，不改仓库命令
+- 命令: 修正门禁包装器的整体退出码；CI 边界包装器增加前后 50GB 阈值和统一退出回执；bash -n
+- 计数: 原包装器只返回最后一个 CI 步骤的状态，可能掩盖前面全量的非零退出；现在保留所有步骤的非零状态。原 CI 包装器只打印磁盘值，现在不足 50GB 即退出，镜像存在检查也取共享锁。容器内 CI 命令保持第 9 项 b 原样，脚本语法检查通过。已完成的基线按每个 STEP 的原始结果登记，不重跑、不改写旧日志。首推 g1 全量在 094bb578 上跑，现有 followups 分支仍指向 g2 175c9d61；同目录临时 detached 检查 g1，结束后切回原分支，不移动分支、不新建 worktree、不推送。
+- ci_run_url: —
+- 未测项: 首推 g1 门禁在跑，最终结果待回执。
+- 下一条: 收集首推 g1 门禁结果，继续本地 α
+
+### L611 · 2026-12-07 07:40 CT · D-62第0项背景与第8项g工作区表核对
+- task_id: D-62.0、D-62.8g
+- code_sha: c3b6ae6b8dc65ee9a53595b7a98bd5a013e81a28
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: 主会话；材料分支
+- 命令: gh pr view 385/387/388 --json state,mergeCommit,headRefOid；第 0 项逐字照录；worktree list 与材料 RUNBOOK §3 表核对
+- 计数: 三个 PR 都是 MERGED：#385 head 1a5dd986、merge e53505a9；#387 head 999999db、merge 4ddd2a61；#388 head 2aaa624a、merge c3b6ae6b，与第 0 项一致。新背景放在第十五批背景之前，去列表缩进后逐字一致，旧背景及其后的内容未因这次插入改变。§3 补四个 D-62 目录，三条 D-61 分支标已合并和退役；confirm-main-a60aa563 已不在 worktree list；§12 6b 加三条新分支。共 41 个 worktree，confirm-mergeref 临时目录 0 个。五个既有表外目录为 ~/work/evidence/D53/vite645/baseline-55716ba、~/work/evidence/D55/p3/red-e67481c、~/work/evidence/D59/campus-worktree、~/work/evidence/D59/sql-worktree、~/work/evidence/D59/ui-worktree；只记录交 supervisor，没有删除或修改。
+- ci_run_url: —
+- 未测项: §12 9c 的 D 文件名须待 a5 建立后补齐，第 8g 项尚未完整完成，材料第一次尚未推送。
+- 下一条: D 文件名确定后补 9c 例外并做首次材料推送对账
+
+### L612 · 2026-12-07 07:40 CT · D-62第5项a a1测试循环已写，待容器验证
+- task_id: D-62.5a
+- code_sha: c3b6ae6b8dc65ee9a53595b7a98bd5a013e81a28（α 起点，尚未提交）
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: 主会话；α 工作区
+- 命令: 仅把 _campus-ics.test.mjs 原 :255–256 换成第 5a 项给定循环；git diff --check；登记 followups 首推门禁结束后的测试订阅
+- 计数: 六种属性各覆盖大写、小写和混合大小写，alarm 控制与测试声明不改，预期 TEST +0。差异范围已核，实际测试尚未运行。容器检查排在 followups 的最后一个 CI 边界回执之后，继续使用共享锁与前后磁盘检查，不与其并跑。材料 8a 的 STATUS_LOG、FINAL 旧前缀比较通过；从副本去掉第一条 task_id 后，cmp 按要求在 byte 431 / line 10 变红，实际文件未删行。
+- ci_run_url: —
+- 未测项: a1 正常测试、三变异的新旧测试对照和提交均未完成。
+- 下一条: 收 a1 正常测试结果后提交，再在该 head 做 A/B/C 变异
+
+### L613 · 2026-12-07 07:56 CT · D-62第8项b 决定与BACKLOG追加
+- task_id: D-62.8b
+- code_sha: —
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: 主会话；材料分支
+- 命令: D-33 末尾追加 11-28 决定；BACKLOG 更新 D-33 状态、P4.7 第四步和 P4.11b 学校路径；核原文前缀和 diff
+- 计数: DECISIONS 相对 e535c8a9 的删除列为 1，唯一被替换行是 D-33，原句逐字保留在新行前缀。BACKLOG 的 P4.7 DoD ④、⑥、⑧ 只在句末追加，原句全部保留；P4.11b DoD ① 原样，新增 ①b。新增第四步、⑨ 和新的学校上线依赖，D-33 标已定。这是 D-62 授权的追加，不算 BACKLOG §0.1 第 4 条说的改 DoD。git diff --check 通过。
+- ci_run_url: —
+- 未测项: 第 8b 项的 STATUS、ENGINEERING、SPEC 其余修改尚未完成；文档中的 D-62 第四步是本批交付要求，不代表代码已实现或迁移已应用。
+- 下一条: 第 8b 项 SPEC 与 ENGINEERING
+
+### L614 · 2026-12-07 08:03 CT · D-62第8项b 规格与工程说明更新
+- task_id: D-62.8b
+- code_sha: —
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: 主会话；材料分支
+- 命令: 修改 SPEC、ENGINEERING 的本批指定段；更新 STATUS 中 D-33、来源上线依赖与第 41/42 条；git diff --check
+- 计数: SPEC 写入日历署名、中性来源声明、学校详情第 11 行、关于块撤下联系方式和三个活动文案键，三个新键各一行；路径式链接记未验证，回链按 ?eventId=，流程入口改 P4.11b。ENGINEERING §9.3 改成人工导入与刷新，白名单分 α/β、512 KiB、反转义双引号、跳过坏场次、source_updated_at=null、顺延清两列、404 不自动下架、被拒不写 last_seen_at；补 m3/m4、无管理审计的偏离、错误映射、测试清单、推广限制和跨写法去重留 D-63。旧方式 B 标明历史备选、已否决，旧 worker 领取错误行删除，避免被读作现行接口。STATUS 第 41 条写 C 已在 main、两库未应用；第 42 条记录 g1 本地修复与 PR 尚未创建，不标已结。差异检查通过。
+- ci_run_url: —
+- 未测项: 第 8b 项尚不能结束：STATUS 的第四步仍标进行中，worker 删除待 a4；β 被检查点或截止砍掉时，相关文案须同批改成未做；最终 file:line 需按各最终 head 复核。本条只证文档改动，不证代码、真实请求或托管迁移已完成。
+- 下一条: 继续 α 的提交与验证；完成后回填 STATUS 和 FINAL
+
+### L615 · 2026-12-07 08:24 CT · D-62 followups首推g1全量门禁结束
+- task_id: D-62.2、D-62.9b
+- code_sha: 094bb5781f88973059cb81b021d20d0cad8679d1
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；followups 同目录临时 detached，工作区干净；分支指针仍在 g2；单容器、共享锁、umask 022
+- 命令: 首推 g1 全量命令；日志 check-20261207T133418Z
+- 计数: install/typecheck/h5/h5accept/mp/mpci/migrations/test 均 rc=0，秒数依次 11/15/18/303/14/13/2/394。TEST 3126/3125/0/1、pg_skips 0；smoke Running 809、806 passed、2 failed、1 skipped，rc=1、2109 秒，增量与基线均为 0。report-views 19 条全过；pages.smoke 共 84 条含一条既有 skip，其中页面巡检 68 条 0 失败；unstubbed 0，Failed to scan 0。两条失败仍是 listing-numbers-are-readable.spec.ts:146、:179，分别为 the seller rating has an unhittable right edge / the initially visible seller rating has an unhittable right edge，Expected true / Received false，与 L591、L599 同错。mpci 主包 1,469,678、event 37,721 字节，与基线一致。磁盘前后 295,755,059,200 / 295,589,588,992 字节。
+- ci_run_url: —
+- 未测项: npmaudit rc=1、43 秒，报告 36 项（2 low、30 moderate、4 high），基线当时是 10 项；四个 advisory ID 集合逐项相同，依 D-60 第 10 项 b 继承规则只对审计适用同源例外，不改依赖。包计数变化的原因未单独验证。smoke 两条失败仍待 supervisor 判定，不擅自作为已知偶发放行；六十轮与 CI 边界仍在跑。
+- 下一条: 收首推 g1 的六十轮与 CI 边界，切回 g2；a1 测试接续
+
+### L616 · 2026-12-07 08:25 CT · D-62 followups首推g1六十轮通过
+- task_id: D-62.2、D-62.9b
+- code_sha: 094bb5781f88973059cb81b021d20d0cad8679d1
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；followups 临时 detached；工作区干净；单容器、共享锁、umask 022
+- 命令: marketplace-responsive.spec.ts:699 --repeat-each=60；日志 check-20261207T142300Z
+- 计数: Running 60、60 passed、0 failed，STEP smoke rc=0、155 秒；磁盘前后 295,549,042,688 / 295,585,837,056 字节。回执 gate-followups-g1-repeat rc=0，2026-12-07T14:25:35Z。
+- ci_run_url: —
+- 未测项: g1 的 CI 边界尚待回执；全量两条基线同错仍未获放行，不据本条推送。
+- 下一条: g1 CI 边界与 a1 正常测试
+
+### L617 · 2026-12-07 08:34 CT · D-62 followups首推g1门禁尾部完成
+- task_id: D-62.2、D-62.9b
+- code_sha: 094bb5781f88973059cb81b021d20d0cad8679d1
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；followups；单容器、共享锁、umask 022
+- 命令: CI 边界命令，不挂 /dev-env、test-concurrency=3；日志 $EV/ci/gate-followups-g1.stdout；门禁结束后切回原分支
+- 计数: tests=3126 pass=3125 fail=0 skipped=1 cancelled=0，CI_BOUNDARY rc=0 secs=343，与同 head 全量测试数一致；磁盘前后 295,585,837,056 / 295,636,312,064 字节。三步门禁已跑完：全量见 L615、六十轮见 L616、CI 边界见本条。包装器整体 rc=1 保留全量失败。已核回到 codex/community-b15-followups-20261207 的 g2 175c9d61，工作区干净，分支指针未改变。
+- ci_run_url: —
+- 未测项: 第一次代码推送仍因两条 smoke 基线同错待 supervisor 判定；g2 最终 head 全量与 PR CI 还未跑。
+- 下一条: 本地继续 α，不把 g1 门禁判全绿或推送
+
+### L618 · 2026-12-07 08:34 CT · D-62第5项a a1正常测试通过并提交
+- task_id: D-62.5a
+- code_sha: bb8f487c421de859fa6a8b67ca28515c2a9fb9eb
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；α；单容器、共享锁、umask 022
+- 命令: install 后只跑 api/_campus-ics.test.mjs；日志 check-20261207T143121Z；通过后只提交该测试文件，再干扫 17d
+- 计数: install rc=0、11 秒；cmd rc=0、2 秒；tests=30 pass=30 fail=0 skipped=0，包含 recurrence rules 用例和禁止真实 fetch 的 after 守卫。代码只把两条断言换成规定循环，alarm 控制不动。测试通过后创建 bb8f487c，指定作者/提交者，1 文件 +6/-2。17d 第 116 行 exit 0，各类 0、trailer_exempt 0，是干扫而非推送。磁盘前后 295,636,238,336 / 295,255,658,496 字节。
+- ci_run_url: —
+- 未测项: A/B/C 在旧测试与新测试上的六轮对照尚在进行，a1 未到完成线；a2 后还须复跑重复属性拒绝断言。
+- 下一条: 在 a1 head 一次持锁完成 A/B/C 与逐轮恢复
+
+### L619 · 2026-12-07 08:44 CT · D-62第5项a a1三变异新旧对照完成
+- task_id: D-62.5a
+- code_sha: bb8f487c421de859fa6a8b67ca28515c2a9fb9eb
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；α；同一脚本一次持锁完成六轮，单容器、umask 022
+- 命令: A 为土耳其 locale upper，B 只特殊处理小写 rrule，C 不做 upper；各在 c3b6ae6b 的旧测试和 a1 新测试下跑完整 _campus-ics.test.mjs，逐种恢复并核两文件 sha256
+- 计数: A-old check-20261207T143441Z 30/30；A-new check-20261207T143550Z 29 pass/1 fail，只红 recurrence rules 用例，失败输入 recurrence-id。B-old check-20261207T143735Z 30/30；B-new check-20261207T143858Z 29/1，只红同一用例，失败输入 RrUlE。C-old check-20261207T144104Z、C-new check-20261207T144220Z 均 29/1，只红同一用例；新测试失败输入 rrule。六轮 skipped 都是 0。源码原 sha256=97253f64536ef22dc8e7ab472b28bd98efbe54620fc335668726d5dcf536b199；新测试 bfb443c5fb132c1064da149f5aeade5488299de29d5343b29d91f55b50656c5e；旧测试 0631dda12bdd364f52f6ba87d3990cbe95c9236e9aa36da954a6a41c11de8119。三次恢复均 sha256=ok，最终工作区干净、脚本 rc=0；磁盘每轮前后都超过 295 GB。a1 本项完成，TEST 增量 0。
+- ci_run_url: —
+- 未测项: a2 改解析器后还须复跑重复属性整份拒绝，按第 5a 项要求执行。
+- 下一条: a2 的三条新测试、修前失败和解析器修改
+
+### L620 · 2026-12-07 08:48 CT · D-62第5项b a2修前后对照与提交
+- task_id: D-62.5b
+- code_sha: 872e900079dd0c68e126eb0f8d01544fc03326f3
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；α；单容器、共享锁、umask 022
+- 命令: 先加三条测试、解析器不改跑修前；再按第 5b 项改解析器及 privacy 返回形状期望，跑完整文件；通过后独立提交并干扫 17d
+- 计数: 修前 check-20261207T144453Z，33 tests、30 pass、3 fail、skipped 0，旧三十条保持绿；三条新用例分别报 skipped 未返回、bad_ics 而非 campus_uid_mismatch、标题保留反斜杠。修后 check-20261207T144616Z，33/33、skipped 0；原坏日期、全天/定时混合和 a1 大小写拒绝均通过。新增 TEST +3，不新增夹具，UID 整行只从现有两份夹具的第 4 行读，400 场对照只重复已有第二场。提交 872e9000 仅解析器和该测试，+59/-9，作者与提交者为指定身份；17d 第 117 行 exit 0、各类 0，未推送。修前磁盘前后 295,320,047,616 / 295,319,973,888 字节；修后 295,317,954,560 / 295,317,901,312 字节。
+- ci_run_url: —
+- 未测项: a2 五变异已启动，尚未完成；完成前不进入 a3。
+- 下一条: 整份拒绝、孤立坏场次、双引号、上限和跳过 UID 五变异
+
+### L621 · 2026-12-07 08:58 CT · D-62第5项b a2五变异完成
+- task_id: D-62.5b
+- code_sha: 872e900079dd0c68e126eb0f8d01544fc03326f3
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；α；同一脚本一次持共享锁，单容器、umask 022
+- 命令: 五个源码变异各跑完整 _campus-ics.test.mjs，每轮恢复后核源码与测试 sha256
+- 计数: 整份拒绝 check-20261207T144901Z 得 31 pass/2 fail，只红新①②、旧坏日期用例绿；删孤立检查 check-20261207T145056Z 得 32/1，只红②；去掉双引号反转义 check-20261207T145249Z 得 32/1，只红③；上限只计好场次 check-20261207T145451Z 得 32/1，只红②；UID 校验不看 skipped，check-20261207T145604Z 得 32/1，只红②。五轮 skipped 都为 0，均 rc=1；五次恢复 sha256=ok，最终脚本 rc=0、工作区干净。源码 sha256=289123757a124e5924329c564fdce28f6eb833085eb948358d611696968bdf42，测试 sha256=554a0720a27e4fe917b4f2e88eda94b68a2801b683c9c8734e08a69a655b05d7。每轮前后磁盘超过 295 GB。a2 本项完成。
+- ci_run_url: —
+- 未测项: 分支全量和 PR CI 尚未运行；推送暂停不变。
+- 下一条: a3 抓取 UA、512 KiB、投影与三种链接写法
+
+### L622 · 2026-12-07 09:04 CT · D-62第5项c-d a3测试通过并提交
+- task_id: D-62.5c、D-62.5d
+- code_sha: 573850628eccea0df33b08b55efb66092a793b9d
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；α；单容器、共享锁、umask 022
+- 命令: 先改两份测试跑修前，再改学校抓取参数/投影和链接解析；修后跑校园检查、活动规则、CAACI 同步、worker、ICS 五个测试文件；通过后提交并干扫 17d
+- 计数: 修前 check-20261207T145952Z，25 tests、23 pass、2 fail，只红 UA 和新增 ?eventId= 链接用例；修后 check-20261207T150145Z，113/113、skipped 0、rc=0，五文件真实 fetch 守卫通过。新增 TEST +1 来自链接/署名用例；原两条抓取测试改成直接测 fetchCampusEvent，既有请求形状和九键断言保留。学校 UA 使用仓库已有支持地址，512 KiB 专用上限、source_updated_at=null、skipped 透传；CAACI MAX_BYTES 与请求参数未改。提交 57385062 只含四个指定文件，作者/提交者为指定身份；17d 第 118 行 exit 0、各类 0，未推送。修前磁盘前后 295,297,691,648 / 295,297,626,112 字节；修后 295,291,068,416 / 295,290,843,136 字节。
+- ci_run_url: —
+- 未测项: 六变异尚在进行；300/600 KiB 与 skipped 非零的抓取检查按 a4 补；白名单仍为 []，没有真实学校请求。
+- 下一条: a3 六变异逐项恢复，再进入 a4 删除 worker 路径
+
+### L623 · 2026-12-07 09:23 CT · D-62第5项c-d a3六变异完成
+- task_id: D-62.5c、D-62.5d
+- code_sha: 573850628eccea0df33b08b55efb66092a793b9d
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；α；一个脚本一次持锁完成六轮，单容器、umask 022
+- 命令: 分别移除 source_updated_at 覆盖、改回旧 UA、删查询参数分支、删结束锚点、把空白名单门移到无效输入判断之后、恢复上游 organizer_name 覆盖；每轮恢复后核四文件哈希
+- 计数: projection check-20261207T150514Z 24 pass/1 fail，实际 source_updated_at 非 null；UA check-20261207T150733Z 24/1；query check-20261207T150954Z 24/1（删除分支时同步调整捕获组下标，避免另造无关错误）；anchor check-20261207T151148Z 23/2，旧链接拒绝和新链接测试都红；gate check-20261207T151405Z 24/1，只红既有 allowlist-before-input；organizer check-20261207T151511Z 24/1，实际 X、预期 Synthetic calendar。六轮 skipped 都 0、rc=1，六次恢复全部 sha256=ok，最终脚本 rc=0、工作区干净。原哈希：sync=d7b735409f9c9e9e9897fdbba2cfb48832362907eb28a3c04c577faca23eb7c3；events=50f3512f8720742b0b571a5af8430bf74faa20a7bc0dd23f8d60c23f258446e6；sync_test=67f8700c13ec3d12f6c0903d15c71449742a665e61bd61841d03c600810e9fd4；events_test=bcb2b374efdb75bbe9deaec4e8bc33fce2feefe5d37925cf5f44c21a374fb62d。每轮前后磁盘均超过 295 GB。a3 本项完成。
+- ci_run_url: —
+- 未测项: 512 KiB 边界和非零 skipped 抓取用例按 a4 补；推送暂停不变。
+- 下一条: a4 删除学校 worker 路径和旧测试，补直接抓取与 stale flag 控制
+
+### L624 · 2026-12-07 09:42 CT · D-62第5项g及第4项e-f a4本项测试通过并提交
+- task_id: D-62.5g、D-62.4e、D-62.4f
+- code_sha: de4d123c9ef6aef8a153e8b6a9f7c8f0e3ae062f
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；α；单容器、共享锁、umask 022
+- 命令: 先替换旧学校 worker 测试，验证旧开关路径仍会增加字段；再删路径与常量、直接调用 C 领取/fetch/apply、改 RUNBOOK 和 ENV；跑八个相关 API/PG17/发布清单/运行说明测试文件
+- 计数: 修前 check-20261207T152728Z 为 14 tests、13 pass、1 fail，唯独新 stale flag 测试发现旧响应体仍有学校字段。修后 check-20261207T153531Z 为 127/127、skipped 0、rc=0、19 秒，stock PostgreSQL 和 real campus projection 用例均实际执行。学校抓取测试 7→4、worker 12→10、C 投影合同标题及三条原断言不动；预期 TEST 净 -5。完成线扫描只剩新测试内的四处旧开关环境变量名，api、app/src、ENV 没有定时学校路径。RUNBOOK 旧行 hunk 仅 1031–1082 和 1242，落在授权范围；锚不变、两块 DELETE 带 campus 过滤，推广和撤下流程只写文字，未加文案测试。提交只含七个文件，作者/提交者为指定身份；17d 第 119 行 exit 0、各类 0，无推送。修前磁盘前后 295,321,780,224 / 295,321,681,920 字节；修后 295,310,000,128 / 295,309,398,016 字节。
+- ci_run_url: —
+- 未测项: a4 四个变异已启动但未完成；旧 rejected/坏结果的管理端覆盖在 a7 第 9、11 条，本批尚未做到 a7；真实学校请求 0，托管库未接触。
+- 下一条: a4 四变异完成后进入 a5 的迁移 D、发布节和清单测试
+
+### L625 · 2026-12-07 09:48 CT · D-62第5项g a4四变异按预期变红并逐次恢复
+- task_id: D-62.5g
+- code_sha: de4d123c9ef6aef8a153e8b6a9f7c8f0e3ae062f
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；α；$EV/a4-mutations.sh 一次持共享锁，单容器、umask 022，每轮前后磁盘 ≥50GB
+- 命令: 每轮只改工作区源码（worker 轮同时改 background-jobs.js），只跑对应测试文件，tap 输出；恢复后核七文件 sha256 和工作区干净
+- 计数: limit（maxBytes 退回通用 MAX_BYTES）check-20261207T154236Z 4 tests 3 pass 1 fail，只红 300/600 KiB 边界测试③。ua（退回 CornfieldSync/1）check-20261207T154414Z 2 pass 2 fail：③ 和 a3 保留的请求测试①（后者本就断言 UA）。skipped（返回值去掉 skipped）check-20261207T154638Z 2 pass 2 fail：④ 和①（①断言 skipped 0）。worker（源码与 background-jobs.js 写回 a3 版 57385062，旧定时学校路径回来）check-20261207T154711Z 10 tests 9 pass 1 fail，只红 stale flag 测试。四轮各自 A4_RESTORED sha256=ok，脚本 A4_MUTATIONS_DONE rc=0，回执 2026-12-07T15:47:29Z rc=0；工作区干净，与内存保存的 a4 原文逐字一致。
+- ci_run_url: —
+- 未测项: 无推送；真实学校请求 0，托管库未接触。
+- 下一条: 第 3 项 f 建 D 前的 origin/main 两条查询
+
+### L626 · 2026-12-07 09:48 CT · D-62第3项f 建 D 前 origin/main 迁移查询
+- task_id: D-62.3f
+- code_sha: de4d123c9ef6aef8a153e8b6a9f7c8f0e3ae062f
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；α worktree；git fetch origin main 后只读查询
+- 命令: `git log origin/main --since=2026-11-27 -- supabase/migrations`；`git grep -l apply_campus_event_check origin/main -- supabase/migrations`
+- 计数: origin/main=c3b6ae6b8dc65ee9a53595b7a98bd5a013e81a28（未前进）。第一条输出只有 c3b6ae6b8dc65ee9a53595b7a98bd5a013e81a28 2026-11-27 feat(community): refresh campus events one by one behind a switch that ships off (#388)，即只到 C。第二条输出只有 origin/main:supabase/migrations/20261127175345_community_campus_checks.sql 一个文件。两条都符合第 3 项 f 的前提。
+- ci_run_url: —
+- 未测项: —
+- 下一条: a5 建迁移 D、三份 _ops、manifest 第 192 行、计数 189、RUNBOOK C+D 发布节和清单测试
+
+### L627 · 2026-12-07 09:59 CT · D-62第3项a–i与第4项a–d a5 迁移 D、_ops、发布节与清单测试提交
+- task_id: D-62.3a–i、D-62.4a–d
+- code_sha: 000d2c4fcf9f73af50eb0f4dcb1be1b0297f0dc9
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；α；单容器、共享锁、umask 022
+- 命令: `date -u +%Y%m%d%H%M%S` 得 Dts=20261207155104，建 `supabase/migrations/20261207155104_community_campus_manual.sql` 与同名 PRECHECK/VERIFY/REGRESSION；`(cd supabase/migrations && shasum -a 256 <D>) >> manifest.sha256`；README:91 与 release-migration-count:37 的 188→189；RUNBOOK C+D 发布节由第 4 项 a 代码块去缩进生成、填字节现算哈希；两个开关节与导航照 4c；清单测试照 4b；全量 migrations+test。
+- 计数: D 291 行，BEGIN 第 5 行、COMMIT 第 291 行，文件 sha256 05adc27e514e7e3c2e9ecc08ff08a1f9b9627b81c4fdf9551b60891e09cf73ed、发送 3f89d36e9a2cafc827ddb461cf974e5400f3e6105784a968eba0b6944e155fb8；guard 顺序 already_applied→九个 md5→两条约束→campus 行数；d/e/f 三个函数各有 d62:fn 标记。VERIFY_D 三个 md5 按 prosrc 字节现算：import 1b0dcd21b61dbaa7d34739361a97643b、begin e0ad5148cf2adf77872a238401904f04、apply 9d5283798fd26e64b38d2407c76cc944；同一算法算 C 的 claim/apply/checked_at 得到 fcbfeb95…、2364941f…、35dfcb4e…，与已知值一致。manifest 192 行、尾行格式 `<hex>␠␠<D>`、shasum -c 全 OK。发布节模板与原文代码块去缩进后逐字相同（82 行、5057 字节）；现算的 C、PRECHECK_C、VERIFY_C、CAP、MEMBER、REPLY 六对哈希与第 4 项 b 的 FROZEN 值逐字一致。`git diff -U0 c3b6ae6b -- RUNBOOK.md` 共 15 个 hunk，旧行号全在 :25–26、:769–830、:851–881、:1029–1082、:1095–1104、:1242 六段内；P3+P4 节 :635–738 未动。修后 check-20261207T155250Z：migrations rc=0；TEST 3126/3125/0/1、pg_skips 0、393 秒（a2 +3、a3 +1、a4 −5、a5 +1，净 0）；磁盘前后 295,273,508,864 / 295,242,821,632 字节。提交只含 9 个文件（976+/56−），作者/提交者为指定身份；17d 第 120 行 exit 0、各类 0。
+- ci_run_url: —
+- 未测项: 4b 的 22 个变异、R2–R6 与第三条删句变异已启动未完成；REGRESSION_D 16 例与 VERIFY_D 实跑等 L-SQL 和 a6；D、PRECHECK_D、VERIFY_D 的 FROZEN 哈希照原文在 a9 加。无推送。【OMO自决】D 开头注释在草稿上补了「三张管理词表」和「成员开关的现行前提」，仍是第 1–4 行。
+- 下一条: a5 变异结果，然后 a6 九条 node 测试
+
+### L628 · 2026-12-07 10:02 CT · D-62第4项b a5 清单测试 22 个变异、R2–R6 与第三条删句变异
+- task_id: D-62.4b、D-62.4c
+- code_sha: 000d2c4fcf9f73af50eb0f4dcb1be1b0297f0dc9
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；α；$EV/a5-mutations.py 一次持共享锁、单容器、umask 022，每例前后磁盘 ≥50GB（61 次检查均过）
+- 命令: 每例只改工作区（RUNBOOK；M10 另改 VERIFY_C 并同步两格；M18/R6 放未跟踪迁移副本），`node --test --test-reporter=tap` 只跑 scripts/community-release-checklist-boundary.test.mjs，恢复后核 RUNBOOK、VERIFY_C、测试、D 四个文件 sha256 与工作区干净；离线干跑先核过 26 个文本锚全部唯一。
+- 计数: 共 30 例，15:59:53Z–16:00:47Z，脚本 rc=0、mismatches=none，每例 restored=ok。对照 check-20261207T155953Z 3/3/0/0。原文 22 个（删判据句；exactly→an empty JSON array；#### Before every run 改名；删 member SELECT；续跑表 C only 改 4、改 2；删 APPLY: unknown；step 3 or step 6→step 3；VERIFY_C 文件哈希改一位；改 VERIFY_C 文件并同步两格；VERIFY_B 发送哈希改一位；删第 7 步；对调第 5、6 步；加回 end it only on a VERIFY step；指令表退回两列；committed 写成 step 4 for C；合并句改 step 6；未跟踪更晚迁移副本；删 COMMUNITY_SYNC 那条；删发送前检查句；删 campus 行数 SELECT；删 NOTICE 列说明句）各自 3/2/1/0，只红第二条。D-61 的 R3（对调第 2、3 步）、R4（C 发送哈希改一位）、R5（删第 4 步）、R6（未跟踪 20991231000000_probe_later.sql）只红第二条；R2（C 行写进 P3+P4 第一张表）只红第一条。第三条：从回复通知节删第 4 条、从成员活动节删第 5 条，各自只红第三条。第一条除 R2 外始终绿。结束后 HEAD 仍为 000d2c4f、工作区干净。第 4 项完成线的「清单测试三条与 runbook-safety-boundary 全绿」见 L627 的全量。
+- ci_run_url: —
+- 未测项: 两库九步仍开着（④ 第 1 条）；无推送。
+- 下一条: a6 九条 node 测试与 startCampusManualDatabase
+
+### L629 · 2026-12-07 10:13 CT · D-62第3项j a6 九条普通 PG node 测试与 fixture 导出提交
+- task_id: D-62.3j
+- code_sha: ef2e5942bb59c4c4f0f7c8e45b1be0e54a05ce4b
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；α；单容器、共享锁、umask 022
+- 命令: scripts/fixtures/community-member-events-database.mjs 末尾只追加 startCampusManualDatabase（调 startCampusChecksDatabase、先 DELETE campus 行并注明 EVENT_CAMPUS '7/123456' 在 community-events-database.mjs:90-92 会触发 campus_rows guard、再应用 D）；新文件 scripts/community-campus-manual.test.mjs 九条顶层测试，{ skip: SKIP }，真实 fetch 守卫照 community-campus-checks.test.mjs:10-13；单跑该文件与 community-campus-checks.test.mjs。
+- 计数: check-20261207T161124Z：22 tests、22 pass、0 fail、skipped 0、23 秒；新文件九条（tap 6–14）全绿，C 文件五条仍绿。九条依次对应第 3 项 j 1–9：① D 前后三个同步函数、checked_at、五个触发器函数（从 pg_trigger 取，核数量 5）、admin_execute_mutation 与 admin_execute_community_events 的 md5 和属性不变，claim 已删，四个函数授权恰为 service_role×3、checked_at anon/authenticated；② guard 三种首错；③ PRECHECK_D/VERIFY_D 及 awk 取段的四个负对照（各只看首错前缀、恢复后再通过）、D 后 VERIFY_C/PRECHECK_C 首错；④⑤ 两连接同时导入 / 同时 begin；⑥ REGRESSION 1–14 走查，hide/unhide 走 db.mutate；⑦ 非 campus 行 checked_at 为 NULL；⑧ RUNBOOK 两块 DELETE 只删 campus（合 partner 诱饵 3715/90000009）；⑨ 真实投影合同（导入 created true、九列一致、拨回 2 分钟后 begin + apply ok 得 rejected false、请求 2 次）。【OMO自决】④⑤ 的并发用 fixture 的 together 三连接同时起：gate 持 advisory 锁，first 等 gate 持锁后执行并在 gate 上排队、保持自己的行未提交，second 等 first 排队后才执行，gate 等两者都在 pg_locks 里等锁才放行；等待是对锁状态的服务端循环（10 秒上限，同 PostgreSQL isolation tester），不靠固定睡眠定先后。提交只含两文件（487+），身份正确；17d 第 121 行 exit 0。
+- ci_run_url: —
+- 未测项: a6 九个变异在跑；L-SQL 正式前对照与 formal 待跑；全量 TEST 待门禁。无推送。
+- 下一条: a6 变异结果，然后 L-SQL 正式前对照 s8、s8neg、s7neg、s7neg2 与 formal
+
+### L630 · 2026-12-07 10:17 CT · D-62第3项j a6 九个变异按期望变红并恢复
+- task_id: D-62.3j
+- code_sha: ef2e5942bb59c4c4f0f7c8e45b1be0e54a05ce4b
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；α；$EV/a6-mutations.py 一次持共享锁、单容器、umask 022，每例前后磁盘 ≥50GB
+- 命令: 每例只改工作区一个文件（D；V8 改 RUNBOOK；V9 改 api/_community-events-sync.js），只跑 scripts/community-campus-manual.test.mjs（tap），恢复后核 D、RUNBOOK、sync、测试四个文件 sha256 与工作区干净，并核 `# skipped 0`；离线干跑先核九个锚全部唯一（V7 的自检前缀写错一次，改成 C:199 的真实签名 `(event_id_in uuid)` 后通过）。
+- 计数: 16:12:39Z–16:16:04Z，脚本 rc=0、mismatches=none，每例 9 条顶层、skipped 0、restored=ok。对照 9/9 全绿。V1 not_found 换回 C:132–139 的 CASE → 红 3、6；V2 顺延写回 before_row → 红 3、6；V3 删 DROP → 红 1、3；V4 already_applied 挪到 guard 最后 → 只红 2；V5 begin 去掉 FOR UPDATE 和一分钟判断 → 红 3、5、6；V6 INSERT 去掉 ON CONFLICT DO NOTHING → 红 3、4；V7 COMMIT 前加钩子 M-g 段（C:199–213 改 CREATE OR REPLACE、去掉 source_type 过滤）→ 红 1、3、7；V8 RUNBOOK 两块 DELETE 去掉 `source_type = 'campus' AND ` → 只红 8；V9 CAMPUS_ROW_KEYS 加 organizer_name → 只红 9。原文点名要红的那条全部变红。连带的第 3 条是 VERIFY_D 钉住了被改函数的 md5（V3 则是 VERIFY_D 首错变 _claim_present，即原文「3 里 VERIFY_D 首错变 `_claim_present`」）；V5 连带 6 是走查里的 too_soon 断言；V7 连带 1 是第 1 条比较 checked_at 的合同。
+- ci_run_url: —
+- 未测项: L-SQL 正式前对照与 formal 已在 L 头 ef2e5942 启动；无推送。
+- 下一条: L-SQL s8、s8neg、s7neg、s7neg2 与 formal 的结果
+
+### L631 · 2026-12-07 10:25 CT · D-62第9项c 正式前对照第一轮不符、REGRESSION_D 修正并 fixup 回 a5；a7 提交
+- task_id: D-62.9c、D-62.3i、D-62.5e、D-62.5f
+- code_sha: 07cb0b1c024c59c99f98c381f951e6c330982ba8
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；α；单容器、共享锁、umask 022；钩子 lsql-after-replay.sh sha256 f7c4ea9dffd477aef4f4d6d05e6ea3c86e64ab09e730034f6632a6cbaebdee3e、lsql-run.sh 3e766d9c…、controls f15fae54… 均未变
+- 命令: 第一轮在 L 头 ef2e5942bb59c4c4f0f7c8e45b1be0e54a05ce4b 由 $EV/lsql-pre.py 依次跑 s8、s8neg（LSQL_ALLOW_DIRTY=1 SKIP_PLAIN=1，工作区 D 的 COMMIT; 前临时加 admin_execute_mutation 的 statement_timeout，跑完恢复并核 sha256 05adc27e…）、s7neg、s7neg2（SKIP_PLAIN=1），TS=20261120100354 20261120122054 20261122035253 20261123201501 20261125004742 20261207155104（不列 20261127175345）。四个副本各与主钩子恰差一行（grep -c '^[<>]' = 2）：s8 7f5568b66087b87259dc32377aa877f83f31f760c2fc133985e576fd4315bef8、s8neg daf51dcae4d251dade150088aacc063607450df277520710e31b82ec1115d15f、s7neg 94b5f50096fb36bfde53de221204eb00f8daca7591152e6c58bf7c294be80d15、s7neg2 4a12694a228f8b5e34bd5e5eaa279e5936efc69b12b04bc4ff0ed5d662c942c9。
+- 计数: 第一轮：s8 hook_rc=0、STEP 2 ok=t，但回放 files=189 replayed=189 errors=1 done=0 rc=3（lsql-20261207T161640Z）；s8neg hook_rc=1、恰好 STEP 2 ok=f（符合）；s7neg hook_rc=1，但 7.a–7.j 除 7.h 外全 ok=f、7.z1 got=cases:begin-refresh；s7neg2 同样。判定 s8=FAIL、s8neg=ok、s7neg=FAIL、s7neg2=FAIL，formal 未跑。原文：`CAMPUSD_CASE|begin-refresh|pass=f|P0001:CAMPUSD scenario begin: got NULL, wanted 3715/90000001|true|55000:campus_refresh_too_soon|55000:campus_refresh_too_soon|3715/90000001|55000:campus_refresh_ended|22023:campus_refresh_event_invalid|3715/90000004`，CAMPUSD_TOTAL|cases=16|pass=15|fail=1，其余 15 例 pass=t。原因在 REGRESSION_D 第 5 例本身：`walk := pg_temp.begin(1)||'|'||(SELECT … last_checked_at = now() …)` 里不相关的标量子查询被提成 InitPlan，在 begin(1) 之前求值，读到 seed 的 NULL，整串为 NULL；D 的 begin 本身正确（a6 走查同语义已绿）。照第 9 项 c 只改 REGRESSION_D：拆成 `walk := pg_temp.begin(1);` 和 `walk := walk||'|'||(SELECT …);` 两句。其余各例都是先取结果、下一句再读，无同类写法。a5 未推送：`git commit --fixup=000d2c4f` 后 `rebase -i --autosquash c3b6ae6b`。a7 先提交为 1ca801cda405c2451f3e16ef59e9875e7f098ad5（工作区要干净、不用 stash）。改写后 a1–a4 不变，a5 000d2c4f→517defa9a471d60f96b1fd19f1e6b4eb89160b79、a6 ef2e5942→89b37776f51da6fbdba4b872ec113a9549029cb0、a7 1ca801cd→07cb0b1c024c59c99f98c381f951e6c330982ba8；新 a5、a6、a7 各自与旧版只差 REGRESSION_D 3 行（2+/1−），D 仍为 05adc27e…，manifest、RUNBOOK 两张表、VERIFY_D 不动；L627–L630 里的 a5、a6 旧 SHA 以本条对照为准；17d 第 122（a7 旧提交）、123（改写后）行 exit 0。a7：api/admin/index.js 照第 5 项 e、f（顶部两行 import、:796 后 CAMPUS_EVENT_ACTIONS 原文、:1976 后分流、handleCampusEvent 与 preview/import/refresh、campusRpc、两个限流桶、UTF-8 base64url 签名预览与等长异或比较、catch 映射；select 四列留给 a8）、新文件 api/_admin-campus-events.test.mjs 12 条；试跑 check-20261207T162340Z（新文件 + 全部 api/_admin-*、scripts/admin-*、_edge-redirect-runtime-boundary）212/212、skipped 0、rc=0；提交只含两文件（551+/1−）。
+- ci_run_url: —
+- 未测项: 照第 9 项 c，s7neg、s7neg2 不符即视为本轮对照作废（钩子本身未改，sha 未变），在 07cb0b1c 上以 ctl-pos-2、ctl-neg-2、s8-2、s8neg-2、s7neg-2、s7neg2-2 重跑后再跑 formal（第一轮，上限两轮）；a7 的 17 个变异待 L-SQL 结束后跑。无推送。
+- 下一条: 第二轮对照与 formal 的结果
+
+### L632 · 2026-12-07 10:28 CT · D-62第8项g §12 9c 例外与 worktree 核对
+- task_id: D-62.8g
+- code_sha: 07cb0b1c024c59c99f98c381f951e6c330982ba8
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；材料工作区，未提交
+- 命令: 材料 RUNBOOK §12 第 773 行 9c 例外清单末尾（D-58 那条「本例外已随 FINAL 第十二批推送到期（D-59）。」之后、「9d」之前）照 D-54、D-55、D-58 的写法加 D-62 「D 的 9c 例外」：只限 20261207155104_community_campus_manual.sql、它的三份 _ops 和 manifest.sha256 第 192 行，只在冻结之前，到 FINAL 第十六批推送为止。§3 表四行、133–136 行补写和 §12 6b 已在 L611 前后改好。核对 `git -C ~/work/illini worktree list` 与 §3 表，并查 ~/work/confirm-mergeref-*。
+- 计数: confirm-mergeref-* 0 个；worktree list 共 41 个目录，36 个在 §3 表（~/.cache 四个在第 121 行合写的那格）；不在表的 5 个即 L611 已记的 ~/work/evidence/D53/vite645/baseline-55716ba、D55/p3/red-e67481c、D59/campus-worktree、D59/sql-worktree、D59/ui-worktree，照原文不删、交 supervisor。
+- ci_run_url: —
+- 未测项: 材料第一次推送未做。
+- 下一条: 第二轮对照与 formal 的结果
+
+### L633 · 2026-12-07 10:29 CT · D-62第9项d 材料第一次推送前 17d exit 2 对账
+- task_id: D-62.9d、D-62.8a、D-62.8e、D-62.8f、D-62.8g
+- code_sha: 07cb0b1c024c59c99f98c381f951e6c330982ba8
+- docs_sha: fcd59c7aec30f098385396c33d9d430af7c01805（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；材料分支 codex/community-plan-v5，远端仍为 fcd59c7a
+- 命令: 在材料目录跑 scan17d.py fcd59c7a --log；推前核对 8a 前缀 cmp（STATUS_LOG、FINAL 对 e535c8a9 rc=0）、DECISIONS 删除列 1 且唯一删除行以 `-- **D-33 ` 开头、五个正确日志名在 STATUS_LOG 新增行各 1 次、三份现行文件号池计数为空，均通过。
+- 计数: 【OMO自决】scan17d.log 第 124 行（本条之前的提交 ed2f9c7b）exit 2，其余各类 0；⑤ 命中 2 处，都在 STATUS_LOG 新增行（L606、L621 的计数行），重叠段只是连续几个检查日志名切出的字母片段，汉字窗口 0 处，属文件名类误报，不含核查原文；判 ⑤ 误报 2 条，不改写，不写命中原文。本条以 --amend 并入同一个未推送的材料提交，重扫为 scan17d.log 第 125 行，按同一判法对账后推送（材料第一次，内容：8a 的四条 STATUS_LOG 更正、L588 起的本批记录、8e、8f、8g、已完成的 8b 文字与 STATUS 中间状态）。
+- ci_run_url: —
+- 未测项: 推后 ls-remote 核对写在下一条。
+- 下一条: 材料第一次推送的远端核对；第二轮对照与 formal 的结果
