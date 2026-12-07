@@ -276,6 +276,27 @@
 
       <!-- P4.9: every event, hidden ones included. One discussion topic per organization's event; takedown and its undo. -->
       <view v-else-if="activeTab === 'community_events'" id="admin-tab-panel" class="list u-stagger" role="tabpanel">
+        <!-- D-62: a campus event is brought in by hand. Its link is previewed (one request to the school), and only a
+             usable preview is imported; the import itself asks the school nothing. -->
+        <view class="card campus-import" data-test="campus-import">
+          <text class="card-title">{{ t('admin.campusImportTitle') }}</text>
+          <input v-model="campusLink" class="bf-input" maxlength="500" :placeholder="t('admin.campusLinkPh')" :aria-label="t('admin.campusLinkPh')" data-test="campus-link" />
+          <view class="card-actions">
+            <view :class="['mini-btn', { disabled: campusLinkBusy }]" role="button" :tabindex="campusLinkBusy ? -1 : 0" :aria-disabled="campusLinkBusy ? 'true' : 'false'" data-action="preview_campus_event" @click="onCampusPreview">{{ t('admin.campusPreview') }}</view>
+          </view>
+          <view v-if="campusPreview && campusPreview.row" class="campus-preview" data-test="campus-preview">
+            <text class="card-title">{{ campusPreview.row.title_en }}</text>
+            <text class="card-meta">{{ campusPreviewWhen(campusPreview.row) }}</text>
+            <text class="card-meta">{{ String(campusPreview.row.location ?? '') }}</text>
+            <text class="card-meta">{{ t('admin.campusPreviewMeta', { count: campusPreview.row.occurrence_count, calendar: campusPreview.calendar }) }}</text>
+            <text v-if="campusPreview.skipped > 0" class="card-meta" data-test="campus-skipped">{{ t('admin.campusSkipped', { count: campusPreview.skipped }) }}</text>
+            <a v-if="campusPreview.pageLink" :href="campusPreview.pageLink" target="_blank" rel="noopener" class="campus-link">{{ campusPreview.pageLink }}</a>
+            <view class="card-actions">
+              <view :class="['mini-btn', 'primary', { disabled: campusLinkBusy }]" role="button" :tabindex="campusLinkBusy ? -1 : 0" :aria-disabled="campusLinkBusy ? 'true' : 'false'" data-action="import_campus_event" @click="onCampusImport">{{ t('admin.campusImport') }}</view>
+            </view>
+          </view>
+          <text v-else-if="campusPreview" class="card-meta" data-test="campus-preview-note">{{ campusPreviewNote(campusPreview) }}</text>
+        </view>
         <view v-if="activeReadState.phase === 'ready' && communityEvents.length === 0" class="empty"><text>{{ t('admin.emptyEvents') }}</text></view>
         <view v-for="e in communityEvents" :key="e.id" class="card" :data-event-id="e.id">
           <view class="card-head">
@@ -286,11 +307,20 @@
             <text v-if="e.discussion_post_id" class="pill pill-count">{{ t('admin.eventHasDiscussion') }}</text>
           </view>
           <text class="card-meta">{{ eventConsoleMeta(e, lang === 'zh' ? 'zh' : 'en', t(`events.filter.${e.source_type}`)) }}</text>
+          <!-- D-62: a campus row says when it was last checked against its page and what that found; nothing here
+               hides it or changes its buttons. The link is the page the moderator checks it on. -->
+          <view v-if="e.source_type === 'campus'" class="campus-status" data-test="campus-status">
+            <text v-if="e.last_checked_at">{{ t('admin.campusLastChecked', { when: campusWhen(e.last_checked_at) }) }}</text>
+            <text v-if="e.missing_since" class="pill pill-pending" data-test="campus-missing">{{ t('admin.campusNotFound', { when: campusWhen(e.missing_since) }) }}</text>
+            <text v-if="eventConsoleCampusStale(e)" class="pill pill-pending" data-test="campus-stale">{{ t('admin.campusStale', { when: campusWhen(e.last_seen_at) }) }}</text>
+            <a v-if="eventConsoleCampusLink(e)" :href="eventConsoleCampusLink(e) ?? undefined" target="_blank" rel="noopener" class="campus-link" data-test="campus-source-link">{{ e.source_key }}</a>
+          </view>
           <!-- A button is offered only where the database would accept its action (utils/eventConsole). -->
           <view v-if="eventActions(e).length" class="card-actions">
             <view v-if="eventActions(e).includes('create_event_discussion')" :class="['mini-btn', 'primary', { disabled: eventBusy(e) }]" role="button" :tabindex="eventBusy(e) ? -1 : 0" :aria-disabled="eventBusy(e) ? 'true' : 'false'" data-action="create_event_discussion" @click="onEventDiscussion(e)">{{ t('admin.openDiscussion') }}</view>
             <view v-if="eventActions(e).includes('unhide_event')" :class="['mini-btn', { disabled: eventBusy(e) }]" role="button" :tabindex="eventBusy(e) ? -1 : 0" :aria-disabled="eventBusy(e) ? 'true' : 'false'" data-action="unhide_event" @click="onUnhideEvent(e)">{{ t('admin.unhideEvent') }}</view>
             <view v-if="eventActions(e).includes('hide_event')" :class="['mini-btn', { disabled: eventBusy(e) }]" role="button" :tabindex="eventBusy(e) ? -1 : 0" :aria-disabled="eventBusy(e) ? 'true' : 'false'" data-action="hide_event" @click="onHideEvent(e)">{{ t('admin.hideEvent') }}</view>
+            <view v-if="eventConsoleCanRefresh(e, Date.now())" :class="['mini-btn', { disabled: eventBusy(e) }]" role="button" :tabindex="eventBusy(e) ? -1 : 0" :aria-disabled="eventBusy(e) ? 'true' : 'false'" data-action="refresh_campus_event" @click="onCampusRefresh(e)">{{ t('admin.campusRefresh') }}</view>
           </view>
         </view>
         <view v-if="listHasMore.community_events" class="load-more" role="button" :tabindex="listLoadingMore ? -1 : 0" :aria-disabled="listLoadingMore ? 'true' : 'false'" @click="loadMoreAdminList('community_events')">
@@ -887,7 +917,10 @@ import { mpChromeVars, mpThemeClass } from '../../composables/useMpChrome'
 const mpChrome = mpChromeVars()
 import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import { POST_CATEGORIES } from '../../utils/communityPost'
-import { eventConsoleActions, eventConsoleMeta, eventConsoleTitle } from '../../utils/eventConsole'
+import {
+  eventConsoleActions, eventConsoleCampusLink, eventConsoleCampusStale, eventConsoleCanRefresh, eventConsoleMeta, eventConsoleTime,
+  eventConsoleTitle,
+} from '../../utils/eventConsole'
 import { reportWaitLevel } from '../../utils/reportWait'
 import { onHide, onUnload } from '@dcloudio/uni-app'
 import { platformFetch } from '../../composables/useSupabase'
@@ -970,6 +1003,7 @@ interface CommunityEventRow {
   cancelled_at: string | null; duplicate_of: string | null; discussion_post_id: string | null
   partner: { name_zh: string; name_en: string; status: string } | null
   topic: { title: string | null; status: string } | null
+  source_key: string; last_checked_at: string | null; last_seen_at: string | null; missing_since: string | null
 }
 /** P3.5: a row of the topic list, with what the five governance buttons need. */
 interface CommunityPostRow {
@@ -1136,7 +1170,8 @@ function showAdminRequestError(err: unknown, fallback: string) {
                       : message === 'post_not_official_account' ? t('admin.errNotOfficialAccount')
                         : message === 'post_not_official' ? t('admin.featureOfficialOnly')
                           : message === 'post_not_topic' ? t('admin.errNotTopic')
-                            : fallback
+                            : isCampusRefusal(message) ? campusErrorText(message)
+                              : fallback
   uni.showToast({
     title: localized,
     icon: 'none',
@@ -1844,7 +1879,7 @@ function isStrictLinkedRow(value: unknown): value is LinkedRow {
 function isStrictCommunityEventRow(value: unknown): value is CommunityEventRow {
   if (!hasExactAdminKeys(value, [
     'id', 'source_type', 'title', 'title_en', 'organizer_name', 'starts_at', 'ends_at', 'location',
-    'availability', 'hidden_reason', 'cancelled_at', 'duplicate_of', 'discussion_post_id', 'partner', 'topic',
+    'availability', 'hidden_reason', 'cancelled_at', 'duplicate_of', 'discussion_post_id', 'partner', 'topic', 'source_key', 'last_checked_at', 'last_seen_at', 'missing_since',
   ])) return false
   return isAdminUuid(value.id)
     && ['caaci', 'partner', 'campus', 'member'].includes(value.source_type as string)
@@ -1859,6 +1894,10 @@ function isStrictCommunityEventRow(value: unknown): value is CommunityEventRow {
     && (value.cancelled_at === null || isAdminIsoTimestamp(value.cancelled_at))
     && (value.duplicate_of === null || isAdminUuid(value.duplicate_of))
     && (value.discussion_post_id === null || isAdminUuid(value.discussion_post_id))
+    && typeof value.source_key === 'string' && (value.source_type !== 'campus' || /^\d{1,6}\/\d{1,12}$/.test(value.source_key))
+    && (value.last_checked_at === null || isAdminIsoTimestamp(value.last_checked_at))
+    && (value.last_seen_at === null || isAdminIsoTimestamp(value.last_seen_at))
+    && (value.missing_since === null || isAdminIsoTimestamp(value.missing_since))
     && (value.partner === null || (hasExactAdminKeys(value.partner, ['name_zh', 'name_en', 'status'])
       && typeof value.partner.name_zh === 'string' && typeof value.partner.name_en === 'string' && typeof value.partner.status === 'string'))
     && (value.topic === null || (hasExactAdminKeys(value.topic, ['title', 'status'])
@@ -3245,6 +3284,40 @@ async function apiPostLocked<T>(
   return lockAdminAfterUnknownOutcome(owner)
 }
 
+// D-62: the campus import panel's three requests go straight to the API, never through apiPost: they are not
+// admin mutations admin_mutation_requests can reconcile, so a journal key would lock the console after a single
+// timeout. Importing is idempotent by source key and a refresh is throttled for a minute, so trying again is
+// safe and an unknown outcome is only told.
+async function postCampus(body: Record<string, unknown>, owner: AdminSessionOwner): Promise<unknown> {
+  if (!adminWritesReady.value) throw new Error('admin_reconciliation_required')
+  if (!isAdminSessionOwnerCurrent(owner, false)) throw new AdminSessionChangedError()
+  let response: Response
+  try {
+    response = await platformFetch(apiBase(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${owner.key}` },
+      body: JSON.stringify(body),
+    })
+  } catch {
+    if (!isAdminSessionOwnerCurrent(owner, false)) throw new AdminSessionChangedError()
+    throw new Error('campus_outcome_unknown')
+  }
+  if (!isAdminSessionOwnerCurrent(owner, false)) throw new AdminSessionChangedError()
+  updateAdminServerClock(response)
+  if (response.status === 401) return lockAdminAfterAuthorizationLoss(owner)
+  let json: any
+  try {
+    json = await readAdminJson<any>(response)
+  } catch {
+    throw new Error('campus_outcome_unknown')
+  }
+  if (!isAdminSessionOwnerCurrent(owner, false)) throw new AdminSessionChangedError()
+  if (response.ok) return json
+  const code = typeof json?.error === 'string' ? json.error : 'campus_outcome_unknown'
+  if (code === 'admin_capability_denied') return lockAdminAfterAuthorizationLoss(owner)
+  throw new Error(code)
+}
+
 type AdminIdempotencyOutcomeStatus = 'completed' | 'running' | 'not_dispatched'
 
 function applyAdminRecoverySnapshot(
@@ -4462,6 +4535,150 @@ function onEventDiscussion(e: CommunityEventRow) { governEvent(e, t('admin.openD
 function onHideEvent(e: CommunityEventRow) { governEvent(e, t('admin.hideEvent'), 'hide_event') }
 function onUnhideEvent(e: CommunityEventRow) { governEvent(e, t('admin.unhideEvent'), 'unhide_event') }
 
+// D-62: a campus event is imported by hand. The pasted link is previewed, only a usable preview is imported, and
+// an imported row is refreshed one at a time until it ends (api/admin, preview/import/refresh_campus_event).
+interface CampusPreviewRow {
+  title_en: string; starts_at: string; ends_at: string | null; location: string | null; occurrence_count: number
+}
+interface CampusPreview {
+  status: 'ok' | 'exists' | 'not_found' | 'error'; code: string | null
+  calendar: string; pageLink: string; row: CampusPreviewRow | null; skipped: number; token: string | null
+}
+const CAMPUS_LINK_KEY = 'campus:link'
+const CAMPUS_PAGE_LINK = /^https:\/\/calendars\.illinois\.edu\/detail\/[0-9]{1,6}\?eventId=[0-9]{1,12}$/
+const campusLink = ref('')
+const campusPreview = ref<CampusPreview | null>(null)
+const campusLinkBusy = computed(() => moderationMutationBusy(CAMPUS_LINK_KEY))
+
+function campusWhen(value: string | null): string {
+  return value ? eventConsoleTime(value, lang.value === 'zh' ? 'zh' : 'en') : ''
+}
+function campusPreviewWhen(row: CampusPreviewRow): string {
+  return [row.starts_at, row.ends_at].map(campusWhen).filter(Boolean).join(' – ')
+}
+
+/** What a refusal of the API or an answer of the school is called, by its code; anything else is unknown. */
+function campusErrorKey(code: string): string {
+  if (code === 'campus_link_invalid') return 'link'
+  if (code === 'campus_calendar_not_allowed') return 'calendar'
+  if (code === 'bad_ics' || code === 'campus_uid_mismatch' || code === 'campus_unexpected_tz') return 'badIcs'
+  if (code === 'too_large') return 'tooLarge'
+  if (code === 'campus_too_many_occurrences') return 'tooMany'
+  // http_4xx, http_5xx and http_403_edge as much as a bare status: the prefix is what marks the school's answer.
+  if (code.startsWith('http_') || ['timeout', 'upstream_redirect', 'unexpected_failure', 'bad_json'].includes(code)) return 'source'
+  if (code === 'campus_import_ended' || code === 'campus_refresh_ended') return 'ended'
+  if (code === 'campus_refresh_too_soon') return 'tooSoon'
+  if (code === 'campus_moderation_block') return 'moderation'
+  if (code === 'campus_rate_limited') return 'rateLimited'
+  if (code === 'campus_preview_expired') return 'expired'
+  if (code === 'campus_unavailable') return 'unavailable'
+  return 'unknown'
+}
+function campusErrorText(code: string): string {
+  const key = campusErrorKey(code)
+  return key === 'source' ? t('admin.campusErr.source', { code }) : t(`admin.campusErr.${key}`)
+}
+function isCampusRefusal(code: string): boolean {
+  return code.startsWith('campus_') || code === 'rate_limit_unavailable'
+}
+function campusPreviewNote(preview: CampusPreview): string {
+  if (preview.status === 'exists') return t('admin.campusExists')
+  if (preview.status === 'not_found') return t('admin.campusNotFoundPreview')
+  return campusErrorText(preview.code ?? '')
+}
+
+function isCampusPreviewRow(value: unknown): value is CampusPreviewRow {
+  return hasExactAdminKeys(value, [
+    'all_day', 'content_hash', 'ends_at', 'location', 'occurrence_count', 'review_flag', 'source_updated_at', 'starts_at', 'title_en',
+  ])
+    && typeof value.title_en === 'string'
+    && isAdminIsoTimestamp(value.starts_at)
+    && (value.ends_at === null || isAdminIsoTimestamp(value.ends_at))
+    && isNullableAdminString(value.location)
+    && typeof value.occurrence_count === 'number' && Number.isSafeInteger(value.occurrence_count) && value.occurrence_count > 0
+}
+function campusPreviewOf(value: unknown): CampusPreview {
+  const data = isStrictAdminDataEnvelope(value) && typeof value.data === 'object' ? value.data as Record<string, unknown> : null
+  const status = data?.status
+  if (!data || (status !== 'ok' && status !== 'exists' && status !== 'not_found' && status !== 'error')) {
+    throw new Error('admin_response_invalid')
+  }
+  if (status === 'ok' && (!isCampusPreviewRow(data.row) || typeof data.preview_token !== 'string')) {
+    throw new Error('admin_response_invalid')
+  }
+  return {
+    status,
+    code: typeof data.code === 'string' ? data.code : null,
+    calendar: typeof data.calendar_name === 'string' ? data.calendar_name : '',
+    pageLink: typeof data.page_link === 'string' && CAMPUS_PAGE_LINK.test(data.page_link) ? data.page_link : '',
+    row: status === 'ok' ? data.row as CampusPreviewRow : null,
+    skipped: typeof data.skipped === 'number' && Number.isSafeInteger(data.skipped) && data.skipped > 0 ? data.skipped : 0,
+    token: status === 'ok' ? data.preview_token as string : null,
+  }
+}
+function campusRefreshOf(value: unknown): { status: string; code: string | null; rejected: boolean } {
+  const data = isStrictAdminDataEnvelope(value) && typeof value.data === 'object' ? value.data as Record<string, unknown> : null
+  if (!data || !['ok', 'not_found', 'error'].includes(data.status as string)) throw new Error('admin_response_invalid')
+  return { status: data.status as string, code: typeof data.code === 'string' ? data.code : null, rejected: data.rejected === true }
+}
+
+async function reloadCampusEvents(owner: AdminSessionOwner) {
+  try {
+    await loadTab('community_events', owner, true)
+  } catch (err) {
+    showAdminRequestError(err, t('admin.toastLoadFailed'))
+  }
+}
+async function onCampusPreview() {
+  const owner = captureAdminSessionOwner()
+  if (!owner || !beginModerationMutation(CAMPUS_LINK_KEY)) return
+  campusPreview.value = null
+  try {
+    const preview = campusPreviewOf(await postCampus({ action: 'preview_campus_event', link: campusLink.value.trim() }, owner))
+    if (isAdminSessionOwnerCurrent(owner)) campusPreview.value = preview
+  } catch (err) {
+    showAdminRequestError(err, t('admin.campusErr.unknown'))
+  } finally {
+    if (isAdminSessionOwnerCurrent(owner)) endModerationMutation(CAMPUS_LINK_KEY)
+  }
+}
+async function onCampusImport() {
+  const preview = campusPreview.value
+  const owner = captureAdminSessionOwner()
+  if (!owner || !preview?.token || !beginModerationMutation(CAMPUS_LINK_KEY)) return
+  try {
+    await postCampus({ action: 'import_campus_event', preview_token: preview.token }, owner)
+    if (!isAdminSessionOwnerCurrent(owner)) return
+    if (campusPreview.value === preview) {
+      campusPreview.value = null
+      campusLink.value = ''
+    }
+    uni.showToast({ title: t('admin.campusImported'), icon: 'success' })
+    await reloadCampusEvents(owner)
+  } catch (err) {
+    showAdminRequestError(err, t('admin.campusErr.unknown'))
+  } finally {
+    if (isAdminSessionOwnerCurrent(owner)) endModerationMutation(CAMPUS_LINK_KEY)
+  }
+}
+async function onCampusRefresh(e: CommunityEventRow) {
+  const owner = captureAdminSessionOwner()
+  const mutationKey = eventMutationKey(e)
+  if (!owner || !beginModerationMutation(mutationKey)) return
+  try {
+    const result = campusRefreshOf(await postCampus({ action: 'refresh_campus_event', event_id: e.id }, owner))
+    if (!isAdminSessionOwnerCurrent(owner)) return
+    uni.showToast(result.status === 'error' ? { title: campusErrorText(result.code ?? ''), icon: 'none' }
+      : result.rejected ? { title: t('admin.campusRefreshRejected'), icon: 'none' }
+        : { title: t('admin.campusRefreshed'), icon: 'success' })
+    await reloadCampusEvents(owner)
+  } catch (err) {
+    showAdminRequestError(err, t('admin.campusErr.unknown'))
+  } finally {
+    if (isAdminSessionOwnerCurrent(owner)) endModerationMutation(mutationKey)
+  }
+}
+
 function onRestoreTopic(p: CommunityPostRow) {
   governTopic(p, t('admin.restoreContent'), { action: 'restore_content', target_type: 'post', target_id: p.id })
 }
@@ -5020,6 +5237,11 @@ function isExpired(endsAt: string | null): boolean {
 .card-audit { font-size: 11px; color: var(--text-muted); }
 .audit-name { color: var(--text-secondary); font-weight: 600; }
 .card-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+/* D-62: a campus row's checks and its page, and the import panel's preview. */
+.campus-status { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); }
+.campus-status .pill { font-size: 12px; color: var(--warning-text); }
+.campus-preview { display: flex; flex-direction: column; gap: 4px; }
+.campus-link { font-size: 12px; color: var(--text-primary); text-decoration: underline; overflow-wrap: anywhere; }
 .linked-box { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line-soft); display: flex; flex-direction: column; gap: 8px; }
 .linked-empty { font-size: 12px; color: var(--text-secondary); }
 .linked-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

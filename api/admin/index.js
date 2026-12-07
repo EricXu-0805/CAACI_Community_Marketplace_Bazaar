@@ -1645,7 +1645,7 @@ async function handleGet(request, auth) {
     // The service role may read these tables and nothing else.
     const select = 'id,source_type,title,title_en,organizer_name,starts_at,ends_at,location,availability,hidden_reason,'
       + 'cancelled_at,duplicate_of,discussion_post_id,partner:community_event_partners(name_zh,name_en,status),'
-      + 'topic:posts(title,status)'
+      + 'source_key,last_checked_at,last_seen_at,missing_since,topic:posts(title,status)'
     const { response: r, text } = await adminFetch(
       `${SUPABASE_URL}/rest/v1/community_events?select=${encodeURIComponent(select)}&order=starts_at.desc,id.desc&limit=${limit}&offset=${offset}`,
       { headers: supabaseHeaders(SERVICE_KEY) },

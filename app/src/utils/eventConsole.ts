@@ -43,11 +43,12 @@ export function eventConsoleOrganizer(row: EventConsoleRow, lang: Language): str
 }
 
 /**
- * When a row starts, with its year in Chinese as in English. The console lists every event, newest start first,
- * with no limit on how far back or ahead, so the same day of two different years can stand on one screen; the
- * Chinese text of formatEventPreviousTime leaves the year out. The year is the one in Champaign, like the rest.
+ * A time as the console words it, with its year in Chinese as in English. The console lists every event, newest
+ * start first, with no limit on how far back or ahead, so the same day of two different years can stand on one
+ * screen; the Chinese text of formatEventPreviousTime leaves the year out. The year is the one in Champaign, like
+ * the rest. A campus row's checks and its imported preview are worded the same way (D-62).
  */
-function eventConsoleStart(value: string, lang: Language): string {
+export function eventConsoleTime(value: string, lang: Language): string {
   const when = formatEventPreviousTime(value, lang)
   return lang === 'zh' ? `${eventTimeParts(value).year}年${when}` : when
 }
@@ -58,7 +59,7 @@ function eventConsoleStart(value: string, lang: Language): string {
  * and says so (SPEC 6.7.8).
  */
 export function eventConsoleMeta(row: EventConsoleRow, lang: Language, source: string): string {
-  return [source, eventConsoleOrganizer(row, lang), eventConsoleStart(row.starts_at, lang)].filter(Boolean).join(' · ')
+  return [source, eventConsoleOrganizer(row, lang), eventConsoleTime(row.starts_at, lang)].filter(Boolean).join(' · ')
 }
 
 /** The buttons of a row, in the order they are shown. `owner` is whether the administrator may open discussions. */
@@ -74,4 +75,21 @@ export function eventConsoleActions(row: EventConsoleRow, owner: boolean): Event
     && (!row.partner || row.partner.status === 'active') && eventConsoleTitle(row)) actions.push('create_event_discussion')
   actions.push('hide_event')
   return actions
+}
+
+/** D-62: a campus row may be refreshed until it ends, hidden or not, as begin_campus_event_refresh allows. */
+export function eventConsoleCanRefresh(row: Pick<EventConsoleRow, 'source_type' | 'starts_at'> & { ends_at: string | null }, now: number): boolean {
+  return row.source_type === 'campus' && Date.parse(row.ends_at ?? row.starts_at) >= now
+}
+
+/** D-62: the moderator checks a campus row on the page its own list links to (?eventId=), never the stored path form. */
+export function eventConsoleCampusLink(row: { source_type: string; source_key: string | null }): string | null {
+  const match = row.source_type === 'campus' && row.source_key ? /^([0-9]{1,6})\/([0-9]{1,12})$/.exec(row.source_key) : null
+  return match ? `https://calendars.illinois.edu/detail/${match[1]}?eventId=${match[2]}` : null
+}
+
+/** D-62: a refresh was refused (m7 keeps last_seen_at), so the shown details are older than the last check. */
+export function eventConsoleCampusStale(row: { source_type: string; last_checked_at: string | null; last_seen_at: string | null; missing_since: string | null }): boolean {
+  return row.source_type === 'campus' && row.missing_since === null && row.last_checked_at !== null && row.last_seen_at !== null
+    && Date.parse(row.last_checked_at) > Date.parse(row.last_seen_at)
 }
