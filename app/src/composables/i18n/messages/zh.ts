@@ -1113,6 +1113,7 @@ const zh: Record<string, string> = {
   'events.empty.past': '过去 180 天没有活动记录。',
   'events.empty.stale': 'CAACI 活动信息上次核对：{when}',
   'events.checkedAt': '来源信息核对于 {when}',
+  'events.checkedAtCampus': '来源信息核对于 {when}，以学校页面为准',
   'events.empty.caaciLink': 'CAACI 官网活动 ›',
   'events.empty.campusLink': 'UIUC 国际学生活动日历 ›',
   'events.empty.caaciLinkCopy': '复制 CAACI 官网活动链接',

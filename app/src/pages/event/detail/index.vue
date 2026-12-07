@@ -75,7 +75,7 @@
       <UButton v-if="canContact" variant="ghost" :loading="contacting" @click="contact">{{ t('events.cta.dmOrganizer') }}</UButton>
 
       <text v-if="event.source_type === 'member'" class="ed-safety">{{ t('events.memberSafety') }}</text>
-      <text v-if="event.source_type === 'caaci' && lastSuccess" class="ed-checked" data-test="event-checked">{{ t('events.checkedAt', { when: formatEventCheckedAt(lastSuccess, language, now) }) }}</text>
+      <text v-if="(event.source_type === 'caaci' || event.source_type === 'campus') && lastSuccess" class="ed-checked" data-test="event-checked">{{ t(event.source_type === 'campus' ? 'events.checkedAtCampus' : 'events.checkedAt', { when: formatEventCheckedAt(lastSuccess, language, now) }) }}</text>
       <text class="ed-wrong" role="button" tabindex="0" data-test="event-wrong-info"
         @click="reportWrongInfo" @keydown.enter.prevent="reportWrongInfo">{{ t('events.wrongInfo') }}</text>
     </view>
@@ -121,7 +121,7 @@ import { openExternalLink } from '../../../utils/eventLinks'
 import { formatEventCheckedAt, formatEventDetailTime, formatEventDeviceTime, formatEventPreviousTime } from '../../../utils/eventTime'
 
 const { t, tc, lang } = useI18n()
-const { findEvent, caaciLastSuccess } = useCommunityEvents()
+const { findEvent, caaciLastSuccess, campusCheckedAt } = useCommunityEvents()
 const language = computed(() => (lang.value === 'zh' ? 'zh' : 'en'))
 
 const eventId = ref('')
@@ -145,6 +145,7 @@ async function load() {
     now.value = Date.now()
     event.value = row
     if (row?.source_type === 'caaci') void caaciLastSuccess().then(value => { if (mine === epoch) lastSuccess.value = value })
+    else if (row?.source_type === 'campus') void campusCheckedAt(row.id).then(value => { if (mine === epoch) lastSuccess.value = value })
   } catch {
     if (mine !== epoch) return
     loadError.value = true

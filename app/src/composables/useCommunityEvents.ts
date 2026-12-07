@@ -76,6 +76,16 @@ export function useCommunityEvents() {
         && Number.isFinite(Date.parse(data.last_success_at)) ? data.last_success_at : null, () => null)
   }
 
+  // D-62: when the campus calendar last matched this row (SPEC 6.7.6 row 11); null when there is no answer.
+  // PostgREST sends six fractional digits; keep three so every engine parses it.
+  async function campusCheckedAt(eventId: string): Promise<string | null> {
+    return supabase.rpc('community_campus_event_checked_at', { event_id_in: eventId })
+      .then(({ data, error }) => {
+        const value = !error && typeof data === 'string' ? data.replace(/(\.\d{3})\d+/, '$1') : null
+        return value && Number.isFinite(Date.parse(value)) ? value : null
+      }, () => null)
+  }
+
   async function memberEventsOpen(): Promise<boolean> {
     // D-57 requires every failed prerequisite or RPC response to stay closed.
     const ready = await awaitAuthReady().then(() => true, () => false)
@@ -145,5 +155,5 @@ export function useCommunityEvents() {
     }
   }
 
-  return { listEvents, findEvent, findTopicEvent, memberEventsOpen, caaciLastSuccess, invalidate: invalidateEventLists }
+  return { listEvents, findEvent, findTopicEvent, memberEventsOpen, caaciLastSuccess, campusCheckedAt, invalidate: invalidateEventLists }
 }

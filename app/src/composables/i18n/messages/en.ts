@@ -1121,6 +1121,7 @@ const en: Record<string, string> = {
   'events.empty.past': 'No events in the past 180 days.',
   'events.empty.stale': 'CAACI event info last checked {when}',
   'events.checkedAt': 'Source last checked {when}',
+  'events.checkedAtCampus': 'Source last checked {when}. Check the campus page for changes.',
   'events.empty.caaciLink': 'CAACI events on caaciorg.com ›',
   'events.empty.campusLink': 'UIUC international student events calendar ›',
   'events.empty.caaciLinkCopy': 'Copy the link to CAACI events',
