@@ -134,9 +134,10 @@ export function parseCampusEventLink(value, calendars = CAMPUS_CALENDARS) {
   // Keep the production deny-all gate ahead of input processing.
   if (!calendars.length) return { error: 'campus_calendar_not_allowed' }
   const match = typeof value === 'string'
-    && /^https:\/\/calendars[.]illinois[.]edu\/detail\/([0-9]{1,6})\/([0-9]{1,12})\/?$/.exec(value)
-  if (!match) return { error: 'bad_ics' }
-  const [, calendar_id, event_id] = match
+    && /^https:\/\/calendars[.]illinois[.]edu\/(?:detail\/([0-9]{1,6})(?:\?eventId=([0-9]{1,12})|\/([0-9]{1,12})\/?)|icalGmail\/([0-9]{1,6})\/([0-9]{1,12})(?:[.]ics)?(?:\?[^#\s]*)?)$/.exec(value)
+  if (!match) return { error: 'campus_link_invalid' }
+  const calendar_id = match[1] ?? match[4]
+  const event_id = match[2] ?? match[3] ?? match[5]
   return calendars.some(calendar => String(calendar.id) === calendar_id)
     ? { calendar_id, event_id } : { error: 'campus_calendar_not_allowed' }
 }
@@ -154,7 +155,7 @@ export function normalizeCampusEvent(event, calendars = CAMPUS_CALENDARS) {
   return normalizeEventCard({
     ...event, source_type: 'campus', source_key: sourceKey,
     title_en: Array.from(event.title_en.trim()).slice(0, 160).join(''),
-    organizer_name: event.organizer_name ?? calendar.name_en,
+    organizer_name: calendar.name_en,
     page_url: `https://calendars.illinois.edu/detail/${sourceKey}`,
     review_flag: /^(cancel+ed|postponed)\b/i.test(event.title_en.trim()) ? 'title_says_cancelled' : null,
   })

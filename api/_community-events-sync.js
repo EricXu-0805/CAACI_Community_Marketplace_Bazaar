@@ -5,6 +5,8 @@ import { CAMPUS_CALENDARS, normalizeCaaciEvents, normalizeCampusEvent } from './
 export const CAACI_SYNC_INTERVAL_MINUTES = 12
 const SOURCE_URL = 'https://caaciorg.com/api/public-events?window=recent'
 const MAX_BYTES = 256 * 1024
+const CAMPUS_MAX_BYTES = 512 * 1024 // R12: about 1,039 bytes a session, so 400 sessions come before this cap.
+const CAMPUS_USER_AGENT = 'Cornfield/1 (+https://www.illinimarket.com; help@illinimarket.com)'
 
 class SyncDeadlineError extends Error {
   constructor() { super('deadline'); this.name = 'SyncDeadlineError' }
@@ -156,9 +158,9 @@ export async function fetchCampusEvent(fetch, sourceKey, timeoutMs, now, calenda
     const response = await fetchBounded(fetch,
       `https://calendars.illinois.edu/icalGmail/${calendarId}/${eventId}.ics?hourOffset=0&timeZone=America%2FChicago`, {
         method: 'GET',
-        headers: { accept: 'text/calendar', 'user-agent': 'CornfieldSync/1 (+https://www.illinimarket.com)' },
+        headers: { accept: 'text/calendar', 'user-agent': CAMPUS_USER_AGENT },
         redirect: 'manual',
-      }, { timeoutMs, maxBytes: MAX_BYTES })
+      }, { timeoutMs, maxBytes: CAMPUS_MAX_BYTES })
     if (response.status === 404) return { not_found: true }
     if (!response.ok) return { error: httpFailureCode(response.status, response.headers) }
     const parsed = await parseCampusIcs(await response.text(), { now, event_id: eventId })
@@ -166,7 +168,7 @@ export async function fetchCampusEvent(fetch, sourceKey, timeoutMs, now, calenda
     if (parsed.rows.length !== 1) return { error: 'bad_ics' }
     const card = normalizeCampusEvent({ ...parsed.rows[0], calendar_id: calendarId }, calendars)
     if (card.error) return card
-    return { row: Object.fromEntries(CAMPUS_ROW_KEYS.map(name => [name, card[name]])) }
+    return { row: { ...Object.fromEntries(CAMPUS_ROW_KEYS.map(name => [name, card[name]])), source_updated_at: null }, skipped: parsed.skipped }
   } catch (error) {
     return { error: failureCode(error) }
   }

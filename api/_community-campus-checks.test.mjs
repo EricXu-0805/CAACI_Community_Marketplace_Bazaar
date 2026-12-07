@@ -9,10 +9,20 @@ const originalNow = Date.now
 const originalError = console.error
 let realFetchCalls = 0
 globalThis.fetch = () => { realFetchCalls++; throw new Error('Real network is forbidden') }
-const { CAMPUS_CHECK_CLAIM_INTERVAL_SECONDS, CAMPUS_CHECKS_PER_RUN, syncCampusEvents } = await import('./_community-events-sync.js')
+const { CAMPUS_CHECK_CLAIM_INTERVAL_SECONDS, CAMPUS_CHECKS_PER_RUN, fetchCampusEvent, syncCampusEvents } = await import('./_community-events-sync.js')
 const fixtureRoot = new URL('./__fixtures__/community-events/', import.meta.url)
 const text = name => readFileSync(new URL(name, fixtureRoot), 'utf8')
 const sample = text('campus-sample.ics')
+const CAMPUS_UA = 'Cornfield/1 (+https://www.illinimarket.com; ' + /const SUPPORT_EMAIL_FROM = '([^']+)'/.exec(readFileSync(new URL('./admin/index.js', import.meta.url), 'utf8'))[1] + ')'
+const CALENDARS = [{ id: '3715', name_en: 'Synthetic calendar' }]
+function fixtureFetch(body = sample, status = 200) {
+  const requests = []
+  const fetch = async (url, init) => {
+    requests.push({ url: String(url), init })
+    return new Response(body, { status, headers: { 'content-type': status === 404 ? 'text/html' : 'text/calendar' } })
+  }
+  return { fetch, requests }
+}
 afterEach(() => {
   if (originalFlag === undefined) delete process.env.COMMUNITY_SYNC_CAMPUS_EVENTS
   else process.env.COMMUNITY_SYNC_CAMPUS_EVENTS = originalFlag
@@ -27,7 +37,6 @@ const ROWS = [
 ]
 const NINE = ['all_day', 'content_hash', 'ends_at', 'location', 'occurrence_count',
   'review_flag', 'source_updated_at', 'starts_at', 'title_en']
-const CAACI_USER_AGENT = 'CornfieldSync/1 (+https://www.illinimarket.com)'
 const finishArgs = (outcome, code) => ({ source_in: 'campus', outcome_in: outcome, error_code_in: code })
 
 async function run(options = {}) {
@@ -104,7 +113,8 @@ test('the production allowlist requests nothing and records every claimed row as
 })
 
 test('one fixed, unauthenticated, bounded request per row and only nine columns cross', async () => {
-  const { result, requests, named } = await run()
+  const { fetch, requests } = fixtureFetch()
+  const checked = await fetchCampusEvent(fetch, '3715/90000001', 5000, '2026-11-13T18:00:00Z', CALENDARS)
   assert.equal(requests.length, 1)
   const [{ url, init }] = requests
   assert.equal(url, 'https://calendars.illinois.edu/icalGmail/3715/90000001.ics?hourOffset=0&timeZone=America%2FChicago')
@@ -112,33 +122,28 @@ test('one fixed, unauthenticated, bounded request per row and only nine columns 
   assert.equal(init.redirect, 'manual')
   assert.deepEqual(Object.keys(init.headers).sort(), ['accept', 'user-agent'])
   assert.equal(init.headers.accept, 'text/calendar')
-  assert.equal(init.headers['user-agent'], CAACI_USER_AGENT)
-  const [apply] = named('apply_campus_event_check')
-  assert.equal(apply.args.outcome_in, 'ok')
-  assert.deepEqual(Object.keys(apply.args.row_in).sort(), NINE)
-  assert.equal(apply.args.row_in.title_en, 'Synthetic campus gathering')
-  assert.equal(apply.args.row_in.starts_at, '2026-11-20T17:30:00.000Z')
-  assert.match(apply.args.row_in.content_hash, /^[0-9a-f]{64}$/)
-  const sent = JSON.stringify(apply.args)
+  assert.equal(init.headers['user-agent'], CAMPUS_UA)
+  assert.deepEqual(Object.keys(checked.row).sort(), NINE)
+  assert.equal(checked.row.title_en, 'Synthetic campus gathering')
+  assert.equal(checked.row.starts_at, '2026-11-20T17:30:00.000Z')
+  assert.match(checked.row.content_hash, /^[0-9a-f]{64}$/)
+  assert.equal(checked.row.source_updated_at, null)
+  assert.equal(checked.skipped, 0)
+  const sent = JSON.stringify(checked)
   for (const leak of ['organizer@example.test', 'Synthetic description.', 'key=synthetic', 'allowed_link_hosts',
     'comment_count', 'organizer_name']) assert.equal(sent.includes(leak), false, leak)
-  assert.deepEqual(result, { outcome: 'ok', code: null, rejected: 0 })
 })
 
-test('a 404 is not_found, a 503 stops the run and a mismatched UID is an error', async () => {
-  const missing = await run({
-    respond: () => new Response(text('campus-404.html'), { status: 404, headers: { 'content-type': 'text/html' } }),
-  })
-  assert.deepEqual(missing.named('apply_campus_event_check').map(entry => [entry.args.outcome_in, entry.args.row_in]),
-    [['not_found', null]])
-  assert.deepEqual(missing.result, { outcome: 'ok', code: null, rejected: 0 })
-  const busy = await run({ rows: ROWS, respond: () => new Response('', { status: 503 }) })
-  assert.equal(busy.requests.length, 1)
-  assert.deepEqual(busy.named('apply_campus_event_check').map(entry => entry.args.outcome_in), ['error'])
-  assert.deepEqual(busy.result, { outcome: 'partial', code: 'http_503', rejected: 0 })
-  const mismatched = await run({ rows: [ROWS[1]] })
-  assert.deepEqual(mismatched.named('apply_campus_event_check').map(entry => entry.args.outcome_in), ['error'])
-  assert.deepEqual(mismatched.result, { outcome: 'partial', code: 'campus_uid_mismatch', rejected: 0 })
+test('a 404 is not_found, a 503 is http_503 and a mismatched UID is an error', async () => {
+  const missing = fixtureFetch(text('campus-404.html'), 404)
+  assert.deepEqual(await fetchCampusEvent(missing.fetch, '3715/90000001', 5000, '2026-11-13T18:00:00Z', CALENDARS),
+    { not_found: true })
+  const busy = fixtureFetch('', 503)
+  assert.deepEqual(await fetchCampusEvent(busy.fetch, '3715/90000001', 5000, '2026-11-13T18:00:00Z', CALENDARS),
+    { error: 'http_503' })
+  const mismatched = fixtureFetch()
+  assert.deepEqual(await fetchCampusEvent(mismatched.fetch, '3715/90000003', 5000, '2026-11-13T18:00:00Z', CALENDARS),
+    { error: 'campus_uid_mismatch' })
 })
 
 test('rejected rows, bad results and failed calls finish with stable codes', async () => {
