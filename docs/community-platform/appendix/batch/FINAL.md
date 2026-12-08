@@ -1994,3 +1994,213 @@ SPEC 第 1376 行「最早可走通：P4.11（生产）」还是旧编号，SPEC
 | #385 第 201 行注释在 c2 里一起改 | D-61 第 2 项 | 另一个提交改回 |
 | ENV_CHECKLIST 不加「api/ 每个 COMMUNITY_* 读取点都有一行」的覆盖断言 | campus 分支上 api/ 只读这三个 COMMUNITY_* 变量，第 6 项完成线的 grep 已核三行都在，加测试会扩大本批范围 | D-62 加新变量时一起加 |
 | 第 10 项 b 用 `--test-concurrency=3` 代替 `--cpuset-cpus=0-3` | tony-ws 的 rootless podman 写不了 cpuset.cpus，探针 rc=127（L564） | 回到不加参数的原命令 |
+
+## 第十六批（D-62）
+
+### ① 起止与 SHA 范围
+
+2026-12-07 06:09 CT 开工（L588），2026-12-08 13:26 CT 定稿；STATUS_LOG L588–L672。范围限 D-62.0–9，不接 BACKLOG。以下状态在第二次材料推送前以 gh pr view 和 git ls-remote 核对。
+
+| 对象 | 起点 | 本批交付或最终状态 |
+|---|---|---|
+| main | c3b6ae6b | c3b6ae6b8dc65ee9a53595b7a98bd5a013e81a28；本批 OMO 没有合 PR；材料第二次推送前 2026-12-08T19:26:21Z git fetch，origin/main 仍是这一提交 |
+| 材料 | fcd59c7a | 第一次推送 9bab0394；本节与 STATUS 同一提交，前置 HEAD 为 e1fd1e4433548c7e1cf2dbec18fcd6519a52a598（第 7 项 f 的 P4.8 截图单独一个提交，父提交 9bab0394） |
+| followups | c3b6ae6b | 8145f5197e89b4668d5aa1e10acaa2d8ff58a7a8（g1 094bb578、g2 175c9d61、g3 549a117f、g4 8145f519）；codex/community-b15-followups-20261207；草稿 PR #389，推送 2 次，未合并 |
+| α | c3b6ae6b | 5047e46853bbc60ab9bc01cf6de2d6a891857957（a1 bb8f487c、a2 872e9000、a3 57385062、a4 de4d123c、a5 517defa9、a6 89b37776、a7 07cb0b1c、a8 52363102、a9 5047e468）；codex/community-campus-import-20261207；D 冻结 head 52363102；草稿 PR #390，推送 1 次，未合并 |
+| β | c3b6ae6b | 86da8819d5bdf14c65d799e8201a1e3e3f2ad98b（b1 e618a558、b2 65cc380f、b3 e1ed0af7、b4 1ee08d7d、b5 86da8819）；codex/community-campus-client-20261207；草稿 PR #391，推送 1 次，未合并 |
+
+### ② 完成的任务
+
+| 项 | 结论与提交 | 证据和范围 |
+|---|---|---|
+| D-62.0 | 完成 | 背景逐字照录进 STATUS「第十六批开工背景」，目标与唯一的 3600 秒续跑提醒（L588）；背景核对与第 8 项 g 工作区表（L611）；没有查用量、切号、切模型或调号序 |
+| D-62.1 | 完成 | a、c、d（L589）：omo 5.1.84，7 个 category 首选 Claude，monitor、子任务、残留进程、容器都是 0；e 四个 worktree umask 022 建、目录 755、组或他人可写文件 0（L590）；f 基线 c3b6ae6b：B_TEST 3126/3125/0/1、pg_skips 0，B_SMOKE 809（806/2/1，两条 listing 失败见 ⑤），:699 60/60，B_LSQL 188 链 0 错、六组 TOTAL 全过，B_CI 3126 条 343 秒，report-views:51 十轮 20/20（L591、L592、L594、L596–L599）；g 回放后钩子 ctl-pos hook_rc=0、ctl-neg hook_rc=1（L593、L595） |
+| D-62.2 | 完成（推送 2 次、草稿 PR #389；第二次推送的 PR CI run 48079738904 （attempt 2）全绿，L671） | g1=094bb578 只改 community-report-views.spec.ts:64：修前 390、1280 两宽度 strict mode 红，修后 20/20，三个变异按期望（L600、L601、L603）；g2=175c9d61 依赖说明（L609）；g1 门禁：全量 TEST 3126/3125/0/1、smoke 809（806/2/1，与基线同两条）、六十轮 60/60、CI 边界 343 秒（L615–L617）；g2 门禁：全量 3126（+0）、smoke 809（+0，失败同基线两条）、六十轮 60/60、CI 边界 342 秒（L647、L648）；判定七两边 npmaudit 各 39 条、同四个 advisory ID（L650）；g3=549a117f：二 a 四条判法成立（L652），30/30、V4 只红那两条（L654）；g4=8145f519：三 a sha256 全对，三 b install rc=0、npmaudit 0 vulnerabilities（L655）；g4 head 门禁：TEST 3126（+0）、npmaudit 0、包大小同基线、listing 两条由 g3 修掉、六十轮 60/60、CI 边界 347 秒，smoke 多一条 private-chat-media.spec.ts:101（L660）；对照诊断两边各 42/42（L661）；steer-45 先留证据两边三个预构建文件相同（L663）；重跑 check-20261208T081623Z-smoke.log，809/808/0/1，:101 6.7 秒，超过 6.3 秒门槛，跑完预构建文件不变（L664）；supervisor 在 steer-45b 里判算通过（L666）；推送前审计 found 0 vulnerabilities、冻结检查为空（L667）；第二次推送 8145f519、PR 正文已改（L668）；第二次推送的 PR CI run 48079738904：attempt 1 的 Build H5 在「Install browsers for compiled admin acceptance」一步超时被取消，不属于可以请 Re-run 的三类，停下交 supervisor（L669、L670）；supervisor 点 Re-run 以后 attempt 2 全绿（L671） |
+| D-62.3 | 完成 | D=20261207155104_community_campus_manual.sql 与 PRECHECK、VERIFY、REGRESSION_D 随 a5=517defa9（建 D 前核 origin/main 没有新迁移，L626、L627）；a6=89b37776 九条普通 PostgreSQL node 测试，九个变异按期望（L629、L630）；正式前对照两轮（第一轮 REGRESSION_D 第 5 例不符，修正后 fixup 回未推送的 a5，L631）后 formal（L635）；D 在 52363102 冻结（L639）；第 3 项完成线在 α 同一 head 5047e468 全绿：L-SQL formal-2 189/189/0、hook_rc=0、summary 25/25、CAMPUSD 16/16，九条 node 测试逐条 ok（L640） |
+| D-62.4 | 完成 | 根 RUNBOOK 的 C+D 九步发布节与清单测试随 a5（L627）；清单测试 22 个变异、R2–R6 和删句变异按期望（L628）；e、f 随 a4（L624） |
+| D-62.5 | 完成 | a a1=bb8f487c（L612、L618、L619）；b a2=872e9000（L620、L621）；c、d a3=57385062（L622、L623）；e、f a7=07cb0b1c（L636）；g a4=de4d123c 删 worker 的学校路径（L624、L625） |
+| D-62.6 | 完成 | a8=52363102：管理台导入面板、学校状态行、刷新按钮、28 个 i18n 键、select 四列；单测 +1、console spec +8，16 个变异按期望（L638） |
+| D-62.7 | 完成（推送 1 次、草稿 PR #391；PR CI 照第 7 项 a 只红在探针那一步，L656、L657） | b1=e618a558 五个学校探针（L641）；b2=65cc380f 详情第 11 行（L642）；b3=e1ed0af7 署名、声明、回链、关于页（L643）；b4=1ee08d7d 白名单开放 3715（L644）；b5=86da8819 巡检注释（L645）；每个提交的变异都按期望；β 最终 head 全部门禁：全量 TEST 3130/3129/0/1（+4，逐文件 +1、+1、+2）、smoke 817（814/2/1，+8：freshness +5、events +2、首页 +1，失败同基线两条）、六十轮 60/60、CI 边界 346 秒（L646）；7f 材料重拍 appendix/visual/P4.8 40 张：events 14、home-events 14、新增 event-detail-campus 12，矩阵 36 张 SPEC §9.6 四项都为 0、外部请求 0，仓库 spec 的 home-events-390-zh、home-events-1280-zh 两张没跑审计（L665） |
+| D-62.8 | a、b、c、e、f、g 完成；d【跳过】 | a 四条 STATUS_LOG 更正（L605–L608）和本节末尾「更正第十五批」；b STATUS、BACKLOG、ENGINEERING、SPEC、DECISIONS（L613、L614、L637）；c 本节；d 软截止砍序第 1，【跳过】，原因：缺请求记录（L634）；e campus-events.md:101 改「单位邮箱，略」（L602）；f 现行文件号池地址换槽位名（L604）；g §3 表、6b 与 9c 例外（L611、L632）；材料第一次推送 9bab0394（L633、L634） |
+| D-62.9 | 完成（三个代码分支都已推送并开草稿 PR；第一次推送的 PR CI 只用到具名例外或第 7 项 a 的预期红，followups 第二次推送的 PR CI run 48079738904 （attempt 2）全绿） | a 目标与提醒（L588）；b α 最终 head 5047e468 全部门禁：全量 TEST 3148/3147/0/1（+22）、smoke 817（814/2/1，+8，失败同基线两条）、npmaudit 同四个 advisory、六十轮 60/60、CI 边界 357 秒（L640）；c 正式前对照与 formal（L631、L635），冻结 D（L639）；d 推送 followups 2/2（175c9d61，#389，scan135、136，L651；8145f519，scan143，L668）、α 1/3（5047e468，#390，scan137、138，L653）、β 1/2（86da8819，#391，scan139、142，L656），每次推送前 origin/main 都是 c3b6ae6b；PR 正文改前 scan144（L668）；PR CI：#389 run 47952509554、#390 run 47953178525 只红 listing 两条（具名例外，L658、L659），#391 run 47953691762 只红探针那一步（L657），#389 第二次推送 run 48079738904：attempt 1 的 Build H5 在「Install browsers for compiled admin acceptance」一步超时被取消，不属于可以请 Re-run 的三类，停下交 supervisor（L669、L670）；supervisor 点 Re-run 以后 attempt 2 全绿（L671）；f 第 3 项早于检查点全绿，β 不挪 D-63（L640） |
+
+逐文件增量（相对第 1 项 f 的 confirm-main，worktree 与 confirm-main 各单跑计数）：
+
+| 分支 | 文件 | confirm-main | 分支 head | 新增 | 删除 |
+|---|---|---|---|---|---|
+| followups（g1 094bb578、g2 175c9d61） | （没有改 node 测试文件；g1 门禁 62 个 spec 条数与基线相同；g2 只改文档） | — | — | 0 | 0 |
+| α 5047e468 | api/_campus-ics.test.mjs | 30 | 33 | +3 | 0 |
+| α | api/_community-events.test.mjs | 17 | 18 | +1 | 0 |
+| α | api/_community-campus-checks.test.mjs | 7 | 4 | 0 | −3 |
+| α | api/_community-events-sync-worker.test.mjs | 12 | 10 | 0 | −2 |
+| α | scripts/community-campus-manual.test.mjs（新文件） | — | 9 | +9 | 0 |
+| α | scripts/community-release-checklist-boundary.test.mjs | 2 | 3 | +1 | 0 |
+| α | api/_admin-campus-events.test.mjs（新文件） | — | 12 | +12 | 0 |
+| α | app/smoke/community-event-console.test.mjs | 9 | 10 | +1 | 0 |
+| α | smoke：community-event-console.spec.ts | 6 | 14 | +8 | 0 |
+| β 86da8819 | scripts/public-read-schema.test.mjs | 6 | 7 | +1 | 0 |
+| β | app/smoke/community-event-reads.test.mjs | 10 | 11 | +1 | 0 |
+| β | app/smoke/community-event-list.test.mjs | 13 | 15 | +2 | 0 |
+| β | api/_community-events.test.mjs、api/_community-events-sync-worker.test.mjs（只改断言） | 17、12 | 17、12 | 0 | 0 |
+| β | smoke：community-event-freshness.spec.ts | 23 | 28 | +5 | 0 |
+| β | smoke：community-events.spec.ts | 25 | 27 | +2 | 0 |
+| β | smoke：community-home.spec.ts | 25 | 26 | +1 | 0 |
+
+合计：α node +27/−5 = +22（全量 3126→3148），smoke +8（809→817）；β node +4（3126→3130），smoke +8（809→817）；followups 都是 0。逐文件计数日志 check-20261207T205128Z（α）、check-20261207T205155Z（confirm-main）、check-20261207T195254Z（β）、check-20261207T195307Z（confirm-main）；smoke 按全量日志逐行计数（L646）。
+
+更正第十五批：
+1. ⑥ 第 6 条、STATUS 第 42 条和 L579 把 report-views 归到 #385 的 registerToastHost，不对：spec:64 的 getByText 同时命中 App.vue installToastAnnouncer 的 sr-only role=status 和 `.uni-simple-toast__text`；#385 没碰这条路径；本批第 2 项已修。
+2. ⑤ 材料行应为「推送 3 次、扫描记录 3 次（第 99、112、113 行，exit 0），第三次 e535c8a9 在本节之后」。
+3. ② D-61.3、D-61.4 两行补「第 7 步未按期望，见 ⑥」；⑥ 补：第 7 步回放 rc=0 与预期不同，原因是钩子不把对照结果并进 rc，第 1–7 步的 rc=0 都不能当证据；supervisor 用带断言的钩子复跑，第 1–6 步按期望，第 7 步 rc=1、首错前缀正确（lsql-20261127T233205Z、233613Z）。
+4. ② D-61.1 的 e 没有 STATUS_LOG 记录；核查在盘上核过目录 755、组或其他可写文件 0 个。
+5. ③ 第 2 条应为：同一地址批前就在材料 RUNBOOK 第 695 行、SPEC、ENGINEERING、STATUS_LOG 各 1 处和 DECISIONS 2 处，第十五批删 1 处、未新增；第十六批在 RUNBOOK、SPEC、ENGINEERING 里换成槽位名（8f），STATUS_LOG、DECISIONS 的残留见 ⑥。
+6. 五个日志名：L570 183232Z→183217Z，L574 194008Z→193958Z，L580 205320Z→205316Z，L581 205643Z/205705Z→205646Z/205710Z。
+7. ④ 第 17 条『12-13 vite 放行到期变红』的预测不成立：vite 是 app/vendor 自建的 6.4.6（app/package.json:80），那条放行走不到。但 main 的定时 CI run 47935534793（c3b6ae6b）另有两处红：Boundary regressions 的审计因 4 个 advisory ID 里 moderate 及以上的 3 个红（STATUS 第 44 条），Smoke (public page sweep) 因 listing 两条红（STATUS 第 43 条）。本批 g3、g4 修。
+8. FINAL.md:1862「提交顺序照 e」应为 a；L576「api/ 没有命中」实有 10 处（都是翻译任务的 revision）；L570「298 处」实为 284。
+9. L581 的修前红只证到小写 rrule；EXRULE 的修前行为由核查在 a60aa563 上补测，得 1 行。
+
+#385（T1 那句）、#387（原因和「不做什么」）的 PR 正文已由 supervisor 改正。
+
+第十五批的过程记录（核查另记）：
+- monitor 第二轮 kill 掉了自己的基线 monitor。
+- c2 先提交后跑测试。
+- 第 1 项没做完就开了别的项。
+- 全批没有派子任务。
+
+### ③ [OMO自决] 清单
+
+1. 第 1 项完成前只在证据目录起草 D、_ops、钩子和清单测试，不进 worktree、不提交、不占容器（L588）。
+2. 原文「npm audit 0 项」与实测不一致：保留为 11-27 历史结果，另写 12-07 实测 10 项，不改依赖或 CI（L609）。
+3. D 开头注释补了三张管理词表与成员开关的现行前提（L627）。
+4. 九条 node 测试里的并发两条用三连接加 advisory 锁和服务端 pg_locks 等待循环（10 秒上限）定先后，不靠固定睡眠（L629）。
+5. REGRESSION_D 第 5 例的无关联子查询被提成 InitPlan、早于 begin 执行，拆成两句，用 --fixup 并回 a5 后 autosquash（a5 未推送）（L631）。
+6. 材料第一次推送前 17d 的 ⑤ 两处命中判为日志名切出的字母片段误报，不改写，照 D-61 9g 对账（L633）。
+7. 主钩子未变，正式前对照里多跑的 ctl-pos-2、ctl-neg-2 只作旁证（L635）。
+8. a7 的 W07 只证到 base64 字母表，另跑补充探针 W07b 证 UTF-8 往返（L636）。
+9. 管理台的时间格式复用 eventConsole 的芝加哥写法（私有函数改名 eventConsoleTime 并导出）（L638）。
+10. 过时提示写成独立条件、模板不另判 missing_since，让原文的对应变异测得出（L638）。
+11. 管理台原有 `.pill` 10px、`.pill-pending` 2.11:1 不改，⑦ 排除卡片标题行原有标签，学校状态行标签单独用 12px 和 --warning-text（L638）。
+12. ⑦ 审计前等列表入场动画全部 finished，不用固定等待（L638）。
+13. a8 变异 S10 测不出被外层裁掉的超宽面板：⑦ 加右边缘检查，a8 未推送用 --amend 并入，全部 16 例重跑（L638）。
+14. console spec ⑧ 用幂等日志格式在 init 脚本里放一条已发出未结的记录造出结果恢复状态，没有记【跳过】（L638）。
+15. 冻结记录晚于代码推送公开（第 9 项 c 写明的偏离）（L639）。
+16. a9 变异判定脚本先截断标题再匹配，四例误判为不符；核过失败原文后改为完整标题匹配重跑（L639）。
+17. β 不派子任务，主会话顺序完成（代码推送暂停，§12 第 17 条口令流程的成本高于并行省下的时间）；⑤ 子任务数 0。
+18. b2 的 ②③ 判「没有第 11 行」时先等这次 RPC 应答结束、再等两个动画帧，不用固定等待；⑤ 每个组合单独建上下文（L642）。
+19. 变异脚本的用时后缀正则不认 Playwright 一分钟以上的写法，跑后修正并按日志原文重判，结论不变（L642）。
+20. 详情 :38–41 保留外层 .ed-source 竖排，在里面新包 .ed-source-head 装来源标签和声明，不把来源说明行也放进横排（L643）。
+21. 原文 :505 写 copy[…]，该 describe 里没有 copy，改用同义的 text('events.campusNote')（L643）。
+22. 布局检查对 .evc-note 量文字本身的右边，命中检查改成「点到的元素在它里面」，对 .evc-tag 语义不变（L643）。
+23. 侧栏声明行不带 data-test；侧栏说明 events.side.campus 的旧写法本批不改（第 7 项 c 没写到）（L643）。
+24. b4 的 :89 在测试体内 import parseCampusEventLink（同 :253 的写法）；:2 的注释照原文逐字保留；白名单的其他读者只有 α 已删的 worker 路径，根 RUNBOOK 的旧说法合并时取 α（L644）。
+25. b5 变异脚本按 HEAD 算 spec 行号，变异插行后对不上；改从变异后的文件算，同 head 重跑（L645）。
+26. 逐 spec 计数不用 playwright --list（缺 STUB 环境变量会加载失败），改用实跑日志逐行计数（L646）。
+27. listing 两条失败在 confirm-main 上临时固定页面时钟做诊断（只证据、不提交），结论写进 STATUS 第 43 条；放不放行仍由 supervisor 判定（L647）。
+28. α 原定三次推送（a5–a6、a8、a9 之后）在第 43 条暂停期间都错过，判定之后只推一次冻结之后的最终 head 5047e468，「第三次之前必须已有 D 冻结」已满足；撤回：无需撤回，推送次数只少不多（L653）。
+29. g4 的文档只照判定三 c 补两句，以「Since then」接在 g2 原句「dependency versions have not been changed here」之后，原句不改；撤回：改那半句（L655）。
+30. 第 7 项 f 材料重拍里 home-events-390-zh、home-events-1280-zh 照原文用仓库 spec 的产出；那条测试不跑 visualAudit，不另造夹具重拍，没量的 §9.6 指标写进 ⑥ 第 13 条（L665）。
+31. 第二次推送的 PR CI 由 supervisor 点 Re-run，attempt 2 只重跑 Build H5、没有重跑 Smoke，STATUS 第 45 条「:101 用时」照模板填 attempt 1 的 1.3 秒，不另加字（L671）。
+32. 全绿以后 STATUS 抬头 next_task_id 照第十五批收尾那一版的写法，写「D-63（待 supervisor 写入 DECISIONS；D-62 已完成，本批不接 BACKLOG）」（L672）。
+
+### ④ 等 Eric 或 supervisor 的清单
+
+1. C+D 两库九步：staging 先、生产后，各放行一次。建议 α 合并后连着做，中间不插别的发布；staging 第 9 步通过、取到第 9 项 e ④ 那次以当前 main 为基底的 β pull_request run 之后，先核这次 run 探针那一步 success、学校五项恰为 401、401、401、200、404（publicReadSchema JSON，checked-at 那条 200 即函数可调），再放行生产，后面 smoke 步骤的结果只挡 β 的合并；β 记【跳过】的，staging 第 1–9 步通过即放行生产，不提 β 的 run；verify-deployed-rpcs 不在 PR run 里，只作 β 合并后 main push run 的事后信号。
+2. β 合并之后的一次受监督 H5 发布。建议生产第 9 步通过后尽快做，让白名单与署名、标注同时上线。
+3. 第一条 3715 活动由 Eric 以版主身份导入（P4.11b），这是生产第一次请求 calendars.illinois.edu。建议发布当天做，第一条挑对公众开放的讲座或 workshop，之后核第 11 行和回链。
+4. 被要求下架时的删库 SQL 由 Eric 以 postgres 执行（根 RUNBOOK「Campus events checks」）。谁每天看支持邮箱、转给哪位版主由 Eric 定；建议 Eric 本人看，β 发布当天起生效。建议先 hide_event，24 小时内按 source_key 执行根 RUNBOOK 的单条 DELETE，把 source_key 记进 STATUS_LOG；只有来源单位要求整本日历撤下时，才按日历 DELETE 并提交移出白名单的 PR。
+5. 回复通知开关、成员活动开关（两库都跑完第 9 步之后才可考虑）；E6、E8、D-28。建议：回复通知开关两库第 9 步之后可以开，开之前先跑 VERIFY_reply；成员活动开关等 D-63 的 Default_Ignorable 迁移之后再定；E6 随 β 之后那次受监督 H5 发布一起设（11-28 的 dpl_4ofAJ 没带上）；E8、D-28 照 FINAL 15 ④ 原建议，不变。
+6. D-63 范围：Default_Ignorable 迁移 E 是否扩到话题、评论、商品。建议先只做成员活动，另两类单列。
+7. 删已合并的分支：codex/community-smoke-fixture-20261124、codex/community-campus-checks-20261127、codex/community-b14-followups-20261127，以及 D-61 ④ 第 15 条列的四个。建议删之前 `gh pr list --state open --json headRefName,baseRefName` 核没有开着的 PR 以它们为 head 或 base。
+8. 两个失效的 SIWC 槽位删不删；login-4、login-5 的 85% 上限。建议等 CAACI 两个号连续用满一周没掉登录再删，上限维持 85%。
+9. ci.yml:181–190 的过时注释和 :211 走不到的放行：不改。main 的审计会不会红取决于依赖树上的 advisory（第 44 条、g4），与这条放行无关。建议：不改。
+10. STATUS_LOG 1 处、DECISIONS 2 处记录里的号池登录地址是否改成槽位名。建议不改：git 历史里仍有，改了也去不掉；STATUS_LOG 是只追加记录，改了会破坏 8a 的前缀 cmp；DECISIONS 那 2 处在决定原文里，决定原文按 D 编号保留；以后新文字一律只写槽位名。
+11. private-chat-media.spec.ts:101（视频附件）：到 L660 为止，tony-ws 上 Running 超过 300 条的 40 份 smoke 日志（按日志名里的 UTC 时间，2026-11-13 到 12-08，含 L660 那份）里有 35 份跑到这条：L660 之前的 34 次都过，用时 1.2–6.3 秒（13 次在 3.9–6.3 秒），L660 那次超时。同一次全量里 marketplace-responsive.spec.ts:259 的 phone offer 那条 20.0 秒（之前的全量日志里 1.8–2.6 秒）、:578 price filters 两条 3.8、4.2 秒（之前的全量日志里 1.7–2.2 秒），也在那几分钟里。supervisor 抽查 GitHub CI 15 次（含 main 定时 run 47935534793、#389、#390），都在 0.9–1.4 秒；expect 超时是 10 秒。L660 超时的时候，视频消息还在『Sending...』，Photo、Video 按钮都是 disabled；按快照和 ChatThread.vue@c3b6ae6b:1424–1427 推断，sendMessage 还没有返回（没有网络记录）；这 10 秒在各步上各花了多久，没有记录。steer-45 的重跑 check-20261208T081623Z-smoke.log（只跑 install、smoke；L660 的 smoke 在 test、h5accept 等步骤之后跑）：809/808/0/1，:101 用时 6.7 秒，超过 6.3 秒门槛；supervisor 在 steer-45b 里判这次算通过：:101 两次变慢的原因没查清，不能排除和 g4 有关，放行靠浏览器端代码不变、代价只落在开发服务器上跑的测试和本地开发上。两次 :101 最慢（L660 超时、重跑 6.7 秒）都落在 tony-ws 磁盘 I/O 尖峰的 10 分钟里（UTC 12-08 01:00:00–01:10:12、08:40–08:50，iowait 29.77%、16.83%，前一段 0.81%、0.75%）；两次尖峰都在 g4 head 的运行里，12-07 不含 g4 的 5 次全量跑到 :101 的那 10 分钟 iowait 是 0.79%–6.94%；尖峰在容器退出后多久回落、来自容器内外，都分不出（sar 只有 10 分钟平均），也没有按进程记 I/O；比此前全量里同名用例的最大值多 0.3 秒以上的，L660 另有上面写的 :259 phone offer、:578 两条和 marketplace-responsive.spec.ts:648 mac-wide 一条（3.7 秒，正好多 0.3 秒），重跑另有 product-publishing-discovery.spec.ts:227 ipad 一条（多 0.5 秒），其余用例都没有；UTC 12-07 02:40–02:50 没有 OMO 容器在跑，sda await 也到了 80.15 ms、读盘 6207.70 kB/s，有页缓存回收（这一段 CPU 大多空闲，iowait 20.42% 不能和 g4 那两段直接比）；UTC 12-01 到 12-07 iowait 超过 10% 的 10 分钟段共 22 个，都没有 OMO 或 supervisor 起的容器在跑，也没有 supervisor 的 ssh 登录，其中 21 个 CPU 也大多空闲；5 秒上下那一档在 iowait 2% 以下也出现过，I/O 不是全部原因。卡住的是应用的发送路径还是 WebKit 的请求拦截，没有查。建议：下一批先查清 tony-ws 上 3.9–6.7 秒那一档、L660 那次卡住、L660 那几分钟另几条用例变慢（marketplace-responsive :259 phone offer 20.0 秒等）各花在哪一步（含视频第一次播放时在容器 HOME 下读写了什么：L661 两边都是第一轮慢、之后 1.3–1.4 秒），并在同一时段交替跑 g4 head 8145f519 和它的父提交 549a117f 的 :101，每次新起一个容器、只看第一轮（L661 两边都是第一轮慢），各跑几次，看 g4 是不是稳定地更慢，再决定是改代码，还是放宽这条断言的超时。在那之前，含 g4 的 tony-ws 全量期间同时记 `pidstat -d -r 60` 和 `sar -d -B -r 60`（非 root 的 pidstat 对别的账号的进程只显示 -1，也记不到两次采样之间起落的短进程，所以整机读写减去 pidstat 的差，只是本账号以外读写的上限；sar -B 看有没有页缓存回收，回收以后谁把文件读回来，读盘就记在谁头上，记在 smoke 容器头上不等于是它造成的），每次都记 :101 用时、那 10 分钟的 iowait 和页回收。:101 超过 6.3 秒的，如果那 10 分钟 iowait 不到 5%，或者 iowait 5% 以上、没有页缓存回收、整机读写主要来自 smoke 容器，按 g4 回归查：先照上面交替跑 g4 head 8145f519 和 549a117f 的第一轮对照，两边第一轮用时的区间重叠的，不归因于 g4。全量期间 supervisor 不在 tony-ws 上做 grep、find 这类大范围只读核查；做了的，supervisor 在下一份派发消息里写明起止时刻（UTC），由 OMO 照抄进 STATUS_LOG（UTC 12-08 12:30–14:00 没有容器在跑，supervisor 这边的只读核查期间 iowait 也到过 22.45%；两次 g4 全量那两段只有每 5 分钟一次的轮询）。以后再出现的磁盘 I/O 尖峰按这些记录查来源；已过去的两次没有按进程的记录，查不回来（sar -B 只看得出 L660 那 10 分钟有页缓存回收，重跑 :101 那 10 分钟没有、下一个 10 分钟有）。
+12. g4 的 minimatch 11.0.10 运行时不会被加载：依赖它的只有 glob 14.0.6（Sentry 构建插件经 @sentry/bundler-plugin-core 用它），而 glob 14.0.6 的主入口把 minimatch 打包在自己的 dist 里，只有 glob/raw 这个入口才加载 node_modules 下的 minimatch，没有包用 glob/raw；main 上也是 glob 14.0.6。所以 g4 换 minimatch 只让 npm audit 不再报 GHSA-3924-r96c-gp9w（low），不改变 Sentry 构建插件里 glob 的匹配。glob 打包进去的那份 minimatch 和 node_modules 下的 11.0.8、11.0.10 都不是同一份：glob 的 source map 附带的 minimatch/src/index.ts 里没有这两版都有的选项缓存 optionsKey，两份 index.min.js 里也没有这张缓存表压缩后照留的键 nobrace:0（optionsKey 是模块内的局部名，压缩时会改名，所以要看 source map 附带的源码）；它受不受这条 advisory 影响没有核，npm audit 也看不到打包进包里的代码。Sentry 插件用的匹配模式来自 app/vite.config.ts（sourcemaps.assets、filesToDeleteAfterUpload）和插件自己的默认值，不来自用户输入。PR 正文的「clear the four npm advisory IDs」和 g4 提交里 docs/NPM_DEPENDENCY_TRIAGE.md 的「clear the four advisory IDs」，对 minimatch 那条只在 npm audit 的意义上成立，合并时在提交说明里写明（【supervisor 做】）。这是读包的入口文件得出的，没有做运行时追踪。Sentry 构建插件这条路径本身没有门禁跑到，这一点与 g4 无关：Vercel 构建带 Sentry 凭证、插件启用时，插件用 glob 找要上传的产物，上传后用 glob 删除 dist/build/h5/**/*.map（app/vite.config.ts:439–440）；tony-ws 门禁和 GitHub CI 都不带 Sentry 凭证。建议：合并之前（【supervisor 做】）记下 g4 换上的 7 个版本的发布者用户名和发布时间（`npm view <包>@<版本> _npmUser.name`；时间取 `npm view <包> time --json` 里这个版本那一项），只记用户名和时间，不记邮箱；并在 app/ 下跑一次 `npm audit signatures`，结果写进合并记录；含 g4 的第一次正式部署，在对外之前先核构建日志里有『Successfully uploaded source maps to Sentry』、没有『Didn't find any matching sources』，并核这次部署产物里 .map 文件数是 0；对外以后再请求一个已部署 JS 对应的 .map，确认是 404。插件没启用的构建本来就不生成 .map，那种构建上的 404 说明不了删除成功。另：PR 标题仍是 test(community)…，合并时提交标题写明 @intlify、ws、terser、minimatch 的 overrides（【supervisor 做】）。
+
+「FINAL 第十五批 ④ 其余条目的去向」：已结——第 3 条（11-28 已做）、第 4 条（Eric 定永远不设，worker 路径本批删）、第 16 条（已照做：C 先合并、后应用）、第 17 条（不成立，见 ② 更正第十五批 ⑦）、【supervisor 做】（e53505a9、4ddd2a61、c3b6ae6b、dpl_4ofAJ）；不变、仍等 Eric——第 9、10、11 条，建议照原建议；第 12 条建议放弃；第 14 条建议改在 dpl_4ofAJ 上看，β 发布后再看一次；第 1、2、5–8、13、15 条已由 D-33 定下或并入本批第 1–9 条。
+
+【supervisor 做】第 9 项 e 的合并顺序：supervisor 先合 followups，等 OMO 对 α、β 的推送全部结束，再对 α、β 做 Update branch，让合并引用带上 g3、g4；β 在 α 合并后与 main 冲突的照第 9 项 e ④；这些步骤和之后的 CI 归 supervisor（判定八）；C+D 执行脚本没有 --to-step，起点由 ledger 决定，终点永远是第 9 步，每个发送文件的两种 sha256 必须等于根 RUNBOOK 两张表
+
+### ⑤ 【硬】与【暂停推送】事件
+
+| 对象 | 本报告发布时的累计次数 | 扫描/远端依据 |
+|---|---|---|
+| 材料分支 | 推送 3 次、有扫描记录 4 次；收尾的第三次在本节之后 | 第一次 9bab0394：scan125 exit 2，⑤ 两处日志名字母片段误报，照 D-61 第 9 项 g 对账（L633、L634）；第二次即本报告所在提交：scan145（第 7 项 f 的 P4.8 截图单独一个提交，与本提交一起推送）；收尾的第三次是 scan146，记在收尾那条 STATUS_LOG |
+| followups | 推送 2 次、有扫描记录 2 次（预算 2） | scan135 exit 0，175c9d61，L651；scan143 exit 0，8145f519，L668；干扫 scan114（g1）、scan115（g2）、scan140（g3）、scan141（g4）exit 0 |
+| followups 草稿 PR | 创建 1 次、有扫描记录 1 次；正文已改（改前扫描 1 次） | scan136 exit 0；#389，未转 ready、未改 base；第一次推送的 PR run 47952509554 只红 listing 两条（具名例外），L651、L658；改正文前 scan144 exit 0，PATCH 一次、读回一致，L668；第二次推送的 PR run 48079738904 attempt 1 Build H5 超时被取消（L669），attempt 2 全绿，L671 |
+| α | 推送 1 次、有扫描记录 1 次（预算 3，第二、三次未用，③ 第 28 条） | scan137 exit 0，5047e468，L653；干扫 scan116–123、126–129 exit 0（逐个提交一次，a5 fixup 前后各一次） |
+| α 草稿 PR | 创建 1 次、有扫描记录 1 次 | scan138 exit 0；#390，未转 ready、未改 base；PR run 47953178525 只红 listing 两条（具名例外），L653、L659 |
+| β | 推送 1 次、有扫描记录 1 次（预算 2，第二次未用） | scan139 exit 0，86da8819，L656；干扫 scan130–134 exit 0（b1–b5 各一次） |
+| β 草稿 PR | 创建 1 次、有扫描记录 1 次 | scan142 exit 0；#391，未转 ready、未改 base；PR run 47953691762 照第 7 项 a 只红在探针那一步，L656、L657 |
+| 子任务 | 0 个 | 全批主会话顺序完成（③ 第 17 条） |
+
+【暂停推送】：基线 c3b6ae6b 的全量 smoke 有两条失败（listing-numbers-are-readable.spec.ts:146、:179，原文 `the seller rating has an unhittable right edge`、`the initially visible seller rating has an unhittable right edge`），不在第 9 项 b 的具名例外里，按「报错原文不同的照常交 supervisor」写进 STATUS 第 43 条，判定之前三个代码分支都不推送（L591、L599）；followups g1、α 最终 head、β 最终 head 的门禁里都只有这两条失败，没有新增（L615、L640、L646、L647）。supervisor 于 2026-12-07 判定第 43、44 条：listing 两条按具名例外处理，followups 加 g3（钉 listing spec 的日期）和 g4（overrides 修四个 advisory ID），暂停推送自此解除（L649）；之后 α、β 和 followups 第一次推送的门禁与 PR CI 都只用到这个例外（L651、L653、L656–L659）。之后 followups 三次停下：g4 head 门禁的 smoke 多一条 private-chat-media.spec.ts:101 超时，照 steer-43 六停在判定四（L660、L661）；supervisor 判先按偶发处理、只重跑一次，重跑 :101 用时 6.7 秒，超过 6.3 秒门槛，停在 steer-45 二（L663、L664）；supervisor 在 steer-45b 里判这次重跑算通过（L666），推送前检查通过后第二次推送 8145f519（L667、L668）；第二次推送的 PR CI attempt 1 的 Build H5 在「Install browsers for compiled admin acceptance」一步超时被取消，不属于可以请 Re-run 的三类，停在这一步交 supervisor（L669、L670）；supervisor 点 Re-run 以后 attempt 2 全绿（L671）。
+
+所有 17d 扫描除 scan124、scan125 外 exit 0；这两次都是材料第一次推送前的扫描（scan124 在 --amend 之前的提交 ed2f9c7b 上，scan125 是并入对账条目以后的重扫），exit 2 都是 ⑤ 同两处日志名字母片段误报，按 [OMO自决] 对账后照 scan125 推送（③ 第 6 条，L633、L634）。干扫不算推送。
+
+### ⑥ 未测项与风险
+
+1. `/detail/<cal>/<id>` 路径式未验证。
+2. C、D 没有应用。
+3. 生产没请求过学校。
+4. WebKit 6 位小数只在 smoke 上测。
+5. 限流数值是判断。
+6. m4 的托管角色超时值没核。
+7. D-33 的推广位约束靠版主规则（根 RUNBOOK），横幅、置顶、加精没有代码守卫。
+8. β 的 smoke 改动本批只在 tony-ws 上跑过，PR 上的 public-smoke 在探针那一步之后被跳过。
+9. 号池地址在 STATUS_LOG 1 处、DECISIONS 2 处的残留，只写文件和行号，不写地址。
+10. 话题页活动引用卡的学校声明没有测试（夹具只有 CAACI 行，第 7 项 c）。
+11. 横幅显示期首页（390 宽）：12-07 实测 RATED 卡评分横向没被裁（二 a②：client 30、scroll 30、width 30.3125、visibleWidth 30.3125）；横幅出现以后评分行在 feed 可见区以外（二 a② 两个日期的 feed 容器 rect：11-27 top 233.66、bottom 594，12-07 top 338.05、bottom 594；二 a① 的卡片 rect top 338.03、bottom 644.69，评分 rect top 600.56、bottom 618.16，探测点 x 126.375、y 609.36，命中 .tabbar 里的 UNI-VIEW「tab」）；长昵称卡、认证卡和 install hint 不位移那几项在横幅期没有量；listing spec 钉在无横幅日期。
+12. 管理台原有 `.pill` 10px、`.pill-pending` 浅色 2.11:1 不合 visualAudit，本批没改（⑦ 审计排除 `.card-head .pill`，L638），留给后续。
+13. 第 7 项 f 材料重拍的 40 张里，home-events-390-zh、home-events-1280-zh 两张来自仓库 spec community-events.spec.ts:363，那条测试不跑 visualAudit，SPEC §9.6 指标没量；其余 38 张（矩阵 36 张和 events-390-zh、events-1280-zh）量过，四项都为 0（L665）。
+14. Sentry 构建插件里的 glob 没有门禁跑到（g4 没改 glob，也不改它打包进去的 minimatch）。用 CI 占位环境变量、不带 Sentry 凭证的构建，supervisor 已经核过：L660 那次 g4 head 的 H5（177 个文件）和 mp-weixin（385 个文件）产物与 main 逐文件 sha256 相同，dev server 预构建的依赖文件也相同；steer-45 重跑以后预构建文件的比对：相同（两边都是 chunk-PZ5AY32C.js 30c77128、@sentry_vue.js 804113a4、@supabase_supabase-js.js dbe233f1）。用真实环境变量的构建没有比。
+（console spec ⑧ 已造出结果恢复状态，没有记【跳过】。）
+
+第十五批 minor 的去向（照第 0 项「第十五批核查」）：
+- 第十五批核查：0 blocker，3 条 major 复现后降为 minor。本批修的：report-views 定位（第 2 项）、k5 大小写（第 5 项 a）、发布节的五处缺口和 _ops 哈希没钉（第 4 项）、回放后钩子不传 rc（第 1 项 g）、REGRESSION_C 没有非 campus 行（第 3 项 REGRESSION_D 第 15 例）、学校设计的 M1、M2、m1、m2、m6、m8（第 3 项 D）；m5、m9（worker 的 429 和白名单外日历）随第 5 项 g 删 worker 路径消失、材料五个日志名和三处记录、STATUS_LOG 删行检查改成逐字节前缀 cmp、四条过程记录、npm 预测不成立、L581 补证（第 8 项 a）；#385、#387 的 PR 正文已由 supervisor 改正。m4（函数级 SET statement_timeout 不起作用）、m7（被拒不写 last_seen_at）只写进 ENGINEERING（第 8 项 b）。m3（顺延判据假设单条 ICS 保留已结束场次）：11-28 实测成立（7/33564089 共 228 场，61 场已结束），不改代码，写进 ENGINEERING §9.3。根 RUNBOOK:1076「Seen only in Sentry and the worker response」（worker 响应里没有 code）随第 4 项 e 整节改写消失；根 RUNBOOK:1003 CAACI claim_failed 一行「the SELECT above still shows the previous run」的措辞、清单测试不管时间戳早于 RELEASED_THROUGH 的新迁移（总数由 release-migration-count-boundary 钉住）本批不改，记进 FINAL ⑦。
+
+### ⑦ 下一批
+
+行号按 c3b6ae6b；括号里是 α 最终 head 5047e468 上的行号，没写的两处相同。
+
+1. 迁移 E 和 VERIFY_E：E 要让 VERIFY_E 完整接替 VERIFY_20261122035253 做成员开关的前提，根 RUNBOOK「Member events switch」前提 1 改指 VERIFY_E。
+2. scripts/community-member-invisible.test.mjs:17 的源码正则要先改成认 `/gu`。
+3. community_events_campus_check_idx 在 D 之后没有查询再用，被 VERIFY_20261122035253:356 钉着，删不删随 E 一起定。
+4. 两库跑完后把 RELEASED_THROUGH 提到 D。
+5. `?eventId=` 与路径式的跨来源去重归一。
+6. 根 RUNBOOK:1003（α :1042）CAACI claim_failed 一行的措辞。
+7. 清单测试不管时间戳早于 RELEASED_THROUGH 的新迁移。
+8. 根 RUNBOOK:445「Merging to `main` deploys the frontend」在 vercel.json:6 关掉自动部署以后不成立，改成合并不发布、发布走受监督 H5 发布。
+9. 两个开关节开头的「> When:」引语（RUNBOOK.md:834–836、:1086–1087；α :868–870、:1153–1154）补上 C+D 第 9 步那条前提。
+
+### ⑧ 代 Eric 定的事
+
+1. 白名单放 β（3715 一项）。理由：α 先合并、两库跑完 C+D 九步后再发布 β，白名单与署名、标注同时上线。撤回：β 不改 api/_community-events.js:2，白名单仍为 []。
+2. 导入不进管理审计，created_by 记版主。理由：导入走 service_role RPC，不经 admin_execute_mutation；下架和恢复仍走有审计的 hide_event、unhide_event。撤回：另起迁移把导入接进 admin_execute_mutation。
+3. 删库由 Eric 以 postgres 执行审过的 DELETE，测试钉它只删 campus 行。理由：删库不可撤销，只留人工、只限学校来源。撤回：改由管理端动作删库（需新迁移和审计）。
+4. operator 和 owner 都能导入、刷新。理由：导入和刷新是内容运营，不是令牌治理；security_admin 不放。撤回：api/admin 的角色判断改成只放 owner。
+5. UA 和关于页新加的撤下联系一句用仓库已有的站点支持地址。理由：不新增地址，学校方能从请求和页面两处找到同一个联系方式。撤回：改 UA 常量和 home.aboutCampusRemoval 的中英文。
+6. 首页紧凑卡和话题引用卡也带「非学校官方」声明。理由：声明跟着学校活动出现的每个位置走。撤回：删这两处的声明渲染。
+7. 已结束的活动不出回链。理由：已结束不再刷新，回链只为版主和读者核对仍有效的页面。撤回：去掉结束判断。
+8. 对外英文措辞（声明、署名、第 11 行、关于块的撤下联系句，原文见第 7 项 b–c）。撤回：改 en.ts、zh.ts 对应键并同步 SPEC。
+9. 限流个人每小时 20 次、全站每小时 60 次、单行 1 分钟，限流存储不可用时拒绝（fail closed）。理由：每次刷新都会请求学校一次，数值是判断，宁紧勿松。撤回：改 api/admin 的两个桶数值和 D 的节流间隔。
+10. 迁移 E 留 D-63。理由：D 本批冻结，冻结后不再改。撤回：无（下一批的范围）。
+11. ci.yml 本批不改。理由：:211 的放行走不到；main 的审计红来自依赖树上的 advisory，由 g4 修，与这条放行无关（④ 第 9 条）。撤回：supervisor 另开只改 ci.yml 的 PR。
+12. 号池地址：RUNBOOK、SPEC、ENGINEERING 和 8f 扫出的其他现行文件已换槽位名，不改写历史；STATUS_LOG 1 处（只追加记录）、DECISIONS 2 处（决定原文按 D 编号保留）仍含地址（④ 第 10 条）。撤回：按 ④ 第 10 条另行处理。
+13. campus-events.md:101 改「单位邮箱，略」。撤回：恢复原句。
+14. 两个开关在两库都跑完第 9 步之前不开；COMMUNITY_SYNC_CAMPUS_EVENTS 永远不设，worker 路径删掉。理由：Eric 2026-11-28 定不定时抓取。撤回：需要 Eric 新决定，另起批次恢复 worker 路径。
+15. 节流单行 1 分钟，hidden 的行也可刷新。理由：下架后仍要能核对学校页是否撤下，才能决定是否删库。撤回：begin_campus_event_refresh 加 availability 判断（新迁移）。
+16. source_updated_at 学校行一律送 null。理由：LAST-MODIFIED 不稳定，不在只存清单里。撤回：fetchCampusEvent 改回取 LAST-MODIFIED。
+17. 预览遇已导入的行不抓取，只回 exists。理由：省一次对学校的请求，已导入的行在列表里刷新。撤回：去掉 preview 的已有行查询。
+18. 按单条删库的 source_key 记进 STATUS_LOG，版主导入前先查（不改成只 hide 不删库：brief 定了按 source_key 删库）。撤回：改根 RUNBOOK「Campus events checks」的流程。
+19. 冻结记录晚于代码推送公开，D 冻结之前推送过两次（第 9 项 c）。理由：材料只有三次推送，D 不在任何托管库，Eric 只在合并后应用。撤回：下一批起材料推送预算加一次，冻结记录先推。
+20. PRECHECK_D 不钉角色级超时（ENGINEERING m4）。撤回：PRECHECK_D 加回这一项。
+21. β 先推草稿，探针那一步预期红，不删探针。撤回：等 staging 有 C+D 再推 β。
+22. WebKit 6 位小数那条 smoke 是 β 的合并门槛。撤回：降为未测项。
+23. report-views 同时断言 toast 和读屏播报。撤回：只留一条。
+24. 回链一律 `?eventId=`，路径式标「未验证」。撤回：路径式核过后改回。
+25. 被拒时不写 last_seen_at，第 11 行是展示内容最后一次与来源一致的时间。撤回：等 D 冻结后另起迁移 E 改 apply 的处理器。
+26. 404 只记录 missing_since、不自动下架，由版主核对后 hide_event。理由：11-28 实测 404 分不清撤下和链接错。撤回：迁移 E 恢复 C 的两次 404 规则。
+27. 抓取 URL 不改，照 11-28 实测的 `.ics` 写法。撤回：改 URL 构造并重测。
+28. 执行脚本读 main 上 α 的合并提交，先核 merge-base 和树。撤回：改读 α 审过的 head。
+29. 「更正第十五批」附四条过程记录。撤回：删去这四条。
