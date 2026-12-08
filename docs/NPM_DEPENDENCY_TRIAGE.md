@@ -3,27 +3,28 @@
 Refreshed 2026-10-05 UTC using Node 22.23.3 and npm 11.21.0. The status below
 is dated 2026-11-20; the 2026-10-05 snapshot after it is historical.
 
-## Status 2026-11-20
+## Status 2026-11-20 (updated 2026-12-07)
 
-- The app installs a locally rebuilt vite 6.4.4
-  (`app/vendor/source-builds/vite-6.4.4-local.8dafccdc5cd1a5ac.tgz`, through
-  `file:` in `app/package.json`). It is official 6.4.4 source with the bounded
-  braces 3.0.3 backport described below; see the
-  [maintenance contract](../app/build-compat/source-builds/README.md).
-- npm audit reports GHSA-8g5g-mxqh-grgj (vite `server.fs.deny` bypass,
-  moderate) against it. CI lets that one advisory through until 2026-12-13
-  (UTC), only on the `vite` package and only at moderate or below; after that
-  date it fails again with a warning. Every other moderate-or-worse advisory
-  still fails the audit step, and so does a failed audit that reports nothing
-  this rule lets through.
-- Upstream fixed the advisory in vite 6.4.5. The way out (route B) is to redo
-  the braces 3.0.3 backport on vite 6.4.5 or 6.4.6 and rebuild the local
-  archive. Installing 6.4.5 straight from the registry would turn the audit
-  green but silently drop the braces backport that limits recursion depth.
-  GHSA-vfj7-8cjw-p6xm, which route B used to cite, was withdrawn by GitHub on
-  2026-10-23, so the value of the braces backport is limiting recursion depth
-  itself.
-- The 2026-10-05 snapshot below predates vite 6.4.4 and this advisory.
+- Route B is complete. The app installs the locally rebuilt vite 6.4.6
+  archive `app/vendor/source-builds/vite-6.4.6-local.55927b45dd34273c.tgz`
+  through `file:` in `app/package.json`. It retains the bounded braces
+  backport; see the [maintenance contract](../app/build-compat/source-builds/README.md).
+- The November 27 baseline reported zero audit findings. The December 7
+  baseline reports 10 (1 low, 5 moderate, 4 high), including findings under
+  `@intlify`, `minimatch`, `terser` and `ws`. That registry result supersedes
+  the earlier zero count; dependency versions have not been changed here.
+- Since then, six overrides in `app/package.json` clear the four advisory IDs
+  in the December 7 report: GHSA-786j-gfwp-vhm5 (`@intlify/core-base`,
+  `@intlify/message-compiler` and `@intlify/shared` 11.4.19 to 11.4.22),
+  GHSA-37g9-w4hg-h9qr (`ws` 8.21.1 to 8.23.0), GHSA-6jpm-p5cq-9q44 (`terser`
+  pinned to 5.51.3, from 5.46.1) and GHSA-3924-r96c-gp9w (`minimatch` under
+  `@sentry/bundler-plugin-core` 11.0.8 to 11.0.10). With them the gate's
+  `npm audit` (npm 11) reports 0 vulnerabilities on December 8 UTC.
+- The December 7 report does not contain GHSA-8g5g-mxqh-grgj. The CI
+  exception for that Vite advisory is therefore unused. Its December 13
+  expiry cannot itself make this dependency tree fail; the other reported
+  moderate and high findings remain subject to the normal audit gate.
+- The 2026-10-05 snapshot below is historical.
 
 ## Historical 2026-10-05 snapshot
 
