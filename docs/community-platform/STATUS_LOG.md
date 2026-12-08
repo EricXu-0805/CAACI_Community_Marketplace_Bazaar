@@ -8843,3 +8843,14 @@ Failed to load resource: the server responded with a status of 501 (Not Implemen
 - ci_run_url: —
 - 未测项: 无新增。
 - 下一条: 材料第二次推送；收尾
+
+### L673 · 2026-12-08 13:29 CT · D-62 收尾：材料第二次推送已核、取消提醒、移除 confirm-main worktree、结束目标
+- task_id: D-62.9d、D-62.9f
+- code_sha: followups 8145f519、α 5047e468、β 86da8819（远端已核，见计数）
+- docs_sha: cdbf19508d272d26035d6d2737107a51a12b37dd（本条写入之前材料分支的HEAD，即材料第二次推送）
+- 环境: tony-ws；未起容器。
+- 命令: 2026-12-08T19:28:07Z `scan17d.py origin/codex/community-plan-v5 --log`；`git push origin codex/community-plan-v5`（普通推送）；`git ls-remote`（材料、三个代码分支、main）；`gh pr view` #389、#390、#391；续跑提醒 list、cancel；`git -C ~/work/illini worktree remove ~/work/confirm-main-c3b6ae6b`（不带 --force）；`git worktree list`；停掉本批的监视器。
+- 计数: scan17d.log 第 145 行 exit 0（基准 9bab039，HEAD cdbf195，2 个提交，652 行新增，身份、邮箱、号池、路径、凭据、发现项都是 0）。推送 2026-12-08T19:28:18Z rc=0，9bab039..cdbf195 快进；ls-remote 材料 = cdbf19508d272d26035d6d2737107a51a12b37dd，等于第 145 行 HEAD。远端 followups 8145f5197e89b4668d5aa1e10acaa2d8ff58a7a8、α 5047e46853bbc60ab9bc01cf6de2d6a891857957、β 86da8819d5bdf14c65d799e8201a1e3e3f2ad98b，main 仍是 c3b6ae6b8dc65ee9a53595b7a98bd5a013e81a28；#389、#390、#391 都是草稿、base main，head 与上面一致。续跑提醒只有一个，2026-12-08T19:29Z 取消，之后列表为空。confirm-main-c3b6ae6b 移除前工作区 0 行、HEAD c3b6ae6b，remove rc=0，目录已不在；~/work/confirm-mergeref-* 0 个。推送次数：followups 2/2、α 1/3、β 1/2、材料 3/3（本条随第三次推送，推送前照 17d 扫描，预计 scan17d.log 第 146 行）。【OMO自决】结束目标放在本条推送并核过远端之后、同一会话内：会话的目标工具要求清单项全部完成才能结束目标。
+- ci_run_url: —
+- 未测项: 照 D-62 第 9 项完成线仍开着：④ 全部；β 的合并；迁移 E（D-63）。
+- 下一条: STOP（D-62 完成线后只结束目标、取消提醒并追加这一条，等下一条指示；不接 BACKLOG）
