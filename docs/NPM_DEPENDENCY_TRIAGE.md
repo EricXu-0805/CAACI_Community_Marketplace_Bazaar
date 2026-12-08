@@ -13,6 +13,13 @@ is dated 2026-11-20; the 2026-10-05 snapshot after it is historical.
   baseline reports 10 (1 low, 5 moderate, 4 high), including findings under
   `@intlify`, `minimatch`, `terser` and `ws`. That registry result supersedes
   the earlier zero count; dependency versions have not been changed here.
+- Since then, six overrides in `app/package.json` clear the four advisory IDs
+  in the December 7 report: GHSA-786j-gfwp-vhm5 (`@intlify/core-base`,
+  `@intlify/message-compiler` and `@intlify/shared` 11.4.19 to 11.4.22),
+  GHSA-37g9-w4hg-h9qr (`ws` 8.21.1 to 8.23.0), GHSA-6jpm-p5cq-9q44 (`terser`
+  pinned to 5.51.3, from 5.46.1) and GHSA-3924-r96c-gp9w (`minimatch` under
+  `@sentry/bundler-plugin-core` 11.0.8 to 11.0.10). With them the gate's
+  `npm audit` (npm 11) reports 0 vulnerabilities on December 8 UTC.
 - The December 7 report does not contain GHSA-8g5g-mxqh-grgj. The CI
   exception for that Vite advisory is therefore unused. Its December 13
   expiry cannot itself make this dependency tree fail; the other reported
