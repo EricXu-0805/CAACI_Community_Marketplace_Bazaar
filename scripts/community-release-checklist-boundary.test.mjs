@@ -20,6 +20,19 @@ const RELEASED = [
 ]
 const MEMBER = 'VERIFY_20261122035253_community_member_events.sql'
 const REPLY = 'VERIFY_reply_notice_switch.sql'
+const CAP = 'VERIFY_20261125004742_community_event_sync_cap.sql'
+// What the campus checks release sends, pinned when it was reviewed: [file SHA-256, sent SQL SHA-256].
+const FROZEN = {
+  '20261127175345_community_campus_checks.sql': ['37ca561a5cc6cb3919e4c11927bd1bfbbfb5005b8fac29b972c0ede7ef7f1eaf', 'dbec0a07fad8488cb3a936167231ec1de6b47ac80b7199e5e4b9cf3f6faa210f'],
+  'PRECHECK_20261127175345_community_campus_checks.sql': ['e43023540f17560e8aac8631fcf9fd04c5fa937da61b8e64b62b1e07af088980', '0499e25c2a7acba04fd432eb92cb04c48289641b030a13a76d8bae6d9cfb6807'],
+  'VERIFY_20261127175345_community_campus_checks.sql': ['d75d5626aa6e9e99b671eb27ad00563cd2c9a875ae1ffb6090189f5d0637b90a', '3e1b39ff1c5af949536ccad84d8ebe693438b1d2ddd57f2c846a25f1449f5e45'],
+  '20261207155104_community_campus_manual.sql': ['05adc27e514e7e3c2e9ecc08ff08a1f9b9627b81c4fdf9551b60891e09cf73ed', '3f89d36e9a2cafc827ddb461cf974e5400f3e6105784a968eba0b6944e155fb8'],
+  'PRECHECK_20261207155104_community_campus_manual.sql': ['a199844166e31fb61405cd947da52e2ddf67b041bf1294a201408526fcb5a861', '3acbbb4fbc860ec21b4435c5c2bd352f0a4f6cbb2116b684fc82144d63bd0375'],
+  'VERIFY_20261207155104_community_campus_manual.sql': ['2ef9161b8348bda5484bdd48772d119ef9b1ddbe192e038712b7b1c12a3356f8', 'f8c9f71c9fc8a9f93f8f89ee1b75ebe351898d670249641b9a0c4219a736e528'],
+  [CAP]: ['9100124c52d6c9524b4a28ce24a9bf7b67f0dfc460f8e5f458fc2c4729b36f5d', 'f73ce24d57fc8fa638e82ef66de6efe21e163883afa0e51bbfcc95032851d1e7'],
+  [MEMBER]: ['ad6068460143fac194a4e7438e6882a76d4562c3281b8d3e8e088867cef9b223', '3b0a2f6ce4d6ec7314f8edd81d0b4429cf2be58a1e2b145b5e36acc9057e2566'],
+  [REPLY]: ['5b07b7308f7c825273af387ad15749eac8fc98947730a4bbeb0d67e5e88caa82', '201b50abd79e145736d32e2ff3682da2d61578f1fca129ef4c80208b5d8c6ebe'],
+}
 
 function sectionOf(source, heading) {
   const start = source.indexOf(heading + '\n')
@@ -32,7 +45,7 @@ async function migrationFiles() {
 
 // One release section: its bytes, directive and step tables, the stated order
 // and the first errors of the VERIFY files it supersedes.
-async function checkRelease(source, { heading, files, rechecks, suffix, firstErrors, deep = true }) {
+async function checkRelease(source, { heading, files, rechecks, suffix, firstErrors, deep = true, hashed = false }) {
   const section = sectionOf(source, heading)
   assert.ok(section !== null, heading + ' must exist and list ' + files.join(', '))
   const tables = section.split(/\n\s*\n/).filter(block => block.startsWith('|'))
@@ -59,24 +72,33 @@ async function checkRelease(source, { heading, files, rechecks, suffix, firstErr
     assert.equal(String(commit[0]), expectedCommit, file + ': COMMIT line')
     const payload = lines.filter((_, index) => index + 1 !== begin[0] && index + 1 !== commit[0]).join('\n')
     assert.equal(sha256(payload), expectedPayloadHash, file + ': sent SQL hash')
+    if (hashed && FROZEN[file]) assert.deepEqual([expectedHash, expectedPayloadHash], FROZEN[file], file + ': frozen hashes')
   }
 
   const operationLines = tables[1].split('\n')
-  assert.deepEqual(cells(operationLines[0]), ['PRECHECK or VERIFY file', 'Remove line'])
+  assert.deepEqual(cells(operationLines[0]), hashed
+    ? ['PRECHECK or VERIFY file', 'Remove line', 'File SHA-256', 'Sent SQL SHA-256']
+    : ['PRECHECK or VERIFY file', 'Remove line'])
   const operations = operationLines.slice(2).map(cells)
   const own = files.flatMap(file => ['PRECHECK_' + file, 'VERIFY_' + file])
   assert.deepEqual(operations.map(row => row[0]), own.concat(rechecks.filter(file => !own.includes(file))),
     heading + ': every migration needs its own PRECHECK and VERIFY, followed by the rechecks')
   for (const row of operations) {
-    assert.equal(row.length, 2)
-    const [file, position] = row
-    const lines = (await readFile(new URL('supabase/_ops/' + file, root), 'utf8')).split('\n')
+    assert.equal(row.length, hashed ? 4 : 2)
+    const [file, position, expectedHash, expectedPayloadHash] = row
+    const bytes = await readFile(new URL('supabase/_ops/' + file, root))
+    const lines = bytes.toString('utf8').split('\n')
     const directives = lines.flatMap((line, index) => line === '\\set ON_ERROR_STOP on' ? [index + 1] : [])
     assert.equal(directives.length, 1, file + ': exactly one client directive')
     assert.equal(String(directives[0]), position, file + ': directive line')
     assert.equal(lines[Number(position) - 1], '\\set ON_ERROR_STOP on', file)
+    if (!hashed) continue
+    assert.equal(sha256(bytes), expectedHash, file + ': file hash')
+    assert.equal(sha256(lines.filter((_, index) => index + 1 !== Number(position)).join('\n')), expectedPayloadHash,
+      file + ': sent SQL hash')
+    if (FROZEN[file]) assert.deepEqual([expectedHash, expectedPayloadHash], FROZEN[file], file + ': frozen hashes')
   }
-  if (!deep) return
+  if (!deep) return { section, tables, steps: [] }
 
   const stepLines = tables[2].split('\n')
   assert.deepEqual(cells(stepLines[0]), ['Step', 'Operation', 'File', 'Expected NOTICE'])
@@ -108,6 +130,7 @@ async function checkRelease(source, { heading, files, rechecks, suffix, firstErr
     assert.match(md5, /^[0-9a-f]{32}$/)
     assert.ok(replacingSql.includes(`'${md5}'`), error + ': md5 is what the replacing VERIFY pins')
   }
+  return { section, tables, steps }
 }
 
 test('the applied P3+P4 release keeps its five migrations and its hosted SQL bytes', async () => {
@@ -127,8 +150,44 @@ test('every migration after the applied release is in the campus checks release'
     assert.equal(sectionOf(source, '### Community campus checks release'), null, 'no pending migration, no release section')
     return
   }
-  await checkRelease(source, {
+  const { section, tables, steps } = await checkRelease(source, {
     heading: '### Community campus checks release', files: pending,
-    rechecks: ['VERIFY_20261125004742_community_event_sync_cap.sql', MEMBER, REPLY], suffix: ' (C).', firstErrors: [],
+    rechecks: [CAP, MEMBER, REPLY], suffix: ' (C, then D).', hashed: true, firstErrors: [],
   })
+  const before = section.indexOf('#### Before every run\n')
+  const application = section.indexOf('#### Application steps\n')
+  assert.ok(before >= 0 && before < application, 'the checks before every run come before the steps')
+  const preflight = section.slice(before, application)
+  for (const line of [
+    'SELECT singleton, enabled FROM private.community_member_event_config;',
+    'SELECT singleton, enabled FROM private.community_reply_notice_config;',
+    "SELECT count(*) FROM public.community_events WHERE source_type = 'campus';",
+    '`COMMUNITY_SYNC_CAMPUS_EVENTS` is not set in any Vercel environment.',
+  ]) assert.ok(preflight.includes(line), 'before every run: ' + line)
+  const verified = pending.map(file => String(steps.findIndex(row => row[2] === 'VERIFY_' + file) + 1))
+  const prose = section.replace(/\s+/g, ' ')
+  for (const sentence of [
+    'Before sending a PRECHECK or VERIFY, check that it contains `SET TRANSACTION READ ONLY`, ends in `ROLLBACK;` and contains no `COMMIT;`.',
+    'Through it, a PRECHECK or VERIFY step passes only when the response is HTTP 200 or 201 and the body is exactly the empty JSON array `[]`; any other status, any other body or no response fails the step.',
+    'An APPLY passes only when the migrations endpoint returns HTTP 200 or 201 and a fresh ledger read then holds its full filename stem.',
+    'The Expected NOTICE column is what a psql replay prints; the hosted endpoint returns no NOTICE, so there each step is judged only by the rule at the top of this section.',
+    'through step ' + steps.length,
+    'a run that stops after step ' + verified.join(' or step ') + ' has not finished',
+    'merges only after step ' + steps.length + ' has passed on production.',
+  ]) assert.ok(prose.includes(sentence), sentence)
+  assert.doesNotMatch(prose, /end it only on a VERIFY step|does not require C on either database/)
+  const failures = tables[3].split('\n')
+  assert.deepEqual(cells(failures[0]), ['Failure', 'State of the database', 'Next'])
+  assert.deepEqual(failures.slice(2).map(line => cells(line)[0]), ['PRECHECK fails', 'APPLY: committed', 'APPLY: absent',
+    'APPLY: unknown', 'VERIFY of C or D fails', 'Steps 7-9 or a switch read fail'])
+  assert.ok(failures.find(line => line.includes('APPLY: committed')).includes('step ' + verified[0] + ' for C, step ' + verified[1] + ' for D'))
+  assert.deepEqual(tables[4].split('\n').slice(2).map(cells),
+    [['neither', '1'], ['`20261127175345_community_campus_checks` only', verified[0]], ['both', verified[1]]])
+})
+
+test('neither switch turns on before the campus checks release has passed step 9 on both databases', async () => {
+  const source = await readFile(new URL('RUNBOOK.md', root), 'utf8')
+  for (const heading of ['## Reply notice switch', '## Member events switch']) {
+    assert.ok(sectionOf(source, heading)?.includes('The Community campus checks release has passed step 9 on both databases.'), heading)
+  }
 })

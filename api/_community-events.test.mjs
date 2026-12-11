@@ -270,7 +270,36 @@ test('mode A checks the calendar allowlist before processing input and accepts o
     link.replace('calendars.illinois.edu', 'calendars.illinois.edu.evil.test'),
     withUserInfo.href,
     link.replace('calendars.illinois.edu', 'calendars.illinois.edu:443'),
-  ]) assert.deepEqual(parseCampusEventLink(input, calendars), { error: 'bad_ics' })
+  ]) assert.deepEqual(parseCampusEventLink(input, calendars), { error: 'campus_link_invalid' })
+})
+
+test('campus list, detail and ICS links share the allowlisted identity and calendar attribution', async () => {
+  const { parseCampusEventLink } = await import('./_community-events.js')
+  const calendars = [{ id: '3715', name_en: 'Synthetic calendar' }]
+  const origin = 'https://calendars.illinois.edu'
+  for (const path of [
+    '/detail/3715?eventId=90000001',
+    '/detail/3715/90000001',
+    '/icalGmail/3715/90000001.ics?hourOffset=0&x=1',
+    '/icalGmail/3715/90000001',
+  ]) {
+    assert.deepEqual(parseCampusEventLink(origin + path, calendars),
+      { calendar_id: '3715', event_id: '90000001' }, path)
+  }
+  for (const input of [
+    origin + '/detail/3715?eventId=1&x=2',
+    origin + '/detail/3715?eventId=',
+    origin + '/detail/3715/1/extra',
+    origin + '/export/3715',
+    origin + '/detail/3715?eventId=1234567890123',
+    '',
+  ]) assert.deepEqual(parseCampusEventLink(input, calendars), { error: 'campus_link_invalid' }, input)
+  assert.deepEqual(parseCampusEventLink(origin + '/detail/7?eventId=1', calendars),
+    { error: 'campus_calendar_not_allowed' })
+  assert.equal(normalizeCampusEvent({
+    calendar_id: '3715', event_id: '90000001', title_en: 'Synthetic campus gathering',
+    starts_at: future.starts_at, ends_at: future.ends_at, occurrence_count: 1, organizer_name: 'X',
+  }, calendars).organizer_name, 'Synthetic calendar')
 })
 
 for (const prefixLength of [159, 160]) {

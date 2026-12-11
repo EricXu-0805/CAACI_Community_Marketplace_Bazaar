@@ -16,7 +16,10 @@ const compile = input => `data:text/javascript;base64,${Buffer.from(ts.transpile
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
 }).outputText).toString('base64')}`
 // The console words a start with the same Champaign arithmetic as the events pages.
-const { eventConsoleActions, eventConsoleMeta, eventConsoleOrganizer, eventConsoleTitle } = await import(
+const {
+  eventConsoleActions, eventConsoleCampusLink, eventConsoleCampusStale, eventConsoleCanRefresh, eventConsoleMeta, eventConsoleOrganizer,
+  eventConsoleTitle,
+} = await import(
   compile(source('eventConsole.ts').replace("'./eventTime'", `'${compile(source('eventTime.ts'))}'`)))
 const row = (source_type, extra = {}) => ({
   id: 'event-1', source_type, title: source_type === 'campus' ? null : '迎新晚会', title_en: 'Welcome night', organizer_name: null,
@@ -24,6 +27,8 @@ const row = (source_type, extra = {}) => ({
   availability: 'visible', hidden_reason: null, duplicate_of: null, discussion_post_id: null,
   partner: source_type === 'partner' ? { name_zh: '国际象棋社', name_en: 'Chess Club', status: 'active' } : null,
   topic: source_type === 'member' ? { title: '周六羽毛球', status: 'active' } : null,
+  source_key: source_type === 'campus' ? '3715/90000001' : '75000000-0000-4000-8000-000000000001',
+  last_checked_at: null, last_seen_at: null, missing_since: null,
   ...extra,
 })
 
@@ -125,6 +130,29 @@ test('the line under a title gives the source, the organizer and the start in Ch
   assert.equal(eventConsoleMeta(row('caaci', { starts_at: '2027-07-10T15:00:00Z' }), 'en', 'CAACI'), 'CAACI · Sat, Jul 10, 2027 10:00 AM CT')
   // The year is Champaign's too: 03:00 UTC on New Year's Day is still the evening of the 31st there.
   assert.equal(eventConsoleMeta(row('caaci', { starts_at: '2027-01-01T03:00:00Z' }), 'zh', 'CAACI 主办'), 'CAACI 主办 · 2026年12月31日 周四 21:00 CT')
+})
+
+test('a campus row is refreshed until it ends, is checked on the page its list links to, and says when a refresh was refused', () => {
+  // D-62. 16:00 UTC on the 21st is when the fixture row starts.
+  const now = Date.parse('2026-11-21T12:00:00Z')
+  // Until it ends, taken down or not, as begin_campus_event_refresh allows; without an end, until it starts.
+  assert.equal(eventConsoleCanRefresh(row('campus', { ends_at: '2026-11-21T18:00:00Z' }), now), true)
+  assert.equal(eventConsoleCanRefresh(row('campus', { ends_at: null }), now), true)
+  assert.equal(eventConsoleCanRefresh(row('campus', { ends_at: null, availability: 'hidden', hidden_reason: 'admin' }), now), true)
+  assert.equal(eventConsoleCanRefresh(row('campus', { starts_at: '2026-11-20T16:00:00Z', ends_at: '2026-11-20T18:00:00Z' }), now), false)
+  assert.equal(eventConsoleCanRefresh(row('campus', { starts_at: '2026-11-20T16:00:00Z', ends_at: null }), now), false)
+  for (const source of ['caaci', 'partner', 'member']) assert.equal(eventConsoleCanRefresh(row(source, { ends_at: null }), now), false, source)
+  // The page is the one the school's own list links to, never the stored path form.
+  assert.equal(eventConsoleCampusLink(row('campus')), 'https://calendars.illinois.edu/detail/3715?eventId=90000001')
+  assert.equal(eventConsoleCampusLink(row('caaci')), null)
+  assert.equal(eventConsoleCampusLink(row('campus', { source_key: null })), null)
+  // A refused refresh keeps last_seen_at, so what the page shows is older than the last check; a 404 says so itself.
+  const refused = { last_checked_at: '2026-11-21T12:00:00Z', last_seen_at: '2026-11-20T12:00:00Z', missing_since: null }
+  assert.equal(eventConsoleCampusStale(row('campus', refused)), true)
+  assert.equal(eventConsoleCampusStale(row('campus', { ...refused, last_seen_at: refused.last_checked_at })), false)
+  assert.equal(eventConsoleCampusStale(row('campus', { ...refused, missing_since: '2026-11-21T12:00:00Z' })), false)
+  assert.equal(eventConsoleCampusStale(row('campus', { ...refused, last_seen_at: null })), false)
+  assert.equal(eventConsoleCampusStale(row('caaci', refused)), false)
 })
 
 test('no time in the events tab is worded by the clock of the device', () => {

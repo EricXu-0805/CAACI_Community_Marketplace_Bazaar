@@ -1,5 +1,7 @@
 import { moderationObjectKeys, mediaMoveSucceeded, mediaCachePurgeAccepted } from '../_moderation-media.js'
 import { deploymentBoundaryResponse, evaluateDeploymentBoundary } from '../_deployment-boundary.js'
+import { CAMPUS_CALENDARS, parseCampusEventLink } from '../_community-events.js'
+import { campusApplied, fetchCampusEvent } from '../_community-events-sync.js'
 
 export const config = { runtime: 'edge' }
 
@@ -794,6 +796,9 @@ const COMMUNITY_OWNER_ACTIONS = new Set([...COMMUNITY_MODERATION_ACTIONS, 'set_p
 // for the moderation roles, the discussion topic for the owner.
 const EVENT_MODERATION_ACTIONS = new Set(['hide_event', 'unhide_event'])
 const EVENT_OWNER_ACTIONS = new Set([...EVENT_MODERATION_ACTIONS, 'create_event_discussion'])
+// D-62 campus import and refresh: apart from the three capability sets (hasExactRoleCapabilities, :389) and from
+// admin_execute_mutation (its vocabularies are pinned); operator and owner, like hide_event.
+const CAMPUS_EVENT_ACTIONS = new Set(['preview_campus_event', 'import_campus_event', 'refresh_campus_event'])
 const MODERATION_RESOURCES = new Set([
   'stats',
   'suspensions',
@@ -1640,7 +1645,7 @@ async function handleGet(request, auth) {
     // The service role may read these tables and nothing else.
     const select = 'id,source_type,title,title_en,organizer_name,starts_at,ends_at,location,availability,hidden_reason,'
       + 'cancelled_at,duplicate_of,discussion_post_id,partner:community_event_partners(name_zh,name_en,status),'
-      + 'topic:posts(title,status)'
+      + 'source_key,last_checked_at,last_seen_at,missing_since,topic:posts(title,status)'
     const { response: r, text } = await adminFetch(
       `${SUPABASE_URL}/rest/v1/community_events?select=${encodeURIComponent(select)}&order=starts_at.desc,id.desc&limit=${limit}&offset=${offset}`,
       { headers: supabaseHeaders(SERVICE_KEY) },
@@ -1959,6 +1964,186 @@ async function handleEventGovernance(request, auth, body) {
   return json(await executeAdminMutation(request, auth, { action, event_id: body.event_id, reason }))
 }
 
+/*
+ * D-62: a moderator previews one campus event from its link, imports the signed
+ * preview, and refreshes an imported row by hand. A preview or a refresh requests
+ * that one event's ICS once; an import requests nothing from the school.
+ */
+const CAMPUS_LINK_MAX_LENGTH = 500
+const CAMPUS_PREVIEW_SECONDS = 600
+const CAMPUS_IMPORT_ROW_KEYS = ['all_day', 'content_hash', 'ends_at', 'location', 'occurrence_count',
+  'review_flag', 'source_updated_at', 'starts_at', 'title_en']
+// Refusals the campus SQL functions raise by name; anything else from PostgREST is never echoed.
+const CAMPUS_SQL_SENTINELS = new Set(['campus_import_invalid', 'campus_import_ended', 'campus_refresh_event_invalid',
+  'campus_refresh_ended', 'campus_refresh_too_soon'])
+const CAMPUS_ERROR_STATUS = {
+  campus_request_invalid: 400, campus_link_invalid: 400, campus_import_invalid: 400, campus_preview_invalid: 400,
+  campus_refresh_event_invalid: 400, campus_calendar_not_allowed: 403, campus_preview_expired: 409,
+  campus_import_ended: 409, campus_refresh_ended: 409, campus_refresh_too_soon: 409, campus_moderation_block: 409,
+  campus_rate_limited: 429, campus_unavailable: 503, campus_outcome_unknown: 503, rate_limit_unavailable: 503,
+}
+
+function campusUpstreamError(result) {
+  const message = typeof result?.message === 'string' ? result.message : ''
+  if (CAMPUS_SQL_SENTINELS.has(message)) return codedError(message)
+  if (message.startsWith('moderation_block:')) return codedError('campus_moderation_block')
+  if (['PGRST202', '42883', '42P01'].includes(result?.code)) return codedError('campus_unavailable')
+  return codedError('campus_outcome_unknown')
+}
+
+async function campusRequest(path, init) {
+  let upstream
+  try {
+    upstream = await adminFetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+      ...init,
+      headers: supabaseHeaders(SERVICE_KEY, '', { 'Content-Type': 'application/json' }),
+    })
+  } catch {
+    throw codedError('campus_outcome_unknown')
+  }
+  let result
+  try { result = parseUpstreamJson(upstream.text) } catch {
+    throw codedError('campus_outcome_unknown')
+  }
+  if (!upstream.response.ok) throw campusUpstreamError(result)
+  return result
+}
+
+function campusRpc(fn, args) {
+  return campusRequest(`rpc/${fn}`, { method: 'POST', body: JSON.stringify(args) })
+}
+
+// Both buckets are checked before anything reaches the school, and before begin
+// stamps the row's one-minute window.
+async function campusRateHit(auth) {
+  for (const [bucket, max] of [['admin:campus-fetch:' + auth.adminId, 20], ['admin:campus-fetch:all', 60]]) {
+    let allowed
+    try {
+      allowed = await rpc('edge_rate_hit', { bucket_in: bucket, max_in: max, window_secs_in: 3600 })
+    } catch {
+      throw codedError('rate_limit_unavailable')
+    }
+    if (allowed === false) throw codedError('campus_rate_limited')
+    if (allowed !== true) throw codedError('rate_limit_unavailable')
+  }
+}
+
+// UTF-8 first: titles carry curly quotes and dashes that plain btoa refuses.
+function base64UrlOfText(text) {
+  let binary = ''
+  for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte)
+  return btoa(binary).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')
+}
+
+function textOfBase64Url(value) {
+  const binary = atob(value.replace(/-/g, '+').replace(/_/g, '/'))
+  return new TextDecoder().decode(Uint8Array.from(binary, character => character.charCodeAt(0)))
+}
+
+function sameDigest(left, right) {
+  if (left.length !== right.length) return false
+  let difference = 0
+  for (let index = 0; index < left.length; index++) difference |= left.charCodeAt(index) ^ right.charCodeAt(index)
+  return difference === 0
+}
+
+async function signCampusPreview(preview) {
+  const payload = base64UrlOfText(JSON.stringify(preview))
+  return `${payload}.${await hmacHex('campus-preview', payload)}`
+}
+
+async function openCampusPreview(token, auth) {
+  const parts = token.split('.')
+  if (parts.length !== 2 || !/^[A-Za-z0-9_-]+$/.test(parts[0])) throw codedError('campus_preview_invalid')
+  if (!sameDigest(parts[1], await hmacHex('campus-preview', parts[0]))) throw codedError('campus_preview_invalid')
+  let preview
+  try { preview = JSON.parse(textOfBase64Url(parts[0])) } catch {
+    throw codedError('campus_preview_invalid')
+  }
+  if (!isPlainObject(preview) || preview.v !== 1 || preview.admin_id !== auth.adminId) throw codedError('campus_preview_invalid')
+  if (!Number.isFinite(preview.exp) || Date.now() / 1000 > preview.exp) throw codedError('campus_preview_expired')
+  if (typeof preview.source_key !== 'string' || !hasExactKeys(preview.row, CAMPUS_IMPORT_ROW_KEYS)) {
+    throw codedError('campus_preview_invalid')
+  }
+  return preview
+}
+
+async function previewCampusEvent(auth, body) {
+  if (!hasExactKeys(body, ['action', 'link']) || typeof body.link !== 'string' || body.link.length > CAMPUS_LINK_MAX_LENGTH) {
+    throw codedError('campus_request_invalid')
+  }
+  const link = parseCampusEventLink(body.link, CAMPUS_CALENDARS)
+  if (link.error) throw codedError(link.error)
+  await campusRateHit(auth)
+  const sourceKey = `${link.calendar_id}/${link.event_id}`
+  const existing = await campusRequest(
+    `community_events?select=id,availability&source_type=eq.campus&source_key=eq.${encodeURIComponent(sourceKey)}`,
+    { method: 'GET' },
+  )
+  if (!Array.isArray(existing) || existing.length > 1) throw codedError('campus_outcome_unknown')
+  if (existing.length) {
+    return json({ data: { status: 'exists', event_id: existing[0].id, availability: existing[0].availability } })
+  }
+  const checked = await fetchCampusEvent(fetch, sourceKey, 5000, new Date(Date.now()).toISOString(), CAMPUS_CALENDARS)
+  const status = checked.row ? 'ok' : checked.not_found ? 'not_found' : 'error'
+  const skipped = checked.skipped ?? 0
+  const expires = Math.floor(Date.now() / 1000) + CAMPUS_PREVIEW_SECONDS
+  return json({ data: {
+    status,
+    code: checked.error ?? null,
+    source_key: sourceKey,
+    calendar_name: CAMPUS_CALENDARS.find(calendar => String(calendar.id) === link.calendar_id).name_en,
+    page_link: `https://calendars.illinois.edu/detail/${link.calendar_id}?eventId=${link.event_id}`,
+    row: checked.row ?? null,
+    skipped,
+    preview_token: status === 'ok'
+      ? await signCampusPreview({ v: 1, admin_id: auth.adminId, source_key: sourceKey, row: checked.row, skipped, exp: expires })
+      : null,
+    expires_at: status === 'ok' ? new Date(expires * 1000).toISOString() : null,
+  } })
+}
+
+async function importCampusEvent(auth, body) {
+  if (!hasExactKeys(body, ['action', 'preview_token']) || typeof body.preview_token !== 'string') {
+    throw codedError('campus_request_invalid')
+  }
+  const preview = await openCampusPreview(body.preview_token, auth)
+  const calendar = CAMPUS_CALENDARS.find(item => String(item.id) === preview.source_key.split('/')[0])
+  if (!calendar) throw codedError('campus_calendar_not_allowed')
+  const imported = await campusRpc('import_campus_event', {
+    source_key_in: preview.source_key, organizer_name_in: calendar.name_en, row_in: preview.row, actor_in: auth.adminId,
+  })
+  if (!isPlainObject(imported) || !isUuid(imported.event_id) || typeof imported.created !== 'boolean') {
+    throw codedError('campus_outcome_unknown')
+  }
+  return json({ data: { event_id: imported.event_id, created: imported.created } })
+}
+
+async function refreshCampusEvent(auth, body) {
+  if (!hasExactKeys(body, ['action', 'event_id']) || !isUuid(body.event_id)) throw codedError('campus_request_invalid')
+  await campusRateHit(auth)
+  const sourceKey = await campusRpc('begin_campus_event_refresh', { event_id_in: body.event_id })
+  if (typeof sourceKey !== 'string') throw codedError('campus_outcome_unknown')
+  const checked = await fetchCampusEvent(fetch, sourceKey, 5000, new Date(Date.now()).toISOString(), CAMPUS_CALENDARS)
+  const outcome = checked.row ? 'ok' : checked.not_found ? 'not_found' : 'error'
+  const applied = await campusRpc('apply_campus_event_check', {
+    event_id_in: body.event_id, outcome_in: outcome, row_in: checked.row ?? null,
+  })
+  if (!campusApplied(applied)) throw codedError('campus_outcome_unknown')
+  return json({ data: {
+    status: outcome, code: checked.error ?? null, skipped: checked.skipped ?? 0,
+    availability: applied.availability, missing_checks: applied.missing_checks, rejected: applied.rejected,
+  } })
+}
+
+async function handleCampusEvent(request, auth, body) {
+  if (auth?.role !== 'operator' && auth?.role !== 'owner') throw codedError('admin_capability_denied')
+  if (!CAMPUS_CALENDARS.length) throw codedError('campus_calendar_not_allowed')
+  if (body.action === 'preview_campus_event') return previewCampusEvent(auth, body)
+  if (body.action === 'import_campus_event') return importCampusEvent(auth, body)
+  return refreshCampusEvent(auth, body)
+}
+
 async function handlePost(request, auth) {
   let body = null
   try {
@@ -1974,6 +2159,7 @@ async function handlePost(request, auth) {
   }
   if (!body || !body.action) return json({ error: 'missing_action' }, 400)
   if (body.action === 'send_support_reply') return handleSupportEmailSend(request, auth, body)
+  if (CAMPUS_EVENT_ACTIONS.has(body.action)) return handleCampusEvent(request, auth, body)
   if ((OWNER_ACTIONS.has(body.action) || COMMUNITY_OWNER_ACTIONS.has(body.action) || EVENT_OWNER_ACTIONS.has(body.action))
       && !roleCanMutate(auth?.role, body.action)) {
     throw codedError('admin_capability_denied')
@@ -2321,7 +2507,8 @@ export default async function handler(request) {
     return json({ error: 'method_not_allowed' }, 405)
   } catch (err) {
     const error = stableErrorCode(err)
-    const status = error === 'invalid_idempotency_key' || error === 'admin_mutation_invalid'
+    const status = Object.hasOwn(CAMPUS_ERROR_STATUS, error) ? CAMPUS_ERROR_STATUS[error]
+      : error === 'invalid_idempotency_key' || error === 'admin_mutation_invalid'
       || error === 'support_email_invalid' ? 400
       : error === 'admin_token_inactive' ? 401
         : error === 'admin_capability_denied'
