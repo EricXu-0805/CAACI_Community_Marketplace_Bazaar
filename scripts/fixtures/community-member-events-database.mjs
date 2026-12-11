@@ -92,3 +92,18 @@ export function startCampusChecksDatabase() {
     throw error
   }
 }
+
+// The manual campus functions replace the scheduled checks in the same release.
+export function startCampusManualDatabase() {
+  const db = startCampusChecksDatabase()
+  try {
+    // The fixture's EVENT_CAMPUS '7/123456' (scripts/fixtures/community-events-database.mjs:90-92)
+    // would trip D's campus_rows guard.
+    db.sql("DELETE FROM public.community_events WHERE source_type = 'campus'")
+    db.sql(readMigration('20261207155104_community_campus_manual.sql'))
+    return db
+  } catch (error) {
+    db.stop()
+    throw error
+  }
+}

@@ -243,7 +243,8 @@ test('the console reads every event, hidden ones included, for the moderation ro
       assert.equal(url.searchParams.get('offset'), '100')
       assert.equal(url.searchParams.get('order'), 'starts_at.desc,id.desc')
       const select = url.searchParams.get('select')
-      for (const column of ['id', 'source_type', 'availability', 'hidden_reason', 'discussion_post_id', 'duplicate_of']) {
+      for (const column of ['id', 'source_type', 'availability', 'hidden_reason', 'discussion_post_id', 'duplicate_of',
+        'source_key', 'last_checked_at', 'last_seen_at', 'missing_since']) {
         assert.ok(select.split(',').includes(column), column)
       }
       assert.doesNotMatch(select, /consent_ref|content_hash|created_by|\*/)

@@ -16,6 +16,10 @@ after(() => {
 const text = name => readFileSync(new URL(`./__fixtures__/community-events/${name}`, import.meta.url), 'utf8')
 const clock = { now: '2026-11-13T18:00:00Z' }
 const sample = text('campus-sample.ics')
+const series = text('campus-series-3.ics')
+const badFirst = series
+  .replace('DTSTART;VALUE=DATE-TIME:20261120T113000', 'DTSTART;VALUE=DATE:20261120')
+  .replace('DTEND;VALUE=DATE-TIME:20261120T133000', 'DTEND;VALUE=DATE-TIME:20261119T190000')
 const chicago = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit',
   hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -93,7 +97,7 @@ test('privacy fields and source URL never enter a projection or affect its conte
   const { rows: [original] } = await parseCampusIcs(sample, clock)
   const changed = sample.replace('Synthetic description.', 'Synthetic description.\\nPrivate note')
     .replace('organizer@example.test', 'other@example.test').replace('key=synthetic', 'key=private')
-  assert.deepEqual(await parseCampusIcs(changed, clock), { rows: [original] })
+  assert.deepEqual(await parseCampusIcs(changed, clock), { rows: [original], skipped: 0 })
   for (const key of ['organizer', 'contact', 'description', 'url', 'ORGANIZER', 'CONTACT', 'DESCRIPTION', 'URL']) {
     assert.equal(Object.hasOwn(original, key), false, key)
   }
@@ -252,8 +256,54 @@ test('a quoted parameter containing a colon is rejected before source intake', a
 
 test('recurrence rules are refused in any letter case, and an alarm inside an event is not one', async () => {
   const insert = lines => sample.replace('END:VEVENT', `${lines}\nEND:VEVENT`)
-  assert.deepEqual(await parseCampusIcs(insert('rrule:FREQ=WEEKLY;COUNT=5'), clock), { error: 'bad_ics' })
-  assert.deepEqual(await parseCampusIcs(insert('EXRULE:FREQ=WEEKLY'), clock), { error: 'bad_ics' })
+  for (const name of ['RRULE', 'RDATE', 'EXDATE', 'EXRULE', 'RECURRENCE-ID', 'DURATION']) {
+    const mixed = [...name].map((char, i) => i % 2 ? char.toLowerCase() : char).join('')
+    for (const spelled of [name, name.toLowerCase(), mixed]) {
+      assert.deepEqual(await parseCampusIcs(insert(`${spelled}:X`), clock), { error: 'bad_ics' }, spelled)
+    }
+  }
   const alarm = await parseCampusIcs(insert('BEGIN:VALARM\nACTION:DISPLAY\nduration:PT15M\nTRIGGER:-PT15M\nEND:VALARM'), clock)
   assert.equal(alarm.rows?.length, 1)
+})
+
+test('a malformed session is skipped while the good sessions retain their dates in either order', async () => {
+  const events = badFirst.match(/BEGIN:VEVENT[\s\S]*?END:VEVENT/g)
+  for (const ordered of [events, [...events].reverse()]) {
+    const result = await parseCampusIcs(`BEGIN:VCALENDAR\n${ordered.join('\n')}\nEND:VCALENDAR`, clock)
+    assert.equal(result.skipped, 1)
+    assert.equal(result.rows.length, 1)
+    assert.equal(result.rows[0].event_id, '90000002')
+    assert.equal(result.rows[0].occurrence_count, 2)
+    assert.equal(result.rows[0].all_day, false)
+    assert.equal(result.rows[0].starts_at, '2026-11-21T17:30:00.000Z')
+    assert.equal(result.rows[0].ends_at, '2026-11-22T19:30:00.000Z')
+  }
+})
+
+test('skipped sessions still enforce grouping, linked UID and the 400-session limit', async () => {
+  const allBad = badFirst
+    .replace('DTSTART:20261121T113000', 'DTSTART;VALUE=DATE:20261121')
+    .replace('DTEND:20261121T133000', 'DTEND:20261120T190000')
+    .replace('DTSTART:20261122T113000', 'DTSTART;VALUE=DATE:20261122')
+    .replace('DTEND:20261122T133000', 'DTEND:20261121T190000')
+  assert.deepEqual(await parseCampusIcs(allBad, clock), { error: 'bad_ics' })
+  const orphan = badFirst.replace(series.split(/\r?\n/)[3], sample.split(/\r?\n/)[3])
+  assert.deepEqual(await parseCampusIcs(orphan, clock), { error: 'bad_ics' })
+  assert.deepEqual(await parseCampusIcs(orphan, { ...clock, event_id: '90000002' }),
+    { error: 'campus_uid_mismatch' })
+  const second = series.match(/BEGIN:VEVENT[\s\S]*?END:VEVENT/g)[1]
+  const tooMany = badFirst.replace('END:VCALENDAR', `${second}\n`.repeat(398) + 'END:VCALENDAR')
+  assert.deepEqual(await parseCampusIcs(tooMany, clock), { error: 'campus_too_many_occurrences' })
+  const badSession = badFirst.match(/BEGIN:VEVENT[\s\S]*?END:VEVENT/g)[0]
+  const boundary = await parseCampusIcs(tooMany.replace(badSession, ''), clock)
+  assert.equal(boundary.rows.length, 1)
+  assert.equal(boundary.rows[0].occurrence_count, 400)
+  assert.equal(boundary.skipped, 0)
+})
+
+test('quoted summaries are unescaped exactly once', async () => {
+  const quoted = series.replaceAll('SUMMARY:Synthetic series', String.raw`SUMMARY:Synthetic \"Quoted\" series`)
+  assert.equal((await parseCampusIcs(quoted, clock)).rows[0].title_en, 'Synthetic "Quoted" series')
+  const escaped = series.replaceAll('SUMMARY:Synthetic series', String.raw`SUMMARY:Synthetic \\\"Quoted\\\" series`)
+  assert.equal((await parseCampusIcs(escaped, clock)).rows[0].title_en, String.raw`Synthetic \"Quoted\" series`)
 })

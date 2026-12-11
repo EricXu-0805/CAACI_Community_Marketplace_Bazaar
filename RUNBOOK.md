@@ -22,8 +22,8 @@ explicit pre-conditions, an "if it goes wrong" exit.
 | Privileged Supabase key leaked | [Privileged key incident / rotation](#privileged-supabase-key-incident--rotation) |
 | New admin needs access | [Admin token mint](#admin-token-mint) |
 | Need to ship a hotfix to prod fast | [Hotfix deploy](#hotfix-deploy) |
-| Community P3 is released; reply notices are still off | [Reply notice switch](#reply-notice-switch) |
-| Community P4.6 is released; member events are still off | [Member events switch](#member-events-switch) |
+| Community P3 is released; reply notices are still off (only after the Community campus checks release has passed step 9 on both databases) | [Reply notice switch](#reply-notice-switch) |
+| Community P4.6 is released; member events are still off (only after the Community campus checks release has passed step 9 on both databases) | [Member events switch](#member-events-switch) |
 
 ## Common emergencies
 
@@ -769,28 +769,46 @@ or grants have drifted still reads as present.
 ### Community campus checks release
 
 Run this sequence once for each database, staging first, then production, after
-the Community P3+P4 release above is complete there. The release owner applies
-the reviewed file; this checklist does not authorize an agent to apply hosted
-migrations or merge the PR. The transport rules of Community P3+P4 release
-apply unchanged: remove only the lines listed below, apply through the
-ledger-aware migrations endpoint under the full filename stem, and send each
-PRECHECK and VERIFY as its own read-only request.
+the Community P3+P4 release above is complete there. One run applies C, then D;
+C is never applied alone. The release owner applies the reviewed files; this
+checklist does not authorize an agent to apply hosted migrations or merge a PR.
+Remove only the lines listed below, apply through the ledger-aware migrations
+endpoint under the full filename stem, and send each PRECHECK and VERIFY as its
+own read-only request. Before sending a PRECHECK or VERIFY, check that it contains
+`SET TRANSACTION READ ONLY`, ends in `ROLLBACK;` and contains no `COMMIT;`. Through it,
+a PRECHECK or VERIFY step passes only when the
+response is HTTP 200 or 201 and the body is exactly the empty JSON array `[]`; any
+other status, any other body or no response fails the step. An APPLY passes only
+when the migrations endpoint returns HTTP 200 or 201 and a fresh ledger read then
+holds its full filename stem.
 
 #### Migration bytes
 
 | Migration file | File SHA-256 | BEGIN line | COMMIT line | Sent SQL SHA-256 |
 |---|---|---:|---:|---|
 | `20261127175345_community_campus_checks.sql` | `37ca561a5cc6cb3919e4c11927bd1bfbbfb5005b8fac29b972c0ede7ef7f1eaf` | 5 | 215 | `dbec0a07fad8488cb3a936167231ec1de6b47ac80b7199e5e4b9cf3f6faa210f` |
+| `20261207155104_community_campus_manual.sql` | `05adc27e514e7e3c2e9ecc08ff08a1f9b9627b81c4fdf9551b60891e09cf73ed` | 5 | 291 | `3f89d36e9a2cafc827ddb461cf974e5400f3e6105784a968eba0b6944e155fb8` |
 
 #### SQL client directives
 
-| PRECHECK or VERIFY file | Remove line |
-|---|---:|
-| `PRECHECK_20261127175345_community_campus_checks.sql` | 2 |
-| `VERIFY_20261127175345_community_campus_checks.sql` | 3 |
-| `VERIFY_20261125004742_community_event_sync_cap.sql` | 3 |
-| `VERIFY_20261122035253_community_member_events.sql` | 5 |
-| `VERIFY_reply_notice_switch.sql` | 19 |
+| PRECHECK or VERIFY file | Remove line | File SHA-256 | Sent SQL SHA-256 |
+|---|---:|---|---|
+| `PRECHECK_20261127175345_community_campus_checks.sql` | 2 | `e43023540f17560e8aac8631fcf9fd04c5fa937da61b8e64b62b1e07af088980` | `0499e25c2a7acba04fd432eb92cb04c48289641b030a13a76d8bae6d9cfb6807` |
+| `VERIFY_20261127175345_community_campus_checks.sql` | 3 | `d75d5626aa6e9e99b671eb27ad00563cd2c9a875ae1ffb6090189f5d0637b90a` | `3e1b39ff1c5af949536ccad84d8ebe693438b1d2ddd57f2c846a25f1449f5e45` |
+| `PRECHECK_20261207155104_community_campus_manual.sql` | 2 | `a199844166e31fb61405cd947da52e2ddf67b041bf1294a201408526fcb5a861` | `3acbbb4fbc860ec21b4435c5c2bd352f0a4f6cbb2116b684fc82144d63bd0375` |
+| `VERIFY_20261207155104_community_campus_manual.sql` | 3 | `2ef9161b8348bda5484bdd48772d119ef9b1ddbe192e038712b7b1c12a3356f8` | `f8c9f71c9fc8a9f93f8f89ee1b75ebe351898d670249641b9a0c4219a736e528` |
+| `VERIFY_20261125004742_community_event_sync_cap.sql` | 3 | `9100124c52d6c9524b4a28ce24a9bf7b67f0dfc460f8e5f458fc2c4729b36f5d` | `f73ce24d57fc8fa638e82ef66de6efe21e163883afa0e51bbfcc95032851d1e7` |
+| `VERIFY_20261122035253_community_member_events.sql` | 5 | `ad6068460143fac194a4e7438e6882a76d4562c3281b8d3e8e088867cef9b223` | `3b0a2f6ce4d6ec7314f8edd81d0b4429cf2be58a1e2b145b5e36acc9057e2566` |
+| `VERIFY_reply_notice_switch.sql` | 19 | `5b07b7308f7c825273af387ad15749eac8fc98947730a4bbeb0d67e5e88caa82` | `201b50abd79e145736d32e2ff3682da2d61578f1fca129ef4c80208b5d8c6ebe` |
+
+#### Before every run
+
+- `COMMUNITY_SYNC_CAMPUS_EVENTS` is not set in any Vercel environment.
+- A ledger read by name gives the starting step in the table below; a ledger that holds D without C stops the run.
+- `SELECT count(*) FROM public.community_events WHERE source_type = 'campus';` returns 0.
+- `SELECT singleton, enabled FROM private.community_member_event_config;` and
+  `SELECT singleton, enabled FROM private.community_reply_notice_config;` each
+  return exactly one row with singleton true and enabled false.
 
 #### Application steps
 
@@ -799,35 +817,51 @@ PRECHECK and VERIFY as its own read-only request.
 | 1 | PRECHECK | `PRECHECK_20261127175345_community_campus_checks.sql` | none |
 | 2 | APPLY | `20261127175345_community_campus_checks.sql` | none |
 | 3 | VERIFY | `VERIFY_20261127175345_community_campus_checks.sql` | `community_campus_checks_verified` |
-| 4 | VERIFY | `VERIFY_20261125004742_community_event_sync_cap.sql` | `community_event_sync_cap_verified` |
-| 5 | VERIFY | `VERIFY_20261122035253_community_member_events.sql` | `community_member_events_switch\|enabled=f` |
-| 6 | VERIFY | `VERIFY_reply_notice_switch.sql` | `community_reply_notice_switch\|enabled=f` |
+| 4 | PRECHECK | `PRECHECK_20261207155104_community_campus_manual.sql` | none |
+| 5 | APPLY | `20261207155104_community_campus_manual.sql` | none |
+| 6 | VERIFY | `VERIFY_20261207155104_community_campus_manual.sql` | `community_campus_manual_verified` |
+| 7 | VERIFY | `VERIFY_20261125004742_community_event_sync_cap.sql` | `community_event_sync_cap_verified` |
+| 8 | VERIFY | `VERIFY_20261122035253_community_member_events.sql` | `community_member_events_switch\|enabled=f` |
+| 9 | VERIFY | `VERIFY_reply_notice_switch.sql` | `community_reply_notice_switch\|enabled=f` |
 
-The order is `20261127175345` (C). Steps 4-6 show that C left the sync functions and
-both switches as they were; both switches must report `enabled=f`. C supersedes
-no VERIFY file. Start a run only at a PRECHECK step, end it only on a VERIFY
-step, and refuse an APPLY whose name the ledger already holds. If an APPLY
-does not return 200 or 201, read the ledger by name before anything else:
-committed, absent, or unknown. Do not set `COMMUNITY_SYNC_CAMPUS_EVENTS` during
-this sequence.
+The Expected NOTICE column is what a psql replay prints; the hosted endpoint returns no NOTICE, so there each step is judged only by the rule at the top of this section.
+The order is `20261127175345` → `20261207155104` (C, then D). VERIFY_20261127175345 runs
+only at step 3, between C and D: D removes `claim_campus_event_checks`, so it
+stops by design after D. After steps 8 and 9 run the two switch reads above; each
+must still return one row with enabled false. A run on a database goes from its
+starting step through step 9. Steps 7-9 are part of the release, not an optional
+extra: a run that stops after step 3 or step 6 has not finished. Never run the two
+databases at the same time. Neither switch is turned on anywhere until step 9 has
+passed on both databases.
 
-If the hosted tool does not expose NOTICE, run
-`SELECT singleton, enabled FROM private.community_member_event_config;` after
-step 5 and `SELECT singleton, enabled FROM private.community_reply_notice_config;`
-after step 6; each must return exactly one row with singleton true and enabled
-false.
+#### If a step fails
 
-Run this sequence on a database only while both switches are off there. If
-either switch has been turned on, do not start it: the release owner first
-revises this section and `scripts/community-release-checklist-boundary.test.mjs`.
+Stop at the first failure. Record the HTTP status and the first line of the error.
+Do not edit the ledger, do not create, replace or drop a function by hand, and read
+the ledger by name before sending any APPLY again.
 
-Until a client calls these three functions, merging the campus checks change
-does not require C on either database: with `COMMUNITY_SYNC_CAMPUS_EVENTS`
-unset no deployed code calls them, and the switch stays unset until this
-sequence has passed on production. Until this sequence has passed on a
-database, `scripts/schema-drift-probe.mjs` lists `claim_campus_event_checks`,
-`apply_campus_event_check` and `community_campus_event_checked_at` as missing
-there; that is expected, not drift.
+| Failure | State of the database | Next |
+|---|---|---|
+| PRECHECK fails | Nothing of this migration applied | Stop. Fix nothing on the database; the release owner reviews the error. |
+| APPLY: committed | The ledger holds the stem | Continue at the VERIFY step: step 3 for C, step 6 for D. |
+| APPLY: absent | The ledger does not hold the stem after repeated reads | Stop. Only with the release owner's approval, rerun from that migration's PRECHECK. |
+| APPLY: unknown | No ledger read succeeded | Send nothing until a ledger read by name succeeds. |
+| VERIFY of C or D fails | The migration is applied but not as reviewed | Stop. If VERIFY_C fails, do not apply D. Follow Migration roll-forward. |
+| Steps 7-9 or a switch read fail | C and D are applied | Stop. Change no switch. Revise this section and its test first. |
+
+| Ledger holds | Start at step |
+|---|---:|
+| neither | 1 |
+| `20261127175345_community_campus_checks` only | 3 |
+| both | 6 |
+
+A ledger that holds D without C is unknown: stop.
+
+A change that adds these functions may merge while `CAMPUS_CALENDARS` is empty and
+no client calls them. A change that makes a client call them or fills the campus
+allowlist merges only after step 9 has passed on production. Until this sequence
+has passed on a database, `scripts/schema-drift-probe.mjs` lists the C and D
+functions as missing there; that is expected, not drift.
 
 ## Reply notice switch
 
@@ -869,7 +903,11 @@ and no script.
      pass `supabase/_ops/VERIFY_20261125004742_community_event_sync_cap.sql`
      instead (`VERIFY_20261123201501_community_event_sync.sql` stops by design
      after B), then run those two checks in the same order, as listed in
-     Community P4 above.
+     Community P4 above. Once C and D are applied (condition 4), first pass
+     VERIFY_20261207155104_community_campus_manual.sql, then
+     VERIFY_20261125004742_community_event_sync_cap.sql (VERIFY_20261127175345
+     stops by design after D), then run those two checks in the same order, as
+     in steps 6-9 of the Community campus checks release.
      The member and reply switch notices must both read `enabled=f`; the
      reply notice is `community_reply_notice_switch|enabled=f`.
 2. The H5 deployment that reads this database is the P3 release or later. The
@@ -879,6 +917,7 @@ and no script.
    what happens to Mini Program versions from before P3 that are still
    installed. An older version shows the raw key for every notice written after
    the switch is on.
+4. The Community campus checks release has passed step 9 on both databases.
 
 **Turn it on** (SQL editor of the target project, as `postgres`):
 
@@ -1028,58 +1067,86 @@ nor counted absent: disabling does not remove stored events.
 
 ## Campus events checks
 
-The switch is `COMMUNITY_SYNC_CAMPUS_EVENTS`. Only the exact value `1` enables
-it. Eric sets or removes it in Vercel's **Production** environment only; either
-change needs one new supervised production deployment before it affects the
-running worker. With the switch off the worker requests nothing and calls no
-campus RPC.
+There are no scheduled requests to calendars.illinois.edu (D-33, decided
+2026-11-28 after the robots.txt check). A moderator opens the admin activity
+view, pastes an event link from the campus calendar list and selects Preview.
+Preview requests that one event's ICS once; Import uses the signed preview
+and makes no further school request. Each row's Refresh requests its ICS once.
+A row can be refreshed at most once a minute. Each administrator has a limit
+of 20 campus operations an hour, and the whole site has a limit of 60 an hour.
+If the limit store is unavailable, the action is refused before a school request.
 
-Before enabling it, all of these hold for the production database: the
-Community campus checks release above has passed there; DECISIONS D-33 has
-selected calendars and a released change has filled `CAMPUS_CALENDARS`; and
-the campus import path is released. While the allowlist is empty, every
-claimed row is recorded as `campus_calendar_not_allowed` and nothing is
-requested.
+Confirm the Community campus checks release and the supervised deployment
+before using these actions. Do not set COMMUNITY_SYNC_CAMPUS_EVENTS: it is
+not an enablement path for campus events.
 
-Each run claims at most two campus rows that are visible or unavailable, have
-not ended, and were not checked in the last six hours. The claim itself sets
-`last_checked_at`, so a row is requested at most once in six hours whatever
-the outcome. A 404 starts the absence clock; a second 404 at least twelve
-hours after the first withdraws the row (in the worst case about 18 hours
-after the source removes it: up to six hours until the first 404, then
-twelve).
-A 503 stops the run. A file that parses to no event (`bad_ics`) never
-withdraws a row.
+Import only events open to the public, such as talks and workshops; do not import academic-calendar dates, holidays, deadlines or advising queues (D-33).
+Do not put a campus event, or the discussion topic of one, in a banner, and do not pin or feature that topic (D-33).
 
-To stop new claims at once, the release owner runs this as `postgres`:
+A 404 only records missing_since; it does not withdraw the event. The
+2026-11-28 requests could not distinguish a removed event from a wrong link.
+The moderator opens the original page, checks it, and uses hide_event when
+it should be taken down. An existing hidden row stays hidden after a refresh.
+
+| code | meaning | first action |
+|---|---|---|
+| campus_link_invalid | The link does not match a supported campus URL. | Copy the event link from the calendar list and preview again. |
+| campus_calendar_not_allowed | The calendar is not in CAMPUS_CALENDARS. | Stop and ask the release owner to review the allowlist. |
+| bad_ics | The file has no usable event projection or has invalid structure. | Check the original page and leave the stored details unchanged. |
+| too_large | The response exceeds the 512 KiB campus cap. | Stop and record the failure for the release owner. |
+| campus_too_many_occurrences | The file has more than 400 sessions, including skipped ones. | Do not split it by hand; record the failure. |
+| http_403, http_403_edge | The school or its edge refused the request. | Keep the stored row and check the page manually. |
+| http_429 | The school throttled the request. | Stop retrying and wait before another manual action. |
+| http_503 | The school endpoint is unavailable. | Keep the row and try a later manual refresh. |
+| http_4xx, http_5xx, other http_* | The school returned another HTTP failure. | Record the code and check the original page. |
+| unexpected_failure | The request failed without a usable HTTP response. | Check connectivity and the service logs before retrying. |
+| bad_json | A response could not be decoded. | Record the code; do not import an unparsed response. |
+| campus_import_ended | The previewed event has ended. | Do not import it; choose a current event. |
+| campus_refresh_ended | The stored event has ended. | Leave it as history instead of refreshing it. |
+| campus_refresh_too_soon | This row was checked less than a minute ago. | Wait until the row's minute has elapsed. |
+| campus_moderation_block | The title or location was refused by the text filter. | Check the original page and escalate the refusal to a moderator. |
+| campus_rate_limited | The administrator or site hourly limit was reached. | Wait for the hourly window; do not bypass the limit. |
+| campus_preview_expired | The signed preview is older than 600 seconds. | Preview the link again before importing. |
+| campus_unavailable | A required database function or table is unavailable. | Check the C+D release and schema availability. |
+| campus_outcome_unknown | The database outcome could not be confirmed. | Reload the row before retrying the action. |
+| timeout | The school request exceeded its five-second budget. | Keep the stored row and try another manual refresh later. |
+| upstream_redirect | The school returned a redirect, which the fetcher will not follow. | Check the original page instead of following it automatically. |
+| campus_uid_mismatch | An event UID does not match the link's event id. | Stop and check that the pasted link names the intended event. |
+| campus_unexpected_tz | A date uses a timezone outside the supported campus projection. | Keep the row and record the unsupported form. |
+| campus_request_invalid | The request shape or a field is invalid. | Correct the link or event selection in the admin view. |
+| campus_preview_invalid | The preview signature, contents or administrator binding is invalid. | Discard it and preview again as the current administrator. |
+| campus_import_invalid | The proposed import row is invalid. | Discard the preview and check the source event. |
+| campus_refresh_event_invalid | The selected row is missing or is not a campus event. | Reload the admin list and select a campus row. |
+| rate_limit_unavailable | The limit store did not give a valid decision. | Wait for the database service to recover before another action. |
+
+#### Removing rows on request
+
+Takedown requests arrive at the support address shown in the About block; the person who reads that mailbox forwards each one to a moderator the same day, and the 24 hours run from receipt.
+
+Within 24 hours the moderator uses hide_event on each affected row. If it
+has a discussion topic, take that down separately with takedown_content.
+The release owner then runs exactly one of the following blocks as postgres
+in the SQL editor, replacing the calendar and event placeholders with the
+identifiers from the request. This is a supervised deletion, not a worker job.
 
 ```sql
-INSERT INTO public.community_event_sync_state (source, last_attempt_at)
-VALUES ('campus', 'infinity')
-ON CONFLICT (source) DO UPDATE SET last_attempt_at = 'infinity';
+-- One event.
+DELETE FROM public.community_events
+ WHERE source_type = 'campus' AND source_key = '<calendar>/<event>';
 ```
-
-To allow claims again:
 
 ```sql
-UPDATE public.community_event_sync_state
-   SET last_attempt_at = NULL
- WHERE source = 'campus';
+-- Every event of one calendar.
+DELETE FROM public.community_events
+ WHERE source_type = 'campus' AND split_part(source_key, '/', 1) = '<calendar>';
 ```
 
-| code | first action |
-|---|---|
-| `campus_calendar_not_allowed` | Expected until D-33; otherwise check `CAMPUS_CALENDARS`. |
-| `http_*`, `timeout`, `too_large`, `upstream_redirect`, `bad_ics`, `campus_uid_mismatch`, `campus_unexpected_tz`, `campus_too_many_occurrences` | Check the event page on calendars.illinois.edu. |
-| `unexpected_failure`, `bad_json` | The request got no usable response (a network, DNS or TLS failure, or a body that could not be read). If it repeats, check that calendars.illinois.edu is reachable. |
-| `checks_*`, `apply_*`, `checks_result_invalid`, `apply_result_invalid` | Check Supabase and the Community campus checks release. |
-| `claim_failed`, `deadline` | Seen only in Sentry and the worker response; not written to sync_state. |
-| `rows_rejected` | A refreshed row was refused by a constraint or the keyword filter. |
+A link removed by key is not imported again: record its source_key (nothing else) in the project's STATUS_LOG, and check that record before importing a link from that calendar.
 
-A failed, partial or rejected-row outcome reports the fixed Sentry message
-`community campus checks need attention` with only outcome, code and
-rejected count. The worker response's `community_campus_checks` is the
-outcome, `not_due`, or `skipped_budget`.
+For a whole-calendar deletion, also submit a PR removing that calendar from
+CAMPUS_CALENDARS. A single-key deletion does not change the allowlist.
+The only foreign key pointing to community_events is duplicate_of, with
+ON DELETE SET NULL; deleting an event does not take down its discussion topic.
 
 ## Member events switch
 
@@ -1092,7 +1159,7 @@ by default. `private.community_member_event_config` has one row with
 to clients. Only the release owner, or a person that owner approves by name
 for this action, may turn it on.
 
-**Before turning it on, all four conditions hold for this database:**
+**Before turning it on, all five conditions hold for this database:**
 
 1. `supabase/_ops/VERIFY_20261122035253_community_member_events.sql` passes
    and prints `community_member_events_switch|enabled=f`.
@@ -1101,6 +1168,7 @@ for this action, may turn it on.
 3. The H5 deployment reading this database includes the P4.6 client.
 4. The P4.6 Mini Program version is released, or the release owner has
    decided how versions from before P4.6 will be handled.
+5. The Community campus checks release has passed step 9 on both databases.
 
 **Turn it on**, as `postgres` in the database's SQL editor:
 
@@ -1239,7 +1307,6 @@ functions, where nobody is watching a screen — the `logger` tag says which.
 | `api/resend-webhook` | hard bounced / marked as spam | mail is failing after Resend accepted it | see below |
 | `api/notification-digest` | any | the nightly digest run had send or mark failures | check the digest run's Vercel log |
 | `api/background-jobs` | community events sync needs attention | CAACI sync failed or partial, or rows were rejected; `apply_*` codes point to Supabase | [CAACI events sync](#caaci-events-sync) |
-| `api/background-jobs` | community campus checks need attention | campus refresh failed or partial, or a refreshed row was rejected; `checks_*` and `apply_*` codes point to Supabase | [Campus events checks](#campus-events-checks) |
 
 **The repeat count is the signal, not the single event.** Sentry groups these by
 message, so a cron that has failed every hour for a week is one issue with a
