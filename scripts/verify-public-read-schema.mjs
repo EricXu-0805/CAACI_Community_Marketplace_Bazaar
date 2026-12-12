@@ -91,6 +91,41 @@ export async function verifyPublicReadSchema({ url, key, fetchImpl = fetch }) {
     }
     throw new Error('public_schema_unexpected_response')
   }
+  // D-62: the campus import, refresh and check functions are service-role only; the
+  // detail line's reader answers anyone; the scheduled claim no longer exists after D.
+  for (const [routine, args] of [
+    ['import_campus_event', { source_key_in: null, organizer_name_in: null, row_in: null, actor_in: null }],
+    ['begin_campus_event_refresh', { event_id_in: null }],
+    ['apply_campus_event_check', { event_id_in: null, outcome_in: null, row_in: null }],
+  ]) {
+    const name = `community campus rpc ${routine}`
+    const campus = await fetchImpl(new URL(`/rest/v1/rpc/${routine}`, url), {
+      method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify(args), redirect: 'error', signal: AbortSignal.timeout(10_000),
+    })
+    await campus.body?.cancel()
+    if (campus.status === 401) { results.push({ name, status: campus.status }); continue }
+    if (campus.status === 404) throw new Error(`public_schema_mismatch: ${name} returned HTTP 404; apply the reviewed migrations to this test target before testing the candidate`)
+    throw new Error('public_schema_unexpected_response')
+  }
+  const checkedAt = await fetchImpl(new URL('/rest/v1/rpc/community_campus_event_checked_at', url), {
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ event_id_in: '00000000-0000-0000-0000-000000000000' }), redirect: 'error', signal: AbortSignal.timeout(10_000),
+  })
+  if (checkedAt.status !== 200) {
+    await checkedAt.body?.cancel()
+    throw new Error(`public_schema_mismatch: community campus checked-at rpc returned HTTP ${checkedAt.status}; apply the reviewed migrations to this test target before testing the candidate`)
+  }
+  if (await checkedAt.json() !== null) throw new Error('public_schema_unexpected_response')
+  results.push({ name: 'community campus checked-at rpc', status: 200 })
+  const claim = await fetchImpl(new URL('/rest/v1/rpc/claim_campus_event_checks', url), {
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ limit_in: null }), redirect: 'error', signal: AbortSignal.timeout(10_000),
+  })
+  await claim.body?.cancel()
+  if (claim.status === 401) throw new Error('public_schema_mismatch: community campus claim rpc still exists (HTTP 401); apply migration D to this test target')
+  if (claim.status !== 404) throw new Error('public_schema_unexpected_response')
+  results.push({ name: 'community campus claim rpc absent', status: 404 })
   // P3.6: the topic page asks this function why a topic cannot be read. It ships in one transaction
   // with the watch and save tables and the author's hidden-topic list, which the publishable key
   // cannot reach, so its answer stands for them too. Asking about a topic that does not exist

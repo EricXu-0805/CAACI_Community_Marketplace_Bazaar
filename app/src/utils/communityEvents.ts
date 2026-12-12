@@ -221,6 +221,12 @@ export interface EventAction {
   host?: string
 }
 
+// D-33: link to the campus page the way its own list does; the path form was never requested.
+export function campusPageLink(pageUrl: string | null): string | null {
+  const match = pageUrl ? /^https:\/\/calendars\.illinois\.edu\/detail\/([0-9]{1,6})\/([0-9]{1,12})$/.exec(pageUrl) : null
+  return match ? `https://calendars.illinois.edu/detail/${match[1]}?eventId=${match[2]}` : null
+}
+
 /**
  * The buttons of a detail page (SPEC 6.7.9). Registration always happens with
  * the organizer. A link that is not on the allowlist gets no button, and an
@@ -244,8 +250,7 @@ export function eventActions(event: CommunityEvent, state: EventState): EventAct
         actions.push({ kind: 'partnerRegister', primary: true, url: event.register_url, host: /^https:\/\/([^/?#]+)/i.exec(event.register_url)![1].toLowerCase() })
       }
       if (allowed(event.page_url)) actions.push({ kind: 'partnerView', primary: false, url: event.page_url })
-    } else if (event.source_type === 'campus' && allowed(event.page_url)) {
-      actions.push({ kind: 'campus', primary: false, url: event.page_url })
+    } else if (event.source_type === 'campus') { const link = campusPageLink(event.page_url); if (allowed(link)) actions.push({ kind: 'campus', primary: false, url: link })
     }
   }
   if (event.discussion_post_id) actions.push({ kind: 'discuss', primary: event.source_type === 'member' })

@@ -85,9 +85,11 @@ test('CAACI schema, completeness, null slug, and private-field boundaries', () =
   }
 })
 
-test('campus defaults deny every calendar until D-33, and accepts a parsed projection only', () => {
-  assert.deepEqual(CAMPUS_CALENDARS, [])
-  assert.deepEqual(normalizeCampusEvent({ calendar_id: '3715' }), { error: 'campus_calendar_not_allowed' })
+test('campus rejects calendars off an empty allowlist, and accepts a parsed projection only', async () => {
+  const { parseCampusEventLink } = await import('./_community-events.js')
+  assert.deepEqual(CAMPUS_CALENDARS, [{ id: '3715', name_en: 'International Student and Scholar Services' }])
+  assert.deepEqual(parseCampusEventLink('https://calendars.illinois.edu/detail/7/1'), { error: 'campus_calendar_not_allowed' })
+  assert.deepEqual(normalizeCampusEvent({ calendar_id: '3715' }, []), { error: 'campus_calendar_not_allowed' })
   assert.deepEqual(normalizeCampusEvent({ calendar_id: '3715', time_zone: 'America/New_York' }, [{ id: '3715' }]), { error: 'campus_unexpected_tz' })
   const campus = normalizeCampusEvent({
     calendar_id: '3715', event_id: '90000008', title_en: 'Cancelled synthetic gathering',
@@ -255,7 +257,7 @@ test('mode A checks the calendar allowlist before processing input and accepts o
   const withUserInfo = new URL(link)
   withUserInfo.username = "user"
   for (const input of [link, null, { toString() { throw new Error('input must remain unread') } }]) {
-    assert.deepEqual(parseCampusEventLink(input), { error: 'campus_calendar_not_allowed' })
+    assert.deepEqual(parseCampusEventLink(input, []), { error: 'campus_calendar_not_allowed' })
   }
   for (const suffix of ['', '/']) {
     assert.deepEqual(parseCampusEventLink(link + suffix, calendars), { calendar_id: '3715', event_id: '90000001' })

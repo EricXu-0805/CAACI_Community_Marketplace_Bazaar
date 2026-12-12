@@ -36,7 +36,10 @@
     <view v-else class="ed" :data-event-id="event.id" :data-source="event.source_type" :data-state="state">
       <text :class="['ed-title', { 'ed-off': state === 'cancelled' }]" role="heading" aria-level="1">{{ title }}</text>
       <view class="ed-source">
-        <text class="ed-tag" data-test="event-source">{{ sourceLabel }}</text>
+        <view class="ed-source-head">
+          <text class="ed-tag" data-test="event-source">{{ sourceLabel }}</text>
+          <text v-if="event.source_type === 'campus'" class="ed-campus-note" data-test="event-campus-note">{{ t('events.campusNote') }}</text>
+        </view>
         <text class="ed-source-t">{{ sourceLine }}</text>
       </view>
       <view v-if="banner" class="ed-banner" role="status" data-test="event-banner">
@@ -75,7 +78,7 @@
       <UButton v-if="canContact" variant="ghost" :loading="contacting" @click="contact">{{ t('events.cta.dmOrganizer') }}</UButton>
 
       <text v-if="event.source_type === 'member'" class="ed-safety">{{ t('events.memberSafety') }}</text>
-      <text v-if="event.source_type === 'caaci' && lastSuccess" class="ed-checked" data-test="event-checked">{{ t('events.checkedAt', { when: formatEventCheckedAt(lastSuccess, language, now) }) }}</text>
+      <text v-if="(event.source_type === 'caaci' || event.source_type === 'campus') && lastSuccess" class="ed-checked" data-test="event-checked">{{ t(event.source_type === 'campus' ? 'events.checkedAtCampus' : 'events.checkedAt', { when: formatEventCheckedAt(lastSuccess, language, now) }) }}</text>
       <text class="ed-wrong" role="button" tabindex="0" data-test="event-wrong-info"
         @click="reportWrongInfo" @keydown.enter.prevent="reportWrongInfo">{{ t('events.wrongInfo') }}</text>
     </view>
@@ -121,7 +124,7 @@ import { openExternalLink } from '../../../utils/eventLinks'
 import { formatEventCheckedAt, formatEventDetailTime, formatEventDeviceTime, formatEventPreviousTime } from '../../../utils/eventTime'
 
 const { t, tc, lang } = useI18n()
-const { findEvent, caaciLastSuccess } = useCommunityEvents()
+const { findEvent, caaciLastSuccess, campusCheckedAt } = useCommunityEvents()
 const language = computed(() => (lang.value === 'zh' ? 'zh' : 'en'))
 
 const eventId = ref('')
@@ -145,6 +148,7 @@ async function load() {
     now.value = Date.now()
     event.value = row
     if (row?.source_type === 'caaci') void caaciLastSuccess().then(value => { if (mine === epoch) lastSuccess.value = value })
+    else if (row?.source_type === 'campus') void campusCheckedAt(row.id).then(value => { if (mine === epoch) lastSuccess.value = value })
   } catch {
     if (mine !== epoch) return
     loadError.value = true
@@ -251,6 +255,8 @@ function onCancelled(result: { readonly id: string; readonly cancelled_at: strin
 .ed-title { font-size: 22px; line-height: 30px; font-weight: 600; color: var(--ink); }
 .ed-off { text-decoration: line-through; color: var(--ink-quiet); }
 .ed-source { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+.ed-source-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.ed-campus-note { font-size: var(--t-meta); line-height: var(--lh-meta); color: var(--ink-soft); }
 .ed-tag {
   font-size: 12px; line-height: 18px; padding: 0 var(--space-2); border-radius: var(--radius-xs);
   color: var(--ink-soft); box-shadow: inset 0 0 0 1px var(--line-soft);

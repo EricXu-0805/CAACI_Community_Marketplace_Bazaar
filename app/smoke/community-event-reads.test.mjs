@@ -263,3 +263,23 @@ test('the card on a topic is for an event its page can open: none that starts mo
   state.table = startsIn(-30 * DAY)
   assert.equal((await events.findTopicEvent(topic, null)).id, state.table[0].id)
 })
+
+test('a campus row\'s detail line asks when the campus calendar last matched it, and shows nothing without an answer', async t => {
+  const { state, events } = await world(t)
+  const id = 'event-campus-checked'
+  for (const [answer, expected] of [
+    // D-62: PostgREST sends six fractional digits; three are kept so every engine parses the time.
+    [() => ({ data: '2026-11-12T20:05:00.123456+00:00', error: null }), '2026-11-12T20:05:00.123+00:00'],
+    [() => ({ data: null, error: null }), null],
+    [() => ({ data: null, error: { message: 'unavailable' } }), null],
+    [() => ({ data: [], error: null }), null],
+    [() => ({ data: 'not a time', error: null }), null],
+    [() => Promise.reject(new Error('offline')), null],
+  ]) {
+    const calls = []
+    // The answer is made when the function is called, so a rejection belongs to that call.
+    state.supabase.rpc = (name, args) => { calls.push({ name, args }); return Promise.resolve().then(answer) }
+    assert.equal(await events.campusCheckedAt(id), expected)
+    assert.deepEqual(calls, [{ name: 'community_campus_event_checked_at', args: { event_id_in: id } }])
+  }
+})

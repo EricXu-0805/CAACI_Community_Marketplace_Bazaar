@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, devices, type Page } from '@playwright/test'
 import { installTopicFixture } from './community-topic-fixture'
 import { visualAudit } from './visual-audit'
 import zh from '../src/composables/i18n/messages/zh'
@@ -312,7 +312,7 @@ for (const size of [PHONE, DESKTOP]) {
       await expect(page.locator('.ed-act')).toHaveText(['查看原页'])
 
       await open(CAMPUS)
-      await expect(page.locator('.ed-source-t')).toHaveText('收录自 UIUC 日历，主办方：University Library。列在学校日历上不等于学校主办。')
+      await expect(page.locator('.ed-source-t')).toHaveText('来源：University Library，University of Illinois Urbana-Champaign 公开日历。列在学校日历上不等于学校主办。')
       await expect(page.locator('[data-test="event-banner"] .ed-banner-t')).toHaveText('时间已更新：原 11月21日 周六 10:00 CT')
       await expect(page.locator('.ed-act')).toHaveText(['查看学校页面'])
 
@@ -356,6 +356,9 @@ for (const size of [PHONE, DESKTOP]) {
       // What has started, a member's event and what is more than 30 days away are not here.
       await expect(block.locator('.evc-title')).toHaveText(['迎新晚会', '公开赛', 'Research workshop'])
       await expect(block.locator('[data-test="event-source"]')).toHaveText(['CAACI 主办', '转发 · 国际象棋社', '学校活动'])
+      // D-62: the compact card says it too, and only the campus one.
+      await expect(block.locator(`.evc[data-event-id="${CAMPUS.id}"] [data-test="event-campus-note"]`)).toHaveText(text('events.campusNote'))
+      await expect(block.locator('[data-test="event-campus-note"]')).toHaveCount(1)
       await block.scrollIntoViewIfNeeded()
       await page.screenshot({ path: `${SHOTS}/home-events-${size.width}-zh.png`, animations: 'disabled' })
       await block.locator('[data-test="all-events"]').click()
@@ -409,7 +412,7 @@ test.describe('events for an English reader', () => {
     await page.addInitScript(() => localStorage.setItem('lang', 'en'))
     await page.goto('/#/pages/events/index', { waitUntil: 'networkidle' })
     const copy = en as Record<string, string>
-    const named = (date: string) => `Book fair · ${date} · Tue ${copy['events.allDay']} · Main Library · ${copy['events.source.campus']}`
+    const named = (date: string) => `Book fair · ${date} · Tue ${copy['events.allDay']} · Main Library · ${copy['events.source.campus']} · ${copy['events.campusNote']}`
     const card = page.locator(`.evc[data-event-id="${fair.id}"]`)
     await expect(card.locator('.evc-on')).toHaveText(copy['events.runsOn'])
     // The date block is not read out, so the name of the card is not the one a single day would have.
@@ -502,7 +505,7 @@ test.describe('event times, for a reader whose device is not on Champaign time',
     await serve(page, { upcoming: [ONE_DAY, THREE_DAYS] })
     await page.goto('/#/pages/events/index', { waitUntil: 'networkidle' })
     const named = (title: string, date: string, weekday: string, place: string) =>
-      `${title} · ${date} · ${weekday} ${text('events.allDay')} · ${place} · ${text('events.source.campus')}`
+      `${title} · ${date} · ${weekday} ${text('events.allDay')} · ${place} · ${text('events.source.campus')} · ${text('events.campusNote')}`
     // One day: the title, the date, when and where, and the source.
     await expect(page.locator(`.evc[data-event-id="${ONE_DAY.id}"]`)).toHaveAttribute('aria-label', named('Quad Day', '11月23日', '周一', 'Main Quad'))
     // Several days: the mark in the date block is not read out, so the name carries it as a word with the date.
@@ -538,6 +541,35 @@ test.describe('events from the desktop header and on a topic page', () => {
     await link.click()
     await expect(page).toHaveURL(/\/pages\/events\/index/)
     await expect(cards(page).first()).toBeVisible()
+  })
+
+  test('a campus listing says it is not the university\'s, beside its source, and links to the campus page the way its list does', async ({ page }) => {
+    await serve(page)
+    const note = text('events.campusNote')
+    await page.goto('/#/pages/events/index', { waitUntil: 'networkidle' })
+    // Every campus card says it once; no other card does.
+    const campusCards = page.locator('.ev-main .evc[data-source="campus"]')
+    expect(await campusCards.count()).toBeGreaterThan(0)
+    for (const card of await campusCards.all()) await expect(card.locator('[data-test="event-campus-note"]')).toHaveText(note)
+    await expect(page.locator('.ev-main .evc:not([data-source="campus"]) [data-test="event-campus-note"]')).toHaveCount(0)
+    // The desktop sidebar says it under the campus row only (caaci, partner, campus, member).
+    const rows = page.locator('[data-block="event-sources"] .ev-side-row')
+    await expect(rows).toHaveCount(4)
+    await expect(rows.nth(2)).toContainText(note)
+    for (const index of [0, 1, 3]) await expect(rows.nth(index)).not.toContainText(note)
+
+    await openFresh(page, `/pages/event/detail/index?id=${CAMPUS.id}`)
+    const head = page.locator('.ed-source-head')
+    await expect(head).toHaveCount(1)
+    await expect(head.locator('[data-test="event-source"]')).toHaveCount(1)
+    await expect(head.locator('[data-test="event-campus-note"]')).toHaveText(note)
+    await page.locator('[data-action="campus"]').click()
+    expect(await opened(page)).toEqual([['https://calendars.illinois.edu/detail/7?eventId=100002', '_blank', 'noopener,noreferrer']])
+    for (const row of [PARTNER, CAACI, MEMBER]) {
+      await openFresh(page, `/pages/event/detail/index?id=${row.id}`)
+      await expect(page.locator('.ed')).toHaveAttribute('data-event-id', row.id)
+      await expect(page.locator('[data-test="event-campus-note"]')).toHaveCount(0)
+    }
   })
 
   test('a topic that is an event\'s discussion shows the event above its body (SPEC 6.4 row 6)', async ({ page }) => {
@@ -586,4 +618,35 @@ test.describe('events from the desktop header and on a topic page', () => {
     await expect(page.locator('[data-test="topic-event"]')).toHaveCount(0)
     expect(asked).toBe(0)
   })
+})
+
+// SPEC 6.7.1 rule 2: a campus label is as neutral as a partner's, whatever the width and theme.
+test('a campus source label is coloured as a partner\'s, at both widths and in both themes', async ({ browser, baseURL }) => {
+  test.setTimeout(120_000)
+  for (const size of [PHONE, DESKTOP]) {
+    for (const theme of ['light', 'dark'] as const) {
+      const context = await browser.newContext({
+        ...devices['iPhone 13'], baseURL, colorScheme: theme,
+        viewport: { width: size.width, height: size.height }, screen: { width: size.width, height: size.height },
+        deviceScaleFactor: size.scale, isMobile: size.mobile, hasTouch: size.mobile,
+      })
+      try {
+        const page = await context.newPage()
+        await page.routeWebSocket(/\.supabase\.co(?:[:/]|$)/, socket => socket.close())
+        await serve(page)
+        await page.addInitScript(pref => localStorage.setItem('theme_pref', pref), theme)
+        const colour = (selector: string) => page.locator(selector).evaluate(element => getComputedStyle(element).color)
+        const label = (row: Row) => `.ev-main .evc[data-event-id="${row.id}"] [data-test="event-source"]`
+        const combo = `${size.width}px ${theme}`
+        await page.goto('/#/pages/events/index', { waitUntil: 'networkidle' })
+        expect(await colour(label(CAMPUS)), combo).toBe(await colour(label(PARTNER)))
+        await openFresh(page, `/pages/event/detail/index?id=${PARTNER.id}`)
+        const partner = await colour('.ed-tag')
+        await openFresh(page, `/pages/event/detail/index?id=${CAMPUS.id}`)
+        expect(await colour('.ed-tag'), combo).toBe(partner)
+      } finally {
+        await context.close()
+      }
+    }
+  }
 })

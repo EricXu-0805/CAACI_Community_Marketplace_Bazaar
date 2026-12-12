@@ -3,6 +3,7 @@
   <view class="ca">
     <text class="ca-h" role="heading" aria-level="2">{{ t('home.about') }}</text>
     <text class="ca-body">{{ t('home.aboutBody') }}</text>
+    <text class="ca-body" data-test="about-campus-removal">{{ t('home.aboutCampusRemoval', { email: SUPPORT_EMAIL }) }}</text>
     <view class="ca-links">
       <text class="ca-link" role="button" @click="openLegal('guidelines')">{{ t('legal.guidelines') }}</text>
       <text class="ca-link" role="button" @click="openLegal('terms')">{{ t('legal.terms') }}</text>
