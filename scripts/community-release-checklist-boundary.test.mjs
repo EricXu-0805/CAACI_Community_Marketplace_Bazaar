@@ -236,3 +236,8 @@ test('neither switch turns on before the campus checks release has passed step 9
   assert.ok(!member.includes('VERIFY_20261122035253'), 'member switch no longer reads VERIFY_20261122035253')
   assert.ok(sectionOf(source, '## Reply notice switch').includes('VERIFY_' + migration), 'reply switch condition 1 names VERIFY_E')
 })
+
+test('no migration is added at or before the released sections', async () => {
+  assert.equal((await migrationFiles()).filter(file => file.slice(0, 14) <= RELEASED_THROUGH).length, 101,
+    'a migration timestamped at or before RELEASED_THROUGH belongs to no release section')
+})
