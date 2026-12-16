@@ -2,16 +2,26 @@
 
 写于 2026-11-27 16:00 CT · 作者：OMO（tony-ws）。OMO 每完成一个任务改写本文件，并在 [STATUS_LOG.md](STATUS_LOG.md) 末尾追加一条。证据标签定义见 [README.md](README.md#证据标签)。
 
-`next_task_id: D-64（待 supervisor 写入 DECISIONS；D-63 已完成，本批不接 BACKLOG）`
+`next_task_id: D-65（待 supervisor 写入 DECISIONS；D-64 已完成，本批不接 BACKLOG）`
 `latest_batch: appendix/batch/FINAL.md`
 
-D-63 第十七批：第 0–7 项完成（没有记【跳过】）。迁移 E（20261216021530）与三份 _ops、根 RUNBOOK 的 E 发布节与两个开关前提、客户端 Z_E 和测试在 codex/community-member-invisible-20261215，草稿 PR #392，推送 2 次：358b0146（PR CI run 49734178313 全绿，L700）、冻结 head 61ab1d99（PR CI run 49741985243 全绿，L702）。E 未合并、未应用；回复开关两库已开、成员开关仍关（第 0 项）。FINAL 第十七批与本版同一提交。
+D-64 第十八批：第 0–8 项完成；f4 与 ⑦5 记【条件未到，跳过】（首次代码推送前最后一次门禁开跑时没有两库 E 第 6 步的书面回执，L724）。迁移 F（20261216144317）与三份 _ops、根 RUNBOOK 的 F 发布节与成员开关第 7 条、客户端的可见文本检查与判断副本、旧发布文字和测试在 codex/community-public-content-invisible-20261216，草稿 PR #393（叠在 #392 上），推送 2 次：06f57802（PR CI run 49862970899 全绿，L729）、冻结 head 670ae84d（PR CI run 49873855915 全绿，L731）。F 未合并、未应用；E（#392）同样未合并、未应用；回复开关两库已开、成员开关仍关。FINAL 第十八批与本版同一提交。
 
 第十五批交付时的记录（现况以本批开工背景为准）：D-61第十五批已完成：P3/P4已由supervisor squash进main（e46606b1、a60aa563）并发布到生产H5，五条迁移两库已应用并VERIFY（见「第十五批开工背景」）。三个代码分支都从a60aa563起、保持草稿：#385（1a5dd986）跟上main并补四条活动路由的STUB_READS，PR run 46059363614 success；campus（fac3b935，草稿PR #388）带迁移C、三份运维文件和默认关的学校刷新worker，C按L584冻结、未应用到任何托管库；followups（8d0e308c，草稿PR #387）只改第十四批的测试尾巴。FINAL第十五批与本版同一提交；收尾的STATUS_LOG是第三次材料推送。
 
 D-60已完成：FINAL第十四批与STATUS同提交6fa22a3，L551收尾9720953；目标已结束、提醒已取消。FINAL第十四批不改，更正追加在STATUS_LOG L556–L558，并写进FINAL第十五批②。
 
 D-58已完成：FINAL与STATUS同提交baa2695，L369收尾7ecac74；目标已结束、提醒已取消。第十二批FINAL不改，第十三批另写更正。第十二批P4基线fe80882c的门禁、SQL与终审结果仍见L358–L369。
+
+## 第十八批开工背景（D-64 第 0 项，逐字照录）
+
+- D-63 收尾现场（supervisor 2026-12-16 核实，OMO 照录）：
+  ① PR #392（E）：草稿、OPEN、head 61ab1d99，两次 PR CI 全绿；独立评审 0 major、7 minor（教训见裁定 7）；未合并，未应用到任何托管库；合并和两库发布等发布负责人。
+  ② E 的执行脚本已由 supervisor 写好、本地测过、两轮评审 0 major。
+  ③ 三条 D-62 分支（codex/community-b15-followups-20261207、codex/community-campus-import-20261207、codex/community-campus-client-20261207）已删；删前核过 tip 等于已合并 PR 的 head，且没有开着的 PR 引用它们。
+  ④ main 仍是 6eb48293；材料分支 43b008ea。
+  ⑤ 两库只读聚合计数（2026-12-16 约 10:15Z；先核类：Z_E 4173 个码位、U+180A 不在类内、U+FEFF 归 W、content_moderation_check 为 STABLE）：话题、旧动态、评论、商品及其 i18n 值的每个字段里，含任一 Z_E 码位的值，两库都是 0 个；所以 full_ignorable_required、legacy_space、emoji_sensitive、moderation_newly_blocked 都是 0。只写这些 0 和时刻，不写行数。非 object i18n 的形状查询没有跑，F 用不到。
+- 发布负责人定的（弹窗原选项）：2026-12-11「只做成员活动，OMO 先起草（推荐）」，话题、评论、商品留到后一批，即本批；2026-12-11「全部照建议（推荐）」，含 ci.yml 的过时注释不改；自 2026-12-15 起在考试，不需要他本人的事由 supervisor 定，合并、托管库操作和发布仍等他。
 
 ## 第十七批开工背景（D-63 第 0 项，逐字照录）
 
@@ -90,7 +100,7 @@ D-58已完成：FINAL与STATUS同提交baa2695，L369收尾7ecac74；目标已�
 
 ## 版本
 
-以下版本表和「## CI」一节是第十五批（D-61）的记录，第十六批没有更新；现况以第十七批开工背景为准：生产 H5 dpl_HznP8（6eb48293，2026-12-12），main 6eb48293，两库账本都已有 C、D（第 0 项），七条已合并分支 2026-12-12 已删。
+以下版本表和「## CI」一节是第十五批（D-61）的记录，第十六批没有更新；现况以第十八批开工背景为准：生产 H5 dpl_HznP8（6eb48293，2026-12-12），main 6eb48293，两库账本都已有 C、D（第 0 项），七条已合并分支 2026-12-12 已删。三条 D-62 分支也已删（第十八批开工背景 ③）。
 
 | 项 | 值 |
 |---|---|
@@ -297,7 +307,7 @@ tony-ws 本地 · 005ca9d · localhost/illini-dev:pw1.60-node22-pg17：install/t
 | P4.11a | 通过 | 2026-11-26 两库 17 步、#379/#380 合并（PR run 45760456744、45765292898）、dpl_H8f7 发布（D-61 第 0 项） |
 | P4.11b | 未开始 | 依赖 P4.10，以及 P4.3 或学校路径：学校路径只剩 Eric 导入第一条 |
 | P4.10 | 本批不写代码，等Eric | 前提①仍不满足：生产community_events 0行；CAACI路径等P4.3上线并开同步，学校路径只剩 Eric 导入第一条 |
-| P4.6 | 部分，DoD⑥等Eric | 成员迁移两库已应用、开关false（D-61第0项）；真机/开发者工具、wechat-seccheck、staging S-1仍归Eric；开关前提见阻塞33和FINAL④；开关还等迁移 E 两库第 6 步和带 D-63 客户端（e3）的受监督 H5 发布（D-63） |
+| P4.6 | 部分，DoD⑥等Eric | 成员迁移两库已应用、开关false（D-61第0项）；真机/开发者工具、wechat-seccheck、staging S-1仍归Eric；开关前提见阻塞33和FINAL④；开关还等迁移 E 两库第 6 步和带 D-63 客户端（e3）的受监督 H5 发布（D-63），以及迁移 F 两库第 7 步（D-64） |
 | LEGAL.1–LEGAL.6 | 未测 | 等 D-37、D-38、D-39、D-40、D-28 |
 | CONTENT.1–CONTENT.6、P5.1–P8.1 | 未测 | 依赖 LEGAL 与 P5.2 |
 
@@ -325,7 +335,7 @@ tony-ws 本地 · 005ca9d · localhost/illini-dev:pw1.60-node22-pg17：install/t
    | app/smoke/community-post-topics.spec.ts | 保留 view=all 和 New topic/发话题；加入 L2–L5 门禁与 options.open；正常账号夹具同时提供话题与旧式动态，保留两种回复入口验证 |
    | app/src/composables/i18n/messages/en.ts、zh.ts | 自动合并会各留两份 plaza.restrictedReply，手工去重为每语言一份；未改变值 |
 
-12. 【已完成：#379、#380 已于 2026-11-26 改 base 并 squash 进 main（D-61 第 0 项）；七条已合并分支 2026-12-12 已删（第 0 项）】原记录：改 base 与删分支（D-54 第 3 项）：#379（P3）、#380（P4）的 base 先不动，直到 P3 迁移已在 staging 应用并 VERIFY（P3.7 DoD ①）；然后把 P3 的 base 改到 main 跑 CI（P3.7 DoD ②）。P3 改 base 之前 supervisor 不删 codex/community-restricted-20261113；P4 改 base 之前不删 P3 的分支。改 base 到 main 时：只有 `git rev-parse S^{tree}` 等于 `git rev-parse H^{tree}`、并且 H 已是 P3 的祖先，才 `git merge -s ours S` 记下这次 squash；树不相等就普通 `git merge origin/main`，迁移或 manifest 冲突照 BACKLOG §14 第 14 行。#377 的 H = 9be6a56、S = 05e0959（树相同，L146）。删 base 分支会关闭依赖它的 PR 且不能重开。
+12. 【已完成：#379、#380 已于 2026-11-26 改 base 并 squash 进 main（D-61 第 0 项）；七条已合并分支 2026-12-12 已删（第 0 项）；三条 D-62 分支已删（D-64 第 0 项）】原记录：改 base 与删分支（D-54 第 3 项）：#379（P3）、#380（P4）的 base 先不动，直到 P3 迁移已在 staging 应用并 VERIFY（P3.7 DoD ①）；然后把 P3 的 base 改到 main 跑 CI（P3.7 DoD ②）。P3 改 base 之前 supervisor 不删 codex/community-restricted-20261113；P4 改 base 之前不删 P3 的分支。改 base 到 main 时：只有 `git rev-parse S^{tree}` 等于 `git rev-parse H^{tree}`、并且 H 已是 P3 的祖先，才 `git merge -s ours S` 记下这次 squash；树不相等就普通 `git merge origin/main`，迁移或 manifest 冲突照 BACKLOG §14 第 14 行。#377 的 H = 9be6a56、S = 05e0959（树相同，L146）。删 base 分支会关闭依赖它的 PR 且不能重开。
 13. 首页、新页头、板块页、全部讨论已编进小程序。#374 6bdca97（含 #369 04edaa3、#375 571be45）CI 环境主包 1,373,060、余 199,804；五个 PR 本地集成（再加 #373、#372）1,374,461、余 198,403（L90），满足 64 KiB 目标。微信开发者工具/真机仍须验证渲染、胶囊、路由、操作菜单标题、空栈提示抑制、首次分包下载/离线失败与返回栈。没有preloadRule，login/search/notifications/settings/legal等首次进入要下载；本批不加预加载规则。首页6+inbox 2+notifications 2=10，onShow资料读取可到11；D-47.3只限首页。按supervisor核查，基础库3.8.10起超并发请求才排队，更老版本可能直接失败；manifest未设最低基础库，需Eric实测并定最低版本。小程序构建须有VITE_BASE_URL。showModal加权规则只核验3.15.0–3.15.2；showActionSheet只检查itemList不超过6项，title/alertText和条目文字不限长，更早版本未核。
 
 14. 【已完成：#377 已由 supervisor squash 进 main 05e0959，20261114015420 已在 staging、生产应用并 VERIFY；D-55 第 4 项 b】原记录：D-49（#377，草稿，head dd44f98，base 是 #374 的分支 codex/community-home-20261112，D-52 第 1 项）：#377 最后合。前提是 staging 和生产上都已应用并 VERIFY 了 20261112120000，再在两边依次跑 PRECHECK_20261114015420 → 应用迁移 → VERIFY（都返回空、不报错）；生产上没有前一条时 D-49 的 PRECHECK 会报 restricted_account_writes_column_missing。尽量在低流量时段应用（会在 10 张表上短暂加锁，含 storage.objects 上的 ACCESS EXCLUSIVE），因 lock_timeout 或死锁中止会整体回滚，重跑即可（仓库 RUNBOOK，dd44f98）。没有 ROLLBACK 文件，删两条新的 storage.objects 策略要用 Dashboard。删 #374 的分支之前先把 #377 的 base 改成 main（第 12 条）；#377 改成 main 之前没有 CI。12 条待定政策问题见 #377 描述与 FINAL 第五批 D-49 一节。
@@ -357,7 +367,7 @@ tony-ws 本地 · 005ca9d · localhost/illini-dev:pw1.60-node22-pg17：install/t
 30. P4.6 的产品问题：被隐藏或下架的成员活动仍占组织者两个名额之一，作者自己删掉讨论帖的不占，要不要改由 Eric 定（L140）。D-57 按现行规则实现，supervisor 代定，待 Eric 确认。
 31. 已结：P3 80aae635 起（check-20261124T235148Z，L493）、P4 c2 e5097bea 起（check-20261124T233431Z，L487；P4 最终 check-20261125T072124Z，L537）巡检 0 失败，D-56 第 5 项四条件豁免和 D-57 第 11 项 pages.smoke 那一款退役。P3、P4 已于 2026-11-26 squash 进 main（e46606b1、a60aa563），不会再有 main 合进 P3、P4；这条规则改挂 #385：#385 合 main 时先普通 merge，再单独一个提交补 STUB_READS（广场加 rpc:list_community_events；活动列表读三项；不带 id 的详情页什么都不读，显式写 []；发起页只读成员开关），同一个提交把 pages.smoke.spec.ts 第 201 行那句注释改准；本批 c1 58c34fe9、c2 1a5dd986，门禁 check-20261127T183850Z（L571）。#385 squash 进 main 以后，任何改变巡检路由读法的提交，在同一个提交里改 STUB_READS。
 32. 【已完成：五条迁移已在两库依次应用并 VERIFY，#380 已合并（D-61 第 0 项）】原记录：#380合并前，public smoke须在依次应用20261120100354、20261120122054、20261122035253、20261123201501和20261125004742并分别VERIFY的库上跑绿。A原候选74caf746验收后按L446冻结，0785419先推；0e7fbc13的新门禁/SQL在冻结后，两者supabase树同c04dbb1d，A未重冻，字面顺序偏差见第十四批更正。B sha256前8位80395cc7，于L542首次冻结、记录79f80ea随材料a3da055先推，再推P4。B之后先VERIFY_B，再member→reply，不跑VERIFY_A。schema预检已有三个同步函数探测，A缺失会红；B只能靠VERIFY_B。本地托管方式演练过，真实库默认ACL和public smoke仍须核，L533、L539、L544–L545。
-33. 成员活动开关在 staging、生产分别由 Eric 或具名授权人操作；前提是根 RUNBOOK「Member events switch」的六个条件，其中包括 Community campus checks release 两库第 9 步（12-12 已过，第 0 项）、Community member invisible-text release（迁移 E）两库第 6 步，以及带 D-63 客户端（e3）的受监督 H5 发布。当前默认关闭。Eric 2026-12-11 定 D-63 只做成员活动（第 0 项）。迁移 E（20261216021530）与它的 PRECHECK、VERIFY、REGRESSION 已起草，在 61ab1d99 冻结（L701），在草稿 PR #392，未合并、未应用；客户端 EVENT_INVISIBLE 在同一分支换成 E 的类（e3，4173 个码位），同样未合并。码位全表见 ENGINEERING §13 第 13 行；L403 六条 authenticated 探针 SQLSTATE 00000、各 1 行，三阳性对照通过并全回滚；E 的 REGRESSION 只在 tony-ws 的 L-SQL 上跑过（21/21，L694），未做渲染/线上测试。两库第 9、16 步之后读开关行都是 enabled=false（D-61 第 0 项）。
+33. 成员活动开关在 staging、生产分别由 Eric 或具名授权人操作；前提是根 RUNBOOK「Member events switch」的七个条件，其中包括 Community campus checks release 两库第 9 步（12-12 已过，第 0 项）、Community member invisible-text release（迁移 E）两库第 6 步、Community public-content invisible-text release（迁移 F）两库第 7 步，以及带 D-63 客户端（e3）的受监督 H5 发布。当前默认关闭。Eric 2026-12-11 定 D-63 只做成员活动（第 0 项）。迁移 E（20261216021530）与它的 PRECHECK、VERIFY、REGRESSION 已起草，在 61ab1d99 冻结（L701），在草稿 PR #392，未合并、未应用；客户端 EVENT_INVISIBLE 在同一分支换成 E 的类（e3，4173 个码位），同样未合并。码位全表见 ENGINEERING §13 第 13 行；L403 六条 authenticated 探针 SQLSTATE 00000、各 1 行，三阳性对照通过并全回滚；E 的 REGRESSION 只在 tony-ws 的 L-SQL 上跑过（21/21，L694），未做渲染/线上测试。两库第 9、16 步之后读开关行都是 enabled=false（D-61 第 0 项）。迁移 F（20261216144317）与它的 PRECHECK、VERIFY、REGRESSION 在 codex/community-public-content-invisible-20261216，在 670ae84d 冻结（L730），在草稿 PR #393（叠在 #392 上），未合并、未应用；REGRESSION_F 只在本机一次性 L-SQL 上跑过（24/24，L724、L725）。
 34. 已覆盖：cca63d95的wide messages用例在1280双栏下先红后绿，已随#383进main d3bfc17e（D-59.9b）。iPad真机检查仍归Eric。
 35. 【已结：#386 把两个 smoke job 的上限改为 70 分钟；加镜像步骤 Eric 未批，建议放弃（FINAL 第十五批 ④）】原记录：public和authenticated smoke的job上限45分钟；本批962f785b实际Running N=802。按三份既有样本及main321a916f的run45248909343两个job，共五份线性推算依次53.51、32.42、38.06、41.73、38.25分钟；样本44647478789超过8.51分钟，其余不超。新表见第十四批④；第十二、十三批原表不改。这是推算而非本批CI实测；建议Eric批准后由supervisor在#379 squash前开config PR，把两job改70分钟并加镜像步骤；本批未改ci.yml。
 36. 【P4.11a 已完成（D-61 第 0 项）；P4.11b 待做，拆法见 BACKLOG，待 Eric 确认】原记录：P4.10 DoD⑤随P4.11发布，而P4.11又依赖P4.10，形成环。建议Eric拆P4.11a（五条迁移、#379/#380、一次H5受监督发布，沿用第一步导航）和P4.11b（P4.10、小程序与原DoD②③）。CAACI路径先应用A和B、P4.3上线并开同步；学校路径等D61学校写库。本批不写P4.10、不改BACKLOG依赖，建议不是批准。

@@ -2332,3 +2332,144 @@ FINAL 16 ⑥ 各条的去向：
 1. 冻结记录随 FINAL、晚于代码推送公开（裁定 13）。撤回：下一批起材料推送预算加一次，冻结记录先推。
 2. 接受客户端正则的 `u` 标志（裁定 12）。撤回：改回不带 `u` 的 BMP 写法，平面外码位只靠服务端。
 3. E 之后地点仍存去掉 Z_E 之后的值：变体选择符 U+FE00–U+FE0F、标签字符 U+E0020–U+E007F（地区旗）和韩文填充符也会从存储的地点里删掉，部分表情和地区旗显示会变。理由：沿用 D-58 的「存 S 之后的值」。撤回：前向迁移改成只在判断时去 Z_E。
+
+## 第十八批（D-64）
+
+### ① 起止与 SHA 范围
+
+2026-12-16 07:46 CT 开工（L705–L707），2026-12-16 13:15 CT 定稿；STATUS_LOG L705–L731。范围限 D-64.0–8 及附，不接 BACKLOG。以下状态在第二次材料推送前以 gh pr view 和 git ls-remote 核对。
+
+| 对象 | 起点 | 本批交付或最终状态 |
+|---|---|---|
+| main | 6eb48293 | 6eb48293d1ae72cddf332adbc696cbeba9e7a15d；本批 OMO 没有合 PR；材料第二次推送前 2026-12-16T19:10:36Z git fetch，origin/main 仍是这一提交 |
+| E | 61ab1d99（#392） | 仍是 61ab1d99b42faecbb3ba5c6728437b784822c5b3，#392 OPEN、草稿；本批没有碰它 |
+| 材料 | 43b008ea（12-16 快进到 fd0c6065 取 D-64） | 第一次推送 1f6bf4ea；本节与 STATUS 同一提交，前置 HEAD 1f6bf4eaeba192d4da563e64e5bf19d31b614728 |
+| 代码 | 61ab1d99 | 670ae84d（f1 e0ea55d5、f2 ffe69494、f3 06f57802、f5 670ae84d；f4 条件未到、没有提交）；codex/community-public-content-invisible-20261216；F 冻结 head 670ae84d；草稿 PR #393，推送 2 次，未合并 |
+
+### ② 完成的任务
+
+| 项 | 结论与提交 | 证据和范围 |
+|---|---|---|
+| D-64.0 | 完成 | 背景照录进 STATUS「第十八批开工背景（D-64 第 0 项，逐字照录）」与 L705、L706；gh 核 #392 OPEN、草稿、head 61ab1d99，与第 0 项一致（L705、L710） |
+| D-64.1 | 完成 | a、c、d：omo 5.1.84，七个配置 category 首选 Claude（L708）；开工时有两个评审残留容器，先停在 1c（L709），查明来源后只 stop 不 rm，运行中容器 0（L711）；五项只读核对都符（L710）；b 原文归档 414 行（L707）；e <Fts>=20261216144317（L712），两个 worktree umask 022、目录 755、可写 0（L713）；f B_TEST 3160/3159/0/1、pg_skips 0，smoke 824 过 1 跳过，npmaudit 只有基线 GHSA-rfgr-cjwv-66j6，:699 60/60，B_LSQL 190 链 0 错、七个 TOTAL 含 EINV 21/21，B_CI 3160 条 358 秒（L716）；g 两份脚本复制与 sha、新钩子 30 个变量、reads0 与 ctl-pos 的 hook_rc=0、ctl-neg 的 hook_rc=1、B_OLDREG 15 行（L717–L719），正式 reads（L720） |
+| D-64.2 | 完成（f1 e0ea55d5） | a 写 F 之前的 log 与两条 grep（L714）；b F 九件，三行 CJK 照源逐字（L715）；c 静态 md5 与 reads 实测相同（L720）；d、e PRECHECK_F 六项、VERIFY_F 五组；f REGRESSION_F 24 例，第 14 例七条非目标写入在 E 树上都是 ok、第 18–20 例句子由 reads 选定（L720）；g manifest 第 194 行、README:91–92、计数 191；h 新测试文件（node 一条、PG17 两条）与 fixture 追加，PG17 检查 48 条全过，七条变异按期望（L721） |
+| D-64.3 | 完成（f2 ffe69494） | a–e 客户端共享类、两个选项、具名调用点、文案；f 三个新测试文件与四个已有测试的抬头例外改动，提交前 TEST 3176/3175/0/1（L723）；两条变异按期望（L722） |
+| D-64.4 | 完成（随 f1；④ 随 f5） | a 根 RUNBOOK F 节、开关第 7 条、索引表 :26；b 清单测试 ①②③⑤（L721），七条变异按期望（L726）；④ FROZEN 随 f5（670ae84d，L730）；hunk 只在 :26、:963–965 之间、:1270–1284 之间 |
+| D-64.5 | 部分（f3 06f57802；f4、⑦5 条件未到） | a ⑦1 部分结；b ⑦2、⑦3 不做；c ⑦4 随 f3（L724）；d、e ⑦5、⑦8【条件未到，跳过】（L724）；f ⑦6、g ⑦7 转 ⑦ |
+| D-64.6 | 完成 | a L705、L706 先写；c 材料 RUNBOOK §3、§12 6b、§12 9c，随材料第一次推送 1f6bf4ea（L721）；d STATUS 与本节同一提交；b DECISIONS 不改；e 条件未到，ENGINEERING.md 零 diff |
+| D-64.7 | 完成 | f1 → f2 → f3 → f5，f4 跳过；没有 9c 修复提交，也没有修 CI 提交；每个提交只装写明的项（L721、L723、L724、L730） |
+| D-64.8 | 完成（代码推送 2 次、草稿 PR #393） | a 顺序与容器；b 最终门禁 f3 头 06f57802：全量 TEST 3176/3175/0/1（+16，逐文件见下表）、smoke 824（824/0/1，+0）、npmaudit 只有基线同一条 GHSA-rfgr-cjwv-66j6、六十轮 60/60、CI 边界第一次红一条偶发，同 head 重跑 3176 条 359 秒全绿（L727）；冻结 head 670ae84d：install test 3176/3175/0/1、CI 边界 3176 条 357 秒（L730）；c m8（L722）、s7neg、s8neg、s8neg2、formal（f2 头）全按期望（L724），formal-2（f3 头）同样全按期望（L725）；d 20261216144317 在 670ae84d 冻结，四个文件的 sha256 前 8 位 F 7ac8b2b6、PRECHECK_F 6a0fbecc、VERIFY_F a900d827、REGRESSION_F 1aeb97ff（L730）；e 第一次推送 06f57802 与草稿 PR #393（L728），首推 PR CI run 49862970899 全绿（L729），冻结推送 670ae84d（L730），PR CI run 49873855915 全绿（L731） |
+
+逐文件增量（相对第 1 项 f 的 confirm-e）：
+
+| 提交 | 文件 | 新增 |
+|---|---|---|
+| f1 | scripts/community-public-content-invisible.test.mjs | +3 |
+| f1 | scripts/community-release-checklist-boundary.test.mjs | +1 |
+| f2 | app/smoke/community-public-content-checks.test.mjs | +9 |
+| f2 | app/smoke/community-public-content-items-wiring.test.mjs | +1 |
+| f2 | app/smoke/community-public-content-plaza-wiring.test.mjs | +1 |
+| f2 | app/smoke/error-copy-boundary.test.mjs | +1 |
+
+合计 TEST +16（3160→3176），Playwright smoke 没有新 spec。
+
+### ③ [OMO自决] 清单
+
+1. 开工时有两个评审残留容器：来源未明时先停在第 1 项 c（L709）；查明是 supervisor 评审留下的以后，照 D-62 先例只 stop、不 rm（L711）。
+2. F 的 ⑦ ⑧ 里三行 CJK 区段照源段逐字保留，不改写成转义；F 里没有任何 Z_E 码位的字面（L715）。
+3. d64-reads.sql 第 1 行连到 supabase_admin，让第 14 例与 REGRESSION_F 同一角色；钩子仍以 postgres 跑它（L720）。
+4. reads 里 ⑦ ⑧ 的签名不带 public. 前缀，是 search_path 造成的显示差异，按函数名核对（L720）。
+5. 短词分支用 NFKC 之后的判断副本：不改 hasSensitiveWord 的签名（contact-info 加载器只认原签名），由 checkContent 传入 `Q.normalize('NFKC')`（L723）。
+6. formal 的 controls 那一行记成 f3 头，因为 f3 在 controls 跑到一半时提交；supabase 逐字相同、结论不受影响，另在 f3 头跑 formal-2（L724）。
+7. 提交前另在 PG17 镜像里跑受影响的测试（f1：六个文件；f2：typecheck 与整套），不算门禁（L721、L723）。
+8. 材料第一次推送时第一次 git commit 因本机没设作者身份失败、没有提交；此后照材料 RUNBOOK §12 第 17b 条每次显式带 OMO 身份（L725）。
+9. formal 之外在最终头上另跑 formal-2，L-SQL 正式结论的 L 头就是最终头（L725）。
+10. 第 4 项 b 的七条清单变异在 f1 提交前漏做，在 f3 头上补做；f1 之后 RUNBOOK.md 与清单测试都没变，结论适用于 f1 的字节。补做时门禁正在读工作树，所以在 `git archive` 导出的副本里做（L726）。
+11. 最终门禁的 CI 边界红一条 api/_cron-monitor.test.mjs:163（302 那一轮）：随机 check_in_id 碰巧含 `4507`，与 F 无关、不在具名偶发名单里；比照 D-62 第 9 项 b 的先例在同一 head 上重跑一次 CI 边界，以重跑为准，这条测试本批不改（L727）。
+12. 冻结推送第一次被仓库的 pre-push 钩子拦下（宿主机边界测试报红），远端没变，不算推送；推送脚本只留了最后 4 行、钩子自己的日志退出时删掉，红的是哪一条没有留下。同一 head 上用钩子同一条命令复跑全绿（2979/2914/0/65），判为偶发，改脚本保留完整输出后重推一次，钩子通过；没有用 --no-verify（L730）。
+
+### ④ 等发布负责人或 supervisor 的清单
+
+合并和发布顺序（supervisor 和发布负责人做）：
+① 合并前 supervisor 照 FINAL 17 ④① 读最近一次 main schedule run 的依赖审计步骤：基线 advisory GHSA-rfgr-cjwv-66j6（node-semver，L681、L716）预计仍红，另行处理（依赖 PR，不在本批；它只在 F 合进 main 之后才合）。然后：F 冻结推送的 PR CI 有结论之前不合并 #392；squash #392（`--match-head-commit` 用 61ab1d99 的完整值）；核 `git rev-list --count 6eb48293..origin/main` 是 1、`origin/main^` 是 6eb48293 的完整值、`origin/main^{tree}` 等于 `61ab1d99^{tree}`，任一不符就停下重定；在临时 worktree 里 detach 到 F 冻结 head，`git merge --no-ff -s ours origin/main`，核 `HEAD^{tree}` 等于冻结 head 的树、`HEAD^2` 等于 origin/main，`git push origin HEAD:<F 分支>`（不加 --force，被拒就停）；这个 head 的 PR CI 照第 8 项 d 判；再 squash F（`--match-head-commit` 用这个合并提交的完整值）。两次 squash 之间 main 上不合别的 PR。
+② 两次合并各自的 main push run 全绿，只允许 Boundary regressions 里依赖审计那一步因 GHSA-rfgr-cjwv-66j6 单独失败、Production release readiness 因此红。
+③ 每个库先跑完 E 节第 6 步，再照 F 节跑七步，staging 先、生产后，执行脚本由 supervisor 写和跑；staging 第 7 步通过后，supervisor 在 main 上手动触发 CI（含 authenticated-smoke 和 staging 写入路径），通过后才跑生产。
+④ F 的客户端对 E、F 两种服务端都能用，H5 发布不因 F 暂停（旧客户端遇到 F 服务端的情形见 ⑥）；F 节要求成员开关关着，所以成员开关在两库 F 节第 7 步都过之前不开；根 RUNBOOK「Member events switch」第 7 条和索引表 :26 已写上。
+
+【supervisor 做】#392 与 F 的合并照上面 ①；E、F 的两库发布照 ③。
+
+FINAL 第十七批 ④ 其余条目的去向：
+- 已结：【supervisor 做】三条 D-62 分支已删（删前核过 tip 等于已合并 PR 的 head、没有开着的 PR 引用它们；第十八批开工背景 ③）。
+- 部分结：①–③（E 的合并与两库发布）——E 的执行脚本已由 supervisor 写好、本地测过、两轮评审 0 major（开工背景 ②）；#392 仍是草稿、OPEN、head 61ab1d99，未合并、未应用；合并顺序改为上面 ①（先 #392，后 F）。⑤ 成员开关仍关，前提多了第 7 条（F 两库第 7 步）。
+- 仍等发布负责人：④ 带 e3 客户端的受监督 H5 发布（可与 F 的客户端一起，见上面 ④）；FINAL 16 ④ 第 3 条（第一条 3715 导入，E、F 都不挡它）；第 5 条里回复开关的两项待验；E6 照 FINAL 17 ④ 的建议在下一次受监督 H5 发布前设，E8、D-28 照原建议（本批都没有新信息）。
+- FINAL 16 ④ 第 11 条（private-chat-media.spec.ts:101）照旧在 ⑦（上面第 7 条）。
+
+### ⑤ 【硬】与【暂停推送】事件
+
+| 对象 | 本报告发布时的累计次数 | 扫描/远端依据 |
+|---|---|---|
+| 材料分支 | 推送 2 次、有扫描记录 2 次；收尾的第三次在本节之后 | 第一次 1f6bf4ea：scan154 exit 0（L721）；第二次即本报告所在提交：scan159；收尾的第三次是 scan160，记在收尾那条 STATUS_LOG |
+| 代码分支 | 推送 2 次、有扫描记录 2 次（预算 3，修 CI 推送未用） | 第一次 06f57802：scan155 exit 0（L728）；冻结推送 670ae84d：scan158 exit 0（L730）；冻结推送的第一次尝试 scan157 exit 0，被 pre-push 钩子拦下、远端没变，不算推送（L730） |
+| 草稿 PR | 创建 1 次、有扫描记录 1 次 | scan156 exit 0（正文 0 命中）；#393，未转 ready、未改 base；首推的 PR run 49862970899 全绿（L729）；冻结推送的 PR run 49873855915 全绿（L731） |
+| 子任务 | 0 个 | — |
+
+本批没有【暂停推送】，也没有模型输出被安全分类器截断；代码、材料、PR 都没有超预算。
+
+### ⑥ 未测项与风险
+
+1. F 没有应用到任何托管库。
+2. REGRESSION_F 只在本机一次性 L-SQL 上验证；CI 的 PG17 测试只用替身 schema，只测 ①–③ 和 ⑦ ⑧ 的拒绝路径。
+3. finish_listing_translation 的旧用例（20260916202229 没有 REGRESSION）只由 scripts/listing-english.test.mjs 在 PG17 的旧定义上跑过；F 之后的 ⑧ 只由 REGRESSION_F 第 20 例和第二条 PG17 测试覆盖。
+4. 客户端共享类在微信小程序运行时没有实测，只有 Build mp-weixin 编译。
+5. 表情的渲染没有做检查，只核了存储字节（REGRESSION_F 第 10 例）。
+6. finisher 被拒的那一轮，worker 的 state 写 `complete`（JS 不知道被拒），以 status 的 pending/failed 为准。
+7. 两库计数只到 2026-12-16 约 10:15Z。
+8. REGRESSION_20260718230000 自 20260916192738（私聊媒体）起在整链之后已红（public_chat_image 处中止，:230–283 不执行），本批不跑也不修；F 对旧行为的覆盖是 REGRESSION_F 第 14、16、17 例和第 8 项 c 第 9 步的两份旧 REGRESSION。
+9. PR CI 没跑依赖审计；main 上的依赖审计预计仍因基线 advisory GHSA-rfgr-cjwv-66j6 红。
+10. F 的服务端在发布前没有经 CI 或托管写入路径实测；PR smoke 跑的是没有 F 的 staging。
+11. 第 2 步在生产跑过之后、带 F 客户端的 H5 发布之前，已发布的客户端提交只含 Z_E/W 的必填文字时显示通用错误，并向 Sentry 报一次 machine sentinel（app/src/utils/index.ts:394）；两库计数为 0，预计极少。
+
+FINAL 17 ⑥ 各条的去向：
+- 第 1 条（客户端正则 `u` 标志在微信小程序运行时未实测）：仍成立，本批把同一个类用到话题、评论、商品，即上面第 4 条。
+- 第 2 条（E 未应用）：仍成立。E 在 #392（head 61ab1d99），草稿、未合并，没有应用到任何托管库；合并和两库发布等发布负责人，顺序见 ④。
+- 第 3 条（REGRESSION_E 只在 L-SQL 上验证）：仍成立；REGRESSION_E 只在本机一次性 L-SQL 上跑过，本批 F 之后仍 21/21（L724、L725）。
+- 第 4 条（回复开关两项待验）：本批没有新信息，仍待验。
+- 第 5 条（第一条 3715 导入未做、生产没请求过学校）：本批没有新信息，仍未做；OMO 本批没有请求学校网站。
+- 第 6 条（`/detail/<cal>/<id>` 路径式未验证）：仍成立。
+- 第 7 条（存储的地点去掉 Z_E 之后的显示没做渲染检查）：仍成立；话题、评论、商品存原文（裁定 1），不加这一风险，表情存储字节由 REGRESSION_F 第 10 例核。
+- 第 8 条（PR CI 没跑依赖审计）：仍成立，即上面第 9 条。
+- 第 9 条（Smoke (protected staging account) 与 Production release readiness 只在特定事件上跑）：仍成立，本批的 PR CI 同样没有这两项的结果。
+- FINAL 17 ⑥ 转来的 FINAL 16 各条（WebKit 6 位小数只在 smoke 上测；限流数值是判断；m4 的托管角色超时值没核；D-33 的推广位约束靠版主规则；号池地址在 STATUS_LOG 与 DECISIONS 的残留，发布负责人 12-11 定不改写；话题页活动引用卡的学校声明没有测试；横幅显示期首页评分行在 feed 可见区以外；管理台 `.pill` 10px、`.pill-pending` 2.11:1；第十六批材料重拍里两张没量 §9.6 指标；Sentry 构建插件里的 glob 没有门禁跑到）：本批都没碰，仍成立。
+
+### ⑦ 下一批
+
+行号按 F 的最终 head 复核。
+
+1. 旧无标题动态的占位（恰好一个 ASCII 空格）要靠原子发布契约才能补上（裁定 2）。
+2. ci.yml:521–522 的过时注释：按发布负责人 12-11「全部照建议（推荐）」的宽义读，不改（supervisor 2026-12-16 定，未再问发布负责人；FINAL 17 ⑦ 第 4 条曾写它不在该范围内）；触发条件：下一次因别的原因动 ci.yml。
+3. ⑦ 1 里按裁定 4 不改的全局 normalize 类（contentSafety.ts:80、089_moderation_nfkc_normalize.sql:35、20260818162716:59、20260903060000:143、scripts/moderation-contact-and-ad-policy.test.mjs:235、:263、024_content_moderation.sql:26）和 api/auth/wechat-login.js:388：触发条件：下一次动全局审核或昵称边界。remoteModerate 收原文、本地去重键 dupKey 仍用旧 normalize（第 3 项 b）：触发条件：下一次改审核或去重边界。
+4. rideshare 路线字段（listing_details 的 origin、destination）不在 F 的范围，照旧量原串、原串送审核（REGRESSION_F 第 14 例钉住）；触发条件：下一次改 listing_details 或 guard_listing_details。
+5. community_events_campus_check_idx（裁定 9，本批不删）：建在 20261120122054:244，VERIFY_20261120122054:299、PRECHECK_20261120122054:84、VERIFY_20261122035253:356、VERIFY_E:356 钉着；随下一次动 campus 表的迁移一起删，并写接替 VERIFY。
+6. `?eventId=` 与路径式的跨来源去重归一（裁定 9）：去重函数在生产没有调用方；等有调用方那一批再做。
+7. private-chat-media.spec.ts:101：继续观察，再超时再查。
+8. 回复开关若再关掉：先改根 RUNBOOK E、F 两节 Before every run 里回复开关那一行，再跑对应的节。
+9. 已知限制（裁定 3）：已有 min/max、UTF-16 与码点的差异；客户端短词用 NFKC、数据库用 folded 的差别；post_content_i18n 每值 2000 与 finisher 8000 的差别（现在被拒的会记成 invalid_translation）。
+10. 客户端翻译补写被 F 拒时只 console.warn；listing 补写一条 UPDATE 同时写 title_i18n 和 description_i18n，任一值被拒两者都不写。
+11. 只含 Z_E/W 的必填输入能过表单的 trim 检查（plaza/index.vue:1234–1235、publish/index.vue:996、publish/edit.vue:850），提交时才以 content_required 的文案被拒，不是 SPEC §6.5.3（SPEC.md:542）的字段下方错误；触发条件：下一次改发帖或发布表单。
+12. ENGINEERING §5.2 错误码表没有 F 的 `_invisible` sentinel 和 `moderation_block:invisible_only`；触发条件：下一次改 §5.2。
+13. 依赖审计基线 advisory GHSA-rfgr-cjwv-66j6；触发条件：下一次依赖 PR 或 main 审计步骤红。
+14. api/_cron-monitor.test.mjs:143、:189 断言日志里没有 `4507`（测试 DSN 的项目号），而日志里的 check_in_id 是去掉连字符的 `crypto.randomUUID()`（api/_cron-monitor.js:95），UUID v4 第 13 位固定是 `4`，后三位随机凑成 `507` 时就红（单次约 1/4096）；本批最终门禁的 CI 边界碰上一次。改法：测试里固定 randomUUID，或换一个不可能出现在十六进制 id 里的项目号；触发条件：下一次动 cron-monitor 或它的测试。
+15. FINAL 17 ⑦ 5（ENGINEERING §13 第 13 行的结论栏）与 ⑦ 8（E 两库第 6 步通过以后的清单测试与 E 节已发布句）：本批【条件未到，跳过】，因为首次代码推送前最后一次门禁开跑时没有两库 E 第 6 步的书面回执（L724）；触发条件：回执到手后的下一批。
+
+FINAL 17 ⑦ 各条的去向：第 1 条部分结（三类内容的可见文本边界与判断副本由 F 和 f2 做，全局类转上面第 3 条）；第 2 条转上面第 5 条；第 3 条转上面第 6 条；第 4 条由 f3 做（README、QA 清单、两处注释），ci.yml 转上面第 2 条；第 5、第 8 条转上面第 15 条；第 6 条转上面第 7 条；第 7 条转上面第 8 条（扩到 F）。
+
+### ⑧ 代发布负责人定的事
+
+1. 裁定 1，存储照原样、只在判断副本里去 Z_E。理由：改动最小，两库没有行受影响。撤回：前向迁移改成存储清洗。
+2. 裁定 2，必填字段的范围（含 Z_E-only 说明配图也拒）。理由：保留恰好 `' '` 的旧媒体占位和可选描述的现有契约，只拒没有可见内容的必填输入；两库没有受影响的行。撤回：前向迁移放宽对应分支。
+3. 裁定 4，范围含 comments.content_i18n，finisher 把边界拒绝改记成 invalid_translation。理由：三类内容的 i18n 值逐值做同样的检查；finisher 被拒时停在有退避、不留 lease 的状态，第 18–20 例证明。撤回：前向迁移去掉 comments 分支的 i18n 调用，两个 finisher 恢复原定义。
+4. 裁定 8，ci.yml:521–522 的过时注释按宽义读为不改。理由：发布负责人 12-11 的「全部照建议（推荐）」含「ci.yml 的过时注释不改」，按宽义读，不重开这个决定。撤回：下一批改这两行注释。
+5. FINAL 17 ⑧ 1（冻结记录随 FINAL、晚于代码推送公开）本批照旧用于 F 的冻结记录（第 8 项 d），撤回方式同 FINAL 17 ⑧ 1。
+6. FINAL 17 ⑧ 2（客户端正则 `u` 标志）现在也覆盖话题、评论、商品的客户端检查；撤回时这三类只剩服务端判。FINAL 17 ⑧ 3 仍有效：成员活动地点照旧存去掉 Z_E 之后的值，话题、评论、商品存原文（裁定 1）；两者统一要靠地点规则的前向迁移，触发条件：下一次改成员活动 guard。
+
+十六进制核对照 D-61 第 10 项 g（名单取 F 冻结 head 670ae84d 的 manifest 第一列，去掉 3 行注释共 191 个）：本节与 PR 正文里 64 位十六进制 0 个、50–63 位 0 个；三步对照（插入一个名单值、截掉两位、恢复）分别为通过、变红、通过。

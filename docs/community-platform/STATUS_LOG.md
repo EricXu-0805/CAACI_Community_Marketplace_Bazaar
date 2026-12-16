@@ -9415,3 +9415,173 @@ REJECTED | anon posts a topic | 42501 | permission denied for table posts
 - ci_run_url: —
 - 未测项: PG17 测试与 f1 变异尚在跑；L-SQL 的 F 回放在 f1 提交之后（m8 起）。
 - 下一条: 容器内提交前 PG17 检查、f1 变异，然后 f1 提交
+### L721 · 2026-12-16 10:04 CT · D-64 材料第一次推送；f1 的 PG17 检查、七条变异与提交
+- task_id: D-64.6c / D-64.2h / D-64.7 f1
+- code_sha: e0ea55d53e9960dade0d61a8e9d89bf4d1573252（f1，父提交 61ab1d99b42faecbb3ba5c6728437b784822c5b3，codex/community-public-content-invisible-20261216，未推送）
+- docs_sha: 1f6bf4eaeba192d4da563e64e5bf19d31b614728（材料第一次推送）
+- 环境: 本地；PG17 测试在 localhost/illini-dev:pw1.65-node22-pg17 里跑（共享容器锁，一次一个，前后磁盘 ≥ 50 GB）；其余在宿主机 Node 22.23.5。
+- 命令: 材料：只提交 STATUS_LOG.md 与 RUNBOOK.md（STATUS.md 照第 6 项 d 留给第二次推送），17d 扫描后 `git push origin codex/community-plan-v5`，再 `git ls-remote`。代码：PG17 检查 `node --test` 跑新测试文件、member-invisible、member-events、清单、迁移计数、ops 边界六个文件；七条变异各改工作树里的 F、宿主机整套 `node --test ../api/*.test.mjs ../scripts/*.test.mjs smoke/*.test.mjs` 一次，M5–M7 另在容器里跑新测试文件，每条之后恢复 F 并核 sha256；f1 只暂存第 7 项列的十一个路径后提交。
+- 计数:
+  - 材料第一次推送：fd0c606..1f6bf4e，一个提交（L705–L720、§3 两行改动与两行新增、§12 6b、9c）；17d 扫描 scan17d.log 第 154 条 exit 0（identity、emails、pool、paths、credentials、findings 全 0）；ls-remote 等于本地 HEAD。第 6 项 a–c 的三条核对在推前都通过（前缀 cmp exit 0；DECISIONS 无删除行；RUNBOOK hunk 只在 141–142、772、775）。
+  - PG17 检查（提交前、同一棵树）：48 条全过，0 失败，0 跳过；新文件三条（node 一条、PG17 两条）都真跑。
+  - 变异（宿主机参照：2967 条，2902 过，0 败，65 跳过）：
+    - M1 F 末尾加 GRANT EXECUTE … TO authenticated：node 那条红（statement outside the nine parts）。
+    - M2 加 `SELECT 1 FROM public.post_comments LIMIT 0;`：node 那条红（同上）。
+    - M3 函数体外加 `DELETE FROM public.post_comments WHERE false;`：node 那条红（同上）。
+    - M4 ⑤ 的 messages 分支 2000 改 2001：node 那条红（enforce_public_write_payload_boundary differs from its source only as written）。
+    - M5 Z_E 去掉 E0000–E0FFF：node 那条红（Z_E written once）；容器里第一条 PG17 红（探针组未通过），第二条 PG17 绿。
+    - M6 ⑦ 去掉 EXCEPTION 子块：node 那条红（逐段 diff）；第二条 PG17 在 public_write_boundary 那一轮红（finisher 抛出），第一条绿。
+    - M7 ⑦ 只去掉 `OR SQLERRM LIKE 'moderation_block:%'`：node 那条红（逐段 diff）；第二条 PG17 的 public_write_boundary 一轮仍过，在 moderation_block 那一轮红，第一条绿。
+    - 七条都同时多红两条，原因相同：F 的字节变了，「F is in the public-content invisible-text release」核根 RUNBOOK F 节表里 F 的 sha256，「migration SHA-256 manifest exactly guards every current SQL byte sequence」核 manifest 第 194 行。没有别的测试变红。七条之后 F 恢复为 7ac8b2b6e79240e47a992bb1fddb6b56d9148505d426da5e4d1b856ebb90cbec。
+  - f1 提交 e0ea55d：11 个文件，+1498/−9：F、PRECHECK_F、VERIFY_F、REGRESSION_F、manifest 第 194 行、README.md:91–92、release-migration-count-boundary.test.mjs:37、清单测试（第 4 项 b ①②③⑤）、fixture 末尾追加、新测试文件、根 RUNBOOK（F 节、:26、开关节第 7 条）。提交后 `git status --porcelain -- supabase scripts/fixtures` 为空。
+  - TEST 增量逐文件（供首次推送前门禁对账）：scripts/community-public-content-invisible.test.mjs +3；scripts/community-release-checklist-boundary.test.mjs +1；其余 +0。f1 合计 +4，相对 B 的 3160。
+- ci_run_url: —
+- 未测项: L-SQL 的 F 回放从 m8 开始（f1 头）。
+- 下一条: m8 实测并填 EXPECT_8_*；f2
+### L722 · 2026-12-16 10:08 CT · D-64 第 8 项 c 测量轮 m8；EXPECT_8_* 回填；s 对照副本；f2 的两条变异
+- task_id: D-64.8c / D-64.1g / D-64.3f
+- code_sha: e0ea55d53e9960dade0d61a8e9d89bf4d1573252（f1）
+- docs_sha: 1f6bf4eaeba192d4da563e64e5bf19d31b614728（本条写入之前材料 HEAD）
+- 环境: 同 L717；钩子 sha256 7e67cbfd59db42efeb1935cfdcb439281b44bdb69c47001a02a771d5438c0166（EXPECT_8_* 为占位）。
+- 命令: `SKIP_PLAIN=1 $EV/lsql-run.sh m8 ~/work/illini-public-content-invisible e0ea55d53e9960dade0d61a8e9d89bf4d1573252 "8" $TS7 20261216144317`
+- 计数:
+  - LSQL files=191 replayed=191 errors=0 done=1 rc=0 hook_rc=1（预期）。各轮实测：8.01 cases:comment-invisible,i18n-comment,i18n-posts-items,item-title-invisible,member-rpc,service-role-not-exempt,split-long-word,split-short-word,topic-body-invisible,topic-title-invisible；8.02 cases:comment-invisible；8.03 cases:legacy-body-invisible,old-row-untouched,topic-body-invisible；8.04 cases:member-rpc,size-code-first；8.05 cases:split-long-word,split-short-word；8.06 cases:finisher-rejection-comment,finisher-rejection-post；8.07 cases:finisher-rejection-listing；8.08 cases:old-row-untouched；8.09 cases:emoji-preserved；8.10 cases:visible-ok；8.11 cases:finisher-rejection-comment,finisher-rejection-post；8.12 cases:finisher-rejection-listing；8.z1 cases:；8.z2 notice:community_public_content_invisible_verified。
+  - 每轮改动前后 md5（前 8 位）：8.01 0c6d9772→bd279ed4；8.02 69c9510d→efca66b1；8.03 69c9510d→940cf0b6；8.04 f818db45→96a6a225；8.05 69c9510d→2babbceb；8.06 9e0ac385→2885a193；8.07 fc9a21ef→fb3cf54e；8.08 f818db45→24393aa1；8.09 69c9510d→9a18dbcf；8.10 0c6d9772→bc658b53；8.11 9e0ac385→ec6c2c4a；8.12 fc9a21ef→77b7448d；十二轮前后都不同，恢复后都回到改动前的值，改动和恢复的输出都没有 ERROR。8.06、8.07 改动后的值等于 F 之前的源段值（去掉子块即原定义）。
+  - 对照第 8 项 c 的最少例：12 轮都包含。多出的例：8.01 另红 comment-invisible、i18n-comment、i18n-posts-items、item-title-invisible、member-rpc、service-role-not-exempt、split-long-word、split-short-word、topic-body-invisible，这些例都用 U+E0041 作不可见码位或夹词码位，Z_E 去掉 E0000–E0FFF 后它变成可见、不再从判断副本里去掉；8.03 另红 topic-body-invisible（正文已预计）和 old-row-untouched（旧话题正文改成 U+200C 时被当成占位放行）。8.z1（未改动的 REGRESSION_F）cases 为空，即 24 例全过；8.z2 VERIFY_F 通过。m8 接受。
+  - 照实测填 EXPECT_8_01…EXPECT_8_12（第 1 项 g 第二类改动，只改这 12 个值）：钩子 sha256 由 7e67cbfd… 变为 854049456cae21c63ef71918c24557d2e3fe0e1c1c2adf52b01abec72f329808；仍 30 个 EXPECT，不再有占位。
+  - 正式前对照副本（各由 sed 从主钩子生成，与主钩子 diff 计数都是 2）：s7neg 1d535f998da5fa81c6b97f49893fc25d0f8634843dc2a05e474e36b663f698b6；s8neg ed11a1f9db64dc446e67d685723016495d57b1416e3b03a8efc90fcf9f664bcd；s8neg2 b41cf155a10e538fb7d27c2be31ce9a93f433fe0c619becd8c8cacf411b07d36。
+  - f2 变异（第 3 项 f，工作树就地改、跑完恢复）：① 13 个 checkContent 调用点（usePlaza 3、useItems 6、publish/index.vue 2、useAuth.ts 1、useMemberEventWrites 1）的选项都换成 `judgeCopy: <kind> === 'item_title' || <kind> === 'item_desc'`、去掉 requireVisible：红的恰是 usePlaza 接线、useItems 接线、publish/index.vue 和 useAuth.ts 的 AST 两条、community-member-event-writes 的 publishing 那条（:47）；五个文件恢复后 sha256 逐个等于变异前。② communityEvents.ts:7 去掉 u 标志：新行为测试文件在模块加载时 SyntaxError（Invalid regular expression），全红；恢复后 sha256 472ddea41f10913dc4bde9b307256ad6f6bf09fdddb551e55c561de7cf22538a 与变异前相同。
+- ci_run_url: —
+- 未测项: f2 尚未提交；容器 typecheck 与整套测试在跑。
+- 下一条: f2 提交；s7neg → s8neg → s8neg2 → formal
+### L723 · 2026-12-16 10:18 CT · D-64 f2：提交前检查与提交
+- task_id: D-64.3 / D-64.7 f2
+- code_sha: ffe69494d9954c6e239ff972b6710c26abf9ce71（f2，父提交 e0ea55d53e9960dade0d61a8e9d89bf4d1573252，未推送）
+- docs_sha: 1f6bf4eaeba192d4da563e64e5bf19d31b614728（本条写入之前材料 HEAD）
+- 环境: 本地容器 localhost/illini-dev:pw1.65-node22-pg17，共享容器锁，一次一个，前后磁盘 ≥ 50 GB；工作树为 f1 头加 f2 的未提交改动（这是提交前检查，不是门禁）。
+- 命令: run-checks 的 typecheck、test（`node --test --test-concurrency=2 ../api/*.test.mjs ../scripts/*.test.mjs smoke/*.test.mjs`）；f2 只暂存第 3 项的 14 个路径后提交。
+- 计数:
+  - typecheck rc=0；TEST tests=3176 pass=3175 fail=0 skipped=1 pg_skips=0（418 s）。
+  - TEST 增量逐文件：app/smoke/community-public-content-checks.test.mjs +9（hasVisibleText 两次相同、平面外码位单独出现、夹在禁词中、原串长度先报、描述例、judgeCopy 单独生效、昵称与路线不变、publish/index.vue 与 useAuth.ts 的 AST 两条）；app/smoke/community-public-content-items-wiring.test.mjs +1；app/smoke/community-public-content-plaza-wiring.test.mjs +1；app/smoke/error-copy-boundary.test.mjs +1；其余 +0。f2 合计 +12；f1 的 +4 加上 B 的 3160 等于 3176，对上。
+  - f2 提交 ffe69494：14 个文件，+337/−15：communityEvents.ts（hasVisibleText 一行）、contentSafety.ts（import 一行、invisible_only、两个选项、judgeCopy 的判断副本）、usePlaza.ts :497/:513/:902、useItems.ts :585/:588/:739/:743、publish/index.vue :1004/:1015、useMemberEventWrites.ts 的 texts 循环、index.ts（invisible_only 文案与 _invisible 映射到 content_required 文案）；四个已有测试只改抬头例外允许的地方（:47 一行、两个加载器各一步、error-copy 只追加）；三个新测试文件。git diff e0ea55d ffe69494 -- supabase scripts/fixtures 为空。
+  - 【OMO自决】第 3 项 b 要求短词分支的 lower 改用 Q 的 NFKC 小写。contact-info 加载器只认 hasSensitiveWord 原来的签名，所以不给它加参数，改由 checkContent 在 judgeCopy 时把 `Q.normalize('NFKC')` 作为参数传进去：函数体里的 `raw.toLowerCase()` 就等于 `Q.normalize('NFKC').toLowerCase()`；长词分支先做 NFKC，结果不变；没传 judgeCopy 时 :144 照旧吃原串。「judgeCopy 单独生效」那条（全角 kys、夹 U+E0041 的 casino）证明行为。
+- ci_run_url: —
+- 未测项: L-SQL 的 s 对照与 formal 在 f2 头上跑（chain-8c）；f3 的四个文件已改未提交，等 chain 结束再提交（lsql-run 逐次核 HEAD）。
+- 下一条: chain-8c 结论；f3 提交；f4 判条件
+### L724 · 2026-12-16 10:29 CT · D-64 第 8 项 c：s7neg、s8neg、s8neg2、formal；f3 提交；f4 条件未到
+- task_id: D-64.8c / D-64.7 f3、f4 / D-64.5c、5d、5e
+- code_sha: 06f5780295a556fbae7e60dd35305f2fd31add64（f3，父提交 ffe69494d9954c6e239ff972b6710c26abf9ce71，未推送）
+- docs_sha: 1f6bf4eaeba192d4da563e64e5bf19d31b614728（本条写入之前材料 HEAD）
+- 环境: 同 L717；主钩子 sha256 854049456cae21c63ef71918c24557d2e3fe0e1c1c2adf52b01abec72f329808。
+- 命令: $EV/chain-8c.sh ffe69494d9954c6e239ff972b6710c26abf9ce71：三个对照各 `SKIP_PLAIN=1 HOOK_FILE=$EV/lsql-after-replay-<label>.sh $EV/lsql-run.sh <label> ~/work/illini-public-content-invisible <f2 头> "<7 或 8>" $TS7 20261216144317`，然后 `$EV/lsql-run.sh formal ~/work/illini-public-content-invisible <f2 头> "1 2 3 4 5 6 7 8 9" $TS7 20261216144317`；f3 只暂存第 5 项 c 的四个文件后提交。
+- 计数:
+  - s7neg LSQL head=ffe69494d9954c6e239ff972b6710c26abf9ce71 files=191 replayed=191 errors=0 done=1 rc=0 hook_rc=1 red=7.1a lines=8（要求恰好 7.1a）；s8neg LSQL head=ffe69494d9954c6e239ff972b6710c26abf9ce71 files=191 replayed=191 errors=0 done=1 rc=0 hook_rc=1 red=8.02 lines=14（要求恰好 8.02）；s8neg2 LSQL head=ffe69494d9954c6e239ff972b6710c26abf9ce71 files=191 replayed=191 errors=0 done=1 rc=0 hook_rc=1 red=8.02 lines=14（要求恰好 8.02）。三个都按期望。
+  - formal（L 头 ffe69494）：原版回放 LSQL files=191 replayed=191 errors=0 done=1 rc=0；controls files=191 replayed=191 errors=0 done=1 rc=0 hook_rc=0；summary 30 行全 ok=t：1–4 四份复核 VERIFY 的 NOTICE（回复开关 enabled=f、成员开关 enabled=f）；5 VERIFY_F 通过；6 PRECHECK_F 报 already_applied；7.1a–7.4b 四对改动和恢复都按期望（7.1a 实得 md5 80e215b5…，即 F 之前 ⑤ 的值）；8.01–8.12 的 cases 都等于 m8 实测；8.z1 cases 为空；8.z2 VERIFY_F 通过；9.1、9.2 都是 clean:，9.2 规范化后与 B_OLDREG 逐行相同。TOTAL：P3 703/703、EV 855/855、MEV 38/38（第 34、35 例照旧报 post_title_size）、SYNC 35/35、CAP 8/8、CAMPUSD 16/16、EINV 21/21，都等于 B_LSQL；PCINV_TOTAL|cases=24|pass=24|fail=0。回放里 PRECHECK_F 紧挨 REPLAY F 之前、VERIFY_F 紧挨之后，都通过（VERIFY_F 打出 community_public_content_invisible_verified）。
+  - f3 提交 06f57802：4 个文件，+13/−13：README.md:206–207、:221，docs/QA_DEVICE_CHECKLIST.md:14–16，api/meetup-notify.js:645–647、api/notification-digest.js:883–886（只改注释，改到的行全 ASCII）。ci.yml 不改（裁定 8）。宿主机：user-email-language、blocked-email、consent-version-deploy-order、迁移计数四个文件 67 条全过；整套 2979 条 0 败（65 条 PG 跳过）。`git diff ffe69494 06f57802 -- supabase scripts/fixtures .github vercel.json` 为空。
+  - 【OMO自决】formal 的 controls 那一行写的 head 是 06f57802：f3 是在 controls 跑到一半时提交的，那一行在回放结束时才读 HEAD。lsql-run 在开跑时核的 HEAD 是 ffe69494，原版回放那一行也是 ffe69494；f2、f3 的 supabase 与 scripts/fixtures 逐字相同，结论不受影响。为了证据干净，在最终头 06f57802 上另跑 formal-2（与门禁串在同一后台会话），s 对照不重跑（钩子不变）。
+  - f4 与 ⑦5：【条件未到，跳过】。直到第一次代码推送前最后一次门禁开跑（16:29 CT 前后），没有收到 supervisor 交来的两库 E 第 6 步通过的书面回执（第 5 项 e、裁定 10）；ENGINEERING.md 不改，清单测试不改 f4 那几处。
+- ci_run_url: —
+- 未测项: formal-2 和最终门禁在跑。
+- 下一条: formal-2 与最终门禁结论；第一次代码推送与草稿 PR
+### L725 · 2026-12-16 10:34 CT · D-64 第 8 项 c：最终头上的 formal-2；补记材料第一次推送时的提交身份
+- task_id: D-64.8c / D-64.6
+- code_sha: 06f5780295a556fbae7e60dd35305f2fd31add64（f3，最终头，未推送）
+- docs_sha: 1f6bf4eaeba192d4da563e64e5bf19d31b614728（本条写入之前材料 HEAD）
+- 环境: 同 L717；主钩子 sha256 854049456cae21c63ef71918c24557d2e3fe0e1c1c2adf52b01abec72f329808。
+- 命令: `$EV/lsql-run.sh formal-2 ~/work/illini-public-content-invisible 06f5780295a556fbae7e60dd35305f2fd31add64 "1 2 3 4 5 6 7 8 9" $TS7 20261216144317`（与最终门禁串在同一后台会话，先跑）。
+- 计数:
+  - 原版回放 LSQL head=06f57802 files=191 replayed=191 errors=0 done=1 rc=0；controls head=06f57802 files=191 replayed=191 errors=0 done=1 rc=0 hook_rc=0；summary 30 行全 ok=t。两份回放日志的 TOTAL 都是：P3 703/703、EV 855/855、MEV 38/38、SYNC 35/35、CAP 8/8、CAMPUSD 16/16、EINV 21/21（等于 B_LSQL），PCINV_TOTAL|cases=24|pass=24|fail=0。PRECHECK_F 紧挨 REPLAY F 之前、VERIFY_F 紧挨之后，都通过。L-SQL 正式结论的 L 头就是最终头 06f57802（formal 在 ffe69494 上的结论与此一致，L724）。
+  - 【OMO自决】补记：材料第一次推送时，第一次 `git commit` 因本机 git 没有设作者身份而失败，什么都没有提交；照材料 RUNBOOK §12 第 17b 条，此后每个会生成提交的 git 命令都显式带 `-c user.name="OMO (tony-ws)" -c user.email=omo@tony-ws.invalid`。1f6bf4ea、e0ea55d5、ffe69494、06f57802 的作者和提交者都是 OMO (tony-ws)。
+- ci_run_url: —
+- 未测项: 最终门禁在跑。
+- 下一条: 最终门禁结论；第一次代码推送与草稿 PR
+### L726 · 2026-12-16 11:03 CT · D-64 第 4 项 b：清单测试的七条变异（补做）
+- task_id: D-64.4b
+- code_sha: 06f5780295a556fbae7e60dd35305f2fd31add64（f3，最终头，未推送）
+- docs_sha: 1f6bf4eaeba192d4da563e64e5bf19d31b614728（本条写入之前材料 HEAD）
+- 环境: 宿主机 Node 22.23.5；`git archive 06f57802` 导出到一个临时目录，只在导出副本里改、跑、恢复；F 工作树和提交都没动（跑完 `git status --porcelain` 0 行）。
+- 命令: 每条一次 `node --test scripts/community-release-checklist-boundary.test.mjs`（在导出副本里），跑完恢复原字节；前后各跑一次未改动的参照。
+- 计数:
+  - 参照：6 条全过（前、后各一次）。
+  - ① F 节第 7 步 `enabled=t` 写回 `enabled=f`：只红「F is in the public-content invisible-text release」（switches 要求 REPLY 那步为 t）。
+  - ② F 节指令表删去 VERIFY_cap 那一行：只红 F 那条（rechecks 少一份）。
+  - ③ F 节 Before every run 的 COMMUNITY_SYNC_CAMPUS_EVENTS 那一行去掉「; otherwise stop」：只红 F 那条（四行逐行 includes）。
+  - ④ F 节指令表里 VERIFY_20261216021530 那一行改一位哈希：只红 F 那条。
+  - ⑤ F 的迁移改名为 20261216021000（排到 E 之前，改名副本）：红「every migration after the released sections is in the member invisible-text release」（pending[0] 不再是 E）和 F 那条（pending 的 deepEqual 不符）。
+  - ⑥ RELEASED_THROUGH 改成 20261216021530：红 campus 那条（:155 的窗口多了 E）、E 那条（pending[0] 是 F）、F 那条（pending 只剩 F）和「no migration is added at or before the released sections」（101 变成 102）。
+  - ⑦ 开关节删去第 7 条：只红「neither switch turns on before the campus checks release has passed step 9 on both databases」。
+  - 七条都与第 4 项 b 写明的红法一致，没有别的测试跟着红。
+  - 【OMO自决】这七条本应在 f1 提交之前做，当时漏了，在 f3 头上补做；f1 之后 f2、f3 都没有动 RUNBOOK.md 的 F 节和开关节，也没有动清单测试，所以补做的结论适用于 f1 的这些字节。补做时最终门禁正在容器里读 F 工作树（CI 边界会跑清单测试），所以改在 `git archive` 导出的副本里做，不碰工作树。
+- ci_run_url: —
+- 未测项: 最终门禁在跑。
+- 下一条: 最终门禁结论；第一次代码推送与草稿 PR
+### L727 · 2026-12-16 11:41 CT · D-64 第 8 项 b：最终门禁（f3 头）
+- task_id: D-64.8b
+- code_sha: 06f5780295a556fbae7e60dd35305f2fd31add64（f3，最终头，未推送；工作区 0 行）
+- docs_sha: 1f6bf4eaeba192d4da563e64e5bf19d31b614728（本条写入之前材料 HEAD）
+- 环境: 本地容器 localhost/illini-dev:pw1.65-node22-pg17；每步取共享容器锁、一次一个；前后磁盘都 ≥ 50 GB（最低 248616648704 B）；门禁在后台会话里跑，2026-12-16T16:33:45Z 起（formal-2 之后），17:33:37Z 完；CI 边界重跑 17:35:04Z–17:41Z。
+- 命令: `$EV/gate.sh final 06f5780295a556fbae7e60dd35305f2fd31add64`（由 baseline.sh 生成，只换工作树、头、收据前缀并去掉 L-SQL 一步）：run-checks 全量 → `SMOKE_SPECS="marketplace-responsive.spec.ts:699 --repeat-each=60"` → CI 边界；然后同一 head 上 `bash $EV/ciboundary.sh ~/work/illini-public-content-invisible gate-final-ci2`。
+- 计数:
+  - 全量：install、typecheck、h5、h5accept（319 s）、mp、mpci、migrations、test、smoke 全部 rc=0；TEST tests=3176 pass=3175 fail=0 skipped=1 pg_skips=0（421 s），等于 B_TEST 3160 加 f1 +4（L721）、f2 +12（L723），逐文件对上；smoke 824 passed、1 skipped（36.7 min），等于 B_SMOKE，+0（本批没有新 spec）；npmaudit rc=1，只有 1 条 moderate GHSA-rfgr-cjwv-66j6（node-semver），等于 B_AUDIT。
+  - :699 六十轮：60 passed（2.8 min），rc=0。
+  - CI 边界第一次（label gate-final）：tests 3176、pass 3174、fail 1、skipped 1，364 s，rc=1。红的是 api/_cron-monitor.test.mjs:163「check-in records HTTP 302 without altering the business response or retrying」：:189 断言日志里没有 `4507`（测试 DSN 的项目号），而这一轮日志里的 check_in_id 是去掉连字符的 `crypto.randomUUID()`（api/_cron-monitor.js:95），实得 `b32823f5e4cf45078e08bd88c027af69`，UUID v4 第 13 位固定的 `4` 后面随机凑成了 `507`（单次约 1/4096）。61ab1d99..06f57802 在 api/ 下只改了 meetup-notify.js、notification-digest.js 两处注释，cron-monitor 的两个文件没动；同一 head 上全量的 test 步骤里这条是过的。
+  - CI 边界重跑（label gate-final-ci2，同一 head）：tests 3176、pass 3175、fail 0、skipped 1，359 s，rc=0，等于 B_CI。
+  - L-SQL formal：L 头就是最终头 06f57802（formal-2，L725），不必重跑。
+  - f4 与 ⑦5：门禁开跑时仍没有两库 E 第 6 步的书面回执，照 L724 记【条件未到，跳过】。
+  - 【OMO自决】CI 边界那条红不在 D-62 第 9 项 b 的具名偶发名单里，但原因已坐实为随机 id 与固定子串相撞、与 F 无关，照 D-43 比照那一款的做法：同一 head 上重跑一次，以重跑为准，两份日志都在证据目录（ci/gate-final.stdout、ci/gate-final-ci2.stdout）。这条测试不在第 7 项的范围内，本批不改，转 FINAL 18 ⑦（固定 randomUUID 或换一个不会出现在十六进制 id 里的项目号；触发条件：下一次动 cron-monitor 或它的测试）。
+- ci_run_url: —
+- 未测项: —
+- 下一条: 第一次代码推送（push1.sh：fetch 核三项基准、冻结核对、17d 扫描、普通推送、ls-remote）与草稿 PR
+### L728 · 2026-12-16 11:45 CT · D-64 第 8 项 e：代码第一次推送、开草稿 PR #393
+- task_id: D-64.8e
+- code_sha: 06f5780295a556fbae7e60dd35305f2fd31add64（f3，第一次推送；f1 e0ea55d5、f2 ffe69494、f3 06f57802，f4 跳过）
+- docs_sha: 1f6bf4eaeba192d4da563e64e5bf19d31b614728（本条写入之前材料 HEAD）
+- 环境: tony-ws；~/work/illini-public-content-invisible；宿主机 pre-push 钩子在推送时照常跑完。
+- 命令: $EV/push1.sh 06f57802…（后台会话）：2026-12-16T17:41:47Z `git fetch origin`；核 origin/main、origin 上 E 的分支、`gh pr view 392`；HEAD、工作区、远端无本分支；`git diff 61ab1d99 -- .github vercel.json`；第 8 项 b 的冻结检查；manifest 前 193 行 cmp；`scan17d.py 61ab1d99 --log`；`git push -u origin codex/community-public-content-invisible-20261216`（普通推送）；`git ls-remote`。然后 `gh pr list --head …`（0 个）、`scan17d.py 61ab1d99 --text <正文> --log`、`gh pr create --draft --base main`，标题照第 8 项 e。
+- 计数:
+  - 三项基准都没变：origin/main 6eb48293d1ae72cddf332adbc696cbeba9e7a15d；E 的分支 61ab1d99b42faecbb3ba5c6728437b784822c5b3；#392 OPEN、草稿、head 61ab1d99。推送前远端没有本分支；工作区 0 行；.github、vercel.json、冻结检查 diff 都是 0；manifest 前 193 行 cmp exit 0。
+  - 17d：scan17d.log 第 155 条 exit 0（基准 61ab1d9，HEAD 06f5780，3 个提交，1848 行新增；身份、邮箱、号池、路径、凭据、⑤ 都是 0）。
+  - 推送：新建远端分支，PUSH_RC=0；17:44:23Z ls-remote 等于本地 06f5780295a556fbae7e60dd35305f2fd31add64。代码推送计 1 次（预算 3）。
+  - PR：#393，OPEN、草稿、base main、head 06f57802，标题 `feat(community): topics, comments and listings reject invisible-only text (migration F); stacked on #392, merge after it`；正文英文，首句照第 8 项 e 逐字，其后写做了什么、测了什么、不做什么（F 未应用到任何托管库；REGRESSION_F 只在一次性本地 Postgres 回放上跑过；存储文本保留原样；合并不发布；发布节的执行脚本由 supervisor 写、逐库执行），不写路径、账号、邮箱、核查发现。正文扫描 scan17d.log 第 156 条 exit 0（text_files=1，六类都是 0）。草稿 PR 计 1 个（预算 1）。
+- ci_run_url: https://github.com/EricXu-0805/CAACI_Community_Marketplace_Bazaar/actions/runs/49862970899（pull_request，head 06f57802，17:44:42Z 起）
+- 未测项: PR CI 在跑。
+- 下一条: PR CI 判定（第 8 项 d）；之后 f5
+### L729 · 2026-12-16 12:16 CT · D-64 第 8 项 d：第一次推送的 PR CI 判定
+- task_id: D-64.8d
+- code_sha: 06f5780295a556fbae7e60dd35305f2fd31add64（f3，第一次推送，草稿 PR #393）
+- docs_sha: 1f6bf4eaeba192d4da563e64e5bf19d31b614728（本条写入之前材料 HEAD）
+- 环境: GitHub Actions
+- 命令: monitor 轮询 `gh run view 49862970899` 到 completed；`gh run view 49862970899 --json status,conclusion,jobs`。
+- 计数: run 49862970899（pull_request，head 06f57802，2026-12-16T17:44:42Z 起）conclusion=success，没有 rerun。各 job：Type-check success（17:44:45–17:45:11Z）；Build mp-weixin success（17:44:45–17:45:07Z）；Build H5 success（17:44:45–17:50:51Z）；Boundary regressions success（17:44:46–17:51:09Z）；Smoke (public page sweep) success（17:44:46–18:15:23Z）；Smoke (protected staging account) skipped；Production release readiness skipped。两条 skipped 是按 CI 条件不在 PR 上跑的 job，与 D-63 的两次 PR run 相同，不是失败。第 8 项 d 的条件满足：最后一次推送的 head 的 PR CI 全绿，可以提交 f5。
+- ci_run_url: https://github.com/EricXu-0805/CAACI_Community_Marketplace_Bazaar/actions/runs/49862970899
+- 未测项: —
+- 下一条: f5 提交、冻结门禁、冻结推送
+### L730 · 2026-12-16 12:37 CT · D-64 第 8 项 d、e：f5 提交、冻结门禁与冻结推送；20261216144317 冻结
+- task_id: D-64.8d、D-64.8e、D-64.4b④
+- code_sha: 670ae84d6f02a1d2986dc8e1a83aff6da58a38b5（f5，父提交 06f5780295a556fbae7e60dd35305f2fd31add64；冻结 head）
+- docs_sha: 1f6bf4eaeba192d4da563e64e5bf19d31b614728（本条写入之前材料 HEAD）
+- 环境: tony-ws；~/work/illini-public-content-invisible；镜像 localhost/illini-dev:pw1.65-node22-pg17，共享锁、umask 022，前后磁盘约 249 GB。
+- 命令: f5 只在清单测试的 FROZEN 里 VERIFY_20261216021530 那行之后加 F、PRECHECK_F、VERIFY_F 三项，各钉文件 SHA-256 和发送 SHA-256（由当前文件按本测试同一算法重算，等于根 RUNBOOK F 节两张表）；提交前在 `git archive 06f57802` 的导出副本里演练（宿主机 node 跑清单测试；变异：FROZEN 里 F 的文件哈希改一位）；拷回工作树后核 diff、再跑清单测试；$EV/freeze-gate.sh <f5>（f5 只改一个文件、`.github vercel.json`、冻结检查、manifest 前 193 行、`git diff <L 头> HEAD -- supabase scripts/fixtures`（L 头取 formal 的 ffe69494 和 formal-2 的 06f57802），持锁 `run-checks.sh install test`，CI 边界）；之后 $EV/push2.sh <f5>：`git fetch origin`、三项基准、远端与父提交都等于首推 head、冻结检查、`scan17d.py 06f57802 --log`、`git push origin codex/community-public-content-invisible-20261216`（普通推送）、`git ls-remote`。
+- 计数:
+  - f5：导出副本里清单测试 6 条全过；变异后只红「F is in the public-content invisible-text release」，恢复后 6 条全过。拷回工作树后 diff 恰好 +3 行（FROZEN 里三项），宿主机清单测试 6 条全过。提交 670ae84d「test(community): freeze migration F and its checks in the release checklist」，1 个文件 +3；清单测试 sha256 07ab383f705f626a4176ef977d9d4cf588a77eaafb1008d5db1289581d98e17c。
+  - 冻结门禁（18:16:30Z–18:29:41Z）：F5_FILES 1 个文件；.github、vercel.json、冻结检查 diff 都是 0；manifest 前 193 行 cmp 0；自 ffe69494、06f57802 起 supabase 与 scripts/fixtures diff 都是 0；install test rc=0，TEST tests=3176 pass=3175 fail=0 skipped=1 pg_skips=0；CI 边界 tests 3176、pass 3175、fail 0、skipped 1，357 s，rc=0。第 8 项 d 的冻结条件满足（c 全按期望，L724、L725；同一 head 上 install test 和 CI 边界都过；首推 head 的 PR CI 全绿，L729）。
+  - **<F> 冻结**：20261216144317_community_public_content_invisible.sql 在 670ae84d 冻结。四个文件的 sha256（在 670ae84d 与首推 head 06f57802 上逐字相同）：20261216144317_community_public_content_invisible.sql 7ac8b2b6e79240e47a992bb1fddb6b56d9148505d426da5e4d1b856ebb90cbec；PRECHECK_20261216144317_community_public_content_invisible.sql 6a0fbecce96732b575193cd3ba2ff34430406dacf47659d9644019c48dfd020d；VERIFY_20261216144317_community_public_content_invisible.sql a900d827d82b5c1c232687316cfefafebbfef3321349b003546e452f80c76f15；REGRESSION_20261216144317_community_public_content_invisible.sql 1aeb97ffd965ee229afa65f0dd7bb5aa817674e199a09bd71088161375055342。从此 F 照 9c 不再改，有缺陷只能另起迁移 G。
+  - 冻结推送第一次（18:29:42Z fetch，三项基准都没变；冻结检查全过；scan17d.log 第 157 条 exit 0）：仓库的 pre-push 钩子在宿主机上报边界测试失败，推送被拦，PUSH_RC=1；18:31:29Z ls-remote 仍是 06f57802，什么都没有推上去，照 D-63 先例（L699）不算一次推送。push2.sh 只留了 git push 输出的最后 4 行，钩子自己的日志在它退出时删掉，红的是哪一条没有留下来。
+  - 复跑取证：同一 head、同一台机器、钩子用的同一个 node（v22.23.5）、同一条命令 `node --test --test-concurrency=2 ../api/*.test.mjs ../scripts/*.test.mjs smoke/*.test.mjs`，tests 2979、pass 2914、fail 0、skipped 65（缺 PG 的那些），与 f3 头的宿主机整套相同；完整 tap 在证据目录 prepush-repro-1.tap。
+  - 冻结推送第二次（18:34:24Z fetch，三项基准都没变；冻结检查全过；scan17d.log 第 158 条 exit 0）：钩子的边界测试通过，`06f5780..670ae84` 快进推送，PUSH_RC=0；18:36:13Z ls-remote 等于本地 670ae84d6f02a1d2986dc8e1a83aff6da58a38b5。代码推送计 2 次（预算 3，修 CI 推送未用）。#393 仍 OPEN、草稿、base main，head 670ae84d。
+  - 【OMO自决】第一次冻结推送被钩子拦下、又查不到红的是哪一条：照 D-43，以同一条命令在同一 head 上复跑全绿、冻结门禁的 CI 边界全绿、首推时同一钩子在只差 FROZEN 三行的内容上也通过为据，判为偶发；改 push2.sh 保留 git push 的完整输出后重推一次，不用 --no-verify。重推时钩子通过。
+- ci_run_url: https://github.com/EricXu-0805/CAACI_Community_Marketplace_Bazaar/actions/runs/49873855915（pull_request，head 670ae84d，18:36:19Z 起）
+- 未测项: 冻结推送的 PR CI 在跑。
+- 下一条: 冻结推送的 PR CI 判定（第 8 项 d）；材料第二次推送
+### L731 · 2026-12-16 13:11 CT · D-64 第 8 项 d：冻结推送的 PR CI 判定；第二次材料推送前的远端核对
+- task_id: D-64.8d、D-64.8e
+- code_sha: 670ae84d6f02a1d2986dc8e1a83aff6da58a38b5（f5，冻结推送，草稿 PR #393）
+- docs_sha: 1f6bf4eaeba192d4da563e64e5bf19d31b614728（本条写入之前材料 HEAD）
+- 环境: GitHub Actions；tony-ws
+- 命令: monitor 轮询 `gh run view 49873855915` 到 completed；`gh run view 49873855915 --json status,conclusion,jobs`；2026-12-16T19:10:36Z `git fetch origin`、`git ls-remote`（E、F 两个分支）、`gh pr view 392`、`gh pr view 393`、材料仓库 `git fetch`。
+- 计数:
+  - run 49873855915（pull_request，head 670ae84d，2026-12-16T18:36:19Z 起）conclusion=success，没有 rerun。各 job：Type-check success（18:36:27–18:36:52Z）；Build mp-weixin success（18:36:22–18:36:40Z）；Boundary regressions success（18:36:22–18:41:37Z）；Build H5 success（18:36:22–18:42:59Z）；Smoke (public page sweep) success（18:36:22–19:09:52Z，public read schema 探针与 touch zoom 预检都 success）；Smoke (protected staging account) skipped；Production release readiness skipped。两条 skipped 是按 CI 条件不在 PR 上跑的 job。第 8 项 d：冻结推送的 PR CI 有结论且全绿，可以做材料第二次推送。
+  - 远端：origin/main 6eb48293d1ae72cddf332adbc696cbeba9e7a15d（本批 OMO 没有合 PR）；E 的分支 61ab1d99b42faecbb3ba5c6728437b784822c5b3；F 的分支 670ae84d6f02a1d2986dc8e1a83aff6da58a38b5；#392 OPEN、草稿、base main、head 61ab1d99；#393 OPEN、草稿、base main、head 670ae84d；材料分支远端与本地都是 1f6bf4ea。
+- ci_run_url: https://github.com/EricXu-0805/CAACI_Community_Marketplace_Bazaar/actions/runs/49873855915
+- 未测项: —
+- 下一条: 材料第二次推送（FINAL 第十八批与 STATUS 同一提交）
