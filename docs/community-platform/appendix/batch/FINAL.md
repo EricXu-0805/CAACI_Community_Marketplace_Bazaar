@@ -2204,3 +2204,131 @@ SPEC 第 1376 行「最早可走通：P4.11（生产）」还是旧编号，SPEC
 27. 抓取 URL 不改，照 11-28 实测的 `.ics` 写法。撤回：改 URL 构造并重测。
 28. 执行脚本读 main 上 α 的合并提交，先核 merge-base 和树。撤回：改读 α 审过的 head。
 29. 「更正第十五批」附四条过程记录。撤回：删去这四条。
+
+## 第十七批（D-63）
+
+### ① 起止与 SHA 范围
+
+2026-12-15 20:11 CT 开工（L677），2026-12-16 01:47 CT 定稿；STATUS_LOG L674–L703。范围限 D-63.0–7，不接 BACKLOG。以下状态在第二次材料推送前以 gh pr view 和 git ls-remote 核对。
+
+| 对象 | 起点 | 本批交付或最终状态 |
+|---|---|---|
+| main | 6eb48293 | 6eb48293d1ae72cddf332adbc696cbeba9e7a15d；本批 OMO 没有合 PR；材料第二次推送前 2026-12-16T07:46:58Z git fetch，origin/main 仍是这一提交 |
+| 材料 | d381268d（12-16 快进到 4686cdc5 取 D-63） | 第一次推送 ed11058a；本节与 STATUS 同一提交，前置 HEAD ed11058afa9df3e03fd921e7d8a360fd8c5979d1 |
+| 代码 | 6eb48293 | 61ab1d99b42faecbb3ba5c6728437b784822c5b3（e2 59144865、e3 438d71f5、e4 1be28b21、e5 358b0146、e6 61ab1d99）；codex/community-member-invisible-20261215；E 冻结 head 61ab1d99；草稿 PR #392，推送 2 次，未合并 |
+
+### ② 完成的任务
+
+| 项 | 结论与提交 | 证据和范围 |
+|---|---|---|
+| D-63.0 | 完成 | 背景照录进 STATUS「第十七批开工背景」，gh 核 #389、#390、#391 都是 MERGED，与第 0 项一致（L687）；L674–L676 照录 D-62 收尾现场、Eric 12-11 的选择、回复开关已开（L674–L676）；没有查用量、切号、切模型或调号序 |
+| D-63.1 | 完成 | a、c、d（L678）：omo 5.1.84，7 个 category 首选 Claude，monitor、子任务、残留进程、容器都是 0，origin/main 6eb48293，三个 D-62 worktree 0 行，号池非空行 8，表外 5 个目录同 D-62；b 存原文（L677）；e 两个 worktree umask 022、目录 755、组或他人可写 0，<Ets>=20261216021530（L679）；f Unicode 18.0.0 文件三项、gio trash、N=101（L680），基线 6eb48293：B_TEST 3152/3151/0/1、pg_skips 0，B_SMOKE 825（824/0/1），:699 60/60，B_LSQL 189 链 0 错、六组 TOTAL 全过，B_CI 3152 条 355 秒，主包 1,471,187 字节、event 分包 38,415 字节（L681、L684–L686）；g 新钩子 31 个变量，ctl-pos hook_rc=0、ctl-neg hook_rc=1（L682、L683） |
+| D-63.2 | 完成 | 写 E 之前的核对：git log 四个提交、git grep 两个文件、两函数 md5 等于 VERIFY_20261122035253 钉的值（L689）；a–f E、PRECHECK_E、VERIFY_E、REGRESSION_E（21 例）、manifest 第 193 行、README 与计数 190，随 e2=59144865（L693）；g 客户端带 u，随 e3=438d71f5（L695）；h e2 的三个测试文件由 supervisor 安排的另一个会话起草、OMO 审（L690–L692），e2、e3 的变异按期望（L692、L695）；i campus_check_idx 不删（裁定 4，⑦） |
+| D-63.3 | 完成 | 根 RUNBOOK 的 C+D 已发布句、E 发布节、两个开关前提与索引表，清单测试 ①–⑥ 随 e2（L692、L693）；⑧ 随 e5（L697）；第 3 项 c 的五个变异按期望（C1 先发现 ⑥ 的缺陷，修后只红第二、三条；e5 之后红三条，L692、L697） |
+| D-63.4 | 完成 | ⓪ ⑦2：:17 的正则本来就认 `/gu`，gu-probe 在 6eb48293 上对两行客户端都 match，第 1 组 193、66 字节，本批没有 e1（L689）；② ④ ⑤ 随 e4=1be28b21（L696）；③ 随 e5=358b0146（L697）；⑥ 随 e2（L693）；① 不做（裁定 5，⑦） |
+| D-63.5 | 完成 | L674–L676 先写（L674–L676）；材料 RUNBOOK §3、§12 6b、§12 9c（L687）；材料第一次推送 ed11058a（L688） |
+| D-63.6 | 完成 | 目标与唯一的 3600 秒续跑提醒、STATUS_LOG【supervisor 指示】（L677、L690、L691） |
+| D-63.7 | 完成（代码推送 2 次、草稿 PR #392；两次推送的 PR CI run 49734178313、49741985243 都全绿，L700、L702） | a 顺序与容器；b 最终门禁 e5 head 358b0146 全部门禁：全量 TEST 3160/3159/0/1（+8，逐文件见下表）、smoke 825（824/0/1，+0）、npmaudit 只有基线同一条 GHSA-rfgr-cjwv-66j6、主包 +128 字节（客户端类变长）、event 分包不变、六十轮 60/60、CI 边界 3160 条 359 秒（L698）；冻结 head 61ab1d99：install test 3160/3159/0/1、CI 边界 3160 条 354 秒（L701）；c 正式前对照 s4、s4neg、s8neg、s8neg2 与 formal 全按期望（L694）、formal-2 e5 head 上 formal-2 同样全按期望（L698）；d 冻结 20261216021530 在 61ab1d99 冻结，四个文件的 sha256 写在 L701；冻结推送的 PR CI run 49741985243 全绿（L702）；e 推送 代码 2 次：第一次 358b0146 并开草稿 PR #392（L699），PR CI run 49734178313 全绿（L700）；冻结推送 61ab1d99（L701）；修 CI 推送未用。材料第一次 ed11058a（L688），第二次即本提交 |
+
+FINAL 16 ⑧ 第 25、26 条撤回路径里的「迁移 E」指当时的下一条前向迁移，不是本批的成员不可见类迁移 E；那两条若要撤回，另起新迁移。
+
+逐文件增量（相对第 1 项 f 的 confirm-main）：
+
+| 提交 | 文件 | confirm-main | 本批 head | 新增 | 删除 |
+|---|---|---|---|---|---|
+| e2 | scripts/community-member-invisible.test.mjs | 1 | 2 | +1 | 0 |
+| e2 | scripts/community-member-events.test.mjs | 5 | 8 | +3 | 0 |
+| e2、e5 | scripts/community-release-checklist-boundary.test.mjs | 3 | 5 | +2 | 0 |
+| e3 | app/smoke/community-member-event-writes.test.mjs | 39 | 41 | +2 | 0 |
+
+合计 TEST +8（3152→3160），smoke +0（825→825）。前三行按顶层 test( 计数（confirm-main 6eb48293 与冻结 head 61ab1d99），smoke writes 按实跑条数（L695）。
+
+### ③ [OMO自决] 清单
+
+1. 第 1 项 f 的基线照 D-63 原文顺序另写 baseline.sh（全量 → :699 六十轮 → 原版 L-SQL $TS6 → CI 边界），每步单独取锁（L681）。
+2. npmaudit 在基线新出 GHSA-rfgr-cjwv-66j6（node-semver，moderate），照 D-60 第 10 项 b 存为基线 advisory，本批不动依赖（L681）。
+3. 钩子第 8 步 19 个变异类由 Z_E 机械生成，生成时和钩子运行时各用解析器核一次码位数（L682）。
+4. §3 表外 5 个目录照 D-62 先例不删、交 supervisor（L678）。
+5. REGRESSION_E 每个新码位都和 U+200B（Z 的一个码位）走同一路径比结果，不写死各字段的期望；夹具用保留域 example.invalid 下的合成地址，@ 前不带数字（L693）。
+6. 起草会话的 8 处规格歧义逐条照第 2 项 h 判断，全部认可，稿子没改（L692）。
+7. 清单测试 ⑥ 原先用 RELEASED_THROUGH 筛 E 的文件名，C1 变异多红一条；改成写死 E 的文件名后只红第二、三条（L692）。
+8. 第 3 项 c 的五个变异在宿主机跑 scripts 全量（只改 RUNBOOK 和清单测试，PG 测试不读这几处），第 2 项 h 的变异在容器里跑（L692）。
+9. M2 换回 Z 的是 E 里第一处 Z_E（约束那段）；PG17 那条连带变红的原因写明（L692）。
+10. L693 的 E sha256 读的是 s4 运行期间的临时文件，按只追加在 L694 更正，不回改（L694）。
+11. 原文 smoke 用例行里 markdown 转义的反引号照抄后去掉反斜杠（L695）。
+12. e4 :445 段手动定断点，让 consent-version 测试的两句各留一行（L696）。
+13. e5 的 probe 迁移直接放在工作区、跑完删掉，不用 git clean（L697）。
+14. 第一次 git push 落在一个 120 秒限时的前台命令里，pre-push 钩子没跑完就主动停掉，核远端仍没有本分支、没有残留进程，这一次不算推送，后台重推（L699）。
+15. scan17d.log 第 149、150 行 ⑤ 误报各 1 条：命中行与基准树 6eb48293 的同一行逐字相同，照 17d ⑤ 判误报，照常推送和开 PR（L699）。
+16. e6 提交前在宿主机把 FROZEN 里 E 的文件哈希改一位，核新钉的三行确实生效（只红第三条），恢复后提交（L701）。
+17. 冻结推送前核扫描行时，我写的检查把 scan17d.log 记的 7 位 HEAD 当 40 位比，报错停下、没有推送；改成前缀比对后推送（L701）。
+18. L701 的 ci_run_url 因取 run 的命令转到后台没取到，写「待取」，run 号记在 L702，不回改 L701。
+19. ENGINEERING.md:946 所在表头没有处理、结论、现状栏：处理栏读作「怎么查 / 截止」，原文那句接在这一格末尾，现状栏读作「缺口」不动。
+20. STATUS 第 42–45 条的合并事实用 gh pr view 取 #389 的合并时刻和 squash 提交（2026-12-08T19:36:00Z、68d4a3b2）。
+21. 十六进制核对脚本第一版把 manifest 前 3 行的 # 注释当名单项，对照「删两位」没报红；名单改为只收 64 位十六进制后，三步对照都按期望。
+
+### ④ 等 Eric 或 supervisor 的清单
+
+合并和发布顺序（supervisor 和 Eric 做）：
+① PR CI 全绿，或只剩第 7 项 d 认定为与 E 无关、并已写进 STATUS_LOG 的失败，由 supervisor squash。合并前 supervisor 先看树等于 6eb48293 的最近一次 main schedule run 里 Boundary regressions 的依赖审计那一步：本 PR 不动依赖文件，PR run 不跑它，main push 会跑；红了先单独处理，再合并。基线新出的 GHSA-rfgr-cjwv-66j6（L681）就在这一步。
+② squash 之后的 main push run 七个 job 全绿（含 Production release readiness），run 号由 supervisor 记；不绿就不发 H5，supervisor 处理。
+③ supervisor 照 E 的发布节逐库执行（执行脚本由 supervisor 写和跑，裁定 15）；staging 先、生产后，起点由 ledger 决定，终点第 6 步。
+④ 客户端随下一次受监督 H5 发布；成员开关关着，先后不影响用户。
+⑤ 两库第 6 步都过、带 e3 客户端的 H5 已发布（成员开关前提 3）、其余前提都满足以后，成员开关才可考虑。
+E 只须在成员开关之前完成，不挡第一条 3715 导入，也不挡回复开关（已开）。
+
+【supervisor 做】三条 D-62 分支已合并（#389 68d4a3b、#390 00ee773d、#391 6eb48293）：codex/community-b15-followups-20261207、codex/community-campus-import-20261207、codex/community-campus-client-20261207，照 FINAL 16 ④ 第 7 条的核对（tip 等于已合并 PR 的 head，`gh pr list --state open --json headRefName,baseRefName` 没有 PR 用它们）之后删。
+
+FINAL 第十六批 ④ 其余条目的去向：
+- 已结：第 1 条（12-12 两库九步；β PR run 48907493659 的探针成功和学校五项 401、401、401、200、404 在放行生产之前已核）；第 2 条（受监督 H5 发布 dpl_HznP8，2026-12-12 02:15Z）；第 4 条（「我自己看（推荐）」，12-12 起生效；下架时的删库 SQL 流程不变）；第 6 条（「只做成员活动，OMO 先起草（推荐）」）；第 7 条（七条分支已删）；第 8 条（SIWC 槽位暂留，85% 不变）；第 9 条（ci.yml 不改）；第 10 条（不改写，以后只写槽位名）。
+- 部分结：第 5 条——回复开关已开，两项待验（L676；开关之后还没有新回复，digest 那项没有样本）；成员开关等 E 和前提 6；E6 未设，dpl_HznP8 发出时没带上，建议 Eric 在下一次受监督 H5 发布前设；E8、D-28 照原建议。
+- 仍等 Eric：第 3 条（第一条 3715 导入，P4.11b；建议照 FINAL 16 ④ 第 3 条不变：挑对公众开放的讲座或 workshop，导入后核第 11 行和回链；E 不挡它）。
+- 第 11 条（private-chat-media.spec.ts:101）：照原建议继续观察，再超时再查，转记 ⑦；第 12 条（minimatch）：只是记录的事实，无需处理，不转记。
+
+### ⑤ 【硬】与【暂停推送】事件
+
+| 对象 | 本报告发布时的累计次数 | 扫描/远端依据 |
+|---|---|---|
+| 材料分支 | 推送 2 次、有扫描记录 2 次；收尾的第三次在本节之后 | 第一次 ed11058a：scan147 exit 0（L688）；第二次即本报告所在提交：scan152；收尾的第三次是 scan153，记在收尾那条 STATUS_LOG |
+| 代码分支 | 推送 2 次、有扫描记录 2 次（预算 3，修 CI 推送未用） | 第一次 358b0146：scan149 exit 2，⑤ 误报 1 条照 17d 对账（L699）；冻结推送 61ab1d99：scan151 exit 0（L701）；干扫 scan148 exit 2（同一条 ⑤）；第一次 git push 在 pre-push 钩子跑完前主动停掉，远端为空，不算推送（L699） |
+| 草稿 PR | 创建 1 次、有扫描记录 1 次 | scan150 exit 2（同一条 ⑤，正文 0 命中）；#392，未转 ready、未改 base；第一次推送的 PR run 49734178313 全绿（L700）；冻结推送的 PR run 49741985243 全绿（L702） |
+| 子任务 | 0 个（OMO 未派）；e2 的三个测试文件由 supervisor 在号池另起会话起草 | L690–L692 |
+
+03:35Z（UTC）写 e2 测试文件的那一格，模型输出被安全分类器截断，那一格没有执行；OMO 没有重写，挂出问题，supervisor 安排另一个会话起草这三个文件，OMO 审稿（L690、L691）。本批没有【暂停推送】。
+
+### ⑥ 未测项与风险
+
+1. 客户端正则 `u` 标志在微信小程序运行时没有实测，只有 CI 的 Build mp-weixin 编译（裁定 12）。
+2. E 没有应用到任何托管库。
+3. REGRESSION_E 只在 tony-ws 的 L-SQL 上验证，CI 的 PG17 测试不跑它。
+4. 回复开关的两项待验（L676）。
+5. 第一条 3715 导入未做，生产没请求过学校。
+6. `/detail/<cal>/<id>` 路径式仍未验证。
+7. 存储的地点去掉 Z_E 之后的显示（表情、地区旗）没有做渲染检查。
+8. PR CI 没跑依赖审计（本 PR 不动依赖文件）。
+9. 两次 PR CI 里 Smoke (protected staging account) 按条件在 PR 上不跑，Production release readiness 只在 main push 上跑，本批没有这两项的结果。
+
+FINAL 16 ⑥ 各条的去向：
+- 第 2 条「C、D 没有应用」：已由第 0 项关闭（12-12 staging、生产两库九步 FINAL ok）。
+- 第 3 条「生产没请求过学校」：仍成立，即上面第 5 条。
+- 第 8 条「β 的 smoke 改动只在 tony-ws 上跑过，PR 上的 public-smoke 在探针之后被跳过」：已由第 0 项关闭（β PR run 48907493659 探针成功、学校五项 401、401、401、200、404；#391 合并后 main push run 48913923794 七个 job 全绿）。
+- 第 1、4、5、6、7、9、10、11、12、13、14 条仍成立，照抄：`/detail/<cal>/<id>` 路径式未验证（即上面第 6 条）；WebKit 6 位小数只在 smoke 上测；限流数值是判断；m4 的托管角色超时值没核；D-33 的推广位约束靠版主规则；号池地址在 STATUS_LOG 1 处、DECISIONS 2 处的残留（Eric 12-11 定不改写）；话题页活动引用卡的学校声明没有测试；横幅显示期首页评分行在 feed 可见区以外（g3 只固定了测试时钟，产品行为未改）；管理台 `.pill` 10px、`.pill-pending` 2.11:1；第十六批材料重拍里两张没量 §9.6 指标；Sentry 构建插件里的 glob 没有门禁跑到。
+
+### ⑦ 下一批
+
+行号按最终 head 61ab1d99 复核。
+
+1. 话题、评论、商品的 Default_Ignorable（Eric 12-11 定另起一批）。现在钉着审核归一化用的另一套类，和成员活动的 Z、Z_E 不是同一个：app/src/utils/contentSafety.ts:78，supabase/migrations/089_moderation_nfkc_normalize.sql:35、20260818162716_latin_contact_keywords_need_word_boundaries.sql:59、20260903060000_allow_contact_info_and_layer_ad_detection.sql:143，scripts/moderation-contact-and-ad-policy.test.mjs:235、:263；另有更窄的 `[\u200B-\u200F\uFEFF]`：024_content_moderation.sql:26、api/auth/wechat-login.js:388。
+2. community_events_campus_check_idx（裁定 4，本批不删）：建在 20261120122054_community_events.sql:244，只服务于 D 已删的 claim_campus_event_checks；VERIFY_20261120122054:299、VERIFY_20261122035253:356 钉着，PRECHECK_20261120122054:84 也列了。随下一次动 campus 表的迁移一起删。
+3. `?eventId=` 与路径式的跨来源去重归一（⑦5，裁定 5）：去重函数在生产没有调用方，等有调用方那一批在 normalizeEventUrl 里统一成 `?eventId=` 并补测试。
+4. 同样写着「合并即发布」的过时文字，本批不改：README.md:206–207（:207 还把 vercel.json 写成 `{"**": false, "main": true}`）、:221；docs/QA_DEVICE_CHECKLIST.md:14；.github/workflows/ci.yml:521–522（受 9a 本批不改，不在 Eric 12-11 定不改的范围内）；api/meetup-notify.js:645–646、api/notification-digest.js:883–884（改法同 user-email 测试 :68–69，只改注释）。
+5. ENGINEERING §13 第 13 行的结论栏。
+6. FINAL 16 ④ 第 11 条（private-chat-media.spec.ts:101）：继续观察，再超时再查。
+7. 回复开关若再关掉：先改根 RUNBOOK E 节 Before every run 的回复开关那一行（裁定 16），再跑 E 的发布节。
+8. E 两库第 6 步通过以后：根 RUNBOOK E 节加已发布句、RELEASED_THROUGH 提到 20261216021530、清单测试相应改写。
+
+### ⑧ 代 Eric 定的事
+
+1. 冻结记录随 FINAL、晚于代码推送公开（裁定 13）。撤回：下一批起材料推送预算加一次，冻结记录先推。
+2. 接受客户端正则的 `u` 标志（裁定 12）。撤回：改回不带 `u` 的 BMP 写法，平面外码位只靠服务端。
+3. E 之后地点仍存去掉 Z_E 之后的值：变体选择符 U+FE00–U+FE0F、标签字符 U+E0020–U+E007F（地区旗）和韩文填充符也会从存储的地点里删掉，部分表情和地区旗显示会变。理由：沿用 D-58 的「存 S 之后的值」。撤回：前向迁移改成只在判断时去 Z_E。
