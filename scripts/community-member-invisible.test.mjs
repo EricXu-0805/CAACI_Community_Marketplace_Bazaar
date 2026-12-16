@@ -60,7 +60,7 @@ test('SQL and client share the printable invisible-character policy', () => {
   assert.ok([...z].every(code => zE.has(code)), 'Z_E contains Z')
   const client = /EVENT_INVISIBLE\s*=\s*\/(\[[^\n]+?\])\/g/.exec(clientSource)
   assert.ok(client)
-  assert.deepEqual(sorted(expand(client[1], JS_POINT)), sorted(z))
+  assert.deepEqual(sorted(expand(client[1], JS_POINT)), sorted(zE))
   for (const source of [migration, migrationE, readOps(PRECHECK_E), readOps(VERIFY), readOps(VERIFY_E),
     readOps(REGRESSION_E), clientSource]) {
     const raw = [...source].map(character => character.codePointAt(0)).filter(code => zE.has(code))

@@ -176,6 +176,8 @@ for (const [label, patch, reason, field] of [
   ['linked title', { title: `htt${invisible}ps://example.test` }, 'member_event_link_not_allowed', 'title'],
   ['linked content', { content: `htt${invisible}ps://example.test` }, 'member_event_link_not_allowed', 'content'],
   ['linked location', { location: `htt${invisible}ps://example.test` }, 'member_event_link_not_allowed', 'location'],
+  ['empty location (astral)', { location: String.fromCodePoint(0xE0041) }, 'member_event_location_invalid', 'location'],
+  ['reserved title (U+034F)', { title: `hos${String.fromCodePoint(0x34F)}ted by` }, 'member_event_reserved_wording', 'title'],
 ]) {
   test(`invisible characters cannot bypass the ${label} preflight`, async t => {
     const { state, load } = await memberWorld(t)
