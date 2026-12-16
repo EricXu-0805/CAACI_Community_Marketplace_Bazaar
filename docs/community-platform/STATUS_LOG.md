@@ -9188,3 +9188,15 @@ Failed to load resource: the server responded with a status of 501 (Not Implemen
 - ci_run_url: —（材料分支）
 - 未测项: —
 - 下一条: 收尾（结束目标、取消提醒、移除 confirm-main worktree、追加收尾 STATUS_LOG、材料第三次推送）
+
+### L704 · 2026-12-16 01:50 CT · D-63 收尾：材料第二次推送、取消提醒、移除 confirm-main worktree、结束目标
+- task_id: D-63.7h
+- code_sha: 61ab1d99b42faecbb3ba5c6728437b784822c5b3（E 冻结 head，草稿 PR #392）
+- docs_sha: 7c42ba7f384af28008365e5b2ab5cd9ae9f0d0c1（本条写入之前材料分支的HEAD）
+- 环境: tony-ws
+- 命令: 材料第二次推送 `git push origin codex/community-plan-v5`（普通推送）与 `git ls-remote`；`schedule_prompt list` 后取消唯一的续跑提醒；`git -C ~/work/illini worktree remove ~/work/confirm-main-6eb48293`（不带 --force）；本条 `scan17d.py 7c42ba7f --log` 后推送（材料第三次）。
+- 计数: 材料第二次推送：scan17d.log 第 152 行 exit 0（基准 ed11058a，1 个提交、329 行新增，各类 0）；2026-12-16T07:49:13Z 推送 ed11058..7c42ba7，ls-remote = 7c42ba7f，与第 152 行 HEAD 相同。提醒：list 只有 sch_6e624f53bb1b 一个（3600 秒），已取消。worktree：confirm-main-6eb48293 HEAD 6eb48293、工作区 0 行、没有容器，remove rc=0，目录已不在，worktree list 里没有它。本条即材料第三次推送，扫描为第 153 行（FINAL ⑤ 已写）。推送次数：代码 2/3（修 CI 推送未用）、草稿 PR 1/1、材料 3/3。到本条写入时目标用时约 2.03 万秒、约 45 万 token。
+- 附: [OMO自决] 第 7 项 h 的顺序是先结束目标、取消提醒、remove worktree，再追加本条并推送；目标工具要求所有待办关闭后才能结束目标，所以取消提醒和 remove 照序先做，结束目标放在本条推送、核远端之后。
+- ci_run_url: —（材料分支）
+- 未测项: 仍开着：E 的两库发布（supervisor 照根 RUNBOOK E 节逐库执行）、带 D-63 客户端的受监督 H5 发布、成员开关、回复开关的两项待验（L676）、第一条 3715 导入、E6。
+- 下一条: 停下，不接 BACKLOG
