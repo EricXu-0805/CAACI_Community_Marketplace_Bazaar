@@ -203,8 +203,8 @@ CI 已有 smoke job，但当前仍不是 branch protection 的 required check。
 
 ## 部署
 
-- **生产是活的，`main` 只是生产部署的触发源，不是已部署事实本身。**
-  `vercel.json` 的 `git.deploymentEnabled` 是 `{"**": false, "main": true}`；它只部署前端，不跑任何数据库迁移。
+- **Git 自动部署关闭：`vercel.json` 的 `git.deploymentEnabled` 是 `false`，合并 `main` 不部署前端，**
+  CI 也不应用 `supabase/migrations`（见 RUNBOOK「Schema-coupled release order」）；前端只随受监督的 H5 发布到达用户。
   每次验收必须独立核对 `/deployment-manifest.json` 的完整 commit 与当前候选，不得用
   “已合并 main”代替“生产已部署且健康”。仓库里若干
   较早的文档曾写“当前工作树仍是未部署的 release candidate / production NO-GO”，
@@ -218,7 +218,7 @@ CI 已有 smoke job，但当前仍不是 branch protection 的 required check。
   issue rule 在 2026-08-14 曾核实存在且触发，但当前启用状态与投递仍需当次复核；Hosted
   Realtime canary 的 target allowlist 仍是空的、真机验证与双账号写路径全链路
   未跑、生产内容仍是测试垃圾。
-- ⚠️ **schema 与前端耦合的改动，合并前必须先把迁移应用到生产。** 合并只推前端。
+- ⚠️ **schema 与前端耦合的改动，合并前（并在带它的 H5 发布前）必须先把迁移应用到生产**，见 RUNBOOK「Schema-coupled release order」。
   2026-08-06 就栽在这里：#221 把 consent 常量升到 `2026-08-01`，配套迁移没跑，
   生产 `record_consent` 只认 `2026-07-18`，于是所有存量和新用户都被锁在
   reconsent 屏上、点同意必 400，直到手工补跑迁移才恢复。

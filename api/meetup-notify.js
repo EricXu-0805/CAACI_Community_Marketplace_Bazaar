@@ -642,9 +642,9 @@ export default async function handler(req) {
 
     // Per-recipient email language (migration 20260815185833). Absent means the
     // reader never picked one and keeps the bilingual template. The try/catch is
-    // load-bearing: merging to main ships this handler but applies no migration,
-    // so between the merge and the apply this table does not exist — and a
-    // meetup confirmation is worth far more than its own language.
+    // load-bearing: a supervised H5 release ships this handler but applies no
+    // migration, so between that release and the database apply this table does
+    // not exist, and a meetup confirmation is worth far more than its own language.
     let lang = null
     try {
       const prefs = await sbGet(
