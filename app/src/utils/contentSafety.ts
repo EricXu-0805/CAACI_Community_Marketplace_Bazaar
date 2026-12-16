@@ -28,6 +28,7 @@
 
 import { BASE_URL } from '../config/runtime'
 import { readBoundedJson } from '../api/responseBody'
+import { EVENT_INVISIBLE, hasVisibleText } from './communityEvents'
 import {
   captureAccountRequest,
   getActiveAccountId,
@@ -43,6 +44,7 @@ export type SafetyCategory =
   | 'suspicious_link'
   | 'qr_image'
   | 'spam_pattern'
+  | 'invisible_only'
 
 export interface SafetyResult {
   ok: boolean
@@ -171,6 +173,10 @@ function hasSuspiciousLink(raw: string): { hit: boolean; matched: string[] } {
 export interface CheckOptions {
   kind: 'post' | 'comment' | 'message' | 'item_title' | 'item_desc'
   allowLinks?: boolean
+  /** Moderate and link-check a copy without EVENT_INVISIBLE's code points (D-64); the length is still the raw text's. */
+  judgeCopy?: boolean
+  /** Refuse text with nothing visible once EVENT_INVISIBLE and EVENT_SPACE are removed (D-64). */
+  requireVisible?: boolean
 }
 
 export function checkContent(text: string, opts: CheckOptions): SafetyResult {
@@ -187,12 +193,14 @@ export function checkContent(text: string, opts: CheckOptions): SafetyResult {
 
   if (len < min) return { ok: false, category: 'too_short', action: 'block', reason: 'too short' }
   if (len > max) return { ok: false, category: 'too_long', action: 'block', reason: `too long (>${max})` }
+  if (opts.requireVisible && !hasVisibleText(s)) return { ok: false, category: 'invisible_only', action: 'block', reason: 'no visible text' }
 
-  const sw = hasSensitiveWord(s)
+  const judged = opts.judgeCopy ? s.replace(EVENT_INVISIBLE, '') : s
+  const sw = hasSensitiveWord(opts.judgeCopy ? judged.normalize('NFKC') : s)
   if (sw.hit) return { ok: false, category: 'sensitive_word', action: 'block', matched: sw.matched, reason: 'contains disallowed terms' }
 
   if (!opts.allowLinks) {
-    const link = hasSuspiciousLink(s)
+    const link = hasSuspiciousLink(judged)
     if (link.hit) {
       return { ok: false, category: 'suspicious_link', action: 'block', matched: link.matched, reason: 'links are not allowed here' }
     }

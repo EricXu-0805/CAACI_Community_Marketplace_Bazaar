@@ -494,7 +494,7 @@ export function usePlaza() {
       const topic = normalizePostTopic(extras.title, extras.category, trimmed)
       moderationText = topic.title ? `${topic.title}\n${trimmed}` : trimmed
       if (topic.title) {
-        const safety = checkContent(topic.title, { kind: 'post' })
+        const safety = checkContent(topic.title, { kind: 'post', judgeCopy: true, requireVisible: true })
         if (!safety.ok) throw new Error(`moderation_block:${safety.category}:${safety.reason || ''}`)
       }
       if (!trimmed && images.length === 0 && attachedItemIds.length === 0) {
@@ -510,7 +510,7 @@ export function usePlaza() {
       assertWritesAllowed()
 
       if (trimmed) {
-        const safety = checkContent(trimmed, { kind: 'post' })
+        const safety = checkContent(trimmed, { kind: 'post', judgeCopy: true, requireVisible: true })
         if (!safety.ok) throw new Error(`moderation_block:${safety.category}:${safety.reason || ''}`)
       }
       if (moderationText) {
@@ -899,7 +899,7 @@ export function usePlaza() {
     const trimmed = content.trim()
     if (!trimmed) throw new Error('content_required')
 
-    const safety = checkContent(trimmed, { kind: 'comment' })
+    const safety = checkContent(trimmed, { kind: 'comment', judgeCopy: true, requireVisible: true })
     if (!safety.ok) throw new Error(`moderation_block:${safety.category}:${safety.reason || ''}`)
     const duplicateKind = `comment:${postId}`
     if (isLocalDuplicate(accountToken, duplicateKind, trimmed)) throw new Error('duplicate_comment')

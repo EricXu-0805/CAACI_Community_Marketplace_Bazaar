@@ -5,6 +5,7 @@ import { eventEffectiveEnd, eventLastDay, eventTimeParts } from './eventTime'
 export const EVENT_SPACE = /[\u0009-\u000D \u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+/g
 // D-63: migration E's class, Unicode 18.0.0 Default_Ignorable_Code_Point minus U+FEFF (4173 code points).
 export const EVENT_INVISIBLE = /[\u00AD\u034F\u061C\u115F-\u1160\u17B4-\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFFA0\uFFF0-\uFFF8\u{1BCA0}-\u{1BCA3}\u{1D173}-\u{1D17A}\u{E0000}-\u{E0FFF}]/gu
+export function hasVisibleText(value: string): boolean { return value.replace(EVENT_INVISIBLE, '').replace(EVENT_SPACE, '') !== '' }
 export function normalizeEventText(value: string): string {
   return value.replace(EVENT_SPACE, ' ').replace(/^ | $/g, '')
 }

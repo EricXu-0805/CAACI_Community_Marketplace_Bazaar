@@ -1001,7 +1001,7 @@ async function onSubmit() {
    * short" — a message that never names the field. createItem keeps its own
    * copy; it is the gate for every other caller.
    */
-  const titleSafety = checkContent(form.title, { kind: 'item_title' })
+  const titleSafety = checkContent(form.title, { kind: 'item_title', judgeCopy: true, requireVisible: true })
   if (!titleSafety.ok) {
     uni.showToast({
       title: titleSafety.category === 'too_short'
@@ -1012,7 +1012,7 @@ async function onSubmit() {
     return
   }
   if (form.description.trim()) {
-    const descSafety = checkContent(form.description, { kind: 'item_desc' })
+    const descSafety = checkContent(form.description, { kind: 'item_desc', judgeCopy: true })
     if (!descSafety.ok) {
       uni.showToast({
         title: friendlyErrorMessage(new Error(`moderation_block:${descSafety.category}`), lang.value as 'en' | 'zh'),
