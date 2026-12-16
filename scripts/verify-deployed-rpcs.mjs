@@ -2,7 +2,7 @@
 /**
  * Does the deployed database actually have the RPCs this client calls?
  *
- * Merging a PR pushes the frontend. Nothing pushes `supabase/migrations/`, so a
+ * Merging deploys nothing: the frontend ships only with a supervised H5 release, and nothing pushes `supabase/migrations/`, so a
  * release whose client depends on a new function ships the caller and leaves
  * the callee behind, and nothing says so. That has now happened twice:
  *
@@ -357,7 +357,7 @@ async function main() {
   if (classified.missing.length) {
     fail('the client is ahead of this database. Apply the migrations in '
       + 'supabase/migrations/ that define the functions above, then re-run. '
-      + 'Merging deploys the frontend only — see RUNBOOK "Schema-coupled release order".')
+      + 'Merging deploys nothing; the frontend ships only with a supervised H5 release — see RUNBOOK "Schema-coupled release order".')
   }
   console.log('✓ every RPC the client calls resolves on this database, with the arguments it sends')
 }

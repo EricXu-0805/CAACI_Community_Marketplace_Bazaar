@@ -442,9 +442,10 @@ Migrations don't auto-rollback. You have two choices:
 > When: a PR changes a frontend constant that the database validates —
 > the consent bundle version is the one that has already burned us.
 
-Merging to `main` deploys the frontend and nothing else: no CI step applies
-`supabase/migrations` to production. A PR that ships a new constant and its
-migration together therefore lands *half* of itself.
+Merging to `main` deploys nothing: vercel.json turns Git deployments off, and the
+frontend reaches users only through a supervised H5 release; no CI step applies
+`supabase/migrations` to production either. A PR that ships a new constant and
+its migration together can therefore still land *half* of itself at release time.
 
 **2026-08-06.** #221 advanced the consent bundle to `2026-08-01`. Its migration
 `20260801082650` stayed unapplied, so production's `record_consent` still
@@ -453,9 +454,10 @@ screen, every acceptance came back `22023 invalid_version`, and there was no way
 out of the loop — existing users and new signups alike. It stayed broken until
 the migration was applied by hand.
 
-So, for any schema-coupled change: apply the migration to production
-**before** merging the frontend that depends on it. Expand first, deploy
-second. Both halves being in the same PR is not the problem; the order is.
+So, for any schema-coupled change: apply the migration to production **before**
+merging the frontend that depends on it, and before the H5 release that carries
+it. Expand first, deploy second. Both halves being in the same PR is not the
+problem; the order is.
 
 1. Apply the migration to production (Dashboard → SQL Editor, or the Supabase
    MCP `apply_migration`). It must be backward compatible — the currently
@@ -468,8 +470,8 @@ second. Both halves being in the same PR is not the problem; the order is.
    WHERE n.nspname = 'public' AND p.proname = 'record_consent';
    ```
    The CASE must list the version the frontend is about to send.
-3. Only then merge. Vercel deploys the frontend ~2 min later.
-4. If you merged first and users are locked out, this is a production outage:
+3. Only then merge, and only then ship the H5 release that carries it.
+4. If that H5 release went out first and users are locked out, this is a production outage:
    apply the migration immediately — that alone restores service, no redeploy
    or revert needed.
 
@@ -963,8 +965,9 @@ database.
 ## Reply notice switch
 
 > When: migration `20261120100354_community_watch_save_activity` has been
-> applied and the community P3 release has reached users. Staging and
-> production are switched separately.
+> applied, the community P3 release has reached users, and the Community campus
+> checks release has passed step 9 on both databases. Staging and production are
+> switched separately.
 
 The migration adds two in-app notices: `comment_reply:<post id>` (somebody
 answered your reply) and `followed_post_reply:<post id>` (a new reply in a topic
@@ -1141,7 +1144,7 @@ SELECT source, last_attempt_at, last_success_at, last_outcome, last_error_code
 |---|---|
 | `http_*`, `timeout`, `too_large`, `upstream_redirect`, `bad_json`, `schema_mismatch`, `unexpected_private_fields` | Check the CAACI site, feed or edge response. |
 | `apply_*` | Check Supabase. `apply_http_400` usually means invalid RPC arguments or data; `apply_http_404` usually means the reviewed migration or RPC schema is missing. |
-| `claim_failed` | Seen only in Sentry and the worker response; like `deadline`, it is not written to sync_state, so the SELECT above still shows the previous run. Check the reviewed migrations and their VERIFY results. |
+| `claim_failed` | Seen only in Sentry; the worker response carries the outcome (`community_events_sync: failed`) but no code. Like `deadline`, it is not written to sync_state, so last_outcome and last_error_code in the SELECT above still show the last run that reached finish (last_attempt_at may already show this attempt). Check the reviewed migrations and their VERIFY results. |
 | `deadline` | Check Sentry; this code is not written to sync_state. |
 | `rows_rejected` | Individual rows were rejected by constraints or moderation. |
 | `empty_snapshot` | CAACI returned a complete but empty snapshot. Open caaciorg.com/events in a browser; if events are present there, the feed is wrong. Immediately use the infinity stop above to freeze the current state. |
@@ -1252,8 +1255,11 @@ ON DELETE SET NULL; deleting an event does not take down its discussion topic.
 
 ## Member events switch
 
-> When: `20261122035253_community_member_events` is applied and the P4.6
-> clients are ready. Enable staging first, then production separately.
+> When: `20261122035253_community_member_events` is applied, the P4.6 clients
+> and an H5 release with the D-63 client are ready, the Community campus checks
+> release has passed step 9 on both databases, and the Community member
+> invisible-text release has passed step 6 on both databases. Enable staging
+> first, then production separately.
 
 The migration grants the member write channel, but new events are disabled
 by default. `private.community_member_event_config` has one row with
@@ -1351,8 +1357,9 @@ with either value; it reports the switch without requiring it off.
    requires CI pass + linear history; merge with squash-or-rebase once green.
    (If auto-merge is enabled on the repo, click "Enable auto-merge" so the
    merge fires automatically when CI passes.)
-6. Vercel deploys from `main` automatically (~2 min). Monitor Sentry for new
-   error patterns.
+6. Merging deploys nothing (vercel.json turns Git deployments off): the fix
+   reaches users only with the next supervised H5 release. After that release,
+   monitor Sentry for new error patterns.
 
 If `--no-verify` is needed to skip the pre-push hook (e.g., type-check is
 broken because of an unrelated upstream issue), document why in the

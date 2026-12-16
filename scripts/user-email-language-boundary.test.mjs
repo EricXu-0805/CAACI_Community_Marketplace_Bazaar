@@ -65,8 +65,8 @@ test('the write RPC derives its row from auth.uid() and is execute-gated', async
 })
 
 test('both senders survive the window where the table does not exist yet', async () => {
-  // Merging to main deploys these handlers and applies no migration, so between
-  // the merge and the apply the lookup 404s. A meetup confirmation is worth far
+  // An H5 release deploys these handlers and applies no migration, so between
+  // the release and the apply the lookup 404s. A meetup confirmation is worth far
   // more than its own language: the lookup must fail soft to bilingual.
   for (const rel of SENDERS) {
     const source = await read(rel)
