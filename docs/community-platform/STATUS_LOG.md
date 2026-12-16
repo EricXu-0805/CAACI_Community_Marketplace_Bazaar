@@ -9585,3 +9585,20 @@ REJECTED | anon posts a topic | 42501 | permission denied for table posts
 - ci_run_url: https://github.com/EricXu-0805/CAACI_Community_Marketplace_Bazaar/actions/runs/49873855915
 - 未测项: —
 - 下一条: 材料第二次推送（FINAL 第十八批与 STATUS 同一提交）
+### L732 · 2026-12-16 13:12 CT · D-64 收尾：材料第二次推送、取消提醒、remove confirm-e、目标结束
+- task_id: D-64.8e、D-64.8h
+- code_sha: 670ae84d6f02a1d2986dc8e1a83aff6da58a38b5（F 冻结 head，草稿 PR #393，未合并）
+- docs_sha: 85cad0357ad7f58563a0f2726ac7b010749a0a03（材料第二次推送，FINAL 第十八批与 STATUS 同一提交）
+- 环境: tony-ws
+- 命令: $EV/mpush2.sh（fetch、HEAD 与远端都等于 1f6bf4ea、STATUS_LOG 与 FINAL.md 前缀 cmp、RUNBOOK 与 STATUS 的 hunk、DECISIONS 无删除行、ENGINEERING 零 diff、恰好四个文件、无占位、十六进制核对、提交、`scan17d.py 1f6bf4ea --log`、普通推送、ls-remote）；`schedule_prompt cancel sch_cb23ec2a730f`；`git -C ~/work/illini worktree remove ~/work/confirm-e-61ab1d99`（不带 --force）；本条之后 `scan17d.py 85cad035 --log`、普通推送、ls-remote。
+- 计数:
+  - 材料第二次推送：1f6bf4e..85cad03，一个提交，四个文件 +328/−7（FINAL.md 追加第十八批八节；STATUS.md 只改 :5、:8、:15 前插入、:93、:300、:328、:360；STATUS_LOG.md 追加 L721–L731；材料 RUNBOOK §3 新行写成 #393）。推前核对：RUNBOOK hunk 旧行号 141、772、775；STATUS hunk 旧行号 5、8、15、93、300、328、360；DECISIONS 删除行 0；ENGINEERING.md 零 diff（f4 跳过）；两个前缀 cmp exit 0。十六进制核对：名单 191 个（冻结 head 670ae84d 的 manifest 第一列），FINAL 第十八批与 PR 正文 64 位 0 个、50–63 位 0 个，三步对照按期望，rc=0。scan17d.log 第 159 条 exit 0。19:11:42Z ls-remote 等于本地 85cad035。
+  - 提醒：list 只有 sch_cb23ec2a730f 一个，已取消。
+  - confirm-e-61ab1d99：status 0 行、HEAD 61ab1d99；`git worktree remove` 不带 --force，rc=0，目录已不在；worktree list 里本批相关的只剩 ~/work/illini-member-invisible（#392）与 ~/work/illini-public-content-invisible（#393）。
+  - 运行中容器 0；本批起的 monitor 都已结束；子任务 0。
+  - 预算：代码推送 2 次（预算 3，修 CI 推送未用）、草稿 PR 1 个（预算 1）、材料推送 3 次（预算 3，本条所在提交是第三次，扫描为 scan160）。
+  - 【OMO自决】第 8 项 h 的顺序是推送之后结束目标、取消提醒、remove、追加 STATUS_LOG、推送。目标工具要在完成审计通过之后才允许结束目标，而收尾各项本身在完成线里，所以先取消提醒、remove、写本条并做第三次推送，第三次推送核过远端之后再结束目标，不先报目标已结束。
+  - 仍开着（第 8 项完成线）：#392 与 F（#393）的合并、E 和 F 的两库发布、带 F 客户端的 H5 发布、成员开关、回复开关的两项待验。本批到此停下，不接 BACKLOG。
+- ci_run_url: —
+- 未测项: 见 FINAL 第十八批 ⑥。
+- 下一条: 无（等 supervisor 的下一批）
