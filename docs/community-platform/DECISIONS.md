@@ -3360,6 +3360,397 @@ Eric 答复待定项：在 PR #369 或 V5 草稿 PR 留言「D-xx：选 A（补�
        - 推送之后结束目标、取消提醒、`git -C ~/work/illini worktree remove ~/work/confirm-main-c3b6ae6b`（不带 --force），追加一条 STATUS_LOG，照 17d 扫描后推送（材料第三次），停下。不从 BACKLOG 往下接任务。
      - 仓库是公开的：核查清单原文、邮箱、口令、凭据、以家目录开头的绝对路径和执行脚本路径不进仓库、提交说明、PR 正文和评论。
      - 完成线：三个代码分支和材料分支都按 d 推送并核过远端；FINAL 第十六批和 STATUS 同一提交；十六进制核对通过；目标结束、提醒取消。仍开着：④ 全部；β 的合并；迁移 E（D-63）。
+- **D-63 第十七批：前向迁移 E——成员活动的可见文本边界按整类 Default_Ignorable 补齐，VERIFY_E 接替 VERIFY_20261122035253 做成员开关的前提；C+D 发布节转为已发布、RELEASED_THROUGH 提到 D；FINAL 16 ⑦ 其余各条的去留**（2026-12-15 CT，supervisor 按 D-43 定并写入）：依据是 Eric 2026-12-11 弹窗，选项原文见第 0 项。话题、评论、商品的 Default_Ignorable 另起一批，本批只记进 FINAL ⑦。
+  - 基准：代码 main = `6eb48293d1ae72cddf332adbc696cbeba9e7a15d`（#391 squash；之前是 00ee773d = #390，68d4a3b = #389）；材料 codex/community-plan-v5 = `d381268d7a8d234f7fbb6618d11e4966fb41cb89`（D-62 收尾）。下文代码行号一律指 6eb48293，材料行号一律指 d381268d；写「@提交」只为醒目。
+  - 记号：`<Ets>` = E 的 UTC 时间戳（第 1 项 e 生成，晚于 20261207155104）；`<E>` = `<Ets>_community_member_invisible.sql`；Z = 现行成员守卫的不可见类（21 个码位，20261122035253_community_member_events.sql:71 等七处）；W = 现行空白类（26 个码位，含 U+FEFF）；Z_E = E 的不可见类（第 2 项 b）；`$EV` = ~/work/evidence/D63；`$RC`、`$LSQL` 同 D-61（D-62 抬头同款）；VERIFY_D、VERIFY_cap、VERIFY_reply 分别指 VERIFY_20261207155104_community_campus_manual.sql、VERIFY_20261125004742_community_event_sync_cap.sql、VERIFY_reply_notice_switch.sql；`$TS6` = `20261120100354 20261120122054 20261122035253 20261123201501 20261125004742 20261207155104`，不列 20261127175345：REGRESSION_C 在整条链之后跑，D 之后必红（同 D-62 第 9 项 c）。
+  - 裁定（OMO 12-12 草稿的 16 个决定点，supervisor 定；正文写「裁定 n」即指这里）：1 Z_E = 整类 Default_Ignorable_Code_Point 去掉 U+FEFF，含未分配码位，取自注明版本的 Unicode 数据文件，钉住个数；2 沿用「先去掉、再判空和定长」，只扩字符类；3 迁移、发布节、PRECHECK 首错前缀、分支照草稿命名；4 E 不删 community_events_campus_check_idx，记下一批；5 `?eventId=` 归一本批不做；6 三处根 RUNBOOK 文档修正单独成 e4，软截止最先砍；7 回复开关前提 3 改写成带日期的事实，保留提醒句；8 成员开关加第 6 条前提；9 回复开关前提 1 补 VERIFY_E 那一句，本批做；10 取消 D-62 的两条具名例外；11 清单测试加「不晚于 RELEASED_THROUGH 的迁移恰好 N 个」，N 从树上算；12 接受客户端正则的 `u` 标志，FINAL ⑥ 记微信运行时未测；13 冻结记录照 D-62 反序，随 FINAL；14 推送预算代码 ≤ 3 + PR 1、材料 ≤ 3，软截止下发后 48 小时、硬截止 72 小时；15 E 的执行脚本由 supervisor 写和跑，E 只须在成员开关之前完成；16 E 发布节「Before every run」成员开关 enabled=false、回复开关 enabled=true。
+  - 分支：一个新代码分支 `codex/community-member-invisible-20261215`（~/work/illini-member-invisible）。分支从 6eb48293 起，草稿 PR 一次，base main。材料照旧 codex/community-plan-v5。
+  - main 前进：照 D-62 抬头那一款，起点换成 6eb48293。
+  - 改已有断言或钉值，只限下面这些，不算 STOP-14 的删断言：
+    - README.md:91–92：:91「仓库当前共有 189 个」改成 190；:92 C 一项（`20261127175345`）的「尚未应用」改成「2026-12-12 已在 staging、生产应用」，紧跟其后、「以及」之前加两项：「1 条 2026-12 学校活动版主导入与手动刷新候选（`20261207155104`，2026-12-12 已在 staging、生产应用）」「1 条 2026-12 网友活动不可见字符整类候选（`<Ets>`，尚未应用）」。只有总数被测试钉着。scripts/release-migration-count-boundary.test.mjs:37 `assert.equal(sqlCount, 189)` 改成 190（第 2 项 f）。
+    - scripts/community-member-invisible.test.mjs:7–24 照第 2 项 h 改写：:17 的源码正则不改（它本来就认 `/gu`）；:19 的客户端断言在 e2 改成「客户端码位集合 = 20261122035253 的集合（21 个）」，e3 改成「= E 的集合（4173 个）」。
+    - scripts/community-release-checklist-boundary.test.mjs 照第 3 项 c 改写；:120–132 firstErrors 的查找范围照第 3 项 c ⑤ 放宽；其余断言一个字节不改。
+    - app/smoke/community-member-event-writes.test.mjs:170–179 的用例表只在末尾追加两行（第 2 项 h，e3）。
+    - 测试辅助（不是断言）：scripts/fixtures/community-member-events-database.mjs 只在末尾追加导出和 `startMemberInvisibleDatabase()`（第 2 项 h）。
+    - e4：scripts/consent-version-deploy-order-boundary.test.mjs 只改 :135 的注释，:136–137 两条断言不改（第 4 项 ④ 的英文必须仍匹配它们）；scripts/verify-deployed-rpcs.mjs 的 :5 注释和 :360 的提示文字；scripts/user-email-language-boundary.test.mjs:68–69 的注释（第 4 项 ④）。这三个文件的改动是 e4 的附带改动（它们重复同一句已不成立的「合并即发布」），只改注释和提示文字，随 e4 一起砍。
+    - scripts/community-member-events.test.mjs:10、:54–63 钉的是冻结的 20261122035253 的旧类，仍成立，不改。
+    - 其余现有断言真因此翻转的，不改，记进 STATUS_LOG 交 supervisor。
+  - RUNBOOK.md 只改这几处：
+    - :783 与 :785 之间加一句「已发布、不再跑」（第 3 项 a）；
+    - :865 与 :866 之间插入 E 的发布节（第 3 项 a）；
+    - :25–26 索引表两行（第 3 项 b，e2）；
+    - :887–912 回复开关前提 1 末尾加一句、:911–912 改写（第 3 项 b，e2），:1162–1171 与 :1222–1223 成员开关的前提（第 3 项 b，e2）；
+    - :916–919 回复开关前提 3（第 4 项 ⑥，e2）；
+    - :868–870、:1153–1154 两段「> When:」（第 4 项 ⑤，e4）；
+    - :445–447、:456–458、:471–474、:1247–1248（第 4 项 ④，e4）；
+    - :1042（第 4 项 ②，e4）。
+  - 材料 RUNBOOK.md 只改 §3 worktree 表、§12 6b 分支列表和 §12 9c 例外清单（第 5 项）。
+  - 门禁判法照 D-62 抬头那一款，main 对照换成 ~/work/confirm-main-6eb48293。D-62 的两条具名例外（listing-numbers-are-readable.spec.ts:146、:179；community-report-views.spec.ts:51 在 α、β 上）本批取消：g3、g1 已随 #389 进 main（68d4a3b）。基线上若仍红，照常写进 STATUS 交 supervisor。
+  - 临时 worktree：照 D-62 抬头那一款。
+  - STOP-14：第 7 项 c 里 VERIFY_E 负对照（7.1a、7.2a）或 REGRESSION_E 变异轮（8.01–8.19）修两轮仍不符的，照 D-62 对 D 的写法记录、交 supervisor，E 照常冻结。E 本身的 node 测试、原版回放、钩子第 1–6 步不在这条例外里。
+  - 【硬】冻结（一个字节不改）：
+    - 九条冻结迁移：D-62 第 9 项 b 的八条（含 20261127175345 C），加 20261207155104 D（路径见第 7 项 b）；
+    - manifest.sha256 第 1–192 行；
+    - C 和 D 的六份 _ops；
+    - 三份复核 VERIFY：VERIFY_20261125004742_community_event_sync_cap.sql、VERIFY_20261122035253_community_member_events.sql、VERIFY_reply_notice_switch.sql（清单测试 FROZEN 已钉）。
+
+    「E 的 9c 例外」（写法照 D-62 抬头那一款）：E 冻结之前，可以用新提交修改 E、PRECHECK_E、VERIFY_E、REGRESSION_E 和 manifest 第 193 行；冻结之后有缺陷，只能另起迁移 F。每次修改都在 STATUS_LOG 记新旧 sha256；本例外到 FINAL 第十七批推送为止。E、PRECHECK_E、VERIFY_E 冻结时进 FROZEN。REGRESSION_E 不是发送文件，它的冻结以 STATUS_LOG 记下的 sha256 为准。E 不应用到任何托管库；执行脚本 OMO 不写也不跑。
+  - 用号：照 D-62 第 0 项。公开材料只写槽位名。
+  - 其余规则一条都不放开：OMO 不碰任何托管库（只读也不碰）和凭据，不合并、不转 ready；calendars.illinois.edu、caaciorg.com 一律不请求，外部数据只取第 1 项 f 那一个 Unicode 文件；COMMUNITY_SYNC_CAMPUS_EVENTS 永远不设。
+
+  0. **背景**。照抄进 STATUS，新节标题「第十七批开工背景（D-63 第 0 项，逐字照录）」，放在 STATUS.md:16「第十六批开工背景」之前，现有行一字不动。照抄的来源只有本条下面三段原文。照抄前用 `gh pr view <号> --json state,mergeCommit,headRefOid` 核 389、390、391；对不上的另起一行写在新节末尾，不算在「逐字相同」的范围内。
+     - D-62 收尾现场（supervisor 2026-12-12 核实）：
+       ① staging C+D 九步 FINAL ok，2026-12-12T00:24:29Z；ledger C 20261212002425、D 20261212002426。
+       ② 生产 C+D 九步 FINAL ok（01:35Z 起跑）；ledger C 20261212013505、D 20261212013507。两库开关当时都是 false，campus 活动都是 0 条。
+       ③ β PR run 48907493659（attempt 1，head 1e87c593）探针成功，学校五项 401、401、401、200、404。
+       ④ #391 于 01:36:30Z squash 进 main，得 6eb48293；main push run 48913923794 七个 job 全绿。
+       ⑤ H5 dpl_HznP8WKUCmV1n3eiZVNVRVDx6y5L（6eb48293）02:15:21Z READY，www 02:15:33Z 切过去；回滚目标 dpl_4ofAJcMtE8FfXZDVNJmyg5WuYDSd。Vercel 各环境都没有 COMMUNITY_SYNC_CAMPUS_EVENTS。
+       ⑥ 已删七条已合并分支：community-smoke-fixture-20261124、community-campus-checks-20261127、community-b14-followups-20261127、community-restricted-20261113、community-p3-20261120、community-events-20261120、config-smoke-timeout-20261125。删前每条 tip 都等于它已合并 PR 的 head，没有开着的 PR 引用它们。
+       ⑦ 仍等 Eric：第一条 3715 导入（P4.11b）；E6 仍未设。
+     - Eric 2026-12-11 定的（弹窗原选项）：
+       ① D-63 范围选「只做成员活动，OMO 先起草（推荐）」。
+       ② 回复通知开关选「先 VERIFY 再开回复通知（推荐）」；前提 3（小程序）选「没人装，直接开」，即以发布负责人身份确认，没有任何小程序版本（正式版或体验版）在用户手里。
+       ③ 支持邮箱选「我自己看（推荐）」，自 β 发布（2026-12-12）起生效。
+       ④ 其余选「全部照建议（推荐）」：删七条已合并分支；两个失效的 SIWC 槽位暂留；85% 上限不变；ci.yml 的过时注释不改；旧记录里的号池登录地址不改写，以后只写槽位名。
+     - 回复通知开关（supervisor 2026-12-12 补充）：两库已开，staging 2026-12-12T02:22:51Z、生产 02:23:33Z。开之前两库都在 supervisor 侧重跑了 VERIFY_reply_notice_switch，结果为 []。开之后两库都按根 RUNBOOK「Check it」检查：1 行、enabled=true；三个 API 角色没有表权限，也没有列权限；成员活动开关仍是 false。还没验两项：RUNBOOK 写的三账号 app 内实测（RUNBOOK.md:966–969），以及「下一次 digest 之后两类新通知 emailed_at 不为空的行数为 0」（:959–963 那条 SELECT）。
+     - 完成线：STATUS 新节存在，除 gh 核对另起的行以外与上面三段逐字相同；STATUS 其余行的 diff 只在第 5 项写明的位置。
+  1. **开工对账（不推送，在所有其他项之前做）。**
+     - 唯一例外：第 5 项的 L674–L676 三条照录在 a 之前先写；本项的 STATUS_LOG 记录从 L677 起编号。
+     - a–d 照 D-62 第 1 项 a–d：omo 版本与 category 首选；把 D-63 原文逐字存为 $EV/D-63.md；monitor、子任务、残留进程、容器都是 0；五项核对。其中 ① `git -C ~/work/illini fetch origin` 之后 origin/main 以 6eb48293 开头；② ~/work/illini-b15-followups、~/work/illini-campus-import、~/work/illini-campus-client 各 `git status --porcelain --untracked-files=all` 0 行，只记不改；③ 照 D-62 不变；④ `git -C ~/work/illini branch --list 'codex/community-member-invisible-*'` 为空；⑤ `git -C ~/work/illini worktree list` 与材料 RUNBOOK §3 表核对，STATUS_LOG 只写目录名（~/work/… 形式）和各自 HEAD 前 8 位，不贴原始输出；核 ~/work/confirm-main-c3b6ae6b 不在（第 5 项材料 RUNBOOK 第 140 行以此为据）。
+     - e. umask 022 建 ~/work/illini-member-invisible（新分支，从 6eb48293）和 ~/work/confirm-main-6eb48293（detached），核目录 755、组或他人可写的文件 0 个，写进 STATUS_LOG。同时生成 `<Ets>`（当时的 UTC，14 位，晚于 20261207155104），写进 STATUS_LOG；第 2 项 a 和材料第一次推送都用它，不另生成。
+     - f. confirm-main 基线，各记 B_* 基线：
+       - 全量；
+       - marketplace-responsive.spec.ts:699 六十轮；
+       - `$LSQL ~/work/confirm-main-6eb48293 $TS6`：预计 files=189 replayed=189 errors=0 done=1 rc=0，记 P3/EV/MEV/SYNC/CAP/CAMPUSD 六个 TOTAL；
+       - CI 边界。
+
+       再取 Unicode 数据文件（只用来核下面三项；Z_E 的区间已逐字写在第 2 项 b，判据是那张表，不是这个文件）：`T=$(mktemp -d -p ~/work) && curl -fsS https://www.unicode.org/Public/18.0.0/ucd/DerivedCoreProperties.txt -o $T/DerivedCoreProperties-18.0.0.txt`，核三点：第一行是 `# DerivedCoreProperties-18.0.0.txt`；sha256 是 `09c928886a178fcafd93c29e4bd59073a058e5a100b716d425cb563ab50f68c9`；Default_Ignorable_Code_Point 段末尾是 `# Total code points: 4174`。三项和 sha256 写进 STATUS_LOG，然后 `gio trash $T`（失败不算本项不符：记进 STATUS_LOG，改用 `rm -r -- "$T"`）。文件不进 $EV（BACKLOG §0.4 不收外站原文）。不符就停下，交 supervisor。
+       再算第 4 项 ③ 的 N：`git -C ~/work/confirm-main-6eb48293 ls-tree --name-only HEAD supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]{14}_.+\.sql$' | awk 'substr($0,1,14) <= "20261207155104"' | wc -l`。预计 101：189 个 .sql 里，88 个三位数旧文件不在 migrationFiles() 的集合里。命令和输出写进 STATUS_LOG；不是 101 的，停下交 supervisor。
+     - g. 回放后钩子：规则照 D-62 第 1 项 g 1–5，这些处改成 E 的：
+       - 运行脚本和 controls：~/work/evidence/D62/lsql-run.sh 复制到 $EV，只改它的 `EV=` 那一行（D62→D63）；~/work/evidence/D62/lsql-replay-controls.sh 原样复制到 $EV（前后 sha256 相同）；两者复制前后的 sha256 写进 STATUS_LOG。钩子 $EV/lsql-after-replay.sh 新写，下面的 glob 只写在钩子里。
+       - 变量名写死为 31 个：`EXPECT_1` … `EXPECT_6`、`EXPECT_7_1a`、`EXPECT_7_1b`、`EXPECT_7_2a`、`EXPECT_7_2b`、`EXPECT_8_01` … `EXPECT_8_19`、`EXPECT_8_z1`、`EXPECT_8_z2`。summary 的 id 依次为 1–6、7.1a、7.1b、7.2a、7.2b、8.01–8.19、8.z1、8.z2，第 1–8 步全跑时恰好 31 行。
+       - `cases:` 从 REGRESSION_E 的 `EINV_CASE|<例名>|pass=<t|f>` 行解析。
+       - glob 找 E 的文件（只在钩子里）：`$REPO/supabase/migrations/*_community_member_invisible.sql`，`$REPO/supabase/_ops/{PRECHECK,VERIFY,REGRESSION}_*_community_member_invisible.sql`。
+       - 角色：REGRESSION_E 以 supabase_admin 跑，其余以 postgres 跑。
+
+       钩子在本项一次写完整（步骤见第 7 项 c）。第 6 步只做前缀比较，不含 E 的 md5，所以 E 冻结前怎么改都不动钩子。
+       必红对照（confirm-main 上，D 已回放、没有 E，只跑第 1–3 步）：
+       - ctl-pos：`SKIP_PLAIN=1 $EV/lsql-run.sh ctl-pos ~/work/confirm-main-6eb48293 "$(git -C ~/work/confirm-main-6eb48293 rev-parse HEAD)" "1 2 3" $TS6`，必须 hook_rc=0、summary 3 行全 ok=t。
+       - 生成 neg 副本：`sed "s/^EXPECT_2=.*/EXPECT_2='notice:community_reply_notice_switch|enabled=t'/" $EV/lsql-after-replay.sh > $EV/lsql-after-replay-neg.sh`，核 `diff … | grep -c '^[<>]'` 是 2。
+       - ctl-neg：`HOOK_FILE=$EV/lsql-after-replay-neg.sh` 用 label ctl-neg 同样跑一次，必须 hook_rc=1、恰好 STEP 2 ok=f。
+
+       其余（作废、重跑 -<n>、两轮上限）照 D-62 规则 5。
+     - 完成线：a–g 各有一条 STATUS_LOG，基线数字、Unicode 文件三项、N 都齐全，ctl-pos 得 hook_rc=0，ctl-neg 得 hook_rc=1。
+  2. **迁移 E、三份 _ops 和客户端。**
+     - a. 用第 1 项 e 生成的 `<Ets>` 建 supabase/migrations/<E>。结构照 D（20261207155104_community_campus_manual.sql:1–8、:291）：
+       - 前几行注释写明三点：E 只换成员活动的不可见类；不碰 admin_* 对象和三张管理词表；Z_E 来自 Unicode 18.0.0 DerivedCoreProperties.txt。
+       - 第 5 行 `BEGIN;`，接着 `SET LOCAL lock_timeout = '5s';`、`SET LOCAL statement_timeout = '60s';`，最后一行 `COMMIT;`。
+       - 每个函数前后各一行 `-- d63:fn:<函数名>:begin`、`-- d63:fn:<函数名>:end`；约束那两条语句前后各一行 `-- d63:constraint:community_events_member_shape:begin`、`…:end`。
+
+       正文只有三件：
+       - ① 约束：`ALTER TABLE public.community_events DROP CONSTRAINT community_events_member_shape;` 再 ADD。正文逐字取 20261122035253_community_member_events.sql:63–73，只把 :71 里的 Z 换成 Z_E；:73（status_note 只做空白归一）不动。
+       - ② `CREATE OR REPLACE FUNCTION public.create_member_event(...)`：正文逐字取同文件 :75–165（含 `AS $function$` … `$function$;`），只把 :103、:106 两处 Z 换成 Z_E；属性照原样。CREATE OR REPLACE 保留授权，不重发 :310 的 GRANT。
+       - ③ `CREATE OR REPLACE FUNCTION private.community_events_member_guard()`：正文逐字取同文件 :167–308，只把 :197、:198、:236、:237 四处 Z 换成 Z_E；SECURITY DEFINER 照原样；触发器不重建。
+
+       E 不改 W（U+FEFF 仍按空白处理）。处理语义不变：先去 Z_E，再把 W 归成空格、btrim，然后判空和定长。别的函数、表、索引和授权一概不碰。
+       写 E 之前照 ENGINEERING §5.0 第 5 条核 main 上没有更新的定义：在 ~/work/illini-member-invisible 跑 `git log --oneline origin/main --since=2026-11-22 -- supabase/migrations` 和 `git grep -l -e 'FUNCTION private.community_events_member_guard' -e 'FUNCTION public.create_member_event' origin/main -- supabase/migrations`；后者预计只列 20261120122054、20261122035253 两个文件（6eb48293 上实测如此）；origin/main 仍以 6eb48293 开头时，前者恰好四行：00ee773 (#390)、c3b6ae6 (#388)、a60aa56 (#380)、e46606b (#379)（a60aa56 带 20261120122054、20261122035253、20261123201501、20261125004742，其中 20261122035253 是两个函数的现行定义；e46606b 带 20261120100354；两者只是提交日期晚于 11-22），多出的提交要读它碰了哪些文件，碰了这两个函数的就停下。两段输出写进 STATUS_LOG；git grep 不符也停下交 supervisor。
+       两个函数的 md5 静态取。照下面逐字建脚本（引号 heredoc，shell 不展开 `$`），用 `node $EV/prosrc-md5.mjs <迁移文件>` 跑（宿主机没有 node 时用 bun 跑同一文件）：
+       ```bash
+       cat > $EV/prosrc-md5.mjs <<'JS'
+       import { readFileSync } from 'node:fs'
+       import { createHash } from 'node:crypto'
+       const s = readFileSync(process.argv[2], 'utf8')
+       for (const [name, head] of [['create_member_event', 'FUNCTION public.create_member_event('], ['community_events_member_guard', 'FUNCTION private.community_events_member_guard(']]) {
+         const at = s.indexOf(head)
+         if (at < 0) throw new Error('missing ' + name)
+         const m = /AS \$function\$([\s\S]*?)\$function\$/.exec(s.slice(at))
+         console.log(name, createHash('md5').update(m[1]).digest('hex'))
+       }
+       JS
+       ```
+       先对 supabase/migrations/20261122035253_community_member_events.sql 跑，必须输出 `create_member_event 9e58b01a3b5dff8a355f7323413b3dc2` 和 `community_events_member_guard 7eb7680e59995c1dc8e9d754603ed790`（VERIFY_20261122035253 :33、:29 钉的值；6eb48293 上本脚本对该文件输出的正是这两个值），不符就停下；再对 <E> 跑，得 E 的两个值，即 pg_proc.prosrc 的 md5。E 的头注释不得含 `FUNCTION public.create_member_event(` 或 `FUNCTION private.community_events_member_guard(` 字样。第一次早跑 L-SQL 用实测值核对，写进 STATUS_LOG。
+       E 冻结前每改一次，下面这些在同一个修复提交里同步：manifest 第 193 行；VERIFY_E :29、:33；PRECHECK_E ①；根 RUNBOOK E 节两张表的对应格和接替说明里的 md5；受影响的测试；STATUS_LOG 记改动文件的新旧 sha256。然后用新 label 重跑第 7 项 c。钩子不变，不用重跑对照。
+     - b. Z_E 来源：Unicode 18.0.0 DerivedCoreProperties.txt（第 1 项 f 核过，sha256 见那里）的 Default_Ignorable_Code_Point，`# Total code points: 4174`。Z_E 是这个集合去掉 U+FEFF，共 4173 个码位。SQL 写法（199 字节，可打印 ASCII，原样使用）：
+       `[\u00AD\u034F\u061C\u115F-\u1160\u17B4-\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFFA0\uFFF0-\uFFF8\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0000-\U000E0FFF]`
+       Z（21 个）是它的子集。相对 Z 新增 4152 个码位，分成 15 个连续段（与 ENGINEERING.md:946 一致）：034F、061C、115F–1160、17B4–17B5、180B–180D、180F、2065、206A–206F、3164、FE00–FE0F、FFA0、FFF0–FFF8、1BCA0–1BCA3、1D173–1D17A、E0000–E0FFF。其中含未分配的 U+2065、U+FFF0–U+FFF8 和 E0000–E0FFF 里的空位。PostgreSQL 17 在方括号里认这种 `\U` 八位写法；第 7 项 c 的原版回放和 REGRESSION_E 会再验一次。
+     - c. supabase/_ops/PRECHECK_<E>：只读，第 1–5 行照 PRECHECK_20261207155104_community_campus_manual.sql:1–5（第 1 行注释，第 2 行 `\set ON_ERROR_STOP on`，第 3 行 `BEGIN;`，第 4 行 `SET TRANSACTION READ ONLY;`，第 5 行 `SET LOCAL search_path = pg_catalog;`），最后一行可执行语句是 `ROLLBACK;`，没有 `COMMIT;`，不打印 NOTICE；scripts/database-operations-boundary.test.mjs 必须通过。四项检查：
+       - ① E 已应用（两个函数的 md5 已是第 2 项 a 算出的 E 值，或约束正文已含 Z_E）→ `RAISE EXCEPTION 'community_member_invisible_precheck_already_applied'`；
+       - ② 两个函数的 md5 必须等于 VERIFY_20261122035253:29、:33 钉的 `7eb7680e59995c1dc8e9d754603ed790`、`9e58b01a3b5dff8a355f7323413b3dc2`，pg_get_constraintdef 必须等于 VERIFY_20261122035253:162 里 $d$ 与 $d$ 之间的那段（逐字节复制该字面量），否则 `community_member_invisible_precheck_drift:<对象>`；
+       - ③ ADD CONSTRAINT 会校验现存行：只用新 :71 的表达式（先 Z_E，再 W，再 btrim）重算现存 member 行的 location，与存储值不等的行数必须是 0，否则 `community_member_invisible_precheck_rows:<数>`。status_note 的约束不变，不重算；
+       - ④ 成员开关恰好一行且 enabled=false，否则 `community_member_invisible_precheck_switch_on`。
+     - d. supabase/_ops/VERIFY_<E>（完整接替 VERIFY_20261122035253，做成员开关前提 1）：整份从 VERIFY_20261122035253_community_member_events.sql（469 行）复制，只改四处：
+       - :1–4 的注释：仍是正好 4 行，`\set ON_ERROR_STOP on` 留在第 5 行。注释写明接替关系，并把「改了这里检查的对象就更新本文件」改成「另写一份 VERIFY，不改本文件」；
+       - :29 member_guard 的 md5；
+       - :33 create_member_event 的 md5；
+       - :162 member_shape 的约束正文。
+
+       其余不动，包括全部 31 处 RAISE EXCEPTION（30 种首错前缀）、:356 的 community_events_campus_check_idx 一行和 NOTICE `community_member_events_switch|enabled=%`，所以根 RUNBOOK 开关节照旧读这句 NOTICE。
+     - e. supabase/_ops/REGRESSION_<E>：只在一次性 L-SQL 上跑的写回归，结构照 REGRESSION_20261122035253：:1–2 照它的两行注释写法（never run on a hosted database；每例回滚自己的子事务），:3 `\set ON_ERROR_STOP on`，:4 `BEGIN;`，:5–7 三条 SET LOCAL；不加 `SET TRANSACTION READ ONLY`；每例在自己的子事务里打开成员开关、执行、再回滚；末尾核开关没有泄漏；最后一条是 `ROLLBACK;`，没有 `COMMIT;`。每例打印 `EINV_CASE|<例名>|pass=<t|f>`，末尾打印 `EINV_TOTAL|cases=21|pass=<n>|fail=<n>`；有失败例时最后 `RAISE EXCEPTION 'EINV regression failed'`。21 例：
+       - ① 15 例 `new-034F`、`new-061C`、`new-115F`、`new-17B4`、`new-180B`、`new-180F`、`new-2065`、`new-206A`、`new-3164`、`new-FE00`、`new-FFA0`、`new-FFF0`、`new-1BCA0`、`new-1D173`、`new-E0000`。每个新增段取首、尾码位（单码位段只取一个，共 24 个），分别作为标题、地点、说明、话题标题、话题正文的全部内容；与现行 Z 码位走同一条拒绝或清空路径，错误码相同。
+       - ② `new-split-wording`：这 24 个码位夹在保留词或链接中间，预检照样拆不开，结果与现行 Z 码位相同。
+       - ③ `neighbours-kept`：紧邻各段、不属于 Default_Ignorable 的码位（U+180A、U+2070、U+FE10、U+FFA1、U+FFF9、U+1BCA4、U+1D172、U+1D17B、U+E1000）原样保留。
+       - ④ `feff-is-space`：U+FEFF 仍按空白处理。
+       - ⑤ `old-21`：原 21 个码位行为不变。
+       - ⑥ `non-member-rows`：非 member 行（caaci、partner、campus）的地点含新码位，照旧能写。
+       - ⑦ `constraint-direct`：写法照 REGRESSION_20261122035253:138–140 的 `constraint-place`：在本例的子事务里 `ALTER TABLE public.community_events DISABLE TRIGGER community_events_member_guard;`，用 `pg_temp.constraint_error(format(…INSERT…))` 插入一条地点为 `chr(917569)||'ARC'`（U+E0041）的 member 行，期望 `23514:community_events_member_shape`。子事务回滚，不留任何状态。
+     - f. supabase/migrations/manifest.sha256 第 193 行追加 E（第 1–192 行不动）；README.md:91–92、release-migration-count-boundary.test.mjs:37 照抬头那一款改。
+     - g. 客户端（e3，单独一个提交，在 e2 之后）：app/src/utils/communityEvents.ts:6 的 `EVENT_INVISIBLE` 换成 Z_E 的 JS 写法，带 `u` 标志（类本体 193 字节）：
+       `/[\u00AD\u034F\u061C\u115F-\u1160\u17B4-\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFFA0\uFFF0-\uFFF8\u{1BCA0}-\u{1BCA3}\u{1D173}-\u{1D17A}\u{E0000}-\u{E0FFF}]/gu`
+       :4 的注释（说的是 EVENT_SPACE 的 26 个码位）和 EVENT_SPACE（:5）都不动；在 :6 之前新加一行 `// D-63: migration E's class, Unicode 18.0.0 Default_Ignorable_Code_Point minus U+FEFF (4173 code points).`。app/src/pages/event/useMemberEventWrites.ts:81–83 的用法不改（`.replace` 带全局标志，`u` 只改变码位的解释）。
+     - h. 测试：
+       - :17 的源码正则不改，FINAL 16 ⑦2 以「不需要」结。事实：:17 是 `/EVENT_INVISIBLE\s*=\s*\/(\[[^\n]+?\])\/g/`，`\/g` 之后没有锚定，本来就匹配 `/gu`。在 6eb48293 上：它对第 2 项 g 的客户端行匹配，第 1 组是完整的 193 字节类；对现行类加 `/gu` 也匹配，第 1 组等于 INVISIBLE。OMO 在 e2 之前把这两行和 :17 的正则写成 $EV/gu-probe.mjs（引号 heredoc，同 prosrc-md5.mjs），用 node 跑（宿主机没有 node 时用 bun 跑同一文件），输出和所用运行时写进 STATUS_LOG，作为 ⑦2 结的证据。本批没有 e1 提交。
+       - e2，同一文件（以下都写在现有那条 test()（:10–25）里，不新增 test()；本文件只新增下面 PG17 那一条）：
+         - 改成按码位集合比较：把 SQL 类（`\uXXXX`、`\UXXXXXXXX`、区间）和 JS 类（`\uXXXX`、`\u{X}`、区间）各展开成码位集合。
+         - 新常量 `DEFAULT_IGNORABLE_18`：注释写「Unicode 18.0.0 DerivedCoreProperties.txt, Default_Ignorable_Code_Point, Total code points: 4174」，内容是 00AD、034F、061C、115F–1160、17B4–17B5、180B–180F、200B–200F、202A–202E、2060–206F、3164、FE00–FE0F、FEFF、FFA0、FFF0–FFF8、1BCA0–1BCA3、1D173–1D17A、E0000–E0FFF 的字面区间表。
+         - 断言：该表展开后是 4174 个；20261122035253 的集合仍是原来 21 个（历史文件不变）；E 的集合等于该表去掉 U+FEFF，是 4173 个，并且包含 Z。不用运行时 `\p{…}` 做判据。
+         - 客户端断言（原 :19）这时比的是「客户端集合 = 20261122035253 的集合（21 个）」。
+         - :20–24「源码里没有原始不可见字符」的检查扩到 E 和三份 _ops，码位表用 Z_E 全集。
+       - e2，同一文件新增一条 PG17 测试（`{ skip: SKIP }`，写法和辅助照 scripts/community-campus-manual.test.mjs:166–200）。fixture 是手搭的替身 schema：public.update_updated_at() 没有授权，所以 VERIFY_20261122035253 在它上面 E 之前停在 `community_member_events_function_grants:public.update_updated_at():`（PG17 容器上如此），E 之后停在 member_guard 的 function_body，即接替说明那一行（VALUES 行序 :29 在 :44 之前，每行先比 body 再比授权）；也没有 auth.users，社区 REGRESSION 跑不了。所以这条测试只做 fixture 上确定的部分：
+         - 在 startCampusManualDatabase() 上（还没有 E），PRECHECK_E 通过；
+         - 在 startMemberInvisibleDatabase()（startCampusManualDatabase() 之后再应用 E）上：PRECHECK_E 报 `community_member_invisible_precheck_already_applied`；VERIFY_D、VERIFY_cap、VERIFY_reply 通过；VERIFY_20261122035253 的首错等于根 RUNBOOK 接替说明那一行；VERIFY_E 的首错是 `community_member_events_function_grants:public.update_updated_at():`（说明两个函数的 md5 行已通过；测试注释写明这是 fixture 的差别，不是 E 的）；
+         - 7.1a 负对照（member_guard 换回 Z）后 VERIFY_E 报 7.1a 的期望值。
+
+         VERIFY_E 整份通过、7.2a、恢复后通过和 REGRESSION_E 只由第 7 项 c 的 L-SQL 证明；PR 正文和 FINAL ⑥ 写明 REGRESSION_E 只在 tony-ws 的 L-SQL 上验证过。
+       - e3，同一文件：客户端断言改成「客户端集合 = E 的集合（4173 个）」。这是改原断言，不新增 test()。
+       - e3：app/smoke/community-member-event-writes.test.mjs:170–179 的用例表末尾加两行，期望码与已有行相同：`['empty location (astral)', { location: String.fromCodePoint(0xE0041) }, 'member_event_location_invalid', 'location']`、`['reserved title (U+034F)', { title: \`hos${String.fromCodePoint(0x34F)}ted by\` }, 'member_event_reserved_wording', 'title']`。
+       - e2：scripts/community-member-events.test.mjs 末尾新增三条，照 :18–43、:45–75、:77–85 那三条的写法：
+         - VERIFY_E 相对 VERIFY_20261122035253 只改了 :1–4、:29、:33、:162；
+         - E 里 N、Z_E 表达式的个数与 20261122035253 相同（10 个 N、7 个 Z_E），都是固定的可打印 ASCII；
+         - E 不重发无关对象：对去掉 `--` 注释行以后的 E 照 :79–82 的名单断言（E 的头注释写着 admin_*，不去注释会误红），再断言恰好一对 DROP/ADD CONSTRAINT、两条 CREATE OR REPLACE FUNCTION。
+       - fixture 末尾追加 `MIGRATION_E`、`PRECHECK_E`、`VERIFY_E`、`REGRESSION_E` 四个导出和 `startMemberInvisibleDatabase()`，已有导出不动。
+       - 变异（每条新测试和改写的那条各至少一个，写进 STATUS_LOG）：变异后该条必须红；同时变红的别的测试逐条写明原因（例如发送文件改了，清单测试第三条的哈希行跟着红），解释得通的不算不符，解释不通的照 STOP-14 判。用这几个：测试里的 DEFAULT_IGNORABLE_18 删一段 → community-member-invisible 改写的那条；E 里一处 Z_E 换回 Z → community-member-events 第二条；E 正文（注释以外）加一行 `SELECT 1 FROM public.post_comments LIMIT 0;` → community-member-events 第三条；VERIFY_E 多改一行 → community-member-events 第一条；PRECHECK_E 去掉 ① → PG17 那条；客户端类删 E0000–E0FFF 段（e3）→ 客户端断言和 smoke 新加的 astral 一行；客户端类删 034F（e3）→ 客户端断言和 smoke 新加的 U+034F 一行。
+     - i. community_events_campus_check_idx：E 不删，记下一批（裁定 4）。事实：
+       - 它建在 20261120122054_community_events.sql:244，只服务于 C 的 claim_campus_event_checks（20261127175345_community_campus_checks.sql:68–74 的 `ORDER BY event.last_checked_at NULLS FIRST`）。
+       - D 删了这个函数（RUNBOOK.md:828–830）。之后 6eb48293 上没有按 last_checked_at 排序或过滤的查询；管理端列表 api/admin/index.js:1650 按 `starts_at.desc,id.desc` 排。
+       - 它被 VERIFY_20261120122054:299、VERIFY_20261122035253:356 钉着，PRECHECK_20261120122054:84 也列了。
+
+       理由：顺手删它会扩大 E 的审阅面，还要动 VERIFY_E 的 :356；campus 行现在 0 条，几乎不占写入成本。随下一次动 campus 表的迁移一起删。
+     - 完成线：e2、e3 各自绿；第 7 项 c 的 L-SQL formal 全部按期望（或满足 STOP-14 判法）；E 冻结。
+  3. **E 的发布节、开关前提、清单测试（RELEASED_THROUGH 提到 D）。** 与 E 同一提交 e2：清单测试 :146–147 把晚于 RELEASED_THROUGH 的每条迁移都当作 C+D 那一节的待发布项，E 一落盘就红。
+     - a. 根 RUNBOOK.md：
+       - C+D 节 :783 之后加一段（照 :642 P3+P4 节的写法）：`This sequence was applied in full on staging (2026-12-12T00:24:29Z) and production (run started 01:35Z the same day). Do not run it again on either database: its Before every run requires the reply switch off, which no longer holds, and once the Community member invisible-text release has run on a database its step 8 stops by design.`（c ③ 只断言「applied in full … Do not run it again on either database」）
+       - :865 之后、:866「## Reply notice switch」之前，新增 `### Community member invisible-text release`。结构逐段照 :769–864，以下几处写明：
+       - 开头一段：前两句逐字写成 `Run this sequence once for each database, staging first, then production, after the Community campus checks release above has passed step 9 there. One run applies E alone.`，其后从 :773 的「The release owner applies the reviewed files」起，到 :783 的「holds its full filename stem.」止，逐字节照抄（不含 :773 开头的「C is never applied alone.」）。
+       - 「Migration bytes」一行：E。
+       - 「SQL client directives」五行，都带文件 SHA-256 和发送 SHA-256：PRECHECK_E（Remove line 2）、VERIFY_E（5）、VERIFY_D（3）、VERIFY_cap（3）、VERIFY_reply（19）。
+       - 「Before every run」：
+         - `COMMUNITY_SYNC_CAMPUS_EVENTS` is not set in any Vercel environment.
+         - A ledger read by name must hold `20261127175345_community_campus_checks` and `20261207155104_community_campus_manual`; otherwise stop. The same read gives the starting step in the table below.
+         - 逐字两行：`` - `SELECT singleton, enabled FROM private.community_member_event_config;` returns exactly one row with singleton true and enabled false. ``；`` - `SELECT singleton, enabled FROM private.community_reply_notice_config;` returns exactly one row with singleton true and enabled true (the reply switch was turned on in both databases on 2026-12-12; if it is turned off again, change this line before running this section). ``（裁定 16）。VERIFY_reply 只报告开关、不判它（RUNBOOK.md:974–975），所以第 6 步照常跑。
+         - `SELECT count(*) FROM public.community_events WHERE source_type = 'member';` 记下数，不要求 0。
+       - 「Application steps」6 步：1 PRECHECK_E（none）→ 2 APPLY E（none）→ 3 VERIFY_E（`community_member_events_switch\|enabled=f`）→ 4 VERIFY_D（`community_campus_manual_verified`）→ 5 VERIFY_cap（`community_event_sync_cap_verified`）→ 6 VERIFY_reply（`community_reply_notice_switch\|enabled=f`）。「Expected NOTICE」照 :827 的定义是 psql 回放打印的值；回放里回复开关是关的，所以第 6 步写 `enabled=f`；托管端本来就不返回 NOTICE。
+       - 散文：「The Expected NOTICE column …」一句照抄，然后依次是：
+         - `The order is \`<Ets>\` (E).`
+         - `After step 6 run the two switch reads above; the member switch must still return one row with enabled false and the reply switch one row with enabled true. A run on a database goes from its starting step through step 6. Steps 4-6 are part of the release, not an optional extra: a run that stops after step 3 has not finished. Never run the two databases at the same time. The member switch is not turned on anywhere until step 6 has passed on both databases.`
+         - 接替说明，恰好两行：`- After \`<Ets>\`, VERIFY_20261122035253:`，下一行两个空格加 `` `community_member_events_function_body:private.community_events_member_guard():<E 的 member_guard md5>:this migration`. ``。md5 必须与 VERIFY_E :29 钉的值逐字节相同，清单测试会核。按静态读法，VERIFY_20261122035253 第 1 行 schedule_change 不变，第 2 行 member_guard 是第一个不符，所以首错可以在 e2 写出来，第 7 项 c 和 e2 的 PG 测试再实测确认。
+       - 「If a step fails」表六行，首列依次是 `PRECHECK fails`、`APPLY: committed`、`APPLY: absent`、`APPLY: unknown`、`VERIFY of E fails`、`Steps 4-6 or a switch read fail`（与 C+D 那张 :845–850 同序）。`PRECHECK fails`、`APPLY: absent`、`APPLY: unknown` 三行其余格照 C+D 那张（:845、:847、:848）；另三行写全：`| APPLY: committed | The ledger holds the stem | Continue at the VERIFY step: step 3. |`、`| VERIFY of E fails | E is applied but not as reviewed | Stop. Follow Migration roll-forward. |`、`| Steps 4-6 or a switch read fail | E is applied | Stop. Change no switch. Revise this section and its test first. |`。
+       - ledger→起点表两行：`` `<Ets>_community_member_invisible` absent `` → 1；`` `<Ets>_community_member_invisible` `` → 3。
+       - 结尾一段（替换 :860–864 那种合并条件）：`Migration E adds no function, and no client calls anything new, so the change may merge before this sequence runs; the client change only strips more text locally and works against either server. The order is: the change merges, then this sequence runs on staging, then on production; the member switch is considered only after step 6 has passed on both databases. \`scripts/schema-drift-probe.mjs\` reads the same with or without E (it matches names, not bodies or constraint text); only the ledger and \`VERIFY_<Ets>_community_member_invisible.sql\` show whether E is applied on a database.`
+
+       起点由 ledger 决定，终点永远是第 6 步；每个发送文件的两种 sha256 必须等于这两张表（与 C+D 相同）。VERIFY_D、VERIFY_cap、VERIFY_reply 都没钉 E 改的三个对象（6eb48293 上 grep 可核），第 7 项 c 和 e2 的 PG 测试实测确认。VERIFY_C 在 D 之后按设计失败，不列。
+       P3+P4 节（:635–:727）是 :642 已标为已发布的历史节，其中第 9、16 步和 :727 起的首错列表不改。
+       D 的头注释（20261207155104:4）把 VERIFY_20261122035253 称为成员开关的前提；D 已冻结，不改，E 之后以根 RUNBOOK 成员开关前提 1 为准。PRECHECK_20261123201501:1 的「Run as postgres after VERIFY_20261122035253」同属已执行完的 P3+P4 链，不改。
+       :542–570「Community P4」清单不改：它是 2026-11-26 已在两库执行完的历史步骤（:564 的「After B, run VERIFY_20261122035253 … again」同属历史）；E 之后的复核以回复开关前提 1 新加的那句和成员开关前提 1 为准。
+     - b. 开关节：
+       - 成员活动开关：:1164–1165 前提 1 改指 `supabase/_ops/VERIFY_<E>`（passes and prints `community_member_events_switch|enabled=f`）；加第 6 条「6. The Community member invisible-text release has passed step 6 on both databases.」（裁定 8）；:1162「all five conditions」改成「all six」；前提 3（:1168）改成「3. The H5 deployment reading this database includes the P4.6 client and the D-63 client, whose `EVENT_INVISIBLE` is migration E's class.」（旧客户端在本地放过 E 新增的码位，只能由服务端报错，所以开关等带 e3 的 H5，见第 7 项 f ⑤）；前提 4（:1169–1170）改成现在时的条件、日期作依据：「4. No Mini Program version, release or trial, is in users' hands when the switch is turned on (the release owner confirmed this on 2026-12-11, DECISIONS D-63; confirm it again on the day). Before a Mini Program version reaches users, decide again how versions from before P4.6 are handled.」（依据同第 4 项 ⑥ 的 Eric 12-11 事实）；:1222–1223 保留第一句「Record each database's switch time with its release.」，只把从「The new VERIFY can be」到 :1223 末尾那一句换成「`supabase/_ops/VERIFY_<Ets>_community_member_invisible.sql` can be run again with either value; it reports the switch without requiring it off.」。
+       - 回复通知开关：:887–912 前提 1 末尾加一句（裁定 9）：「On a database where `<Ets>_community_member_invisible` is applied, run `supabase/_ops/VERIFY_<Ets>_community_member_invisible.sql` wherever a chain above names `VERIFY_20261122035253_community_member_events.sql`; the older file stops by design after E.」回复开关已在两库打开（第 0 项），不等 E；这句话照样要加，以后复核、或关了再开时都要用到。同一 hunk 里 :911–912 改成「Before the reply switch is first turned on, the member and reply switch notices must both read `enabled=f`; the reply notice is `community_reply_notice_switch|enabled=f`.」（开关已开，再复核时回复那半句不再成立；没有测试钉这两行）。
+       - 索引表 :25–26（陈述事实，同前提 3；没有测试钉这两行）：:25 首格改成「Community P3 is released; reply notices were turned on in both databases (2026-12-12)」；:26 首格改成「Community P4.6 is released; member events are still off (only after the Community campus checks release has passed step 9 and the Community member invisible-text release has passed step 6 on both databases, and an H5 release carries the D-63 client)」；两行第二格不动。
+     - c. scripts/community-release-checklist-boundary.test.mjs：
+       - ① :11–13 注释改成两库应用 C+D 的记录（staging 2026-12-12T00:24:29Z、生产 01:35Z 起，ledger 见第 0 项）；`RELEASED_THROUGH = '20261207155104'`。
+       - ② 新常量 `P3P4_THROUGH = '20261125004742'`，:138 那一处换用它；第一条测试其余字节不动。在 :21–23 的 MEMBER、REPLY、CAP 之后加 `const VERIFY_D = 'VERIFY_20261207155104_community_campus_manual.sql'`（④ 要用）。
+       - ③ :146–186 第二条改成「已发布的 campus checks 节保留 C、D 和发送字节」：files 钉成 C、D 两个文件名，并断言 (P3P4_THROUGH, RELEASED_THROUGH] 区间的迁移恰好是这两个；（:167 的 `verified` 改按 C、D 两个文件算）:157–185 的其余断言照留；在第二条测试里另加一个断言（不新增 test()），断言第 3 项 a 那段「applied in full … Do not run it again on either database」在节里。
+       - ④ 新增第三条「已发布节之后的每条迁移都在 member invisible-text 节里」：
+         - pending = 晚于 RELEASED_THROUGH 的迁移（应恰好是 E）；
+         - 调用 `checkRelease(source, { heading: '### Community member invisible-text release', files: pending, rechecks: [VERIFY_D, CAP, REPLY], suffix: ' (E).', hashed: true, firstErrors: [[pending[0].slice(0, 14), '20261122035253']] })`；
+         - 再核：第 3 项 a「Before every run」的各行（回复开关那一行按 enabled true 写）；散文里的 `through step 6`、`a run that stops after step 3 has not finished`、`the reply switch one row with enabled true`、`The member switch is not turned on anywhere until step 6 has passed on both databases.`、结尾段第一、二句（第二句即「The order is: the change merges, …」）；失败表首列六项（按第 3 项 a 的顺序 deepEqual）；ledger 表两行；
+         - `assert.doesNotMatch(prose, /each must still return one row with enabled false|Neither switch|merges only after/)`。
+       - ⑤ :120–132：被接替的 VERIFY 现在只在本节的 files 里找（:124 `files.find`），E 一节只有 E，找不到 20261122035253。改成在全部迁移文件里按时间戳找，其余不变。
+       - ⑥ 现在的第三条（:188–192，④ 插入后成为第四条）加两项：成员开关节含「The Community member invisible-text release has passed step 6 on both databases.」和 `VERIFY_<E>`，且前提 1 不再出现 VERIFY_20261122035253；回复开关节含 `VERIFY_<E>`。
+       - ⑦ 冻结提交 e6 只在 FROZEN（:25–35）里加 E、PRECHECK_E、VERIFY_E 三个文件，各两个哈希。
+       - ⑧ 第 4 项 ③ 的断言也放在这个文件（e5）。
+       - 变异：RELEASED_THROUGH 退回 20261125004742，第二条和第三条都红（区间变空；pending 变成 C、D、E），e5 之后连第 4 项 ③ 那条共三条（101 变 99），其余不红；以下各只红对应那一条：E 一节漏一行复核；步骤表两行对调；成员开关前提 1 改回旧文件名；E 节写回「each must still return one row with enabled false」。
+     - 完成线：清单测试在 e2 之后四条、e5 之后五条全绿（e5 记【跳过】时四条），上述变异按各自写明的条数红；runbook-safety 类边界测试全绿；最终 head 上 `git diff -U0 6eb48293 -- RUNBOOK.md | grep '^@@'` 每个 hunk 的旧行号都落在抬头列的几段之内。
+  4. **FINAL 16 ⑦ 其余各条（FINAL.md:2166–2174）。**
+     - ⑦1 → 第 2 项 a–d、第 3 项 b（做）；⑦3 → 第 2 项 i（不做，裁定 4，记 ⑦）；⑦4 → 第 3 项 c ①（做）。
+     - ⓪ ⑦2（:17 的正则要认 `/gu`）：不需要，证据见第 2 项 h，写进 FINAL ②。
+     - ① `?eventId=` 与路径式的跨来源去重归一（⑦5）：本批不做（裁定 5）。事实：
+       - 去重在 api/_community-events.js:242–282：duplicateAssignments 按 normalizeEventUrl 之后的 page_url、register_url 是否相交，把不同来源的行并成一组；normalizeEventUrl（:22–37）不会把 `/detail/<cal>?eventId=<id>` 和 `/detail/<cal>/<id>` 归成一种。
+       - 但 dedupeCommunityEvents、duplicateCandidates 在 6eb48293 上只有 api/_community-events.test.mjs 调用，没有生产调用方。
+       - campus 行的 page_url 被约束钉成路径式（20261120122054:225），CAACI 行钉在 CAACI 站点（:213）。
+
+       所以现在归一不改变任何线上行为。等去重函数有了调用方那一批再做：在 normalizeEventUrl 里统一成 `?eventId=`（与 api/admin/index.js:2096、communityEvents.ts:227 一致），并补测试。
+     - ② 根 RUNBOOK:1042 CAACI claim_failed 一行（⑦6；FINAL 写的 :1003 是 c3b6ae6b 的行号）：做，e4。事实：
+       - worker 响应只有 `community_events_sync: <outcome>`（api/background-jobs.js:274、:295）；code 只在 :290–293 送 Sentry 的那一段里。所以现文「Seen only in Sentry and the worker response」不对，和 FINAL.md:2160 记的 campus 那一行是同一个错。
+       - 「the SELECT above still shows the previous run」也应写明是最后一次走到 finish 的那一次；只有 last_outcome、last_error_code 一定如此：认领在 claim_community_event_sync 里先写 last_attempt_at（20261123201501_community_event_sync.sql:17-21 的 INSERT … ON CONFLICT (source) DO UPDATE SET last_attempt_at；20261125004742 没有重定义它，只在 :18 钉了 md5），RPC 已提交但客户端超时（api/_community-events-sync.js:83–90）也报 claim_failed。
+
+       改成（裁定 6）：`| \`claim_failed\` | Seen only in Sentry; the worker response carries the outcome (\`community_events_sync: failed\`) but no code. Like \`deadline\`, it is not written to sync_state, so last_outcome and last_error_code in the SELECT above still show the last run that reached finish (last_attempt_at may already show this attempt). Check the reviewed migrations and their VERIFY results. |`。只改这一行。
+     - ③ 清单测试不管时间戳早于 RELEASED_THROUGH 的新迁移（⑦7）：做，e5（裁定 11）。事实：第一条测试只看 (20261114015420, RELEASED_THROUGH]；scripts/migration-version-boundary.test.mjs:11 冻到 20260719174928。在这两者之间新插一条更早的迁移，清单测试看不见，只有 release-migration-count-boundary 的总数会跟着变。
+       做法：新增一条测试，用本文件的 migrationFiles()（只收 14 位时间戳文件名），断言其中时间戳不晚于 RELEASED_THROUGH 的恰好 101 个。101 是第 1 项 f 按命令算的；E 晚于 D，所以 E 之后仍是 101；88 个三位数旧文件不在这个集合里。
+       变异：临时副本里加一个空迁移，文件名固定为 `supabase/migrations/20261001000000_e5_probe.sql`（真实 UTC 时刻、小写蛇形，晚于 20260719174928、早于 20261114015420，避开 migration-version-boundary 的冻结文件名摘要和第一条测试的区间），清单测试里只红这一条；预期之外但不算的跨文件红只有两条：release-migration-count-boundary 的总数，migration-version-boundary.test.mjs:251–266 的 manifest 全列检查。
+     - ④ 根 RUNBOOK:445「Merging to `main` deploys the frontend」（⑦8）：做，e4。事实：vercel.json:5–7 是 `"git": { "deploymentEnabled": false }`，合并不发布，H5 走受监督发布。改法：
+       - :445–447 改成：「Merging to `main` deploys nothing: vercel.json turns Git deployments off, and the frontend reaches users only through a supervised H5 release; no CI step applies `supabase/migrations` to production either. A PR that ships a new constant and its migration together can therefore still land *half* of itself at release time.」
+       - :456–458 改成：「So, for any schema-coupled change: apply the migration to production **before** merging the frontend that depends on it, and before the H5 release that carries it. Expand first, deploy second. Both halves being in the same PR is not the problem; the order is.」
+       - 这两段必须仍匹配 scripts/consent-version-deploy-order-boundary.test.mjs:136–137 的两个正则（区分大小写）：折行时「no CI step applies」和「apply the migration to production」各自留在同一行（上面的英文满足这两个正则；改完跑该测试即核）。:135 的注释改成 `// Merging deploys nothing; the migration must reach production before the H5 release. This order is what 08-06 broke.`，断言不改。
+       - :471 改成「3. Only then merge, and only then ship the H5 release that carries it.」；:472 的「If you merged first」改成「If that H5 release went out first」，:472–474 其余不改。
+       - Hotfix deploy 第 6 步 :1247–1248 改成「6. Merging deploys nothing (vercel.json turns Git deployments off): the fix reaches users only with the next supervised H5 release. After that release, monitor Sentry for new error patterns.」（没有测试钉这句；:529 的 P3 历史清单本来就把合并和发布分开，不改）。
+       - scripts/verify-deployed-rpcs.mjs:360 的「Merging deploys the frontend only — see RUNBOOK "Schema-coupled release order".」改成「Merging deploys nothing; the frontend ships only with a supervised H5 release — see RUNBOOK "Schema-coupled release order".」；同一文件 :5 的「 * Merging a PR pushes the frontend. Nothing pushes `supabase/migrations/`, so a」改成「 * Merging deploys nothing: the frontend ships only with a supervised H5 release, and nothing pushes `supabase/migrations/`, so a」，:6 起不改（没有测试钉这两句）。
+       - scripts/user-email-language-boundary.test.mjs:68 的注释改成 `  // An H5 release deploys these handlers and applies no migration, so between`，:69 开头的「the merge and the apply」改成「the release and the apply」，:69 其余不改；只改注释。
+       - :449–454 那段 2026-08-06 的历史不动。
+       - 同一句已不成立的话还在六处，本批都不改，记进 FINAL ⑦：README.md:206–207（:207 还把 vercel.json 写成 `{"**": false, "main": true}`）、:221「合并只推前端」（本批 README 只改 :91–92）；docs/QA_DEVICE_CHECKLIST.md:14「向 `main` 推送会触发生产部署」（不在本批可改范围）；.github/workflows/ci.yml:521–522 的注释（受 9a 约束；它不在 Eric 12-11 定不改的那几处之内，FINAL 16 ④ 第 9 条只说 :181–190、:211，改不改由下一批或 Eric 定）；api/meetup-notify.js:645–646、api/notification-digest.js:883–884 的注释（「merging to main ships this handler / these handlers」；本批不动 api/，改法同 user-email 测试 :68–69 那样只改注释）。
+     - ⑤ 两个开关节开头的「> When:」（⑦9）：做，e4。条件本身不改，只让引语和前提一致；没有测试钉这两段。替换后的全文：
+       - :868–870：「> When: migration `20261120100354_community_watch_save_activity` has been applied, the community P3 release has reached users, and the Community campus checks release has passed step 9 on both databases. Staging and production are switched separately.」
+       - :1153–1154：「> When: `20261122035253_community_member_events` is applied, the P4.6 clients and an H5 release with the D-63 client are ready, the Community campus checks release has passed step 9 on both databases, and the Community member invisible-text release has passed step 6 on both databases. Enable staging first, then production separately.」
+     - ⑥ 回复通知前提 3（RUNBOOK:916–919）：照裁定 7 改写，放进 e2（与第 3 项 b 同一提交），不随 e4 砍。事实：Eric 2026-12-11 弹窗选「没人装，直接开」，以发布负责人身份确认没有任何小程序版本（正式版或体验版）在用户手里；回复开关已据此在两库打开（第 0 项）。:916–919 改成：「3. No Mini Program version, release or trial, is in users' hands: the release owner confirmed this on 2026-12-11 (DECISIONS D-63). Before a Mini Program version reaches users, decide again how versions from before P3 are handled: an older version shows the raw key for every notice written after the switch is on.」没有测试钉前提 3 的文字。FINAL 14 第 12 条、FINAL 15 ④ 第 5 条的建议至此落地。
+     - 完成线：e4、e5 各自绿；⑦1–⑦9 九条在 FINAL 里各有去向：做了的写进 FINAL ②，【跳过】或不做的写进 FINAL ⑦ 并附理由。
+  5. **（材料）第一、二部分的记法：只追加。**
+     - STATUS_LOG.md：原有 8856 行不动，前缀 cmp 对 d381268d。在 L673 之后追加三条（第 1 项 a 之前先写），格式照 L672：
+       - L674「D-62 收尾现场（supervisor 2026-12-12 核实，OMO 照录）」：计数栏逐条照录第 0 项第一段 ①–⑥（ledger 名、run 号、dpl id、七个分支名原样）。docs_sha 写追加前的材料 HEAD。未测项写「第一条 3715 导入未做；E6 未设」。
+       - L675「Eric 2026-12-11 定的（弹窗原选项）」：逐条照录第 0 项第二段 ①–④，选项文字连同「（推荐）」原样，包括支持邮箱的生效日和「其余」的五项内容。
+       - L676「回复通知开关两库已开（supervisor 2026-12-12 核实，OMO 照录）」：计数栏照录两库开的时刻、开之前 VERIFY_reply_notice_switch 的结果 []、开之后「Check it」各项（1 行 enabled=true；三个 API 角色没有表权限、没有列权限；成员开关仍 false），以及前提 3 的依据（Eric 12-11「没人装，直接开」）。未测项写两条待验：
+         - ① RUNBOOK.md:966–969 的三账号 app 内实测：测试账号一个发话题、一个关注、一个回复，第二个账号的通知列表出现一行、写着话题名；出现 `followed_post_reply:` 加 id 就关开关。
+         - ② 下一次 digest 之后，:959–963 那条 SELECT 在两库都是 0；开关之后还没有新回复，没有样本。
+
+         哪一项验到了，另追加一条记录，不回改 L676。
+
+       三条都不写邮箱和路径。核对：`n=$(git show d381268d:docs/community-platform/STATUS_LOG.md | wc -c); cmp -n "$n" <(git show d381268d:docs/community-platform/STATUS_LOG.md) docs/community-platform/STATUS_LOG.md` exit 0；新增行里 `^### L674 `、`^### L675 `、`^### L676 ` 各 1 个。
+     - DECISIONS.md：D-63 正文由 supervisor 插在 :3362（D-62 的完成线）之后、:3364「## 待定」之前；D-62 那一条（:2866–3362）和后面各节一字不动。OMO 不另改 DECISIONS。核对：`git diff -U0 d381268d -- docs/community-platform/DECISIONS.md | grep '^-' | grep -v '^--- '` 无输出。
+     - STATUS.md（现行文件，不是只追加），只改这些位置：
+       - 第 0 项的新节插在 :16 之前。
+       - 第 33 条（:341）改写：成员开关的前提是根 RUNBOOK「Member events switch」的六个条件，含 C+D 第 9 步、E 第 6 步、带 D-63 客户端（e3）的受监督 H5 发布；Eric 2026-12-11 定 D-63 只做成员活动；E 已起草，各阶段状态照本批实际写。
+       - 第 41 条（:350）改写成「C、D 已在两库应用（staging … ledger …；生产 … ledger …），成员开关仍关，回复开关两库已开（第 0 项）」。
+       - 第 42–45 条只写 #389、#390、#391 已合并的事实，「已结」由 supervisor 标。
+       - 验收表：
+         - :267（P3.1–P3.8）把「回复开关两库false」替换为「回复开关两库已开（staging 2026-12-12T02:22:51Z、生产 02:23:33Z），两项待验见 L676」，这一格其余文字不动；
+         - :274（P4.7 第二步）把「白名单仍[]，学校fetch/写库和撤下判断留D61」替换为「白名单 3715 已随 β 合并（#391）并发布（dpl_HznP8）；生产还没请求过学校，等 Eric 导入第一条」，这一格其余文字不动；
+         - :275（P4.7 第三步）、:276（P4.7 第四步）改成 C、D 两库已应用（ledger 见第 0 项），β 已合并（#391）并发布（dpl_HznP8）；
+         - :279（P4.11b）、:280（P4.10）的学校路径改成「只剩 Eric 导入第一条」；
+         - :281（P4.6）末尾补「开关还等迁移 E 两库第 6 步和带 D-63 客户端（e3）的受监督 H5 发布（D-63）」。
+       - 抬头 next_task_id 和本批摘要按 D-63 写。
+
+       - 第 12 条（:309）的【】前缀里补「七条已合并分支 2026-12-12 已删（第 0 项）」，原记录不动。
+       - 第 24 条（:326）把「记录文件里剩下的去留见 FINAL 16 ④ 第 10 条」改成「记录文件里剩下的，Eric 2026-12-11 定不改写，以后只写槽位名（第 0 项）」。
+       - 第 29 条（:337）末尾补「dpl_HznP8 发出时没带上 E6；建议 Eric 在下一次受监督 H5 发布前设」。
+       - :74「## 版本」之后、表头之前插入一行（空行隔开）：「以下版本表和「## CI」一节是第十五批（D-61）的记录，第十六批没有更新；现况以第十七批开工背景为准：生产 H5 dpl_HznP8（6eb48293，2026-12-12），main 6eb48293，两库账本都已有 C、D（第 0 项），七条已合并分支 2026-12-12 已删。」表和 CI 一节本身不改。
+
+       :295 第 9 条仍然成立，不改。:21、:34 是逐字照录的旧背景，不改。
+     - 材料 RUNBOOK.md（must，随材料第一次推送；先例是 D-62 第 8 项 g）：
+       - §3 worktree 表：第 137–139 行的分支格各补「已由 supervisor squash 进 main」和第 0 项核过的 PR 号、squash 提交（#389 68d4a3b、#390 00ee773d、#391 6eb48293），项目格末尾补「D-63 起退役，只读，不再推送」；第 140 行 ~/work/confirm-main-c3b6ae6b 照第 136 行写成「已 remove」（第 1 项核 `git worktree list` 已无此目录；还在的不改这一行，记进 STATUS_LOG 交 supervisor）；第 140 行之后加两行：~/work/illini-member-invisible 写「codex/community-member-invisible-20261215（从 6eb48293 起，草稿 PR，base main）」「D-63 第 2–4 项」「umask 022 后建，目录 755；D-63 具名授权的表外分支，合并归 supervisor」；~/work/confirm-main-6eb48293 写「detached 6eb48293」「D-63 基线与对照，只跑不提交」「收尾时 `git worktree remove`，不带 --force」。
+       - §12 6b（第 770 行）的分支列表在 codex/community-campus-client-20261207 之后加 codex/community-member-invisible-20261215。
+       - §12 9c（第 773 行）在 D-62 那句「本例外到 FINAL 第十六批推送为止；其余迁移和 manifest.sha256 的其余各行不在例外内。」之后加：「（第十六批那句的「迁移 E」指 D 之后的下一条前向迁移；E 这个名字已由第十七批用作成员不可见类迁移，D 的缺陷今后另起新迁移。）第十七批由 DECISIONS D-63 抬头「E 的 9c 例外」另开一条具名例外，只限 <Ets>_community_member_invisible.sql（codex/community-member-invisible-20261215）、它的三份 _ops（同一时间戳的 PRECHECK_、VERIFY_、REGRESSION_）和 manifest.sha256 第 193 行，只在冻结之前；冻结以后照 9c 不再改，有缺陷只能另起迁移 F。每次修改都在 STATUS_LOG 记新旧 sha256。本例外到 FINAL 第十七批推送为止；其余迁移和 manifest.sha256 的其余各行不在例外内。」（`<Ets>` 写实际时间戳）
+       - 核对：`git diff -U0 d381268d -- docs/community-platform/RUNBOOK.md | grep '^@@'` 的旧行号只落在 137–140、770、773。
+       - §3 其余行和 6b 里已删分支的写法不改：它们已标「不再推送」，删除记录见 STATUS 第 12 条和 L674。
+     - ENGINEERING.md:946（§13 第 13 行）：结论栏等 E 合并、两库应用以后由下一批改成「已修（E）」；本批只在处理栏补「E 已起草、已冻结（D-63），未合并、未应用；客户端在 D-63 分支随 e3 换成 Z_E（4173），同样未合并」，现状栏不动（随结论栏由下一批改）。随材料第二次推送（与 FINAL、STATUS 同一提交）；推前核 `git diff -U0 d381268d -- docs/community-platform/ENGINEERING.md | grep '^@@'` 只触及第 946 行。
+     - 完成线：材料第一次推送里有 L674–L676、第 0 项背景和材料 RUNBOOK 三处，上面四条核对都通过。
+  6. **提交顺序（代码分支）**：
+     - e2：第 2 项 a–f；第 2 项 h 的 e2 部分（含 PG17 测试和 fixture）；第 3 项 a、b 和 c ①–⑥；第 4 项 ⑥。（c ⑦ 在 e6，c ⑧ 在 e5。）
+     - e3：第 2 项 g；第 2 项 h 的 e3 部分。
+     - e4：第 4 项 ②④⑤（含 consent 测试 :135 的注释、verify-deployed-rpcs.mjs:5 和 :360、user-email-language-boundary.test.mjs:68–69 的注释）。
+     - e5：第 4 项 ③。
+     - e6：冻结 E，只改 FROZEN。
+
+     没有 e1（:17 不用改，见第 2 项 h）。一个提交只装写明的项，每项先过本项测试再提交。e2 提交前只要求 e2 涉及的 node 测试（含 PG17 测试）和变异通过；第 7 项 c 的 s4、s4neg、s8neg、s8neg2 和 formal 都在 e2 提交之后跑（lsql-run.sh 不收未提交的 E），失败就照 E 的 9c 例外用新提交修，再用新 label 重跑。
+  7. **门禁、冻结、推送、截止和收尾**（写法照 D-62 第 9 项）。
+     - a. 顺序：第 1 项先做；一次只放一个容器（同一把锁 ~/work/illini-dev-env/.containers.lock），umask 022，前后磁盘 ≥ 50 GB，门禁在后台会话里跑。
+     - b. 门禁（在代码分支最终 head 上；冻结 head 另跑 install test 和 CI 边界）：全量、:699 六十轮、CI 边界命令、L-SQL formal。判法照 D-62 第 9 项 b，基线换成第 1 项 f。
+       预期计数（逐文件对账，照 D-62 第 9 项 b）：TEST +8，各文件是 community-member-invisible +1（PG17 测试；e3 的客户端断言是改原断言）、community-member-events +3（e2）、community-release-checklist-boundary +2（第三条在 e2，第 4 项 ③ 那条在 e5）、app/smoke/community-member-event-writes +2（e3）。smoke（Playwright Running N）+0。按推送点：第一次（e2–e5）+8；冻结 head 不变。e5 记【跳过】时 TEST +7（community-release-checklist-boundary +1）；e4 不影响计数。
+       `git diff 6eb48293 -- .github vercel.json` 为空。冻结检查：`git diff 6eb48293 -- supabase/migrations/20261112120000_community_post_topics.sql supabase/migrations/20261114015420_restricted_account_writes.sql supabase/migrations/20261120100354_community_watch_save_activity.sql supabase/migrations/20261120122054_community_events.sql supabase/migrations/20261122035253_community_member_events.sql supabase/migrations/20261123201501_community_event_sync.sql supabase/migrations/20261125004742_community_event_sync_cap.sql supabase/migrations/20261127175345_community_campus_checks.sql supabase/migrations/20261207155104_community_campus_manual.sql 'supabase/_ops/*20261127175345*' 'supabase/_ops/*20261207155104*' supabase/_ops/VERIFY_20261125004742_community_event_sync_cap.sql supabase/_ops/VERIFY_20261122035253_community_member_events.sql supabase/_ops/VERIFY_reply_notice_switch.sql .github vercel.json` 为空，并且 `head -192 supabase/migrations/manifest.sha256 | cmp - <(git show 6eb48293:supabase/migrations/manifest.sha256)` exit 0。
+     - c. L-SQL：正式结论取 e2 或更晚、`git status --porcelain -- supabase scripts/fixtures` 为空的那次，所在 head 称 L 头。命令：`$EV/lsql-run.sh formal ~/work/illini-member-invisible <L 头 40 位> "1 2 3 4 5 6 7 8" $TS6 <Ets>`。要求：
+       - 原版回放 files=190 replayed=190 errors=0 done=1 rc=0；controls 那次同样，且 hook_rc=0、summary 31 行全 ok=t。
+       - P3/EV/MEV/SYNC/CAP/CAMPUSD 六个 TOTAL 等于 B_LSQL。回放脚本在整条链之后才跑所列时间戳的 REGRESSION，所以 MEV_TOTAL 就是 E 之后对 REGRESSION_20261122035253 的复跑。
+       - `EINV_TOTAL|cases=21|pass=21|fail=0`，逐例照抄。
+       - PRECHECK_E 紧挨 REPLAY <E> 之前、VERIFY_E 紧挨之后，都通过。
+
+       钩子步骤（E 已应用后在同一容器里依次跑）：
+       1. VERIFY_cap `expect=notice:community_event_sync_cap_verified`
+       2. VERIFY_reply `expect=notice:community_reply_notice_switch|enabled=f`
+       3. VERIFY_D `expect=notice:community_campus_manual_verified`
+       4. VERIFY_E `expect=notice:community_member_events_switch|enabled=f`
+       5. PRECHECK_E `expect=error:community_member_invisible_precheck_already_applied`
+       6. VERIFY_20261122035253 `expect=error:community_member_events_function_body:private.community_events_member_guard():`（前缀；完整原文与第 3 项 a 接替说明那一行对照，写进 STATUS_LOG）
+       7. VERIFY_E 两个负对照，改动和恢复成对写死：
+          - 7.1a：用 awk 从 E 取 member_guard 那段（`-- d63:fn:community_events_member_guard:begin/end`），把四处 Z_E 换回 Z 后执行，`expect=error:community_member_events_function_body:private.community_events_member_guard():7eb7680e59995c1dc8e9d754603ed790:this migration`。
+          - 7.2a：用 awk 从 E 取约束那段（`-- d63:constraint:…:begin/end`），把 Z_E 换回 Z 后执行，`expect=error:community_member_events_constraint:`。
+          - 7.1b、7.2b：用 awk 从 E 文件按标记取原段执行恢复，然后 VERIFY_E `expect=notice:community_member_events_switch|enabled=f`。
+       8. REGRESSION_E 变异轮（每个变异单独一次 psql，跑完 REGRESSION_E 立即用 awk 从 E 文件按标记恢复）：
+          - 8.01–8.15：两个函数里的 Z_E 去掉第 2 项 b 所列第 k 个新增段，每轮只去这一段。去掉的类在钩子里写成字面量，码位数核为 4173 减该段大小。期望 `cases:new-<该段首码位>,new-split-wording`（排序后）。四轮要拆含旧码位的项，逐字写死：8.05（180B–180D）把 `\u180B-\u180F` 换成 `\u180E-\u180F`，4170；8.06（180F）换成 `\u180B-\u180E`，4172；8.07（2065）把 `\u2060-\u206F` 换成 `\u2060-\u2064\u2066-\u206F`，4172；8.08（206A–206F）换成 `\u2060-\u2069`，4167。
+          - 8.16：约束里的 Z_E 去掉 E0000–E0FFF，期望 `cases:constraint-direct`。
+          - 8.17：两个函数的 Z_E 加上 U+180A，期望 `cases:neighbours-kept`。
+          - 8.18：两个函数的 W 去掉 U+FEFF，期望 `cases:feff-is-space`。
+          - 8.19：两个函数的 Z_E 去掉 U+00AD，期望 `cases:old-21`。
+          - 最后 8.z1 `expect=cases:`（空），8.z2 VERIFY_E notice。
+
+          第 ⑥ 例 `non-member-rows` 没有变异轮：约束是 `source_type <> 'member' OR …`，守卫只管 member 行，这一例由 VERIFY_E 的约束正文和函数 md5 兜底。STATUS_LOG 写明。
+       正式前对照（照 D-62 第 9 项 c，名字换成本钩子的步号）：
+       - s4：在工作区 E 的 `COMMIT;` 之前临时加 `ALTER FUNCTION public.admin_execute_mutation(text,uuid,text,text,jsonb) SET statement_timeout = '5s';`。TS 列表只用 `$TS6`，不列 `<Ets>`：列了的话回放在 REPLAY <E> 之后立刻跑 VERIFY_E，它在 :37 那一行报 function_attributes，controls 总判定必败（D-62 的 s8 能过，是因为被测的 VERIFY 在 D 之前跑）。不列时 E 照样回放，钩子第 4 步照样看到改过的属性。命令：
+         `sed "s/^EXPECT_4=.*/EXPECT_4='error:community_member_events_function_attributes:public.admin_execute_mutation(text,uuid,text,text,jsonb):'/" $EV/lsql-after-replay.sh > $EV/lsql-after-replay-s4.sh`
+         `LSQL_ALLOW_DIRTY=1 SKIP_PLAIN=1 HOOK_FILE=$EV/lsql-after-replay-s4.sh $EV/lsql-run.sh s4 ~/work/illini-member-invisible "$(git -C ~/work/illini-member-invisible rev-parse HEAD)" "4" $TS6`
+         必须 hook_rc=0、总判定通过。
+       - s4neg：`sed "s/^EXPECT_4=.*/EXPECT_4='error:community_member_events_function_attributez:'/" $EV/lsql-after-replay.sh > $EV/lsql-after-replay-s4neg.sh`，同一条命令换 label s4neg、`HOOK_FILE=$EV/lsql-after-replay-s4neg.sh`，必须 hook_rc=1、恰好 STEP 4 ok=f。
+       - 恢复 E，核 sha256。
+       - s8neg（工作区已恢复，不带 LSQL_ALLOW_DIRTY）：
+         `sed "s/^EXPECT_8_01=.*/EXPECT_8_01='cases:new-034F'/" $EV/lsql-after-replay.sh > $EV/lsql-after-replay-s8neg.sh`
+         `SKIP_PLAIN=1 HOOK_FILE=$EV/lsql-after-replay-s8neg.sh $EV/lsql-run.sh s8neg ~/work/illini-member-invisible "$(git -C ~/work/illini-member-invisible rev-parse HEAD)" "8" $TS6 <Ets>`
+         必须 hook_rc=1、恰好 STEP 8.01 ok=f。
+       - s8neg2：同上，`EXPECT_8_01='cases:'`，副本和 label 都叫 s8neg2（`$EV/lsql-after-replay-s8neg2.sh`），必须 hook_rc=1、恰好 STEP 8.01 ok=f。
+
+       四个副本各核与主钩子恰好差一行。其余（只跟主钩子 sha256 走、-<n> 重跑、s4 的那一种不符）照 D-62 第 9 项 c。STOP-14 判法照 D-62，ok=f 只许出现在 7.1a、7.2a、8.01–8.19。
+     - d. 冻结时点照 D-62 第 9 项 c：本项全部按期望，且同一 head 上 install test 和 CI 边界都通过。e6 只在最后一次推送的 head（第一次推送；用了修 CI 推送就是它）的 PR CI 跑完、除与 E 无关的失败外全绿之后才提交；在那之前 E 仍在 9c 例外里。「与 E 无关」只认三种：① 同一 job 的同一条测试在第 1 项的 confirm-main 基线（B_*）上也失败；② job 在仓库代码运行之前就失败（runner、setup）；③ 只限「Smoke (public page sweep)」（PR run 打的是 staging，B_* 打的是桩地址）：同一个 spec 在树等于 6eb48293 的最近一次 main schedule 或 push run 上也失败，用 `gh run view <id> --log-failed` 核（push run 48913923794 全绿，只作参照）。main 的 run 打的是生产，所以只在 staging 上失败的不算这一种，照其余红处理。另外，在 B_* 上通过、在 PR CI 失败的，同一 head 允许对失败的 job 重跑一次（`gh run rerun <run id> --failed`，不算推送；token 没有这个权限就按其余红处理）；重跑通过的按偶发记，视同无关。job 名、run 号和证据都写进 STATUS_LOG。其余红的不提交 e6：修 CI 推送还没用就用它修，用过了就停下交 supervisor。e6 只改 FROZEN。把「<E> 冻结」、冻结 head，以及 E、PRECHECK_E、VERIFY_E、REGRESSION_E 四个 sha256 写进材料 STATUS_LOG。冻结记录随 FINAL 推送，即 D-62 的反序（裁定 13）。
+     - e. 推送。规则照 D-62 第 9 项 d 原文，逐条适用：
+       - 每次推送、开 PR、改正文之前都照 17d 扫描，推后核 ls-remote；干扫不算推送。
+       - 新增文字里不出现基准树没有的 `<数字>@<域名>` 字面量，也不拼造。
+       - 每次代码推送之前，先 `git fetch origin`，照抬头 main 前进那一款判；核工作区 0 行、b 的 `.github vercel.json` 检查和冻结检查；在要推的 head 上跑 b 的全部门禁。冻结推送（e6）跑 install test、CI 边界和 b 的两项检查，加 `git diff <L 头> HEAD -- supabase scripts/fixtures` 为空。
+
+       次数上限（裁定 14）：
+       - 代码分支 ≤ 3 + 草稿 PR 1：
+         - 第一次在 e2–e5 中没记【跳过】的各项都过最终门禁之后（都在：e2–e5，TEST +8；e4 记【跳过】：e2、e3、e5，+8；e5 记【跳过】：e2–e4，+7；两项都记：e2、e3，+7），开 PR，标题 `feat(community): member events drop every default-ignorable code point (migration E); nothing turns on`；
+         - 修 CI 推送：只用于修 PR CI，可以不用；
+         - 冻结推送：冻结 e6 之后，是最后一次代码推送（没用修 CI 推送时是第二次，用了是第三次）。它的 PR CI 照第 7 项 d 的三种「与 E 无关」和同一 head 重跑一次的规则判：都属无关的，写进 STATUS_LOG 和 FINAL，然后做材料第二次推送；有其余红的，不做材料第二次推送，停下交 supervisor（E 已冻结，有缺陷只能另起迁移 F）。
+       - 材料 ≤ 3：
+         - 第一次在第 1 项之后：第 0 项背景、L674–L676、第 1 项的记录、第 5 项的材料 RUNBOOK 三处；
+         - 第二次在冻结推送和它的 PR CI 有结论之后：FINAL 第十七批、STATUS 和 ENGINEERING.md:946 同一提交，含 E 的冻结记录；推前用最终 head 复核 FINAL 里所有 file:line；
+         - 第三次：收尾 STATUS_LOG。
+
+       要再多的，停下等 supervisor。PR 正文用英文，写做了什么、测了什么、不做什么：E 没有应用到任何托管库，REGRESSION_E 只在 tony-ws 的 L-SQL 上跑过，两个开关的状态如第 0 项，合并不发布；E 的发布节由 supervisor 写执行脚本并逐库执行（staging 先、生产后）。正文不写路径、账号、邮箱、核查发现。PR 不转 ready、不改 base、不合并。
+     - f. 合并和发布顺序（supervisor 和 Eric 做，OMO 只写进 FINAL ④）：
+       ① PR CI 全绿，或只剩第 7 项 d 认定为与 E 无关、并已写进 STATUS_LOG 的失败，由 supervisor squash。合并前 supervisor 先看树等于 6eb48293 的最近一次 main schedule run 里 Boundary regressions 的依赖审计那一步：本 PR 不动依赖文件，PR run 不跑它，main push 会跑；红了先单独处理，再合并。
+       ② squash 之后的 main push run 七个 job 全绿（含 Production release readiness），run 号由 supervisor 记；不绿就不发 H5，supervisor 处理。
+       ③ supervisor 照 E 的发布节逐库执行（执行脚本由 supervisor 写和跑，裁定 15）；staging 先、生产后，起点由 ledger 决定，终点第 6 步。
+       ④ 客户端随下一次受监督 H5 发布；成员开关关着，先后不影响用户。
+       ⑤ 两库第 6 步都过、带 e3 客户端的 H5 已发布（成员开关前提 3）、其余前提都满足以后，成员开关才可考虑。
+
+       E 只须在成员开关之前完成，不挡第一条 3715 导入，也不挡回复开关（已开）。
+     - g. 截止（裁定 14：下发后 48 小时、72 小时）：
+       - 软截止 2026-12-17 21:00 CT：还没进最终门禁的，按顺序记【跳过】：e4（第 4 项 ②④⑤，裁定 6）→ e5（第 4 项 ③，裁定 11）。不砍：第 1 项、E 和三份 _ops、e2、e3、发布节和开关前提（含第 4 项 ⑥）、清单测试里 RELEASED_THROUGH 的改写、冻结。按子项算，已提交的算做完、保留；没提交的收进永不推送的 wip 分支，做法照 D-61 第 10 项 e。
+       - 硬截止 2026-12-18 21:00 CT：照 D-61 第 10 项 e 那一款。任一项记了【跳过】，FINAL（②、④、⑦）和 STATUS 里引用它的句子同批改成「未做（【跳过】，原因）」；e4 记【跳过】时 ⑦6、⑦8、⑦9 和 e4 的附带改动进 FINAL ⑦，e5 记【跳过】时 ⑦7 进 FINAL ⑦。
+     - h. 收尾：
+       - create_goal 设目标：范围第 0–7 项，完成线是 FINAL「第十七批（D-63）」和 STATUS 同一提交推送。建一个 3600 秒的续跑提醒（先 list，只留一个）。
+       - 推送之后结束目标、取消提醒，`git -C ~/work/illini worktree remove ~/work/confirm-main-6eb48293`（不带 --force），追加一条 STATUS_LOG，照 17d 扫描后推送（材料第三次），停下，不接 BACKLOG。
+       - 仓库是公开的：核查清单原文、邮箱、口令、凭据、带密钥的 URL、人名（Eric 作为发布负责人照先例可写）、生产项目 ref、以家目录开头的绝对路径和执行脚本路径不进仓库、提交说明、PR 正文、评论、FINAL、STATUS、STATUS_LOG。
+       - FINAL 八节的格式照 D-62 第 9 项 f，内容按本批写：
+         - ② 末尾加一句：FINAL 16 ⑧ 第 25、26 条撤回路径里的「迁移 E」指当时的下一条前向迁移，不是本批的成员不可见类迁移 E；那两条若要撤回，另起新迁移。
+         - ④ 写第 7 项 f 的顺序，另起「【supervisor 做】」一行。然后写一段「FINAL 第十六批 ④ 其余条目的去向」：
+           - 已结：第 1 条（12-12 两库九步；β PR run 48907493659 的探针成功和学校五项 401、401、401、200、404 在放行生产之前已核）；第 2 条（受监督 H5 发布 dpl_HznP8，2026-12-12 02:15Z）；第 4 条（「我自己看（推荐）」，12-12 起生效；下架时的删库 SQL 流程不变）；第 6 条（「只做成员活动，OMO 先起草（推荐）」）；第 7 条（七条分支已删）；第 8 条（SIWC 槽位暂留，85% 不变）；第 9 条（ci.yml 不改）；第 10 条（不改写，以后只写槽位名）。
+           - 部分结：第 5 条——回复开关已开，两项待验（L676；开关之后还没有新回复，digest 那项没有样本）；成员开关等 E 和前提 6；E6 未设，dpl_HznP8 发出时没带上，建议 Eric 在下一次受监督 H5 发布前设；E8、D-28 照原建议。
+           - 仍等 Eric：第 3 条（第一条 3715 导入，P4.11b；建议照 FINAL 16 ④ 第 3 条不变：挑对公众开放的讲座或 workshop，导入后核第 11 行和回链；E 不挡它，见第 7 项 f）。
+           - 【supervisor 做】三条 D-62 分支已合并（#389 68d4a3b、#390 00ee773d、#391 6eb48293）：codex/community-b15-followups-20261207、codex/community-campus-import-20261207、codex/community-campus-client-20261207，照 FINAL 16 ④ 第 7 条的核对（tip 等于已合并 PR 的 head，`gh pr list --state open --json headRefName,baseRefName` 没有 PR 用它们）之后删。
+           - 第 11 条（private-chat-media.spec.ts:101）：照原建议继续观察，再超时再查，转记 ⑦；第 12 条（minimatch）：只是记录的事实，无需处理，不转记。
+         - ⑥ 未测项必写：
+           - 客户端正则 `u` 标志在微信小程序运行时没有实测，只有 CI 的 Build mp-weixin 编译（裁定 12）；
+           - E 没有应用到任何托管库；
+           - REGRESSION_E 只在 tony-ws 的 L-SQL 上验证，CI 的 PG17 测试不跑它；
+           - 回复开关的两项待验（L676）；
+           - 第一条 3715 导入未做，生产没请求过学校；
+           - `/detail/<cal>/<id>` 路径式仍未验证；
+           - 存储的地点去掉 Z_E 之后的显示（表情、地区旗）没有做渲染检查；
+           - PR CI 没跑依赖审计（本 PR 不动依赖文件）。
+
+           FINAL 16 ⑥ 第 2 条「C、D 没有应用」写明已由第 0 项关闭；其余 FINAL 16 ⑥ 各条，仍成立的照抄，不成立的写明由什么关掉。
+         - ⑦ 下一批写：话题、评论、商品的 Default_Ignorable（Eric 12-11 定另起一批；现在钉着审核归一化用的另一套类，和成员活动的 Z、Z_E 不是同一个，位置按最终 head 复核：app/src/utils/contentSafety.ts:78，supabase/migrations/089_moderation_nfkc_normalize.sql:35、20260818162716_latin_contact_keywords_need_word_boundaries.sql:59、20260903060000_allow_contact_info_and_layer_ad_detection.sql:143，scripts/moderation-contact-and-ad-policy.test.mjs:235、:263；另有更窄的 `[\u200B-\u200F\uFEFF]`：024_content_moderation.sql:26、api/auth/wechat-login.js:388）；campus_check_idx；`?eventId=` 归一；同样写着「合并即发布」的过时文字 README.md:206–207、:221，docs/QA_DEVICE_CHECKLIST.md:14，ci.yml:521–522（受 9a 本批不改，不在 Eric 12-11 定不改的范围内）、api/meetup-notify.js:645–646、api/notification-digest.js:883–884；ENGINEERING §13 第 13 行的结论栏；FINAL 16 ④ 第 11 条；回复开关若再关掉：先改根 RUNBOOK E 节 Before every run 的回复开关那一行（裁定 16），再跑 E 的发布节；E 两库第 6 步通过以后：根 RUNBOOK E 节加已发布句、RELEASED_THROUGH 提到 <Ets>、清单测试相应改写。
+         - ⑧ 至少写两条，每条写选了什么、理由、怎么撤回：
+           - 冻结记录随 FINAL、晚于代码推送公开（裁定 13；撤回：下一批起材料推送预算加一次，冻结记录先推）；
+           - 接受客户端正则的 `u` 标志（裁定 12；撤回：改回不带 `u` 的 BMP 写法，平面外码位只靠服务端）；
+           - E 之后地点仍存去掉 Z_E 之后的值：变体选择符 U+FE00–U+FE0F、标签字符 U+E0020–U+E007F（地区旗）和韩文填充符也会从存储的地点里删掉，部分表情和地区旗显示会变（理由：沿用 D-58 的「存 S 之后的值」；撤回：前向迁移改成只在判断时去 Z_E）。
+     - 完成线：代码分支和材料分支都按 e 推送并核过远端；FINAL 第十七批和 STATUS 同一提交；十六进制核对照 D-61 第 10 项 g 通过（名单取 E 冻结 head 的 manifest 第一列；FINAL 和 PR 正文只写前 8 位）；目标结束、提醒取消。仍开着：E 的两库发布、客户端 H5 发布、成员开关、回复开关的两项待验（L676）、第一条 3715 导入、E6。
 
 ## 待定
 
