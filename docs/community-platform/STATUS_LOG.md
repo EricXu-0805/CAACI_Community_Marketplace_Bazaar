@@ -9200,3 +9200,218 @@ Failed to load resource: the server responded with a status of 501 (Not Implemen
 - ci_run_url: —（材料分支）
 - 未测项: 仍开着：E 的两库发布（supervisor 照根 RUNBOOK E 节逐库执行）、带 D-63 客户端的受监督 H5 发布、成员开关、回复开关的两项待验（L676）、第一条 3715 导入、E6。
 - 下一条: 停下，不接 BACKLOG
+
+### L705 · 2026-12-16 07:46 CT · D-63 收尾现场（supervisor 2026-12-16 核实，OMO 照录）
+- task_id: D-64.0、D-64.6a
+- code_sha: 61ab1d99b42faecbb3ba5c6728437b784822c5b3（E 冻结 head）
+- docs_sha: fd0c606580c7d31a478e16ee58e0b6ba124d7430（追加前材料 HEAD）
+- 环境: 本地；现场事实由 supervisor 核实
+- 命令: gh pr view 392 --json state,isDraft,headRefOid
+- 计数:
+  ① PR #392（E）：草稿、OPEN、head 61ab1d99，两次 PR CI 全绿；独立评审 0 major、7 minor（教训见裁定 7）；未合并，未应用到任何托管库；合并和两库发布等发布负责人。
+  ② E 的执行脚本已由 supervisor 写好、本地测过、两轮评审 0 major。
+  ③ 三条 D-62 分支（codex/community-b15-followups-20261207、codex/community-campus-import-20261207、codex/community-campus-client-20261207）已删；删前核过 tip 等于已合并 PR 的 head，且没有开着的 PR 引用它们。
+  ④ main 仍是 6eb48293；材料分支 43b008ea。
+  ⑤ 两库只读聚合计数（2026-12-16 约 10:15Z；先核类：Z_E 4173 个码位、U+180A 不在类内、U+FEFF 归 W、content_moderation_check 为 STABLE）：话题、旧动态、评论、商品及其 i18n 值的每个字段里，含任一 Z_E 码位的值，两库都是 0 个；所以 full_ignorable_required、legacy_space、emoji_sensitive、moderation_newly_blocked 都是 0。只写这些 0 和时刻，不写行数。非 object i18n 的形状查询没有跑，F 用不到。
+- 核对: #392 为 OPEN、isDraft=true、headRefOid=61ab1d99b42faecbb3ba5c6728437b784822c5b3，与第 0 项一致。
+- ci_run_url: —（照录，不另取日志）
+- 未测项: 独立评审的 7 条 minor 作为 F 的教训；E 合并和两库发布等发布负责人
+- 下一条: D-64 范围来源
+
+### L706 · 2026-12-16 07:46 CT · D-64 范围来源
+- task_id: D-64.0、D-64.6a
+- code_sha: 61ab1d99b42faecbb3ba5c6728437b784822c5b3
+- docs_sha: fd0c606580c7d31a478e16ee58e0b6ba124d7430（追加前材料 HEAD）
+- 环境: 本地；范围来源照录正式 D-64
+- 命令: 读取正式 D-64 第 0 项第二段并逐字照录
+- 计数: 发布负责人定的（弹窗原选项）：2026-12-11「只做成员活动，OMO 先起草（推荐）」，话题、评论、商品留到后一批，即本批；2026-12-11「全部照建议（推荐）」，含 ci.yml 的过时注释不改；自 2026-12-15 起在考试，不需要他本人的事由 supervisor 定，合并、托管库操作和发布仍等他。
+- ci_run_url: —
+- 未测项: 本项为决定原文照录，无新增实测
+- 下一条: D-64 第 1 项开工对账，从 L707 记录【supervisor 指示】
+
+### L707 · 2026-12-16 07:48 CT · 【supervisor 指示】D-64 第十八批开工与原文归档
+- task_id: D-64.1b
+- code_sha: 61ab1d99b42faecbb3ba5c6728437b784822c5b3
+- docs_sha: fd0c606580c7d31a478e16ee58e0b6ba124d7430（写入之前材料 HEAD）
+- 环境: 本地
+- 命令: git pull --ff-only；逐字保存并阅读正式 D-64 抬头、第 0–8 项和附；核 T0 具体值；设本批目标与唯一 3600 秒续跑提醒。
+- 计数: 材料从 43b008ea 快进到 fd0c6065。正式 D-64 取 DECISIONS 第 3754–4167 行，含节后空行，共 414 行；归档 sha256 de9aec4deb3a3a8ca99fc96e727e00c0d9aa880675b06e665fdb021274da6f5e，109882 字节。T0 为 2026-12-16T14:00Z（08:00 CT），软截止 2026-12-18T14:00Z，硬截止 2026-12-19T14:00Z，均为明确时刻；不以本地启动时刻另算。裁定 1–12 和正式原文优先于草稿；F 叠 61ab1d99，九件改动、30 个 EXPECT、24 例回归、先 reads 与对照后实测钉值；冻结及任何推送须满足第 8 项，不继承照常冻结例外；不碰 #392、托管库、凭证，不写跑托管执行脚本，不改冻结文件，不从 BACKLOG 接任务。续跑提醒先 list 为 0，再创建 sch_cb23ec2a730f，每 3600 秒一次。
+- ci_run_url: —
+- 未测项: 基线与回放尚未开始；本条不是完成证明。
+- 下一条: 第 1 项 a 的版本与 category 核对
+
+### L708 · 2026-12-16 07:48 CT · D-64 第 1 项 a：版本与七个配置 category
+- task_id: D-64.1a
+- code_sha: 61ab1d99b42faecbb3ba5c6728437b784822c5b3
+- docs_sha: fd0c606580c7d31a478e16ee58e0b6ba124d7430（写入之前材料 HEAD）
+- 环境: 本地
+- 命令: omo --version；omo doctor --models（离线配置核对，不查用量、不切号或模型）。
+- 计数: omo 5.1.84。项目配置的七个 category 首选：architect、ultrabrain、visual-engineering 为 claude-fable-5-2；deep-high、deep-low、unspecified-high 为 claude-opus-5-5；unspecified-low 为 claude-sonnet-5-5，全部 Claude。doctor 的内置其他 category 不算这七个项目配置项，没有修改任何模型配置。
+- ci_run_url: —
+- 未测项: 第 1 项 c–g 尚未完成。
+- 下一条: 第 1 项 c 的 monitor、子任务、残留进程与容器核对
+
+### L709 · 2026-12-16 07:52 CT · D-64 第 1 项 c：现场容器不为 0，停止开工后续动作
+- task_id: D-64.1c
+- code_sha: 61ab1d99b42faecbb3ba5c6728437b784822c5b3
+- docs_sha: fd0c606580c7d31a478e16ee58e0b6ba124d7430（本条写入前材料 HEAD）
+- 环境: 本地
+- 命令: 本会话后台完成通知核对；ps 只读检查门禁与回放进程；umask 022、同一共享锁下 podman ps 和仅取名称、状态、启动时刻的 podman inspect；前后 df 核磁盘。
+- 计数: 本批未派生子任务，已启动的两次 monitor（材料 pull、origin fetch）均已完成 rc=0；未发现 run-checks、lsql-replay、lsql-run、baseline 或冻结门禁残留进程。现场正在运行的容器却有 2 个：e48e3122a849（lsql-20261216T121934Z，2026-12-16T12:19:35Z 启动）；3dc67861dc2e（lsql-20261216T122254Z，2026-12-16T12:22:55Z 启动）。都早于本批，本批没有创建任何容器。磁盘检查最小可用 250120892416 字节，超过 50 GB；所有 podman 命令均持同一锁。
+- 附: 【OMO自决】正式 D-64 第 1 项 a–d 要求容器为 0，现场不满足。既有容器来源未明，不停止、不删除其他任务的容器；暂停在本项，不生成 Fts、不建分支或 worktree、不运行基线、不推送。只完成不依赖容器的第 1 项 d 只读核对，见下一条。等待 supervisor 书面裁定；即使容器随后被他人移除，也先报告等裁定，不自动解禁。
+- ci_run_url: —
+- 未测项: 第 1 项 c 清零未满足；e–g 未开始。
+- 下一条: 第 1 项 d 的只读核对记录
+
+### L710 · 2026-12-16 07:52 CT · D-64 第 1 项 d：五项只读核对与照录前缀
+- task_id: D-64.1d
+- code_sha: 61ab1d99b42faecbb3ba5c6728437b784822c5b3
+- docs_sha: fd0c606580c7d31a478e16ee58e0b6ba124d7430（本条写入前材料 HEAD）
+- 环境: 本地
+- 命令: git fetch origin；rev-parse 两个远端；E 工作区 status；branch --list；worktree list 与材料 RUNBOOK §3 表比对；E 树迁移文件数和 manifest 行数；只数号池登记的非空行，不显示内容、不查用量；材料前缀与背景逐字核对。
+- 计数: origin/main=6eb48293，E 远端=61ab1d99；#392 OPEN、draft、head 61ab1d99（L705）。E 工作区 0 行；F 名称的分支 0 个；confirm-main-6eb48293 已不在。E 树 SQL 190 个、manifest 193 行。号池登记非空、非空行 8；未显示任何地址。工作树核对列如下（目录名及 HEAD 前 8 位）：~/work/illini 8f5fc43e；illini-d50-dialog-proof 4a44a412；illini-following-d47-proof 86ffd0ed；illini-home-proof-st01a1d65b 6d6c5986；illini-subpackage-d48-baseline 3d24a8e1；~/work/confirm-369-8f5fc43 8f5fc43e；~/work/confirm-final-3778952 37789526；~/work/evidence/D50-followup/history-tree 0eabe737；~/work/evidence/D53/vite645/baseline-55716ba 55716ba5；~/work/evidence/D55/p3/red-e67481c e67481c5；~/work/evidence/D59/campus-worktree 2eb55393；~/work/evidence/D59/delivery-tree 0e7fbc13；~/work/evidence/D59/sql-worktree cfc36a81；~/work/evidence/D59/ui-worktree ca4f1ea3；~/work/illini-b14-followups 8d0e308c；~/work/illini-b15-followups 8145f519；~/work/illini-brand f5dd0440；~/work/illini-campus-20261127 fac3b935；~/work/illini-campus-client 86da8819；~/work/illini-campus-import 5047e468；~/work/illini-ci-runner f0ccd8f1；~/work/illini-config b259105e；~/work/illini-d46-integration 412e14d9；~/work/illini-d51-seal 8f263f77；~/work/illini-deps 55716ba5；~/work/illini-docs fd0c6065；~/work/illini-docs-brand7 15aa47e5；~/work/illini-events 5f62ddd6；~/work/illini-events-20261120 962f785b；~/work/illini-home 75a3447b；~/work/illini-main 7b18f205；~/work/illini-member-invisible 61ab1d99；~/work/illini-mpbudget dfa1aa0a；~/work/illini-p3 80aae635；~/work/illini-restricted 9a31e753；~/work/illini-seal c1cacb6e；~/work/illini-smoke-fixture 1a5dd986；~/work/illini-smoke-stub a9c271b0；~/work/illini-viewport 19c46577；~/work/illini-viewport-consumers cca63d95；~/work/illini-vite645 80b3eb0c。表外的 10 个历史证据工作树只记录，不改动；登记表中的 confirm-main-6eb48293 待第 6 项 c 按原文标 remove。STATUS_LOG 原前缀逐字不变，L705/L706 各 1 条；STATUS 新节去掉插入段后等于原文件。正式 D-64 归档实际文件 sha256=de9aec4deb3a3a8ca99fc96e727e00c0d9aa880675b06e665fdb021274da6f5e，与原文截取字节一致。
+- 附: 第一次 F 分支查询把通配符写成未引用的 shell 字面量，被 shell 当 glob 处理而失败；改成原样传给 git 的参数后结果为空。没有创建或修改分支。
+- ci_run_url: —
+- 未测项: 现场容器阻塞仍按 L709，不能继续 e–g。
+- 下一条: 等 supervisor 书面裁定，不自行解除 L709 的停止点
+
+### L711 · 2026-12-16 08:43 CT · D-64 第 1 项 c：既有容器查明为评审残留，停止（不删除）后运行中容器为 0
+- task_id: D-64.1c
+- code_sha: 61ab1d99b42faecbb3ba5c6728437b784822c5b3
+- docs_sha: fd0c606580c7d31a478e16ee58e0b6ba124d7430（本条写入之前材料 HEAD）
+- 环境: 本地；共享容器锁，umask 022
+- 命令: 同一锁下 `podman inspect`（启动命令、挂载、AutoRemove）、`podman logs --tail 4`、`podman stats --no-stream`；`ps` 查 podman run/exec 客户端和锁持有者；只读看 lsql-replay.sh 的容器生命周期（:10–16）；然后 `podman stop e48e3122a849 3dc67861dc2e`（不 rm），再 `podman ps`。
+- 计数: 两个容器都是 supabase/postgres 17.6.1.104 的 `postgres -D /etc/postgresql`，AutoRemove=false，只读挂载 supervisor 的 D-64 评审 scratch 工作树（r5）里的 supabase 目录，不是本批的仓库或证据目录。没有 podman run/exec 客户端，没有 lsql-replay/lsql-run 进程，共享锁没有持有者；日志最后一条是 12:27–12:28Z 的定时 checkpoint；CPU 0.13%、0.07%，块 I/O 都是 0。lsql-replay.sh:13–14 用 `podman run -d` 起容器、靠 EXIT trap `podman rm -f` 收尾，trap 没跑才会留下这种容器，所以判为启动它们的回放中途被中止后留下的残留。stop rc=0，之后运行中容器 0；两个容器仍在 `podman ps -a` 里（Exited），数据层保留，`podman start <id>` 可恢复。磁盘 250107244544/250105978880 字节。
+- 附: 【OMO自决】L709、L710 是在来源未明时停下的。查明是 supervisor 评审留下的残留以后，照 D-62 第 1 项 c 的先例（在跑的残留全部取消，记 [OMO自决]、个数和 id）和 D-43 处理：只 stop、不 rm，容器和数据留给 supervisor 查看或删除。第 1 项 c 由此满足：monitor 0（两次一次性 monitor 均已结束）、子任务 0、残留进程 0、运行中容器 0。继续 e。
+- ci_run_url: —
+- 未测项: —
+- 下一条: 第 1 项 e：生成 <Fts>
+
+### L712 · 2026-12-16 08:43 CT · D-64 第 1 项 e：生成 <Fts>
+- task_id: D-64.1e
+- code_sha: 61ab1d99b42faecbb3ba5c6728437b784822c5b3
+- docs_sha: fd0c606580c7d31a478e16ee58e0b6ba124d7430（本条写入之前材料 HEAD）
+- 环境: 本地
+- 命令: 取当时 UTC（2026-12-16T14:43:17.821Z）。
+- 计数: <Fts> = 20261216144317，晚于 20261216021530；<开工日> = 20261216。F = 20261216144317_community_public_content_invisible.sql，三份 _ops 同一词干；分支 codex/community-public-content-invisible-20261216。第 2 项和材料第一次推送都用这一个，不另生成。
+- ci_run_url: —
+- 未测项: —
+- 下一条: 第 1 项 e：建 ~/work/illini-public-content-invisible 与 ~/work/confirm-e-61ab1d99
+
+### L713 · 2026-12-16 08:43 CT · D-64 第 1 项 e：建 F 分支 worktree 与 confirm-e
+- task_id: D-64.1e
+- code_sha: 61ab1d99b42faecbb3ba5c6728437b784822c5b3
+- docs_sha: fd0c606580c7d31a478e16ee58e0b6ba124d7430（本条写入之前材料 HEAD）
+- 环境: 本地；umask 022
+- 命令: `git -C ~/work/illini worktree add -b codex/community-public-content-invisible-20261216 ~/work/illini-public-content-invisible 61ab1d99`；`git -C ~/work/illini worktree add --detach ~/work/confirm-e-61ab1d99 61ab1d99`；各核 `git rev-parse HEAD`、目录权限、组或他人可写的文件数（不含符号链接和 .git）、工作区行数。
+- 计数: ~/work/illini-public-content-invisible：分支 codex/community-public-content-invisible-20261216，HEAD 61ab1d99b42faecbb3ba5c6728437b784822c5b3，目录 755，可写文件 0，工作区 0 行。~/work/confirm-e-61ab1d99：detached，HEAD 61ab1d99b42faecbb3ba5c6728437b784822c5b3，目录 755，可写文件 0，工作区 0 行。不 rebase、不 cherry-pick。
+- ci_run_url: —
+- 未测项: —
+- 下一条: 第 1 项 f：confirm-e 基线
+
+### L714 · 2026-12-16 08:48 CT · D-64 第 2 项 a：写 F 之前在 E 树上核五个函数的最新定义
+- task_id: D-64.2a
+- code_sha: 61ab1d99b42faecbb3ba5c6728437b784822c5b3
+- docs_sha: fd0c606580c7d31a478e16ee58e0b6ba124d7430（本条写入之前材料 HEAD）
+- 环境: 本地；~/work/illini-public-content-invisible（HEAD = E 冻结 head）
+- 命令: `git -C ~/work/illini log 61ab1d99 --since=2026-11-12 --format=%h -- supabase/migrations`；第 2 项 a 的两条 `git grep`（-l 定义行；-n 四份复核 VERIFY）。
+- 计数: log 7 个提交：5914486、00ee773、c3b6ae6、a60aa56、e46606b、05e0959、ad986c9；都不重定义这五个函数（与 grep 一致）。第一条 grep -l 恰好四行：20260718230000_authoritative_public_write_resource_boundaries.sql（:257 assert_i18n_payload、:664 enforce_public_write_payload_boundary）、20260916202229_durable_listing_english.sql（:71）、20260917034051_public_content_english.sql（:85）、20261112120000_community_post_topics.sql（:38）。第二条 grep 恰好一行，以 `61ab1d99:supabase/_ops/VERIFY_20261216021530_community_member_invisible.sql:443:` 开头（posts 触发器全集字面量里的触发器名 validate_post_topic:23）；VERIFY_D、VERIFY_cap、VERIFY_reply 都不含这些名字。原始输出存 $EV/item2a.out。
+- ci_run_url: —
+- 未测项: —
+- 下一条: 第 2 项 b：写 F
+### L715 · 2026-12-16 09:33 CT · D-64 第 2 项 b：F 里三行 CJK 正则照源逐字保留【OMO自决】
+- task_id: D-64.2b
+- code_sha: 61ab1d99b42faecbb3ba5c6728437b784822c5b3（F 尚未提交，工作树）
+- docs_sha: fd0c606580c7d31a478e16ee58e0b6ba124d7430（本条写入之前材料 HEAD）
+- 环境: 本地；~/work/illini-public-content-invisible
+- 命令: 按行扫 `supabase/migrations/20261216144317_community_public_content_invisible.sql` 的非 ASCII 字符。
+- 计数: 恰好 3 行：:341（⑦ 的 `english_in~'[…]'`，源 20260917034051:110）、:384、:387（⑧ 的 title_in、description_in，源 20260916202229:94、:97），都是 CJK 区段端点（U+3400、U+9FFF、U+3041、U+30FF、U+AC00、U+D7A3），不是 Z_E 码位；F 里没有任何 Z_E 码位的字面。【OMO自决】照第 2 项 b ⑦⑧「正文逐字取」保留源段原字面，不改写成转义：改写会让这两段与源段多出 b 没写的差异（f1 的 node 测试逐段 diff 只许 b 写明的行不同），md5(prosrc) 也会随之变；抬头 ASCII 规则防的是字面不可见字符，这三行不涉及。F 不变：sha256 7ac8b2b6e79240e47a992bb1fddb6b56d9148505d426da5e4d1b856ebb90cbec，410 行。
+- ci_run_url: —
+- 未测项: —
+- 下一条: 第 1 项 f 基线完成后跑 reads0、ctl-pos、ctl-neg，再跑正式 reads
+### L716 · 2026-12-16 09:45 CT · D-64 第 1 项 f：confirm-e 基线（B_*）
+- task_id: D-64.1f
+- code_sha: 61ab1d99b42faecbb3ba5c6728437b784822c5b3（~/work/confirm-e-61ab1d99，detached，status 0 行）
+- docs_sha: fd0c606580c7d31a478e16ee58e0b6ba124d7430（本条写入之前材料 HEAD）
+- 环境: 本地容器 localhost/illini-dev:pw1.65-node22-pg17；每步取共享容器锁，起跑时容器 0 个，前后磁盘都 ≥ 50 GB（最低 249546928128 B）；2026-12-16T14:44:22Z 起，15:44:42Z 完。
+- 命令: `$EV/baseline.sh`：run-checks 全量（install typecheck h5 h5accept mp mpci migrations test smoke npmaudit）；`SMOKE_SPECS="marketplace-responsive.spec.ts:699 --repeat-each=60"` 的 smoke；`lsql-replay.sh ~/work/confirm-e-61ab1d99 $TS7`；CI 边界（manifest 核对后 `node --test --test-concurrency=3 ../api/*.test.mjs ../scripts/*.test.mjs smoke/*.test.mjs`）。
+- 计数:
+  - 全量：install、typecheck、h5、h5accept（306 s）、mp、mpci、migrations、test、smoke 全部 rc=0；TEST tests=3160 pass=3159 fail=0 skipped=1 pg_skips=0（414 s）；smoke 824 passed、1 skipped（36.4 min）；npmaudit rc=1，只有 1 条 moderate：GHSA-rfgr-cjwv-66j6（node-semver），即 L681 的基线 advisory。B_AUDIT = 红，原因同此一条。
+  - :699 六十轮：60 passed（2.7 min），rc=0。
+  - L-SQL：files=190 replayed=190 errors=0 done=1 rc=0。B_LSQL：P3_TOTAL|cases=703|pass=703|fail=0、EV_TOTAL|cases=855|pass=855|fail=0、MEV_TOTAL 38/38、SYNC_TOTAL|cases=35|pass=35|fail=0、CAP_TOTAL|cases=8|pass=8|fail=0、CAMPUSD_TOTAL|cases=16|pass=16|fail=0、EINV_TOTAL|cases=21|pass=21|fail=0，与第 1 项 f 的预计相符。
+  - CI 边界：tests 3160、pass 3159、fail 0、skipped 1，358 s，rc=0。
+- ci_run_url: —
+- 未测项: —
+- 下一条: 第 1 项 g：reads0 → ctl-pos（取 B_OLDREG）→ ctl-neg → 正式 reads
+### L717 · 2026-12-16 09:49 CT · D-64 第 1 项 g：回放后钩子、复制的两份脚本与 reads0
+- task_id: D-64.1g
+- code_sha: 61ab1d99b42faecbb3ba5c6728437b784822c5b3（~/work/confirm-e-61ab1d99）
+- docs_sha: fd0c606580c7d31a478e16ee58e0b6ba124d7430（本条写入之前材料 HEAD）
+- 环境: 本地；证据目录 $EV；L-SQL 一次一个容器，经共享容器锁，前后磁盘 ≥ 50 GB。
+- 命令: D63 的 lsql-run.sh 复制到 $EV 后只改 `EV=` 一行；lsql-replay-controls.sh 原样复制；钩子 $EV/lsql-after-replay.sh 新写；`SKIP_PLAIN=1 $EV/lsql-run.sh reads0 ~/work/confirm-e-61ab1d99 61ab1d99b42faecbb3ba5c6728437b784822c5b3 "R" $TS7`。
+- 计数:
+  - lsql-run.sh：源 sha256 bf861cefa9fc8b125b7fa2984954bfbb68f5572015fcad736a10ba2710e4496d，副本 dff906c398dd56cc4c2d0dd07a08bf6dd8095e3fc756314e82aaf610ea74d82d，diff 恰好一行（`EV=` 由 D63 改成 D64）。lsql-replay-controls.sh：源与副本都是 f15fae54d37777a991e14262bf7a5e5ef043ec2928a012edc6551f921482e4f9。
+  - 钩子：首行 `EVD=${HOOK_OUT%/lsql/*}`；恰好 30 个 EXPECT 变量，名字与顺序照第 1 项 g；不出现 `$EV`；全 ASCII。第 1–6 步、第 9 步（含 9.2 的规范化与 B_OLDREG 比对、只有 label 为 ctl-pos 时缺文件才跳过）和 summary 写定；第 7 步四对改动和恢复写死；第 8 步的 12 轮改动和恢复在 F 写出之后补上：按标记取段，段首改写为 CREATE OR REPLACE FUNCTION 后执行；改动前、改动后、恢复后各打印目标函数的 md5(prosrc)，改动前后相同或恢复后不等于改动前都记 clean=f；改动后与原段相同时不写改动文件。EXPECT_8_01…EXPECT_8_12 仍是占位 'cases:?'，等 m8 实测。补第 8 步之前的钩子 sha256 998bf3ebd02bd5e68f16bce467d39b3c12bb101b98ec9d6fe2223c5721437f6f；现行 7e67cbfd59db42efeb1935cfdcb439281b44bdb69c47001a02a771d5438c0166，两版差异只在第 8 步的两个函数（第 1–6 步和第 9 步字节不变）。
+  - neg 副本：照第 1 项 g 的 sed 由现行钩子生成，sha256 fa5eb92ad65bb5ba2c2061ba73b7c056489d503d1855026c8fbf8e7603bf5b1b，`diff … | grep -c '^[<>]'` = 2。
+  - reads0：d64-reads.sql 只有 `SELECT 1;`（sha256 b4e0497804e46e0a0b0b8c31975b062152d551bac49c3c2e80932567b4085dcd）；LSQL files=190 replayed=190 errors=0 done=1 rc=0 hook_rc=0；controls.stdout 有 `?column?` 一列、值 1，没有 ERROR 行。step R 可用。
+- ci_run_url: —
+- 未测项: —
+- 下一条: ctl-pos
+
+### L718 · 2026-12-16 09:49 CT · D-64 第 1 项 g：ctl-pos 与 B_OLDREG
+- task_id: D-64.1g
+- code_sha: 61ab1d99b42faecbb3ba5c6728437b784822c5b3（~/work/confirm-e-61ab1d99）
+- docs_sha: fd0c606580c7d31a478e16ee58e0b6ba124d7430（本条写入之前材料 HEAD）
+- 环境: 同 L717，钩子 sha256 7e67cbfd59db42efeb1935cfdcb439281b44bdb69c47001a02a771d5438c0166。
+- 命令: `SKIP_PLAIN=1 $EV/lsql-run.sh ctl-pos ~/work/confirm-e-61ab1d99 61ab1d99b42faecbb3ba5c6728437b784822c5b3 "1 2 3 4 9" $TS7`；跑完把 $EV/lsql/ctl-pos/hook/9.2-rejected.txt 复制成 $EV/b-oldreg.txt。
+- 计数: LSQL files=190 replayed=190 errors=0 done=1 rc=0 hook_rc=0；summary 恰好 6 行、全 ok=t：STEP 1 notice:community_event_sync_cap_verified；STEP 2 notice:community_reply_notice_switch|enabled=f；STEP 3 notice:community_campus_manual_verified；STEP 4 notice:community_member_events_switch|enabled=f；STEP 9.1 clean:；STEP 9.2 clean:（label 为 ctl-pos，B_OLDREG 尚不存在时照规则跳过比对）。B_OLDREG = $EV/b-oldreg.txt，15 行，sha256 db7552ef67361cd439b9de88cbf1eb80b59416526a2273fe7f0705fa76a27b69，内容（规范化后）：
+
+```
+REJECTED | P2.11-1 A links B's item | 42501 | new row violates row-level security policy for table "post_items"
+REJECTED | P2.11-2 A links a sold item | 42501 | new row violates row-level security policy for table "post_items"
+REJECTED | P2.11-4 category invalid | 23514 | new row for relation "posts" violates check constraint "posts_topic_metadata_check"
+REJECTED | P2.11-5 title of 121 characters | 22023 | public_write_boundary:post_title_size
+REJECTED | P2.11-6 topic body empty | 23514 | post_topic_body_required
+REJECTED | P2.11-7 A updates own title | 42501 | permission denied for table posts
+REJECTED | A writes region | 42501 | permission denied for table posts
+REJECTED | A reuses a post id | 23505 | duplicate key value violates unique constraint "posts_pkey"
+REJECTED | B links own item to A's topic | 42501 | new row violates row-level security policy for table "post_items"
+REJECTED | B updates A's title | 42501 | permission denied for table posts
+REJECTED | suspended member posts a topic | P0001 | suspension_active:2:<ts>
+REJECTED | blocked member links own item to A's topic | 42501 | new row violates row-level security policy for table "post_items"
+REJECTED | blocked member updates A's title | 42501 | permission denied for table posts
+REJECTED | P2.11-3 A links a 4th item | P0001 | post_items_cap_exceeded
+REJECTED | anon posts a topic | 42501 | permission denied for table posts
+```
+- ci_run_url: —
+- 未测项: —
+- 下一条: ctl-neg
+### L719 · 2026-12-16 09:52 CT · D-64 第 1 项 g：ctl-neg
+- task_id: D-64.1g
+- code_sha: 61ab1d99b42faecbb3ba5c6728437b784822c5b3（~/work/confirm-e-61ab1d99）
+- docs_sha: fd0c606580c7d31a478e16ee58e0b6ba124d7430（本条写入之前材料 HEAD）
+- 环境: 同 L717；neg 副本 sha256 fa5eb92ad65bb5ba2c2061ba73b7c056489d503d1855026c8fbf8e7603bf5b1b。
+- 命令: `SKIP_PLAIN=1 HOOK_FILE=$EV/lsql-after-replay-neg.sh $EV/lsql-run.sh ctl-neg ~/work/confirm-e-61ab1d99 61ab1d99b42faecbb3ba5c6728437b784822c5b3 "1 2 3 4 9" $TS7`
+- 计数: LSQL files=190 replayed=190 errors=0 done=1 rc=0 hook_rc=1；summary 6 行，恰好 STEP 2 ok=f（expect enabled=t，got enabled=f），STEP 1、3、4、9.1、9.2 ok=t；9.2 规范化后与 B_OLDREG 逐行相同。第 1 项 g 的必红对照齐了：reads0、ctl-pos 的 hook_rc=0，ctl-neg 的 hook_rc=1。
+- ci_run_url: —
+- 未测项: —
+- 下一条: 正式 reads
+
+### L720 · 2026-12-16 09:52 CT · D-64 第 1 项 g 正式 reads；第 2 项 c 的 md5 核对；第 14 例与第 18–20 例写定
+- task_id: D-64.1g / D-64.2c–f
+- code_sha: 61ab1d99b42faecbb3ba5c6728437b784822c5b3（~/work/confirm-e-61ab1d99）；写定的文件在 ~/work/illini-public-content-invisible，尚未提交
+- docs_sha: fd0c606580c7d31a478e16ee58e0b6ba124d7430（本条写入之前材料 HEAD）
+- 环境: 同 L717。
+- 命令: d64-reads.sql 写成正式内容（130 行，sha256 0b50c0c12c40417cc729e8fa394817eb5f1246ae449f41718b8989abb27004b1；夹具与七条非目标语句逐字从当时的 REGRESSION_F 切出）；`SKIP_PLAIN=1 $EV/lsql-run.sh reads ~/work/confirm-e-61ab1d99 61ab1d99b42faecbb3ba5c6728437b784822c5b3 "R" $TS7`。静态 md5 用 $EV/prosrc-md5.mjs（sha256 f83d6137536aa0cc797a9cacc1055b405032714bfb3120e052c8bfa5fce92e30，按 `AS (\$[A-Za-z_]*\$)([\s\S]*?)\1` 取正文）。
+- 计数:
+  - LSQL files=190 replayed=190 errors=0 done=1 rc=0 hook_rc=0，输出没有 ERROR 行。
+  - 第 2 项 c，F 之前（静态，四个旧文件）：assert_i18n_payload d0607f0d35176cd831e2232c0eacd0ca、enforce_public_write_payload_boundary 80e215b51325ed9ea44c847d3cfc48ac、validate_post_topic e639a99441841a7d79080db62b304ad1、finish_public_content_translation 2885a193ffa7627795fdf208f32a7ea1、finish_listing_translation fb3cf54efcc8aab134530585286dda29；F 的值（静态，`<F>`）：public_content_judgment 0c6d97722697f0d736bdb12bf9f597ed、assert_public_content_visible 7c41edd50114c890c790aac126104162、assert_i18n_payload f4a6618df1ec3103f289b73d087ef5a4、enforce_public_write_payload_boundary 69c9510d4a9a8d0d4ec7f90d549b9e7a、validate_post_topic f818db45b6dc7136989852c116f47719、finish_public_content_translation 9e0ac3855972dc1e4272552b831bee51、finish_listing_translation fc9a21ef09f6d6bbaa292d72a79a3ddd。
+  - reads 实测（E 树）：public.finish_listing_translation(uuid,bigint,uuid,text,text,text,text,text)：md5 fb3cf54efcc8aab134530585286dda29，postgres|false|v|search_path=pg_catalog，API 集合 'service_role'，proacl {postgres=X/postgres,service_role=X/postgres}；public.finish_public_content_translation(text,uuid,bigint,uuid,text,text,text)：md5 2885a193ffa7627795fdf208f32a7ea1，postgres|false|v|search_path=""，API 集合 'service_role'，proacl {postgres=X/postgres,service_role=X/postgres}；private.assert_i18n_payload(jsonb,text,integer,integer,integer)：md5 d0607f0d35176cd831e2232c0eacd0ca，postgres|true|s|search_path=pg_catalog，API 集合 ''，proacl {postgres=X/postgres}；private.enforce_public_write_payload_boundary()：md5 80e215b51325ed9ea44c847d3cfc48ac，postgres|true|v|search_path=pg_catalog，API 集合 ''，proacl {postgres=X/postgres}；private.validate_post_topic()：md5 e639a99441841a7d79080db62b304ad1，postgres|true|v|search_path=pg_catalog，API 集合 ''，proacl {postgres=X/postgres}。五个 md5 与上面的静态值逐个相同；属性和 API 角色集合与第 2 项 d ⑥、e 的字面量相符（④⑤⑥ 为 ''，⑦⑧ 为 service_role）。
+  - 触发器：public.posts 那串等于 VERIFY_E:443 的字面量；public.post_comments = aa_restricted_account_write:19,authoritative_public_write_boundary:23,enforce_actor_post_comments:7,enforce_locked_post_reply:7,enforce_reply_target:7,invalidate_comment_english:19,moderate_post_comments:23,queue_public_comment_english:29,serialize_public_write_actor:7,trg_notify_post_comment:5,trg_notify_topic_reply:5,trg_post_comments_count:13,trg_rl_post_comments_before_insert:7；public.items = aa_restricted_account_write:19,apply_street_location_check:23,authoritative_public_write_boundary:23,enforce_actor_items:7,enqueue_moderation_media_cleanup:21,guard_listing_details:23,guard_moderation_status:19,item_deal_attribution_guard:19,item_lifecycle_guard_delete:11,item_lifecycle_guard_update:19,moderate_items:23,on_item_price_drop:17,on_item_sold:17,queue_listing_english_insert:5,queue_listing_english_update:17,serialize_public_write_actor:7,set_items_updated_at:19,sync_listing_search_insert:5,sync_listing_search_update:17,trg_block_currency_exchange:23,trg_notify_deal_buyer_on_sold:17,trg_notify_followers_on_new_item:5,trg_notify_saved_search_matches:5,trg_rl_items_before_insert:7。三串写进 PRECHECK_F ⑤ 和 VERIFY_F 的 triggers 组。
+  - 第 14 例在 E 树上：profile nickname、chat message、report note、rating comment、listing place、route origin、route destination 七条都是 ok；REGRESSION_F 的 wanted 照此写定。
+  - 第 18–20 例子例候选句（各在 post_content_i18n_en、comment_content_i18n_en、item_title_i18n_en 上一个子事务）：Online casino and betting tips、Currency exchange at a good rate、Escort service available tonight、Selling a fake id card，十二个结果都是 22023 且以 moderation_block: 开头（…:sensitive_word）。按顺序取第一句 `Online casino and betting tips` 写进第 18、19、20 例。
+  - 写定后的 sha256（未提交，F 冻结前照 9c 例外再改时记新旧值）：PRECHECK_F 6a0fbecce96732b575193cd3ba2ff34430406dacf47659d9644019c48dfd020d，VERIFY_F a900d827d82b5c1c232687316cfefafebbfef3321349b003546e452f80c76f15，REGRESSION_F 1aeb97ffd965ee229afa65f0dd7bb5aa817674e199a09bd71088161375055342；根 RUNBOOK F 节两张表按新字节重算。宿主机 node：新测试文件、清单测试、迁移计数、ops 边界、member-invisible 共 18 条，15 过、0 败、3 条 PG17 跳过（交容器跑）。
+  - 【OMO自决】d64-reads.sql 第 1 行是 `\connect postgres supabase_admin`：钩子照第 1 项 g 以 postgres 跑它（psql_as 先发 `\connect postgres postgres`），文件再连到 supabase_admin，使第 14 例的写入与 REGRESSION_F 同一角色（第 1 项 g：REGRESSION_F 以 supabase_admin 跑）；目录读取与角色无关。【OMO自决】reads 的 search_path 含 public，⑦⑧ 的 `oid::regprocedure::text` 不带 `public.` 前缀，按函数名核对，值相同。
+- ci_run_url: —
+- 未测项: PG17 测试与 f1 变异尚在跑；L-SQL 的 F 回放在 f1 提交之后（m8 起）。
+- 下一条: 容器内提交前 PG17 检查、f1 变异，然后 f1 提交
