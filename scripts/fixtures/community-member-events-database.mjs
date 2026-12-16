@@ -107,3 +107,20 @@ export function startCampusManualDatabase() {
     throw error
   }
 }
+
+export const MIGRATION_E = '20261216021530_community_member_invisible.sql'
+export const PRECHECK_E = `PRECHECK_${MIGRATION_E}`
+export const VERIFY_E = `VERIFY_${MIGRATION_E}`
+export const REGRESSION_E = `REGRESSION_${MIGRATION_E}`
+
+// Migration E widens the member invisible class on top of D, as released.
+export function startMemberInvisibleDatabase() {
+  const db = startCampusManualDatabase()
+  try {
+    db.sql(readMigration(MIGRATION_E))
+    return db
+  } catch (error) {
+    db.stop()
+    throw error
+  }
+}

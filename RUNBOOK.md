@@ -22,8 +22,8 @@ explicit pre-conditions, an "if it goes wrong" exit.
 | Privileged Supabase key leaked | [Privileged key incident / rotation](#privileged-supabase-key-incident--rotation) |
 | New admin needs access | [Admin token mint](#admin-token-mint) |
 | Need to ship a hotfix to prod fast | [Hotfix deploy](#hotfix-deploy) |
-| Community P3 is released; reply notices are still off (only after the Community campus checks release has passed step 9 on both databases) | [Reply notice switch](#reply-notice-switch) |
-| Community P4.6 is released; member events are still off (only after the Community campus checks release has passed step 9 on both databases) | [Member events switch](#member-events-switch) |
+| Community P3 is released; reply notices were turned on in both databases (2026-12-12) | [Reply notice switch](#reply-notice-switch) |
+| Community P4.6 is released; member events are still off (only after the Community campus checks release has passed step 9 and the Community member invisible-text release has passed step 6 on both databases, and an H5 release carries the D-63 client) | [Member events switch](#member-events-switch) |
 
 ## Common emergencies
 
@@ -782,6 +782,11 @@ other status, any other body or no response fails the step. An APPLY passes only
 when the migrations endpoint returns HTTP 200 or 201 and a fresh ledger read then
 holds its full filename stem.
 
+This sequence was applied in full on staging (2026-12-12T00:24:29Z) and production
+(run started 01:35Z the same day). Do not run it again on either database: its Before
+every run requires the reply switch off, which no longer holds, and once the Community
+member invisible-text release has run on a database its step 8 stops by design.
+
 #### Migration bytes
 
 | Migration file | File SHA-256 | BEGIN line | COMMIT line | Sent SQL SHA-256 |
@@ -863,6 +868,98 @@ allowlist merges only after step 9 has passed on production. Until this sequence
 has passed on a database, `scripts/schema-drift-probe.mjs` lists the C and D
 functions as missing there; that is expected, not drift.
 
+### Community member invisible-text release
+
+Run this sequence once for each database, staging first, then production, after the
+Community campus checks release above has passed step 9 there. One run applies E
+alone.
+The release owner applies the reviewed files; this
+checklist does not authorize an agent to apply hosted migrations or merge a PR.
+Remove only the lines listed below, apply through the ledger-aware migrations
+endpoint under the full filename stem, and send each PRECHECK and VERIFY as its
+own read-only request. Before sending a PRECHECK or VERIFY, check that it contains
+`SET TRANSACTION READ ONLY`, ends in `ROLLBACK;` and contains no `COMMIT;`. Through it,
+a PRECHECK or VERIFY step passes only when the
+response is HTTP 200 or 201 and the body is exactly the empty JSON array `[]`; any
+other status, any other body or no response fails the step. An APPLY passes only
+when the migrations endpoint returns HTTP 200 or 201 and a fresh ledger read then
+holds its full filename stem.
+
+#### Migration bytes
+
+| Migration file | File SHA-256 | BEGIN line | COMMIT line | Sent SQL SHA-256 |
+|---|---|---:|---:|---|
+| `20261216021530_community_member_invisible.sql` | `0725e39b954ce44526f33b943f753193bb01c71a5716cc8eb59f0f9d6b34ff83` | 5 | 263 | `1151197c77f3d1d7731276115cb3b5f89b28f54e54d33ca110f6d4d5705c2be1` |
+
+#### SQL client directives
+
+| PRECHECK or VERIFY file | Remove line | File SHA-256 | Sent SQL SHA-256 |
+|---|---:|---|---|
+| `PRECHECK_20261216021530_community_member_invisible.sql` | 2 | `3d58b9d675f43bd366011b8f3364cbb36d5bde3ca5985d3460916f649b074c86` | `2c70523f94b5591fa63aee829d5a47a714aeb0bb7bfc40c0ec5357f336f7ec8b` |
+| `VERIFY_20261216021530_community_member_invisible.sql` | 5 | `886ff8d4d56356abb40447c7de8fed5b4ede6363e2e8e5ada924bf7771898633` | `8719840ecb52e9e103820b4f109b2d6430090bef51247e5c5a1376d2a95e5834` |
+| `VERIFY_20261207155104_community_campus_manual.sql` | 3 | `2ef9161b8348bda5484bdd48772d119ef9b1ddbe192e038712b7b1c12a3356f8` | `f8c9f71c9fc8a9f93f8f89ee1b75ebe351898d670249641b9a0c4219a736e528` |
+| `VERIFY_20261125004742_community_event_sync_cap.sql` | 3 | `9100124c52d6c9524b4a28ce24a9bf7b67f0dfc460f8e5f458fc2c4729b36f5d` | `f73ce24d57fc8fa638e82ef66de6efe21e163883afa0e51bbfcc95032851d1e7` |
+| `VERIFY_reply_notice_switch.sql` | 19 | `5b07b7308f7c825273af387ad15749eac8fc98947730a4bbeb0d67e5e88caa82` | `201b50abd79e145736d32e2ff3682da2d61578f1fca129ef4c80208b5d8c6ebe` |
+
+#### Before every run
+
+- `COMMUNITY_SYNC_CAMPUS_EVENTS` is not set in any Vercel environment.
+- A ledger read by name must hold `20261127175345_community_campus_checks` and `20261207155104_community_campus_manual`; otherwise stop. The same read gives the starting step in the table below.
+- `SELECT singleton, enabled FROM private.community_member_event_config;` returns exactly one row with singleton true and enabled false.
+- `SELECT singleton, enabled FROM private.community_reply_notice_config;` returns exactly one row with singleton true and enabled true (the reply switch was turned on in both databases on 2026-12-12; if it is turned off again, change this line before running this section).
+- `SELECT count(*) FROM public.community_events WHERE source_type = 'member';` gives a count to record; it need not be 0.
+
+#### Application steps
+
+| Step | Operation | File | Expected NOTICE |
+|---:|---|---|---|
+| 1 | PRECHECK | `PRECHECK_20261216021530_community_member_invisible.sql` | none |
+| 2 | APPLY | `20261216021530_community_member_invisible.sql` | none |
+| 3 | VERIFY | `VERIFY_20261216021530_community_member_invisible.sql` | `community_member_events_switch\|enabled=f` |
+| 4 | VERIFY | `VERIFY_20261207155104_community_campus_manual.sql` | `community_campus_manual_verified` |
+| 5 | VERIFY | `VERIFY_20261125004742_community_event_sync_cap.sql` | `community_event_sync_cap_verified` |
+| 6 | VERIFY | `VERIFY_reply_notice_switch.sql` | `community_reply_notice_switch\|enabled=f` |
+
+The Expected NOTICE column is what a psql replay prints; the hosted endpoint returns no NOTICE, so there each step is judged only by the rule at the top of this section.
+The order is `20261216021530` (E). After step 6 run the two switch reads above; the
+member switch must still return one row with enabled false and the reply switch one
+row with enabled true. A run on a database goes from its starting step through step 6.
+Steps 4-6 are part of the release, not an optional extra: a run that stops after step
+3 has not finished. Never run the two databases at the same time. The member switch is
+not turned on anywhere until step 6 has passed on both databases.
+
+- After `20261216021530`, VERIFY_20261122035253:
+  `community_member_events_function_body:private.community_events_member_guard():f4fcfd7002295422bf9895f220dd540f:this migration`.
+
+#### If a step fails
+
+Stop at the first failure. Record the HTTP status and the first line of the error.
+Do not edit the ledger, do not create, replace or drop a function by hand, and read
+the ledger by name before sending any APPLY again.
+
+| Failure | State of the database | Next |
+|---|---|---|
+| PRECHECK fails | Nothing of this migration applied | Stop. Fix nothing on the database; the release owner reviews the error. |
+| APPLY: committed | The ledger holds the stem | Continue at the VERIFY step: step 3. |
+| APPLY: absent | The ledger does not hold the stem after repeated reads | Stop. Only with the release owner's approval, rerun from that migration's PRECHECK. |
+| APPLY: unknown | No ledger read succeeded | Send nothing until a ledger read by name succeeds. |
+| VERIFY of E fails | E is applied but not as reviewed | Stop. Follow Migration roll-forward. |
+| Steps 4-6 or a switch read fail | E is applied | Stop. Change no switch. Revise this section and its test first. |
+
+| Ledger holds | Start at step |
+|---|---:|
+| `20261216021530_community_member_invisible` absent | 1 |
+| `20261216021530_community_member_invisible` | 3 |
+
+Migration E adds no function, and no client calls anything new, so the change may
+merge before this sequence runs; the client change only strips more text locally and
+works against either server. The order is: the change merges, then this sequence runs
+on staging, then on production; the member switch is considered only after step 6 has
+passed on both databases. `scripts/schema-drift-probe.mjs` reads the same with or
+without E (it matches names, not bodies or constraint text); only the ledger and
+`VERIFY_20261216021530_community_member_invisible.sql` show whether E is applied on a
+database.
+
 ## Reply notice switch
 
 > When: migration `20261120100354_community_watch_save_activity` has been
@@ -908,15 +1005,20 @@ and no script.
      VERIFY_20261125004742_community_event_sync_cap.sql (VERIFY_20261127175345
      stops by design after D), then run those two checks in the same order, as
      in steps 6-9 of the Community campus checks release.
-     The member and reply switch notices must both read `enabled=f`; the
-     reply notice is `community_reply_notice_switch|enabled=f`.
+     Before the reply switch is first turned on, the member and reply switch notices
+     must both read `enabled=f`; the reply notice is
+     `community_reply_notice_switch|enabled=f`. On a database where
+     `20261216021530_community_member_invisible` is applied, run
+     `supabase/_ops/VERIFY_20261216021530_community_member_invisible.sql` wherever a
+     chain above names `VERIFY_20261122035253_community_member_events.sql`; the older
+     file stops by design after E.
 2. The H5 deployment that reads this database is the P3 release or later. The
    same deployment carries `api/notification-digest.js`, which keeps both keys
    out of the digest mail.
-3. The P3 Mini Program version is released, and the release owner has decided
-   what happens to Mini Program versions from before P3 that are still
-   installed. An older version shows the raw key for every notice written after
-   the switch is on.
+3. No Mini Program version, release or trial, is in users' hands: the release owner
+   confirmed this on 2026-12-11 (DECISIONS D-63). Before a Mini Program version reaches
+   users, decide again how versions from before P3 are handled: an older version shows
+   the raw key for every notice written after the switch is on.
 4. The Community campus checks release has passed step 9 on both databases.
 
 **Turn it on** (SQL editor of the target project, as `postgres`):
@@ -1159,16 +1261,20 @@ by default. `private.community_member_event_config` has one row with
 to clients. Only the release owner, or a person that owner approves by name
 for this action, may turn it on.
 
-**Before turning it on, all five conditions hold for this database:**
+**Before turning it on, all six conditions hold for this database:**
 
-1. `supabase/_ops/VERIFY_20261122035253_community_member_events.sql` passes
+1. `supabase/_ops/VERIFY_20261216021530_community_member_invisible.sql` passes
    and prints `community_member_events_switch|enabled=f`.
 2. Somebody is assigned to handle member event reports within 48 hours,
    as required by DECISIONS D-28.
-3. The H5 deployment reading this database includes the P4.6 client.
-4. The P4.6 Mini Program version is released, or the release owner has
-   decided how versions from before P4.6 will be handled.
+3. The H5 deployment reading this database includes the P4.6 client and the D-63
+   client, whose `EVENT_INVISIBLE` is migration E's class.
+4. No Mini Program version, release or trial, is in users' hands when the switch is
+   turned on (the release owner confirmed this on 2026-12-11, DECISIONS D-63; confirm
+   it again on the day). Before a Mini Program version reaches users, decide again how
+   versions from before P4.6 are handled.
 5. The Community campus checks release has passed step 9 on both databases.
+6. The Community member invisible-text release has passed step 6 on both databases.
 
 **Turn it on**, as `postgres` in the database's SQL editor:
 
@@ -1219,8 +1325,9 @@ UPDATE private.community_member_event_config
 RETURNING enabled;          -- one row: false
 ```
 
-Record each database's switch time with its release. The new VERIFY can be
-run again with either value; it reports the switch without requiring it off.
+Record each database's switch time with its release.
+`supabase/_ops/VERIFY_20261216021530_community_member_invisible.sql` can be run again
+with either value; it reports the switch without requiring it off.
 
 ## Hotfix deploy
 
