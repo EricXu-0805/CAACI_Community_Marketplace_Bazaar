@@ -8854,3 +8854,157 @@ Failed to load resource: the server responded with a status of 501 (Not Implemen
 - ci_run_url: —
 - 未测项: 照 D-62 第 9 项完成线仍开着：④ 全部；β 的合并；迁移 E（D-63）。
 - 下一条: STOP（D-62 完成线后只结束目标、取消提醒并追加这一条，等下一条指示；不接 BACKLOG）
+
+### L674 · 2026-12-15 20:12 CT · D-62 收尾现场（supervisor 2026-12-12 核实，OMO 照录）
+- task_id: D-63.5（第 0 项第一段 ①–⑥）
+- code_sha: 6eb48293d1ae72cddf332adbc696cbeba9e7a15d（main，#391 squash；照录，不是 OMO 实测）
+- docs_sha: 4686cdc55cbcf79bd0a7dbd85472fd8680554ebc（本条写入之前材料分支的HEAD）
+- 环境: 照录 supervisor 的核实；OMO 没有连任何托管库，没有起容器。
+- 命令: —（照录，DECISIONS D-63 第 0 项）
+- 计数: ① staging C+D 九步 FINAL ok，2026-12-12T00:24:29Z；ledger C 20261212002425、D 20261212002426。② 生产 C+D 九步 FINAL ok（01:35Z 起跑）；ledger C 20261212013505、D 20261212013507。两库开关当时都是 false，campus 活动都是 0 条。③ β PR run 48907493659（attempt 1，head 1e87c593）探针成功，学校五项 401、401、401、200、404。④ #391 于 01:36:30Z squash 进 main，得 6eb48293；main push run 48913923794 七个 job 全绿。⑤ H5 dpl_HznP8WKUCmV1n3eiZVNVRVDx6y5L（6eb48293）02:15:21Z READY，www 02:15:33Z 切过去；回滚目标 dpl_4ofAJcMtE8FfXZDVNJmyg5WuYDSd。Vercel 各环境都没有 COMMUNITY_SYNC_CAMPUS_EVENTS。⑥ 已删七条已合并分支：community-smoke-fixture-20261124、community-campus-checks-20261127、community-b14-followups-20261127、community-restricted-20261113、community-p3-20261120、community-events-20261120、config-smoke-timeout-20261125。删前每条 tip 都等于它已合并 PR 的 head，没有开着的 PR 引用它们。
+- ci_run_url: —
+- 未测项: 第一条 3715 导入未做；E6 未设。
+- 下一条: L675
+
+### L675 · 2026-12-15 20:12 CT · Eric 2026-12-11 定的（弹窗原选项）
+- task_id: D-63.5（第 0 项第二段 ①–④）
+- code_sha: 6eb48293d1ae72cddf332adbc696cbeba9e7a15d（main，#391 squash；照录，不是 OMO 实测）
+- docs_sha: 4686cdc55cbcf79bd0a7dbd85472fd8680554ebc（本条写入之前材料分支的HEAD）
+- 环境: 照录 supervisor 的核实；OMO 没有连任何托管库，没有起容器。
+- 命令: —（照录，DECISIONS D-63 第 0 项）
+- 计数: ① D-63 范围选「只做成员活动，OMO 先起草（推荐）」。② 回复通知开关选「先 VERIFY 再开回复通知（推荐）」；前提 3（小程序）选「没人装，直接开」，即以发布负责人身份确认，没有任何小程序版本（正式版或体验版）在用户手里。③ 支持邮箱选「我自己看（推荐）」，自 β 发布（2026-12-12）起生效。④ 其余选「全部照建议（推荐）」：删七条已合并分支；两个失效的 SIWC 槽位暂留；85% 上限不变；ci.yml 的过时注释不改；旧记录里的号池登录地址不改写，以后只写槽位名。
+- ci_run_url: —
+- 未测项: 无。
+- 下一条: L676
+
+### L676 · 2026-12-15 20:12 CT · 回复通知开关两库已开（supervisor 2026-12-12 核实，OMO 照录）
+- task_id: D-63.5（第 0 项第三段）
+- code_sha: 6eb48293d1ae72cddf332adbc696cbeba9e7a15d（main，#391 squash；照录，不是 OMO 实测）
+- docs_sha: 4686cdc55cbcf79bd0a7dbd85472fd8680554ebc（本条写入之前材料分支的HEAD）
+- 环境: 照录 supervisor 的核实；OMO 没有连任何托管库，没有起容器。
+- 命令: —（照录，DECISIONS D-63 第 0 项）
+- 计数: 两库已开，staging 2026-12-12T02:22:51Z、生产 02:23:33Z。开之前两库都在 supervisor 侧重跑了 VERIFY_reply_notice_switch，结果为 []。开之后两库都按根 RUNBOOK「Check it」检查：1 行、enabled=true；三个 API 角色没有表权限，也没有列权限；成员活动开关仍是 false。前提 3 的依据：Eric 2026-12-11 弹窗选「没人装，直接开」（L675 ②）。
+- ci_run_url: —
+- 未测项: 两条待验。① RUNBOOK.md:966–969 的三账号 app 内实测：测试账号一个发话题、一个关注、一个回复，第二个账号的通知列表出现一行、写着话题名；出现 `followed_post_reply:` 加 id 就关开关。② 下一次 digest 之后，:959–963 那条 SELECT 在两库都是 0；开关之后还没有新回复，没有样本。哪一项验到了，另追加一条记录，不回改 L676。
+- 下一条: D-63 第 1 项（记录从 L677 起）
+
+### L677 · 2026-12-15 20:15 CT · 【supervisor 指示】D-63第十七批开工并保存全文
+- task_id: D-63.1b
+- code_sha: 6eb48293d1ae72cddf332adbc696cbeba9e7a15d（main）
+- docs_sha: 4686cdc55cbcf79bd0a7dbd85472fd8680554ebc（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；主会话；~/work/illini-docs
+- 命令: `git -C ~/work/illini-docs pull --ff-only`（d381268d..4686cdc5，只改 DECISIONS.md，+391 −0）；DECISIONS.md 第 3363–3753 行（D-63 全文，插在 D-62 完成线 :3362 之后、「## 待定」之前）逐字存成 $EV/D-63.md，与 4686cdc5 里同一段 cmp 一致。
+- 计数: $EV/D-63.md 391 行、84098 字节，sha256 faf3f663fd7dfee6b6b320267e5f6e1f0f36ffb13279016af4bcfc26c6a4cd08。supervisor 开工指示要点：OMO 12-12 的草稿审了十轮，16 个决定点已裁定（抬头「裁定」1–16），与正式文不同的一律照正式文；基准 main 6eb48293、材料 d381268d，main 前进照 D-62 抬头那一款；D-62 两条具名例外取消；第 0 项背景照抄进 STATUS 新节；第 1 项先做不推送，L674–L676 先写；e 建两个 worktree 并只生成一次 <Ets>；f 基线、Unicode 文件三项（核完 gio trash，文件不进 $EV）、N 预计 101（不符停下）；g 新写钩子（31 个 EXPECT 变量）过必红对照；e2 → e3 → e4 → e5 → e6，e6 只改 FROZEN；L-SQL 对照和 formal 在 e2 提交之后；推送预算代码 ≤ 3 + 草稿 PR 1、材料 ≤ 3；软截止 2026-12-17 21:00 CT（e4 → e5 记【跳过】）、硬截止 2026-12-18 21:00 CT；不合并、不转 ready、不对代码分支 merge main，E 的执行脚本不写不跑，不碰托管库和凭据，外部只取那一个 Unicode 文件。目标已设（第 0–7 项），3600 秒续跑提醒只有一个。
+- ci_run_url: —
+- 未测项: —
+- 下一条: 第 1 项 a、c、d
+
+### L678 · 2026-12-15 20:15 CT · D-63第1项a、c、d 开工对账
+- task_id: D-63.1a、D-63.1c、D-63.1d
+- code_sha: 6eb48293d1ae72cddf332adbc696cbeba9e7a15d
+- docs_sha: 4686cdc55cbcf79bd0a7dbd85472fd8680554ebc（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；主会话
+- 命令: omo --version；omo doctor --models；bash_output 查 D-62 留下的 monitor id；ps 查残留进程；podman ps；df；git -C ~/work/illini fetch origin；三个 D-62 worktree 各 git status --porcelain --untracked-files=all；test -s 与 grep -cv 空行（号池文件只数不看）；git branch --list 'codex/community-member-invisible-*'；git worktree list 与材料 RUNBOOK §3 表（第 101–147 行）逐个核对。
+- 计数: a：omo 5.1.84（engine senpi 2026.11.23）；7 个 category 首选都是 Claude：architect、ultrabrain、visual-engineering 是 claude-fable-5-2，deep-high、deep-low、unspecified-high 是 claude-opus-5-5，unspecified-low 是 claude-sonnet-5-5。c：在跑的 terminal monitor 0 个（D-62 的 mon_6P23CV3TWHZ1JZ1K、mon_DQVDGF0QC79BVMEB、mon_MXVK87XYX652JDH1、mon_68JDA8ESTCF2P2FE、mon_WNTGT2WG8E952FP9、mon_HBJCFW68AE839N8E、mon_K06DY10K39VA2RCN 都已不存在），子任务 0 个，残留进程 0（ps 精确复核），容器 0，无需 task_cancel；磁盘余量 251493789696 字节。d：① origin/main = 6eb48293d1ae72cddf332adbc696cbeba9e7a15d；② ~/work/illini-b15-followups、~/work/illini-campus-import、~/work/illini-campus-client 各 0 行；③ 号池文件非空，非空行 8；④ codex/community-member-invisible-* 分支列表为空；⑤ worktree 共 40 个，35 个在 §3 表（~/.cache 四个和 ~/work/evidence/D50-followup/history-tree 在第 121 行合写的那格）；不在表的 5 个即 L611、L631 已记的 ~/work/evidence/D53/vite645/baseline-55716ba、~/work/evidence/D55/p3/red-e67481c、~/work/evidence/D59/campus-worktree、~/work/evidence/D59/sql-worktree、~/work/evidence/D59/ui-worktree（HEAD 前 8 位依次 55716ba5、e67481c5、2eb55393、cfc36a81、ca4f1ea3），照先例不删、交 supervisor；~/work/confirm-main-c3b6ae6b 已不在（第 5 项材料 RUNBOOK 第 140 行以此为据）。在表各目录与 HEAD 前 8 位：~/work/illini 8f5fc43e；~/.cache/illini-d50-dialog-proof 4a44a412；~/.cache/illini-following-d47-proof 86ffd0ed；~/.cache/illini-home-proof-st01a1d65b 6d6c5986；~/.cache/illini-subpackage-d48-baseline 3d24a8e1；~/work/confirm-369-8f5fc43 8f5fc43e；~/work/confirm-final-3778952 37789526；~/work/evidence/D50-followup/history-tree 0eabe737；~/work/evidence/D59/delivery-tree 0e7fbc13；~/work/illini-b14-followups 8d0e308c；~/work/illini-b15-followups 8145f519；~/work/illini-brand f5dd0440；~/work/illini-campus-20261127 fac3b935；~/work/illini-campus-client 86da8819；~/work/illini-campus-import 5047e468；~/work/illini-ci-runner f0ccd8f1；~/work/illini-config b259105e；~/work/illini-d46-integration 412e14d9；~/work/illini-d51-seal 8f263f77；~/work/illini-deps 55716ba5；~/work/illini-docs 4686cdc5；~/work/illini-docs-brand7 15aa47e5；~/work/illini-events 5f62ddd6；~/work/illini-events-20261120 962f785b；~/work/illini-home 75a3447b；~/work/illini-main 7b18f205；~/work/illini-mpbudget dfa1aa0a；~/work/illini-p3 80aae635；~/work/illini-restricted 9a31e753；~/work/illini-seal c1cacb6e；~/work/illini-smoke-fixture 1a5dd986；~/work/illini-smoke-stub a9c271b0；~/work/illini-viewport 19c46577；~/work/illini-viewport-consumers cca63d95；~/work/illini-vite645 80b3eb0c。
+- ci_run_url: —
+- 未测项: —
+- 下一条: 第 1 项 e 建两个 worktree、生成 <Ets>
+
+### L679 · 2026-12-15 20:17 CT · D-63第1项e 建两个 worktree，生成 <Ets>
+- task_id: D-63.1e
+- code_sha: 6eb48293d1ae72cddf332adbc696cbeba9e7a15d
+- docs_sha: 4686cdc55cbcf79bd0a7dbd85472fd8680554ebc（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；主会话；umask 022
+- 命令: `git -C ~/work/illini worktree add -b codex/community-member-invisible-20261215 ~/work/illini-member-invisible 6eb48293d1ae72cddf332adbc696cbeba9e7a15d`；`git -C ~/work/illini worktree add --detach ~/work/confirm-main-6eb48293 6eb48293d1ae72cddf332adbc696cbeba9e7a15d`；各 `stat -c %a`、`find <目录> -path '*/.git' -prune -o -type f -perm /022 -print | wc -l`、`git status --porcelain --untracked-files=all`；`date -u +%Y%m%d%H%M%S`。
+- 计数: 2026-12-16T02:15:30Z 建成。~/work/illini-member-invisible：分支 codex/community-member-invisible-20261215，HEAD 6eb48293，没有上游，目录 755，组或他人可写的文件 0 个，工作区 0 行。~/work/confirm-main-6eb48293：detached 6eb48293，目录 755，组或他人可写的文件 0 个，工作区 0 行。<Ets> = 20261216021530（14 位 UTC，晚于 20261207155104）；E 的文件名是 20261216021530_community_member_invisible.sql，第 2 项 a 和材料第一次推送都用它，不另生成。
+- ci_run_url: —
+- 未测项: —
+- 下一条: 第 1 项 f
+
+### L680 · 2026-12-15 20:17 CT · D-63第1项f Unicode 数据文件三项、N=101
+- task_id: D-63.1f
+- code_sha: 6eb48293d1ae72cddf332adbc696cbeba9e7a15d（confirm-main）
+- docs_sha: 4686cdc55cbcf79bd0a7dbd85472fd8680554ebc（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；~/work 下 mktemp -d 建的临时目录；未起容器。外部请求只有这一个文件。
+- 命令: `T=$(mktemp -d -p ~/work) && curl -fsS https://www.unicode.org/Public/18.0.0/ucd/DerivedCoreProperties.txt -o $T/DerivedCoreProperties-18.0.0.txt`；head -1、sha256sum、在「# Derived Property: Default_Ignorable_Code_Point」之后找第一行「# Total code points:」；`gio trash $T`。N：`git -C ~/work/confirm-main-6eb48293 ls-tree --name-only HEAD supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]{14}_.+\.sql$' | awk 'substr($0,1,14) <= "20261207155104"' | wc -l`。
+- 计数: curl rc=0，1,159,889 字节。三项都符：第一行 `# DerivedCoreProperties-18.0.0.txt`；sha256 09c928886a178fcafd93c29e4bd59073a058e5a100b716d425cb563ab50f68c9；Default_Ignorable_Code_Point 段从第 10923 行起，段末第 10970 行是 `# Total code points: 4174`。gio trash rc=0，临时目录已不在；文件没有进 $EV。N 输出 101，与预计相符（189 个 .sql 里 88 个三位数旧文件不在 migrationFiles() 的集合里）。
+- ci_run_url: —
+- 未测项: 基线（全量、六十轮、原版 L-SQL、CI 边界）在后台会话里跑，B_* 另记。
+- 下一条: 第 1 项 f 基线回执；第 1 项 g 钩子
+
+### L681 · 2026-12-15 21:10 CT · D-63第1项f confirm-main 全量基线
+- task_id: D-63.1f
+- code_sha: 6eb48293d1ae72cddf332adbc696cbeba9e7a15d（confirm-main，树 d9a6b261）
+- docs_sha: 4686cdc55cbcf79bd0a7dbd85472fd8680554ebc（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；~/work/confirm-main-6eb48293 干净；镜像 localhost/illini-dev:pw1.65-node22-pg17；单容器、共享锁、umask 022
+- 命令: $EV/baseline.sh 的 full 一步（D-62 第 1 项 f 那行全量：install typecheck h5 h5accept mp mpci migrations test smoke npmaudit，SMOKE_SPECS 为 app/smoke 下全部 spec 去掉 compiled-chunk-recovery、compiled-draft-persistence）；日志 check-20261216T021645Z
+- 计数: install/typecheck/h5/h5accept/mp/mpci/migrations/test/smoke 都 rc=0，秒数依次 13/16/18/319/15/17/3/410/2212；h5accept 52 passed。B_TEST tests=3152 pass=3151 fail=0 skipped=1 pg_skips=0。B_SMOKE Running 825、824 passed、0 failed、1 skipped（D-62 的 listing :146、:179 两条已随 g3 修好，本基线不再红）。`Failed to scan for dependencies` 0 条。mpci 主包 1,471,187 字节、event 分包 38,415 字节。npmaudit rc=1、14 秒，输出 `1 moderate severity vulnerability`：GHSA-rfgr-cjwv-66j6（node-semver 6.0.0–6.3.1 的 range 解析 ReDoS），是 D-62 g4 之后新出的一条；依 D-60 第 10 项 b 的继承规则存为基线 advisory，后续分支逐项对照；本批不动依赖，不执行 audit fix。full 一步回执 baseline-full rc=1 只来自 npmaudit（除 npmaudit 外没有 rc≠0 的步骤）。磁盘前后 251,444,559,872 字节起。
+- ci_run_url: —
+- 未测项: 六十轮、原版 L-SQL、CI 边界仍在后台；第 7 项 f 写明 PR run 不跑依赖审计、main push 会跑，这一条 advisory 写进 FINAL ④ 供 supervisor 合并前看 main schedule run。
+- 下一条: ctl-pos、ctl-neg 与其余基线
+
+### L682 · 2026-12-15 21:10 CT · D-63第1项g 钩子与 ctl-pos
+- task_id: D-63.1g
+- code_sha: 6eb48293d1ae72cddf332adbc696cbeba9e7a15d（confirm-main）
+- docs_sha: 4686cdc55cbcf79bd0a7dbd85472fd8680554ebc（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；confirm-main（D 已回放、没有 E）；共享锁、umask 022
+- 命令: ~/work/evidence/D62/lsql-run.sh 复制到 $EV、只改 `EV=` 一行；~/work/evidence/D62/lsql-replay-controls.sh 原样复制；新写 $EV/lsql-after-replay.sh（31 个 EXPECT 变量，glob 找 E 的文件只写在钩子里，REGRESSION_E 以 supabase_admin 跑、其余以 postgres 跑，第 8 步 19 个字面量类由 Z_E 机械生成、钩子内用 perl 再核码位数）；`SKIP_PLAIN=1 $EV/lsql-run.sh ctl-pos ~/work/confirm-main-6eb48293 <40 位 HEAD> "1 2 3" $TS6`。
+- 计数: sha256：lsql-run.sh 复制前 3e766d9ce1be3ccfbf0b687793824c1c983420748d783933fc01457560aa56bd、复制后 bf861cefa9fc8b125b7fa2984954bfbb68f5572015fcad736a10ba2710e4496d（diff 只有 EV= 一行）；lsql-replay-controls.sh 前后都是 f15fae54d37777a991e14262bf7a5e5ef043ec2928a012edc6551f921482e4f9；主钩子 07be84b10e8a17e0e7bcf3fca49c589f249f5cd4c9e1991e84740ab899a22c64（第一行即 mkdir 与清空 summary；变量名 EXPECT_1–6、EXPECT_7_1a、7_1b、7_2a、7_2b、EXPECT_8_01–8_19、EXPECT_8_z1、8_z2 共 31 个；8.01–8.15 的类各只去掉对应新增段、原 21 个码位不缺，8.15、8.16 为 77 个，8.17 为 4174 个）；neg 副本 c30ea4a2ae0c25bca42d31a2d68998dc46478574dac1336ee7986e43f349bbf9，与主钩子 diff 恰好 2 行。ctl-pos：CONTROLS rc=0；LSQL files=189 replayed=189 errors=0 done=1 rc=0 hook_rc=0；summary 3 行全 ok=t（STEP 1 cap verified、STEP 2 reply enabled=f、STEP 3 campus_manual verified）；回执 lsql-ctl-pos rc=0（前置检查），2026-12-16T03:08:56Z；summary 在 $EV/lsql/ctl-pos/hook/summary.txt。
+- ci_run_url: —
+- 未测项: ctl-neg 在跑。error:、cases: 比较的必红对照（s4neg、s8neg、s8neg2）要 E 存在，在第 7 项 c 跑。
+- 下一条: ctl-neg；其余基线
+
+### L683 · 2026-12-15 21:13 CT · D-63第1项g ctl-neg
+- task_id: D-63.1g
+- code_sha: 6eb48293d1ae72cddf332adbc696cbeba9e7a15d（confirm-main）
+- docs_sha: 4686cdc55cbcf79bd0a7dbd85472fd8680554ebc（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；confirm-main（D 已回放、没有 E）；共享锁、umask 022
+- 命令: `sed "s/^EXPECT_2=.*/EXPECT_2='notice:community_reply_notice_switch|enabled=t'/" $EV/lsql-after-replay.sh > $EV/lsql-after-replay-neg.sh`（diff 恰好 2 行）；`HOOK_FILE=$EV/lsql-after-replay-neg.sh SKIP_PLAIN=1 $EV/lsql-run.sh ctl-neg ~/work/confirm-main-6eb48293 <40 位 HEAD> "1 2 3" $TS6`。
+- 计数: neg 副本 sha256 c30ea4a2ae0c25bca42d31a2d68998dc46478574dac1336ee7986e43f349bbf9；controls 副本 f15fae54…（与 ctl-pos 同）。CONTROLS rc=1；LSQL files=189 replayed=189 errors=0 done=1 rc=0 hook_rc=1；summary 3 行，恰好 STEP 2 ok=f（expect=notice:community_reply_notice_switch|enabled=t got=…enabled=f），STEP 1、STEP 3 ok=t。回执 lsql-ctl-neg rc=0（前置检查），2026-12-16T03:13:08Z。钩子按期望变红，`notice:` 比较的必红对照成立；主钩子不作废。
+- ci_run_url: —
+- 未测项: `error:`、`cases:` 比较的必红对照（s4neg、s8neg、s8neg2）要 E 存在，在第 7 项 c、formal 之前跑。
+- 下一条: 基线剩余项
+
+### L684 · 2026-12-15 21:13 CT · D-63第1项f 六十轮
+- task_id: D-63.1f
+- code_sha: 6eb48293d1ae72cddf332adbc696cbeba9e7a15d（confirm-main）
+- docs_sha: 4686cdc55cbcf79bd0a7dbd85472fd8680554ebc（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；confirm-main 干净；共享锁、umask 022；镜像 localhost/illini-dev:pw1.65-node22-pg17
+- 命令: $EV/baseline.sh 的 repeat 一步：`SMOKE_SPECS="marketplace-responsive.spec.ts:699 --repeat-each=60"` run-checks smoke；日志 check-20261216T030857Z
+- 计数: Running 60、60 passed、0 failed，STEP smoke rc=0、165 秒。磁盘前后 250,996,568,064 / 251,031,961,600 字节；回执 baseline-repeat rc=0，2026-12-16T03:11:42Z。
+- ci_run_url: —
+- 未测项: 原版 L-SQL 与 CI 边界仍在后台。
+- 下一条: 原版 L-SQL、CI 边界
+
+### L685 · 2026-12-15 21:15 CT · D-63第1项f 原版 L-SQL 基线
+- task_id: D-63.1f
+- code_sha: 6eb48293d1ae72cddf332adbc696cbeba9e7a15d（confirm-main）
+- docs_sha: 4686cdc55cbcf79bd0a7dbd85472fd8680554ebc（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；confirm-main 干净；共享锁、umask 022
+- 命令: $EV/baseline.sh 的 lsql 一步：原版 `$LSQL ~/work/confirm-main-6eb48293 $TS6`（20261120100354 20261120122054 20261122035253 20261123201501 20261125004742 20261207155104，不列 20261127175345）；日志 lsql-20261216T031308Z
+- 计数: B_LSQL files=189 replayed=189 errors=0 done=1 rc=0。六个 TOTAL 原文：`CAMPUSD_TOTAL|cases=16|pass=16|fail=0`；`CAP_TOTAL|cases=8|pass=8|fail=0`；`EV_TOTAL|cases=855|pass=855|fail=0|accepted=0|other_error=0|side_effects=0|refused=0|wrong_result=0|harness=0`；`MEV_TOTAL 38/38`；`P3_TOTAL|cases=703|pass=703|fail=0|accepted=0|other_error=0|side_effects=0|refused=0|wrong_result=0|harness=0`；`SYNC_TOTAL|cases=35|pass=35|fail=0`。全部通过。磁盘前后 250,985,127,936 / 250,986,147,840 字节；回执 baseline-lsql rc=0，2026-12-16T03:14:25Z。
+- ci_run_url: —
+- 未测项: CI 边界在后台。
+- 下一条: CI 边界
+
+### L686 · 2026-12-15 21:20 CT · D-63第1项f CI 边界通过，第 1 项完成
+- task_id: D-63.1f、D-63.1g
+- code_sha: 6eb48293d1ae72cddf332adbc696cbeba9e7a15d（confirm-main）
+- docs_sha: 4686cdc55cbcf79bd0a7dbd85472fd8680554ebc（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；confirm-main 干净（status 0 行）；镜像 localhost/illini-dev:pw1.65-node22-pg17
+- 命令: D-62 第 9 项 b 的 CI 边界命令（不挂 /dev-env，`node --test --test-concurrency=3`，单独取共享锁）；输出 $EV/ci/baseline.stdout；`git diff 6eb48293 -- .github vercel.json`
+- 计数: B_CI tests=3152 pass=3151 fail=0 skipped=1 cancelled=0，CI_BOUNDARY rc=0 secs=355，与 L681 的 B_TEST 相同；manifest 校验没有失败；没有触发已知偶发的重跑。磁盘前后 250,986,147,840 / 250,965,258,240 字节；回执 ci-baseline rc=0、baseline-all done，2026-12-16T03:20:23Z。.github、vercel.json 差异为空。第 1 项完成线：a–g 各有记录（L677–L686）；B_TEST 3152/3151/0/1、pg_skips=0（L681）；B_SMOKE 825/824/0/1（L681）；`Failed to scan for dependencies` 0；主包 1,471,187 字节、event 分包 38,415 字节（L681）；六十轮 60/60（L684）；B_LSQL 189/189/0、六个 TOTAL 全过（L685）；B_CI 3152/3151/0/1、355 秒（本条）；Unicode 文件三项与 N=101（L680）；ctl-pos hook_rc=0（L682）、ctl-neg hook_rc=1（L683）。除 npmaudit（基线 advisory GHSA-rfgr-cjwv-66j6，L681）以外没有 rc≠0 的步骤。
+- ci_run_url: —
+- 未测项: —
+- 下一条: 第 0 项 STATUS 背景（gh 核 389–391）、第 5 项材料 RUNBOOK 三处，材料第一次推送
+
+### L687 · 2026-12-15 21:22 CT · D-63第0项 STATUS 第十七批开工背景；第5项材料 RUNBOOK 三处
+- task_id: D-63.0、D-63.5
+- code_sha: 6eb48293d1ae72cddf332adbc696cbeba9e7a15d（main）
+- docs_sha: 4686cdc55cbcf79bd0a7dbd85472fd8680554ebc（本条写入之前材料分支的HEAD）
+- 环境: tony-ws；~/work/illini-docs
+- 命令: `gh pr view <号> --json state,mergeCommit,headRefOid` 核 389、390、391；STATUS.md:16 之前插入新节；材料 RUNBOOK §3 表第 137–140 行与其后两行、§12 6b（第 770 行）、§12 9c（第 773 行）；第 5 项的四条核对。
+- 计数: gh：#389 MERGED，mergeCommit 68d4a3b25353e62e293f96f9572d8117e6df2d0c；#390 MERGED，00ee773d5381cb928ce4d79c8030d5950f66a153；#391 MERGED，6eb48293d1ae72cddf332adbc696cbeba9e7a15d（head 1e87c593，与第 0 项 ③ 一致），与第 0 项相符，新节末尾不另起行。STATUS 新节「第十七批开工背景（D-63 第 0 项，逐字照录）」插在「第十六批开工背景」之前：标题、空行、D-63 第 0 项三段原文 14 行（去掉 5 格列表缩进后与原文逐字节相同，cmp 0）、空行；STATUS 对 d381268d 只有这一处插入（+17 −0）。材料 RUNBOOK：第 137–139 行分支格补「#389／#390／#391 已由 supervisor squash 进 main 68d4a3b／00ee773d／6eb48293」，项目格补「D-63 起退役，只读，不再推送」；第 140 行照第 136 行写成「已 remove」（L678 核过 worktree list 已无此目录）；其后加 ~/work/illini-member-invisible、~/work/confirm-main-6eb48293 两行；6b 在 codex/community-campus-client-20261207 之后加 codex/community-member-invisible-20261215；9c 在 D-62 那句之后加第 5 项原句，<Ets> 写成 20261216021530。核对：STATUS_LOG 对 d381268d 前缀 cmp exit 0，新增行里 L674、L675、L676 各 1 个；DECISIONS 对 d381268d 删除行 0；RUNBOOK 的 hunk 旧行号只落在 137–140、770、773；新增行里绝对路径 0。抬头 next_task_id、第 33、41–45 条、验收表和 ENGINEERING:946 照第 7 项 e 随材料第二次推送。
+- ci_run_url: —
+- 未测项: —
+- 下一条: 材料第一次推送（17d 扫描、推送、ls-remote 记在下一条）

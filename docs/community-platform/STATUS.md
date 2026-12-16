@@ -13,6 +13,23 @@ D-60已完成：FINAL第十四批与STATUS同提交6fa22a3，L551收尾9720953�
 
 D-58已完成：FINAL与STATUS同提交baa2695，L369收尾7ecac74；目标已结束、提醒已取消。第十二批FINAL不改，第十三批另写更正。第十二批P4基线fe80882c的门禁、SQL与终审结果仍见L358–L369。
 
+## 第十七批开工背景（D-63 第 0 项，逐字照录）
+
+- D-62 收尾现场（supervisor 2026-12-12 核实）：
+  ① staging C+D 九步 FINAL ok，2026-12-12T00:24:29Z；ledger C 20261212002425、D 20261212002426。
+  ② 生产 C+D 九步 FINAL ok（01:35Z 起跑）；ledger C 20261212013505、D 20261212013507。两库开关当时都是 false，campus 活动都是 0 条。
+  ③ β PR run 48907493659（attempt 1，head 1e87c593）探针成功，学校五项 401、401、401、200、404。
+  ④ #391 于 01:36:30Z squash 进 main，得 6eb48293；main push run 48913923794 七个 job 全绿。
+  ⑤ H5 dpl_HznP8WKUCmV1n3eiZVNVRVDx6y5L（6eb48293）02:15:21Z READY，www 02:15:33Z 切过去；回滚目标 dpl_4ofAJcMtE8FfXZDVNJmyg5WuYDSd。Vercel 各环境都没有 COMMUNITY_SYNC_CAMPUS_EVENTS。
+  ⑥ 已删七条已合并分支：community-smoke-fixture-20261124、community-campus-checks-20261127、community-b14-followups-20261127、community-restricted-20261113、community-p3-20261120、community-events-20261120、config-smoke-timeout-20261125。删前每条 tip 都等于它已合并 PR 的 head，没有开着的 PR 引用它们。
+  ⑦ 仍等 Eric：第一条 3715 导入（P4.11b）；E6 仍未设。
+- Eric 2026-12-11 定的（弹窗原选项）：
+  ① D-63 范围选「只做成员活动，OMO 先起草（推荐）」。
+  ② 回复通知开关选「先 VERIFY 再开回复通知（推荐）」；前提 3（小程序）选「没人装，直接开」，即以发布负责人身份确认，没有任何小程序版本（正式版或体验版）在用户手里。
+  ③ 支持邮箱选「我自己看（推荐）」，自 β 发布（2026-12-12）起生效。
+  ④ 其余选「全部照建议（推荐）」：删七条已合并分支；两个失效的 SIWC 槽位暂留；85% 上限不变；ci.yml 的过时注释不改；旧记录里的号池登录地址不改写，以后只写槽位名。
+- 回复通知开关（supervisor 2026-12-12 补充）：两库已开，staging 2026-12-12T02:22:51Z、生产 02:23:33Z。开之前两库都在 supervisor 侧重跑了 VERIFY_reply_notice_switch，结果为 []。开之后两库都按根 RUNBOOK「Check it」检查：1 行、enabled=true；三个 API 角色没有表权限，也没有列权限；成员活动开关仍是 false。还没验两项：RUNBOOK 写的三账号 app 内实测（RUNBOOK.md:966–969），以及「下一次 digest 之后两类新通知 emailed_at 不为空的行数为 0」（:959–963 那条 SELECT）。
+
 ## 第十六批开工背景（D-62 第 0 项，逐字照录）
 
 - 现场（supervisor 2026-12-04 00:25Z 实查，2026-12-07 11:30Z 复核）：main = c3b6ae6b（#388 squash，2026-11-28T01:52Z），之前依次是 #387 4ddd2a61、#385 e53505a9、#380 a60aa563。三个 squash 都带 --match-head-commit；树：e53505a9 = 1a5dd986 的树 e37a8461，4ddd2a61 = 999999db 的树 38a5dc9b，c3b6ae6b = 2aaa624a 的树 daf083ff。main 的 push run 46089334963、46092456481、46095270119 七个 job 全绿，之后的定时 CI run 46523247981（2026-11-30）success（12-06 三次 Dependabot Updates 失败，不是 CI）。三条已合并分支没删。supervisor 2026-12-07 11:30Z 复核：main、生产 H5、材料分支 e535c8a9 都没变。
