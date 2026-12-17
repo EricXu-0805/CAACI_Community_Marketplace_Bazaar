@@ -9602,3 +9602,155 @@ REJECTED | anon posts a topic | 42501 | permission denied for table posts
 - ci_run_url: —
 - 未测项: 见 FINAL 第十八批 ⑥。
 - 下一条: 无（等 supervisor 的下一批）
+### L733 · 2026-12-16 22:37 CT · D-64 收尾之后的现场（supervisor 2026-12-16 核实，OMO 照录）
+- task_id: D-65.0、D-65.10a
+- code_sha: 670ae84d6f02a1d2986dc8e1a83aff6da58a38b5（F 冻结 head）
+- docs_sha: e2d9771603bec6b65c6947b413013f71a80db93a（追加前材料 HEAD）
+- 环境: 本地；现场事实由 supervisor 核实
+- 命令: git fetch origin；gh pr view 392 --json state,isDraft,headRefOid；gh pr view 393 --json state,isDraft,headRefOid
+- 计数:
+  ① #392（E）、#393（F）是 OPEN 草稿，head 分别是 61ab1d99、670ae84d；都没有合并，也没有应用到任何托管库。supervisor 写好并测过一份合并脚本，由发布负责人在本批期间任何时候都可能跑：先合 #392，再照 D-64 第 8 项 f 把 F 的分支并上 main，再合 #393。跑完后，main = 6eb48293 + 一个树等于 61ab1d99 的 squash + 一个树等于 670ae84d 的 squash；F 的分支 head 是第一父 670ae84d、树等于 670ae84d 的 merge commit。
+  ② supervisor 执行脚本用的 SQL 端点以数据库属主身份执行（staging 只读核过：current_user、session_user 都是 postgres；VERIFY_F 调用的两个 private 函数属主是 postgres）。只读角色能否执行它们，没有在托管库上测；说它不能，依据是 F:40 的 REVOKE。
+  ③ E、F 的执行脚本都在各自钉住的提交（#392、#393 的 squash）上读 RUNBOOK 节并核 SHA-256；main 上之后的 RUNBOOK 改动不影响它们。
+  ④ W（communityEvents.ts:5，26 个码位）包含 String.prototype.trim 删掉的全部码位，所以 x.trim() 为空时 hasVisibleText(x) 一定为 false。
+  ⑤ node-semver advisory GHSA-rfgr-cjwv-66j6 于 2026-12-15T21:16:58Z 发布。它之前最后一次 schedule run（2026-12-15T06:14Z，6eb48293）的审计步骤通过。#392 合并后 main 的第一次 push run，预计只因这一条 advisory 在审计步骤失败；D-64 第 8 项 f 允许这样，直到依赖 PR 合并。
+  ⑥ F 的独立评审（四个视角）0 blocker、0 major，4 条 minor m1–m4；它们和 FINAL 18 ⑦11–14 是本批范围。
+- 核对: 2026-12-17T04:37:07Z git fetch origin 之后，#392 为 OPEN、isDraft=true、headRefOid=61ab1d99b42faecbb3ba5c6728437b784822c5b3；#393 为 OPEN、isDraft=true、headRefOid=670ae84d6f02a1d2986dc8e1a83aff6da58a38b5；origin/main 6eb48293d1ae72cddf332adbc696cbeba9e7a15d，E 的分支 61ab1d99，F 的分支 670ae84d。属于裁定 12 的第一种状态，与第一段 ① 一致。
+- ci_run_url: —（照录，不另取日志）
+- 未测项: ② 只读角色能否执行 F 的 private 函数没有在托管库上测（supervisor 照录原文）；合并和两库发布等发布负责人
+- 下一条: D-65 范围来源
+
+### L734 · 2026-12-16 22:37 CT · D-65 范围来源
+- task_id: D-65.0、D-65.10a
+- code_sha: 670ae84d6f02a1d2986dc8e1a83aff6da58a38b5
+- docs_sha: e2d9771603bec6b65c6947b413013f71a80db93a（追加前材料 HEAD）
+- 环境: 本地；范围来源照录正式 D-65
+- 命令: 读取正式 D-65 第 0 项第二段并逐字照录
+- 计数: 发布负责人定的和本批范围来源：自 2026-12-15 起发布负责人在考试，请 supervisor 定所有不需要他本人的事，合并、托管库操作和发布仍等他；2026-12-11「全部照建议（推荐）」，含 ci.yml 的过时注释不改（ci.yml 保持零 diff）。本批范围 = F 评审的 m1–m4 + FINAL 18 ⑦11–14；⑦15 条件未到。
+- ci_run_url: —
+- 未测项: 本项为决定原文照录，无新增实测
+- 下一条: D-65 第 3 项开工对账，从 L735 记录【supervisor 指示】
+### L735 · 2026-12-16 22:38 CT · 【supervisor 指示】D-65 第十九批开工；第 3 项 b ⑥、b ①
+- task_id: D-65.3
+- code_sha: 670ae84d6f02a1d2986dc8e1a83aff6da58a38b5（F 冻结 head，Fx 的起点）
+- docs_sha: e2d9771603bec6b65c6947b413013f71a80db93a（本条写入之前材料 HEAD）
+- 环境: 本地
+- 命令: b ⑥ `git -C ~/work/illini-docs fetch origin`、`git diff --stat f4ed7486 origin/codex/community-plan-v5`、`git merge --ff-only origin/codex/community-plan-v5`；b ① 代码仓库 `git fetch origin`、`git ls-remote`（E、F、Fx、DEP 四个分支）、`gh pr view 392 --json state,isDraft,headRefOid`、`gh pr view 393 --json state,isDraft,headRefOid`。
+- 计数:
+  - 【supervisor 指示】（2026-12-17 开工消息，要点照录）：
+    1. 材料新提交 e2d97716 写入正式 D-65（DECISIONS.md 第 4167 行起）。照第 3 项 b ⑥ fetch、核 diff 只涉及 DECISIONS.md、merge --ff-only；读全文（抬头、第 0–12 项和附），以原文为准；按第 3 项的顺序把全文逐字存成 $EV/D-65.md（第 3 项 a）。草稿只作参考，与正式文不同的照正式文；会话压缩或换号后按项重读该文件。
+    2. 草稿经四轮评审，决定点 D1–D10 由抬头裁定 1–13 结。基准 main 6eb48293、E 冻结 head 61ab1d99（#392）、F 冻结 head 670ae84d（#393）、材料 f4ed7486（merge 后 HEAD e2d97716）。T0 = 2026-12-17T04:45Z，开工前核抬头 T0 一行。<开工日> = 20261217：Fx = codex/community-public-content-followups-20261217，DEP = codex/config-semver-20261217。用号照 D-62 第 0 项，子任务带 category。
+    3. 宿主机 node 只给仓库的 pre-push 钩子用；OMO 自己跑的 node、npm 一律在容器里（$RC，持 $LOCK），宿主机不装任何东西。
+    4. 裁定 12：从第 0 项的 PR 核对、开工核对起，到每次推送之前都 fetch，只接受裁定 12 列的状态并记 STATUS_LOG；其余移动停下、保留本地提交、报告。#392 合并后 PR-Fx 与 main 冲突，照裁定 12 查 mergeable，CONFLICTING 就记【PR CI 待 supervisor 并入 main】。
+    5. 第 3 项先做、不推送，顺序 b ⑥ → b ① → L733、L734 → L735 起【supervisor 指示】→ a、b ②–⑤ → c（Fx 从 670ae84d、DEP 从 6eb48293、detached confirm-f-670ae84d，并 install）→ d（confirm-f 上的基线，预计 TEST 3176/3175/0/1，smoke 824 过 1 跳过，B_AUDIT 只有 GHSA-rfgr-cjwv-66j6）。b ⑤ 复制 D64 的三个脚本，只改写明的几处。
+    6. Fx 提交顺序 g1 → g2 → g4 → g5 → g3，一个提交只装写明的项；已有断言、钉值、测试辅助只改抬头清单列的；变异在 Fx 工作树里原地做（记 sha256 与 git status --porcelain，改一处，单跑写明的测试文件，恢复后核两样不变），不用导出副本。
+    7. 第 9 项 DEP：锁文件只用 `npx -y npm@11 update semver --package-lock-only --legacy-peer-deps` 在容器里生成，只许 node_modules/semver 的 version、resolved、integrity 三项变；npm 改了别的、命令非 0、或出现 GHSA-rfgr-cjwv-66j6 以外的 advisory，停下交 supervisor，不手改。门禁 install typecheck h5 mp mpci test npmaudit。材料 RUNBOOK §12 8b 的具名例外只限这个分支这一项。
+    8. 不加迁移、不改冻结文件、不跑 L-SQL；.github/、vercel.json 零 diff；冻结检查照抬头（D-64 的冻结文件加 F 的四个文件，manifest 前 194 行，基准 670ae84d）。
+    9. 预算 Fx ≤ 3（第一次在最终门禁之后）、DEP ≤ 2、草稿 PR 2 个、材料 ≤ 3；PR 标题和正文首句照第 12 项 c。代码推送照常经过 pre-push 钩子，不用 --no-verify；推送不拿 $LOCK，只在自己没有容器任务时推，放后台、不设短超时；钩子拦下或推送被打断而 ls-remote 未变的不计预算，先结束残留进程，同一 head 再推一次，再不行清掉残留后停下。材料第一次在第 3 项之后（L733–L734、第 3 项记录、第 10 项 e，§3 里 Fx、DEP 两行写「草稿 PR 待开」）；第二次在两个 PR 的 PR CI 都有结论之后，FINAL 第十九批、STATUS、ENGINEERING、§3 的 PR 号、STATUS_LOG 同一提交，只这五个文件；第三次是收尾。要多的停下。
+    10. 软截止 2026-12-19T04:45Z（2026-12-18 22:45 CT）时还没进最终门禁，g3、g5 中未提交的记【跳过】（总是先砍 g3），未提交改动收进永不推送的 wip 分支；g1、g2、g4、DEP、⑦12 不砍。硬截止 2026-12-20T04:45Z，照 D-61 第 10 项 e。
+    11. 目标和唯一的 3600 秒续跑提醒在第 3 项 a 设（先 list，只留一个）；收尾照第 12 项 f，不接 BACKLOG。四个 PR 的合并和并入 main 归 supervisor：不 merge、不转 ready、不改 base、不 rebase、不 force push；#392、#393 和它们的分支只读。不碰托管库和凭据；calendars.illinois.edu、caaciorg.com 不请求；COMMUNITY_SYNC_CAMPUS_EVENTS 不设；新增源码和测试只用 ASCII、码位写转义；安全分类器截断停下报告；公开材料不写邮箱、令牌、带密钥的 URL、人名、家目录绝对路径、生产 ref、执行脚本的路径和内容。不提问，拿不准按 D-43 自决并记【OMO自决】。
+  - b ⑥（在 b ① 之前做）：f4ed7486..origin/codex/community-plan-v5 只有一个提交 e2d9771603bec6b65c6947b413013f71a80db93a；`git diff --stat` 只有 docs/community-platform/DECISIONS.md（+230，0 删）；merge --ff-only 后 HEAD = e2d97716，工作区 0 行。正式 D-65 在 DECISIONS.md:4167–4396（230 行），「## 待定」移到 :4398。其他材料文件的行号基准仍是 f4ed7486。
+  - T0 核对：抬头 T0 一行是具体时刻 2026-12-17T04:45Z（2026-12-16 22:45 CT），软截止 2026-12-19T04:45Z，硬截止 2026-12-20T04:45Z，不是占位。本地开工（04:37Z）比 T0 早 8 分钟；截止照抬头从 T0 算，<开工日> 照记号取 T0 的 UTC 日期 20261217。
+  - b ①：2026-12-17T04:37:07Z `git fetch origin` 之后：origin/main = 6eb48293d1ae72cddf332adbc696cbeba9e7a15d；E 的分支 = 61ab1d99b42faecbb3ba5c6728437b784822c5b3；F 的分支 = 670ae84d6f02a1d2986dc8e1a83aff6da58a38b5；#392 state=OPEN isDraft=true head=61ab1d99b42faecbb3ba5c6728437b784822c5b3；#393 state=OPEN isDraft=true head=670ae84d6f02a1d2986dc8e1a83aff6da58a38b5。属于裁定 12 的第一种状态（main 未动，F 分支未并 main，两个 PR 都 OPEN 草稿、head 不变）。远端没有 Fx、DEP 两个分支。
+- ci_run_url: —
+- 未测项: 第 3 项 a、b ②–⑤、c、d 尚未做；本条不是完成证明。
+- 下一条: 第 3 项 a（原文归档、目标与唯一提醒）与 b ②–⑤
+### L736 · 2026-12-16 22:40 CT · D-65 第 3 项 a、b ②–⑤：原文归档、目标与唯一提醒、只读核对、复制三个脚本
+- task_id: D-65.3a、D-65.3b
+- code_sha: 670ae84d6f02a1d2986dc8e1a83aff6da58a38b5
+- docs_sha: e2d9771603bec6b65c6947b413013f71a80db93a（本条写入之前材料 HEAD）
+- 环境: 本地
+- 命令: a 从 DECISIONS.md 原样取 D-65 的字节存 $EV/D-65.md 并 sha256sum；设本批目标；schedule list 之后建一个 3600 秒续跑提醒。b ② `git ls-remote` Fx、DEP 两个分支名；③ `podman ps`、`podman ps -a`、`ps`；④ `git worktree list` 与材料 RUNBOOK §3 表（:105–151）比对；⑤ 照 b ⑤ 复制三个脚本，`diff -u`、`grep -c 'evidence/D64'`、`bash -n`、sha256sum。
+- 计数:
+  - a：$EV/D-65.md = DECISIONS.md:4167–4397（D-65 的 230 行加节后空行，取到「## 待定」之前），231 行，56207 字节，sha256 f1cb44dcb630b72bb6d9d2e57d9ef8c6ef6f35925506c5e7c7182f01b4d090da。本批目标已设（照第 12 项 f 的完成线）。提醒：list 原为空，新建唯一一个 sch_4d84e8bc17a6，每 3600 秒。
+  - b ②：2026-12-17T04:40:41Z 远端 Fx、DEP 两个分支都是 0 个。
+  - b ③：运行中容器 0，`podman ps -a` 共 0 个；run-checks、lsql、playwright、node --test、npm、vite、gh run view 进程 0 个；monitor 0（D-64 起的监视都已结束）；子任务 0。
+  - b ④：worktree list 共 42 个（目录与 HEAD 前 8 位）：~/work/illini 8f5fc43e；~/.cache/illini-d50-dialog-proof 4a44a412；~/.cache/illini-following-d47-proof 86ffd0ed；~/.cache/illini-home-proof-st01a1d65b 6d6c5986；~/.cache/illini-subpackage-d48-baseline 3d24a8e1；~/work/confirm-369-8f5fc43 8f5fc43e；~/work/confirm-final-3778952 37789526；~/work/evidence/D50-followup/history-tree 0eabe737；~/work/evidence/D53/vite645/baseline-55716ba 55716ba5；~/work/evidence/D55/p3/red-e67481c e67481c5；~/work/evidence/D59/campus-worktree 2eb55393；~/work/evidence/D59/delivery-tree 0e7fbc13；~/work/evidence/D59/sql-worktree cfc36a81；~/work/evidence/D59/ui-worktree ca4f1ea3；~/work/illini-b14-followups 8d0e308c；~/work/illini-b15-followups 8145f519；~/work/illini-brand f5dd0440；~/work/illini-campus-20261127 fac3b935；~/work/illini-campus-client 86da8819；~/work/illini-campus-import 5047e468；~/work/illini-ci-runner f0ccd8f1；~/work/illini-config b259105e；~/work/illini-d46-integration 412e14d9；~/work/illini-d51-seal 8f263f77；~/work/illini-deps 55716ba5；~/work/illini-docs e2d97716；~/work/illini-docs-brand7 15aa47e5；~/work/illini-events 5f62ddd6；~/work/illini-events-20261120 962f785b；~/work/illini-home 75a3447b；~/work/illini-main 7b18f205；~/work/illini-member-invisible 61ab1d99；~/work/illini-mpbudget dfa1aa0a；~/work/illini-p3 80aae635；~/work/illini-public-content-invisible 670ae84d；~/work/illini-restricted 9a31e753；~/work/illini-seal c1cacb6e；~/work/illini-smoke-fixture 1a5dd986；~/work/illini-smoke-stub a9c271b0；~/work/illini-viewport 19c46577；~/work/illini-viewport-consumers cca63d95；~/work/illini-vite645 80b3eb0c。与 §3 对表：表里是 git 工作树的各行都在，第 121 行合写的 5 个目录都在；~/work/evidence/ 下的 5 个（D53、D55、D59 三处）属 §3 第 147 行的 `$EV`，与 D-64 开工时（L710）列出的相同；第 112 行 ~/work/illini-7b18f20 照该行在 P2.10 后 remove，不在 list，与 L710 相同；confirm-main-6eb48293、confirm-e-61ab1d99 都已不在（confirm-e 由 L732 remove）。本批相关的只有 ~/work/illini-member-invisible（61ab1d99，#392）与 ~/work/illini-public-content-invisible（670ae84d，#393）。
+  - b ⑤：源文件 sha256：baseline.sh d55e0734fc7fc43c447be16271d40a4935370c5c25d6c4d3cbaa6a698e65aa88，gate.sh 826337dd5abf547ef6e1a640163547290c0beb59386e6f44f724f38cea20cafe，ciboundary.sh f99ff74dfa3c902eeef7ecb9301cb0a1706a49140e280707fc4c833ee6f5a491。副本 sha256：baseline.sh 06b342a4d0aed957c0d54c0d86ac7d99239388d7dbe72ecb67c8a1393e95d45d，gate.sh ccb25777077a6fe67f89595b9093daef3480d19e38965af900ad37361495cb82，ciboundary.sh f4e091e9a9442cbe01b1fad4350c523eb986e9e56298b4988aa5d09681004b2c。三个副本 `grep -c 'evidence/D64'` 都是 0，`bash -n` 都通过，权限 755。差别只有 b ⑤ 写明的几处（diff -u 原样附后）。
+- 附: b ⑤ 的三个 diff -u（在证据目录的上一级执行）：
+
+```diff
+--- D64/baseline.sh	2026-12-16 14:44:14.862162973 +0000
++++ D65/baseline.sh	2026-12-17 04:39:44.074211831 +0000
+@@ -3,8 +3,8 @@
+ set -uo pipefail
+ umask 022
+ export GIT_MASTER=1 TZ=UTC
+-EV=~/work/evidence/D64
+-R=~/work/confirm-e-61ab1d99; H=61ab1d99b42faecbb3ba5c6728437b784822c5b3; E=$EV/baseline; mkdir -p "$E" "$EV/runs"
++EV=~/work/evidence/D65
++R=~/work/confirm-f-670ae84d; H=670ae84d6f02a1d2986dc8e1a83aff6da58a38b5; E=$EV/baseline; mkdir -p "$E" "$EV/runs"
+ RC=~/work/illini-dev-env/run-checks.sh; LSQL=~/work/illini-dev-env/lsql-replay.sh; LOCK=~/work/illini-dev-env/.containers.lock
+ TS7="20261120100354 20261120122054 20261122035253 20261123201501 20261125004742 20261207155104 20261216021530"
+ step() {
+@@ -24,6 +24,5 @@
+ step full env SMOKE_SPECS="$specs" "$RC" "$R" install typecheck h5 h5accept mp mpci migrations test smoke npmaudit
+ cp -a "$R/app/test-results" "$E/full-browser" 2>/dev/null
+ step repeat env SMOKE_SPECS="marketplace-responsive.spec.ts:699 --repeat-each=60" "$RC" "$R" smoke
+-step lsql "$LSQL" "$R" $TS7
+ bash "$EV/ciboundary.sh" "$R" baseline
+ echo "baseline-all done utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$EV/runs/receipts.txt"
+```
+
+```diff
+--- D64/gate.sh	2026-12-16 16:18:38.183986462 +0000
++++ D65/gate.sh	2026-12-17 04:39:44.075211819 +0000
+@@ -4,9 +4,9 @@
+ set -uo pipefail
+ umask 022
+ export GIT_MASTER=1 TZ=UTC
+-EV=~/work/evidence/D64
++EV=~/work/evidence/D65
+ L=${1:?label}; H=${2:?head}
+-R=~/work/illini-public-content-invisible; E=$EV/gate-$L; mkdir -p "$E" "$EV/runs"
++R=~/work/illini-public-content-followups; E=$EV/gate-$L; mkdir -p "$E" "$EV/runs"
+ RC=~/work/illini-dev-env/run-checks.sh; LSQL=~/work/illini-dev-env/lsql-replay.sh; LOCK=~/work/illini-dev-env/.containers.lock
+ TS7="20261120100354 20261120122054 20261122035253 20261123201501 20261125004742 20261207155104 20261216021530"
+ step() {
+```
+
+```diff
+--- D64/ciboundary.sh	2026-12-16 14:44:14.862162973 +0000
++++ D65/ciboundary.sh	2026-12-17 04:39:44.075211819 +0000
+@@ -2,10 +2,10 @@
+ set -uo pipefail
+ umask 022
+ export GIT_MASTER=1
+-dir=${1:?dir}; label=${2:?label}; E=~/work/evidence/D64/ci; mkdir -p "$E" ~/work/evidence/D64/runs
++dir=${1:?dir}; label=${2:?label}; E=~/work/evidence/D65/ci; mkdir -p "$E" ~/work/evidence/D65/runs
+ finish() {
+   local rc=$?
+-  echo "ci-$label rc=$rc utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> ~/work/evidence/D64/runs/receipts.txt
++  echo "ci-$label rc=$rc utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> ~/work/evidence/D65/runs/receipts.txt
+ }
+ trap finish EXIT
+ D=$(cd "$dir" && pwd -P); G=$(git -C "$D" rev-parse --path-format=absolute --git-common-dir)
+```
+- ci_run_url: —
+- 未测项: 第 3 项 c、d 尚未做。
+- 下一条: 第 3 项 c：建三个工作树并 install
+### L737 · 2026-12-16 22:42 CT · D-65 第 3 项 c：建三个工作树、Fx 工作树 install
+- task_id: D-65.3c
+- code_sha: 670ae84d6f02a1d2986dc8e1a83aff6da58a38b5（Fx、confirm-f 的起点）；6eb48293d1ae72cddf332adbc696cbeba9e7a15d（DEP 的起点）
+- docs_sha: e2d9771603bec6b65c6947b413013f71a80db93a（本条写入之前材料 HEAD）
+- 环境: 本地；umask 022；共享容器锁
+- 命令: `git -C ~/work/illini worktree add -b codex/community-public-content-followups-20261217 ~/work/illini-public-content-followups 670ae84d…`；`git -C ~/work/illini worktree add -b codex/config-semver-20261217 ~/work/illini-config-semver 6eb48293…`；`git -C ~/work/illini worktree add --detach ~/work/confirm-f-670ae84d 670ae84d…`；然后 `flock $LOCK $RC ~/work/illini-public-content-followups install`（前后记磁盘）。
+- 计数: 三个工作树的 HEAD 分别核等于 670ae84d6f02a1d2986dc8e1a83aff6da58a38b5、6eb48293d1ae72cddf332adbc696cbeba9e7a15d、670ae84d6f02a1d2986dc8e1a83aff6da58a38b5（完整值）；Fx、DEP 的分支名照记号，没有上游；confirm-f 是 detached；三者工作区 0 行，目录权限 755。install rc=0（2026-12-17T04:41:14Z–04:41:23Z；STEP install rc=0 secs=9），磁盘前 247346278400 B、后 246964178944 B。第 4–8 项的单跑和变异用这份 node_modules。
+- ci_run_url: —
+- 未测项: 第 3 项 d 的基线在跑（后台会话，紧接 install 之后开始）。
+- 下一条: 第 3 项 d 的基线结论
+### L738 · 2026-12-16 23:48 CT · D-65 第 3 项 d：confirm-f-670ae84d 上的基线
+- task_id: D-65.3d
+- code_sha: 670ae84d6f02a1d2986dc8e1a83aff6da58a38b5（confirm-f，detached；工作区 0 行）
+- docs_sha: e2d9771603bec6b65c6947b413013f71a80db93a（本条写入之前材料 HEAD）
+- 环境: 本地容器 localhost/illini-dev:pw1.65-node22-pg17；每步取共享容器锁、一次一个；umask 022；前后磁盘都 ≥ 50 GB（最低 246150533120 B）。基线在后台会话里跑，2026-12-17T04:41:23Z（Fx install 之后）起，05:48:27Z 完；其间同一把锁下还穿插跑过 Fx 的 g1 单跑与变异、DEP 的锁文件生成与门禁（顺序见下一条）。
+- 命令: `bash $EV/baseline.sh`（b ⑤ 复制的副本）：run-checks 全量 → `SMOKE_SPECS="marketplace-responsive.spec.ts:699 --repeat-each=60"` → CI 边界（`$EV/ciboundary.sh … baseline`）。
+- 计数:
+  - 全量：install、typecheck、h5、h5accept（319 s）、mp、mpci、migrations、test、smoke 全部 rc=0；B_TEST = tests 3176、pass 3175、fail 0、skipped 1、pg_skips 0（414 s），同 L730；B_SMOKE = 824 passed、1 skipped（36.3 min）；B_AUDIT：npmaudit rc=1，只有 1 条 moderate GHSA-rfgr-cjwv-66j6（node-semver），没有 2026-12-15T21:16:58Z 之后发布的别的 advisory。全量步 rc=1 只因 npmaudit。
+  - :699 六十轮：60 passed（2.6 min），rc=0。
+  - B_CI：tests 3176、pass 3175、fail 0、skipped 1，360 s，rc=0；head 670ae84d、status_lines 0。
+  - 抖动规则没有用到（没有 api/_cron-monitor.test.mjs 的红）。
+  - 与预计一致（TEST 3176/3175/0/1，smoke 824 过 1 跳过，B_AUDIT 只有 GHSA-rfgr-cjwv-66j6）。第 3 项完成线满足：a–c 见 L735–L737，b 核对都符。
+- ci_run_url: —
+- 未测项: —
+- 下一条: 材料第一次推送；然后 g1 与 DEP 的记录（含顺序偏离）
