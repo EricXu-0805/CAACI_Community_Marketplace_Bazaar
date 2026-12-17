@@ -320,7 +320,7 @@ export function friendlyErrorMessage(err: any, lang: 'en' | 'zh' = 'en'): string
   }
 
   // D-64: the write boundary refuses a required text, or one of its translations, with nothing visible.
-  if (/^public_write_boundary:[a-z0-9_]+_invisible$/.test(raw)) {
+  if (/^public_write_boundary:[a-z0-9_-]+_invisible$/.test(raw)) {
     return CONTENT_MESSAGES.content_required[lang]
   }
 
