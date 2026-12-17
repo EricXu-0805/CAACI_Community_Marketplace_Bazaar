@@ -582,10 +582,10 @@ export function useItems() {
     assertI18nWrite(input.title_i18n, 200, 800, 16_384)
     assertI18nWrite(input.description_i18n, 2000, 8000, 65_536)
 
-    const titleCheck = checkContent(input.title, { kind: 'item_title' })
+    const titleCheck = checkContent(input.title, { kind: 'item_title', judgeCopy: true, requireVisible: true })
     if (!titleCheck.ok) throw new Error(`moderation_block:${titleCheck.category}:${titleCheck.reason || ''}`)
     if (input.description) {
-      const descCheck = checkContent(input.description, { kind: 'item_desc' })
+      const descCheck = checkContent(input.description, { kind: 'item_desc', judgeCopy: true })
       if (!descCheck.ok) throw new Error(`moderation_block:${descCheck.category}:${descCheck.reason || ''}`)
     }
     const duplicateText = `${input.title}::${input.description}`
@@ -736,11 +736,11 @@ export function useItems() {
      * client gate is what closes the AI-tier portion of the bypass.
      */
     if (updates.title !== undefined) {
-      const titleCheck = checkContent(updates.title, { kind: 'item_title' })
+      const titleCheck = checkContent(updates.title, { kind: 'item_title', judgeCopy: true, requireVisible: true })
       if (!titleCheck.ok) throw new Error(`moderation_block:${titleCheck.category}:${titleCheck.reason || ''}`)
     }
     if (updates.description !== undefined && updates.description) {
-      const descCheck = checkContent(updates.description, { kind: 'item_desc' })
+      const descCheck = checkContent(updates.description, { kind: 'item_desc', judgeCopy: true })
       if (!descCheck.ok) throw new Error(`moderation_block:${descCheck.category}:${descCheck.reason || ''}`)
     }
     if (updates.listing_details !== undefined) {

@@ -44,7 +44,7 @@ test('publishing checks restriction before all text checks, then moderates befor
   const result = await useMemberEventWrites().createMemberEvent(INPUT)
   assert.deepEqual(state.timeline, ['auth', 'writes', 'check', 'check', 'check', 'remote', 'wechat', 'rpc'])
   const title = 'Saturday badminton', content = 'Bring a racket.\nSplit costs in person.', location = 'ARC Court 1'
-  assert.deepEqual(state.checks, [title, content, location].map(text => ({ text, options: { kind: 'post' } })))
+  assert.deepEqual(state.checks, [{ text: title, options: { kind: 'post', judgeCopy: true } }, { text: content, options: { kind: 'post', judgeCopy: true } }, { text: location, options: { kind: 'post' } }])
   const combined = `${title}\n${content}\n${location}`
   assert.deepEqual(state.moderations, [{ text: combined, token: { userId: USER, generation: 1 } }])
   assert.deepEqual(state.wechat, [{ text: combined, scene: 3, token: { userId: USER, generation: 1 } }])
@@ -176,6 +176,8 @@ for (const [label, patch, reason, field] of [
   ['linked title', { title: `htt${invisible}ps://example.test` }, 'member_event_link_not_allowed', 'title'],
   ['linked content', { content: `htt${invisible}ps://example.test` }, 'member_event_link_not_allowed', 'content'],
   ['linked location', { location: `htt${invisible}ps://example.test` }, 'member_event_link_not_allowed', 'location'],
+  ['empty location (astral)', { location: String.fromCodePoint(0xE0041) }, 'member_event_location_invalid', 'location'],
+  ['reserved title (U+034F)', { title: `hos${String.fromCodePoint(0x34F)}ted by` }, 'member_event_reserved_wording', 'title'],
 ]) {
   test(`invisible characters cannot bypass the ${label} preflight`, async t => {
     const { state, load } = await memberWorld(t)

@@ -3,11 +3,13 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { readMigration } from './fixtures/community-p3-database.mjs'
 import {
-  MEMBER_A, MEMBER_B, MIGRATION, PRECHECK, VERIFY, SKIP, id, pinned, readOps, startMemberEventsDatabase,
+  MEMBER_A, MEMBER_B, MIGRATION, MIGRATION_E, PRECHECK, VERIFY, VERIFY_E, SKIP, id, pinned, readOps, startMemberEventsDatabase,
 } from './fixtures/community-member-events-database.mjs'
 
 const SPACE = String.raw`[\u0009-\u000D \u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]`
 const INVISIBLE = String.raw`[\u00AD\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069]`
+// D-63 Z_E: Unicode 18.0.0 Default_Ignorable_Code_Point minus U+FEFF, as migration E writes it.
+const INVISIBLE_E = String.raw`[\u00AD\u034F\u061C\u115F-\u1160\u17B4-\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u206F\u3164\uFE00-\uFE0F\uFFA0\uFFF0-\uFFF8\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0000-\U000E0FFF]`
 const CODES = [9, 10, 11, 12, 13, 32, 133, 160, 5760, ...Array.from({ length: 11 }, (_, n) => 8192 + n), 8232, 8233, 8239, 8287, 12288, 65279]
 const CREATE = 'public.create_member_event(uuid,text,text,jsonb)'
 const GUARD = 'private.community_events_member_guard()'
@@ -252,4 +254,64 @@ test('P4.6 member event server', { skip: SKIP }, async t => {
   } finally {
     db.stop()
   }
+})
+
+test('VERIFY_E changes only its header, the two member md5 rows and the member shape', () => {
+  const old = readOps(VERIFY).split('\n')
+  const current = readOps(VERIFY_E).split('\n')
+  assert.equal(old.length, current.length)
+  const changed = old.map((line, n) => line === current[n] ? 0 : n + 1).filter(Boolean)
+  assert.deepEqual(changed, [1, 2, 3, 4, 29, 33, 162])
+  for (const lines of [old, current]) {
+    assert.ok(lines.slice(0, 4).every(line => line.startsWith('-- ')))
+    assert.equal(lines[4], '\\set ON_ERROR_STOP on')
+    assert.ok(lines[28].startsWith(`    ('${GUARD}', '`))
+    assert.ok(lines[32].startsWith(`    ('${CREATE}', '`))
+    assert.ok(lines[161].startsWith("    ('public.community_events', 'community_events_member_shape', 'c', $d$"))
+  }
+  // Only the md5 moves in the two function rows; only the class moves in the shape row.
+  const md5 = /'[0-9a-f]{32}'/
+  assert.equal(current[28].replace(md5, ''), old[28].replace(md5, ''))
+  assert.equal(current[32].replace(md5, ''), old[32].replace(md5, ''))
+  assert.equal(old[161].split(INVISIBLE).length, 2)
+  assert.equal(current[161], old[161].replace(INVISIBLE, INVISIBLE_E))
+})
+
+test('migration E keeps the N and Z expressions in place and widens only Z, in fixed printable ASCII', () => {
+  const original = readMigration(MIGRATION)
+  const migration = readMigration(MIGRATION_E)
+  assert.equal(Buffer.byteLength(INVISIBLE_E), 199)
+  assert.match(INVISIBLE_E, /^[\x20-\x7E]+$/)
+  const expressions = source => [...source.matchAll(/pg_catalog\.btrim\(pg_catalog\.regexp_replace\(([^\n]*?), '(\[[^']+\])\+', ' ', 'g'\), ' '\)/g)]
+  const invisible = source => [...source.matchAll(/pg_catalog\.regexp_replace\((?!pg_catalog\.regexp_replace\()([^\n]*?), '(\[[^']+\])', '', 'g'\)/g)]
+  assert.equal(expressions(migration).length, 10)
+  assert.equal(invisible(migration).length, 7)
+  // The same ten N expressions, over the same arguments, as 20261122035253, with Z_E in place of Z.
+  assert.deepEqual(expressions(migration).map(match => match[1].replaceAll(INVISIBLE_E, INVISIBLE)),
+    expressions(original).map(match => match[1]))
+  assert.deepEqual(invisible(migration).map(match => match[1]), invisible(original).map(match => match[1]))
+  for (const match of expressions(migration)) assert.equal(match[2], SPACE)
+  for (const match of invisible(migration)) assert.equal(match[2], INVISIBLE_E)
+  assert.equal([...migration.matchAll(/pg_catalog\.regexp_replace\(/g)].length, 17)
+  assert.ok(!migration.includes(INVISIBLE), 'migration E still writes Z')
+  for (const source of [migration, readOps(VERIFY_E)]) {
+    for (const code of CODES.filter(code => code !== 10 && code !== 32)) {
+      assert.ok(!source.includes(String.fromCodePoint(code)), `raw whitespace U+${code.toString(16).toUpperCase()}`)
+    }
+  }
+})
+
+test('migration E does not reissue unrelated community objects', () => {
+  // E's header names admin_* objects it leaves alone, so read only what it executes.
+  const migration = readMigration(MIGRATION_E).split('\n').filter(line => !line.trimStart().startsWith('--')).join('\n')
+  for (const name of ['post_comments', 'notify_topic_reply', 'community_reply_notice_config',
+    'enqueue_activity_notification', 'update_post_comment_count', 'validate_comment_reply_target',
+    'reject_reply_to_locked_post', 'current_profile_state', 'list_community_events', 'admin_']) {
+    assert.ok(!migration.includes(name), name)
+  }
+  assert.deepEqual([...migration.matchAll(/\b(?:DROP|ADD) CONSTRAINT (\w+)/g)].map(match => match[0]),
+    ['DROP CONSTRAINT community_events_member_shape', 'ADD CONSTRAINT community_events_member_shape'])
+  assert.deepEqual([...migration.matchAll(/\bCREATE OR REPLACE FUNCTION ([\w.]+)\(/g)].map(match => match[1]),
+    ['public.create_member_event', 'private.community_events_member_guard'])
+  assert.equal([...migration.matchAll(/\bCREATE\b/g)].length, 2)
 })

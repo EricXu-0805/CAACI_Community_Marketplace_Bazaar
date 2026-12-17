@@ -106,7 +106,7 @@ export function useMemberEventWrites() {
         }
       }
       for (const [field, value] of texts) {
-        const safety = checkContent(value, { kind: 'post' })
+        const safety = checkContent(value, field === 'location' ? { kind: 'post' } : { kind: 'post', judgeCopy: true })
         if (!safety.ok) throw new MemberEventError(`moderation_block:${safety.category}`, field)
       }
       const text = `${title}\n${content}\n${location}`

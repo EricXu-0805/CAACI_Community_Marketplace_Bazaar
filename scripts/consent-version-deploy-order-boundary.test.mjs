@@ -132,7 +132,7 @@ test('both consent write paths report failures to telemetry', async () => {
 test('RUNBOOK still carries the schema-coupled release order rule', async () => {
   const source = await readFile(RUNBOOK, 'utf8')
   assert.match(source, /## Schema-coupled release order/)
-  // Merging only deploys the frontend; this is the fact that made 08-06 possible.
+  // Merging deploys nothing; the migration must reach production before the H5 release. This order is what 08-06 broke.
   assert.match(source, /no CI step applies\s+`supabase\/migrations`\s+to production/)
   assert.match(source, /apply the migration to production\s+\*\*before\*\*\s+merging/)
 })

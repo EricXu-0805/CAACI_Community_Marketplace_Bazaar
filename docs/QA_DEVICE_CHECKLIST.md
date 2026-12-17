@@ -11,9 +11,9 @@
 > **范围提醒（2026-08-14 重写）**：这是一份人工验收计划，文中的“已上线/已验/已清理”只记录
 > 当时那一轮，不是当前生产的通过证明。
 >
-> ⚠️ `vercel.json` 只说明向 `main` 推送会触发生产部署，**不能证明生产此刻一定等于
-> `main`**。每次验收前都要另查 `https://www.illinimarket.com/deployment-manifest.json`
-> 的完整 commit；没有这条证据就不能声称候选已部署。
+> ⚠️ Git 自动部署已关闭（`vercel.json` 的 `git.deploymentEnabled` 是 `false`）：合并 `main` 不部署前端，
+> 前端只随受监督的 H5 发布到达用户，**生产此刻不一定等于 `main`**。每次验收前都要另查
+> `https://www.illinimarket.com/deployment-manifest.json` 的完整 commit；没有这条证据就不能声称候选已部署。
 >
 > **生产永远不是 disposable 验收环境。**用户数少、内容像测试数据，都不自动授权
 > 注册、写入、删除或清理生产数据。这些动作只能在专用 staging/本地合成环境进行；

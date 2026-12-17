@@ -107,3 +107,41 @@ export function startCampusManualDatabase() {
     throw error
   }
 }
+
+export const MIGRATION_E = '20261216021530_community_member_invisible.sql'
+export const PRECHECK_E = `PRECHECK_${MIGRATION_E}`
+export const VERIFY_E = `VERIFY_${MIGRATION_E}`
+export const REGRESSION_E = `REGRESSION_${MIGRATION_E}`
+
+// Migration E widens the member invisible class on top of D, as released.
+export function startMemberInvisibleDatabase() {
+  const db = startCampusManualDatabase()
+  try {
+    db.sql(readMigration(MIGRATION_E))
+    return db
+  } catch (error) {
+    db.stop()
+    throw error
+  }
+}
+
+export const MIGRATION_F = '20261216144317_community_public_content_invisible.sql'
+export const PRECHECK_F = `PRECHECK_${MIGRATION_F}`
+export const VERIFY_F = `VERIFY_${MIGRATION_F}`
+export const REGRESSION_F = `REGRESSION_${MIGRATION_F}`
+
+// Migration F's two new functions and their REVOKE on top of E. The stand-in has none of the five
+// functions F redefines, so the rest of F cannot be created here.
+export function startPublicContentInvisibleDatabase() {
+  const db = startMemberInvisibleDatabase()
+  try {
+    const source = readMigration(MIGRATION_F)
+    const marked = name => source.split(`-- d64:fn:${name}:begin\n`)[1].split(`-- d64:fn:${name}:end\n`)[0]
+    const revoke = source.split('\n').find(line => line.startsWith('REVOKE ALL ON FUNCTION private.public_content_judgment(text)'))
+    db.sql(marked('public_content_judgment') + marked('assert_public_content_visible') + revoke)
+    return db
+  } catch (error) {
+    db.stop()
+    throw error
+  }
+}
