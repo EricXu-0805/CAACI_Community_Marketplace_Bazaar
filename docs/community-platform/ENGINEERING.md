@@ -220,7 +220,7 @@ REGRESSION（只在 L-SQL）：以 anon、A、B、停权用户、被拉黑用户
 
 补关联：先查该帖已有的 `post_items`，只插缺的，`display_order` 沿用原顺序；`23505` 算成功；`42501` 表示 RLS 拒绝（商品已不在售或账号受限，策略见 `20260719151729`「Post owner can attach own items」）；`post_items_cap_exceeded` 来自 `041_post_items_join_table.sql` 的 BEFORE INSERT 触发器。不需要新迁移。
 
-错误码到 i18n 的映射写在 `app/src/utils/index.ts:271` `friendlyErrorMessage` 及其 `CONTENT_MESSAGES`（文案见 SPEC.md 状态与文案表）：
+错误码到 i18n 的映射写在 `app/src/utils/index.ts:281` `friendlyErrorMessage` 及其 `CONTENT_MESSAGES`（文案见 SPEC.md 状态与文案表）：
 
 | 错误 | 来源 |
 |---|---|
@@ -232,6 +232,8 @@ REGRESSION（只在 L-SQL）：以 anon、A、B、停权用户、被拉黑用户
 | `post_items_cap_exceeded` | 041 |
 | `post_locked` | P3.1（§5.3） |
 | `member_event_*`、`event_discussion_closed` | P4（§5.5、§9.9） |
+| `public_write_boundary:<field>_invisible`（含 `<field>_i18n_<lang>_invisible`） | F 的 `private.assert_public_content_visible`（由 `assert_i18n_payload`、`enforce_public_write_payload_boundary`、`validate_post_topic` 调用），客户端映射到 content_required |
+| `moderation_block:invisible_only` | 客户端 checkContent 的 requireVisible（contentSafety.ts:196），映射到 content_required |
 
 板块显示：新增 `boardLabel(slug)`（`app/src/utils/communityPost.ts`）。`t()` 找不到 key 时原样返回 key（`app/src/composables/useI18n.ts:134`），`boardLabel` 在这种情况下改回 slug，旧客户端遇到将来新增的板块时不会显示 `plaza.category.xxx`。
 

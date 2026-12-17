@@ -9754,3 +9754,195 @@ REJECTED | anon posts a topic | 42501 | permission denied for table posts
 - ci_run_url: —
 - 未测项: —
 - 下一条: 材料第一次推送；然后 g1 与 DEP 的记录（含顺序偏离）
+### L739 · 2026-12-16 23:49 CT · D-65 第 4 项：g1（m2，zh-Hant 的 _invisible 落到 content_required）；顺序偏离
+- task_id: D-65.4、D-65.12a
+- code_sha: 5ddda8dc2d4c34f1fe99c299fa064b4836100d6c（g1，父提交 670ae84d；Fx 本地，未推送）
+- docs_sha: 747ff678333267e3cc03711884ddc4bea810b037（本条写入之前材料 HEAD）
+- 环境: Fx 工作树；单跑和变异都在容器里，持共享锁（$EV/mutate.sh：持锁期间才改、跑完立刻拷回，前后记被改文件的 sha256 和 `git status --porcelain`）。
+- 命令: app/src/utils/index.ts:323 的正则改成 `/^public_write_boundary:[a-z0-9_-]+_invisible$/`（只改这一行）；app/smoke/error-copy-boundary.test.mjs 末尾追加一条（三条 zh-Hant sentinel、两条对照，en、zh 两种语言，每条都用 `new Error(s)` 和 `{ message: s, code: '22023' }` 两种形状断言）。单跑 smoke/error-copy-boundary.test.mjs：参照 → 变异 ①（正则改回 `[a-z0-9_]+`）→ 变异 ②（去掉 `$`）→ 恢复后的参照。
+- 计数:
+  - 参照：tests 15、pass 15、fail 0（rc 0）；恢复后的参照同样 15/15。
+  - 变异 ①：tests 15、fail 1，只红新测试，停在第一个断言（`en Error public_write_boundary:post_content_i18n_zh-Hant_invisible`：实得原样的 sentinel，期望 content_required 的英文文案）。
+  - 变异 ②：tests 15、fail 1，只红新测试，停在对照一（`en Error public_write_boundary:post_content_i18n_zh-Hant_invisible:x`：实得 content_required 的文案）。
+  - 四次单跑 index.ts 的 sha256（前 12 位 9651f244b890）前后相同，`git status --porcelain` 前后相同；变异 diff 都只有 :323 一行。
+  - 提交 g1 = 5ddda8dc，2 个文件 +29/−1；新增行全是 ASCII。TEST 增量 +1（error-copy-boundary）。
+  - **顺序偏离（交 supervisor 判）**：第 3 项写明「在其他各项之前做」，但第 3 项 d 的基线还在跑时（04:43Z 起），我已经在 Fx 工作树里改了 g1、排队跑了它的单跑和变异（05:3xZ 跑完）并本地提交；DEP 也在基线跑完之前生成了锁文件、跑了门禁并本地提交（下一条）。这些都只在 Fx、DEP 工作树里，持同一把锁、一次一个容器，没有推送；基线在 confirm-f 上跑，不读这两个工作树，它的结论（L738）不受影响。这不是写明可自决的事，所以不记【OMO自决】，记作偏离；从基线结束起，其余各项照原文顺序做。
+- ci_run_url: —
+- 未测项: g1 的改动只有单跑，整套在最终门禁里跑。
+- 下一条: DEP 的锁文件、门禁与提交
+
+### L740 · 2026-12-16 23:49 CT · D-65 第 9 项：DEP（semver 6.3.1 → 6.3.2）锁文件、门禁与提交
+- task_id: D-65.9
+- code_sha: 2b40e2986df8553043f1c4dd6c632774ab650b70（DEP，父提交 6eb48293；本地，未推送）
+- docs_sha: 747ff678333267e3cc03711884ddc4bea810b037（本条写入之前材料 HEAD）
+- 环境: DEP 工作树；容器里，持共享锁；宿主机上只用 Python 逐字段比对锁文件，没有装任何东西。
+- 命令: `RUN_CMD='cd app && npx -y npm@11 update semver --package-lock-only --legacy-peer-deps' flock $LOCK $RC ~/work/illini-config-semver cmd`（$EV/dep-gen.sh，05:31:29Z 完）；`git diff --numstat`；逐字段比对 HEAD 与新锁文件（$EV/dep-verify.py）；`flock $LOCK $RC ~/work/illini-config-semver install typecheck h5 mp mpci test npmaudit`（05:31:43Z–05:42:22Z）；提交。
+- 计数:
+  - 生成：cmd 步 rc=0。`git diff --numstat` 只有 app/package-lock.json（+3/−3），工作区只有这一个文件改动。逐字段：只有 `packages["node_modules/semver"]` 的 version（6.3.1 → 6.3.2）、resolved（semver-6.3.1.tgz → semver-6.3.2.tgz）、integrity 三项变了，没有别的条目或顶层键变；6 个依赖者的范围都还是 `^6.3.1`。package.json 没有改动。
+  - 门禁 rc=0：install、typecheck、h5、mp、mpci、test、npmaudit 全部 rc=0；TEST tests 3152、pass 3151、fail 0、skipped 1、pg_skips 0（DEP 在 main 上，不含 E、F 的测试）；npmaudit「found 0 vulnerabilities」，0 个 advisory（对照：基线 B_AUDIT 红在 GHSA-rfgr-cjwv-66j6）。磁盘前 246508417024 B、后 246171009024 B。抖动规则没有用到。
+  - 提交 DEP = 2b40e298「chore(deps): semver 6.3.2 for GHSA-rfgr-cjwv-66j6」，1 个文件 +3/−3，正文写明只改锁文件这一个条目、6 个依赖者的范围不变。
+  - 顺序见上一条的偏离。
+- ci_run_url: —
+- 未测项: DEP 只在锁文件层面和本地门禁上验证；PR CI 里的审计步骤待推送后。
+- 下一条: g2
+### L741 · 2026-12-16 23:50 CT · D-65 第 5 项：g2（m3，W 与判断副本链接检查的测试）
+- task_id: D-65.5
+- code_sha: 4c9958dfd91ed7fc24fc07097614cf1047a1aad0（g2，父提交 5ddda8dc；Fx 本地，未推送）
+- docs_sha: 747ff678333267e3cc03711884ddc4bea810b037（本条写入之前材料 HEAD）
+- 环境: Fx 工作树；单跑和变异照第 4 项前的规则原地做（$EV/mutate.sh，持共享锁）。
+- 命令: 只在 app/smoke/community-public-content-checks.test.mjs 末尾追加两条测试（源码不改）。单跑 smoke/community-public-content-checks.test.mjs：参照 → 变异 ①（communityEvents.ts:8 去掉 `.replace(EVENT_SPACE, '')`）→ 变异 ②（contentSafety.ts:203 改回 `hasSuspiciousLink(s)`）→ 恢复后的参照。
+- 计数:
+  - 参照：tests 11、pass 11、fail 0；恢复后的参照同样 11/11。
+  - 变异 ①：fail 1，只红「W between invisible code points does not count as visible text」，停在第一个断言（`hasVisibleText('\u200B \u200B')` 期望 false，实得 true）。
+  - 变异 ②：fail 1，只红「judgeCopy checks links on the judgment copy」，停在第一条（期望 `suspicious_link`，实得 ok）。
+  - 四次单跑被改文件的 sha256 前后相同，`git status --porcelain` 前后相同；两条变异的 diff 都只有写明的那一行。
+  - 提交 g2 = 4c9958df，1 个文件 +15，新增行全是 ASCII（码位写转义）。TEST 增量 +2。
+- ci_run_url: —
+- 未测项: 整套在最终门禁里跑。
+- 下一条: DEP 推送与 PR-DEP；然后 g4
+### L742 · 2026-12-16 23:55 CT · D-65 第 12 项 c：DEP 第一次推送、开草稿 PR-DEP #394
+- task_id: D-65.9、D-65.12c
+- code_sha: 2b40e2986df8553043f1c4dd6c632774ab650b70（DEP，父提交 6eb48293）
+- docs_sha: 747ff678333267e3cc03711884ddc4bea810b037（本条写入之前材料 HEAD）
+- 环境: tony-ws；~/work/illini-config-semver；推送不拿共享锁，推送时自己没有容器任务在跑（podman ps 0）；宿主机 pre-push 钩子照常跑完。
+- 命令: $EV/dep-push.sh a1：$EV/r12.sh（`git fetch origin`，裁定 12 各项）；核 HEAD、父提交 6eb48293、工作区干净、远端没有 DEP 分支、相对 6eb48293 只改 app/package-lock.json、`.github` 与 vercel.json 零 diff；`scan17d.py 6eb48293 --log`；`git push -u origin codex/config-semver-20261217`（普通推送）；`git ls-remote`。然后再跑一次 r12.sh、`gh pr list --head …`（0 个）、`scan17d.py 6eb48293 --text <正文> --log`、`gh pr create --draft --base main`。
+- 计数:
+  - 裁定 12：2026-12-17T05:50:28Z 与开 PR 前各一次 fetch，都是第一种状态（main 6eb48293，E 61ab1d99，F 670ae84d，#392、#393 OPEN 草稿、head 不变）。
+  - 17d：scan17d.log 第 162 条 exit 0（基准 6eb4829，1 个提交，3 行新增，六类都是 0）。
+  - 推送：新建远端分支，PUSH_RC=0；05:52:59Z ls-remote 等于本地 2b40e2986df8553043f1c4dd6c632774ab650b70。钩子没有拦下。DEP 推送计 1 次（预算 2）。
+  - PR：#394，OPEN、草稿、base main、head 2b40e298，标题「chore(deps): semver 6.3.2 for GHSA-rfgr-cjwv-66j6」；正文英文：只改锁文件、按 supervisor 的顺序在 #392、#393 之后、Fx 的 PR 之前合并、审计在 PR CI 里跑、本地门禁结果；不写路径、账号、邮箱。正文扫描 scan17d.log 第 163 条 exit 0。草稿 PR 计 1 个（预算 2）。
+- ci_run_url: https://github.com/EricXu-0805/CAACI_Community_Marketplace_Bazaar/actions/runs/49987291163（pull_request，head 2b40e298，05:53:16Z 起）
+- 未测项: PR-DEP 的 PR CI 在跑。
+- 下一条: g4
+
+### L743 · 2026-12-16 23:55 CT · D-65 第 7 项：g4（⑦14，cron-monitor 测试的确定性）
+- task_id: D-65.7
+- code_sha: 92a6e913475c6c5760401ad23c111d0abad20809（g4，父提交 4c9958df；Fx 本地，未推送）
+- docs_sha: 747ff678333267e3cc03711884ddc4bea810b037（本条写入之前材料 HEAD）
+- 环境: Fx 工作树；容器里，持共享锁；变异 ① 用 $EV/mut-g4.sh（两段，一次持锁做完），其余用 $EV/mutate.sh。
+- 命令: api/_cron-monitor.test.mjs:19、:135 两处 DSN 的项目号和 :143、:189 两条正则里的 `4507` 换成 `450745074507450745074507450745074507`（36 位）；这四行其余字节不改，源码不改。变异 ①：把 api/_cron-monitor.js:95 的 id 写死为 `'00000000000045078000000000000000'`，先在测试文件未改时单跑 ../api/_cron-monitor.test.mjs，再放上改好的测试文件（源码仍是变异状态）单跑，然后恢复源码。变异 ②：在 :80–81 的 diagnostic 调用里加 `project: endpoint.split('/')[4]`。另单跑 ../scripts/user-email-language-boundary.test.mjs、../api/_blocked-email-boundary.test.mjs。
+- 计数:
+  - 变异 ① 第一段（旧测试）：tests 25、fail 6，正是 :118 起的那条（断言在 :143，doesNotMatch）和 :161 的五条（断言在 :189，doesNotMatch）。第二段（新测试，源码仍变异）：25 条全绿。恢复后源码 sha256 相同；`git status --porcelain` 前后唯一的差别是 api/_cron-monitor.test.mjs（本项的改动）。
+  - 变异 ②：tests 25、fail 6：:118 那条在 :143（日志里出现长项目号）；:161 的五条在 :182（字段集合，deepStrictEqual）。恢复后 sha256 与 status 都相同。
+  - 参照：25/25。user-email-language-boundary 4/4，_blocked-email-boundary 56/56（rc 都是 0）。
+  - 提交 g4 = 92a6e913，1 个文件 +4/−4（与草稿逐字相同），api/_cron-monitor.js 零 diff。用 4507 DSN 的其余四个测试文件不改（第 1 项 h）。TEST 增量 +0。
+- ci_run_url: —
+- 未测项: 整套在最终门禁里跑。
+- 下一条: g5
+### L744 · 2026-12-16 23:56 CT · D-65 第 8 项：g5（m1、m4，根 RUNBOOK 的 E、F 两节）
+- task_id: D-65.8
+- code_sha: d452f0b82660b1f9b96cbacb89f4ddc86cc6f878（g5，父提交 92a6e913；Fx 本地，未推送）
+- docs_sha: 747ff678333267e3cc03711884ddc4bea810b037（本条写入之前材料 HEAD）
+- 环境: Fx 工作树；单跑和变异照第 4 项前的规则原地做（$EV/mutate.sh，持共享锁）。
+- 命令: 根 RUNBOOK 照第 8 项英文逐字改六处：F 节 :974 换成角色句（:972–973 与其后「Before sending a PRECHECK or VERIFY, check that …」原样保留）、:1035 第二格、:1042；E 节 :882 换成角色句、:909 句末那一句（「; otherwise stop.」及之前的前缀不改）、:944 第二格。清单测试 :263 换成 F 节新起点句；F 那条在 :270 之后追加角色句与 PRECHECK fails 第二格两条断言；E 那条在 :230 之后追加角色句、起点句、PRECHECK fails 第二格三条断言。单跑 ../scripts/community-release-checklist-boundary.test.mjs：参照 → 变异 ①–⑥ → 恢复后的参照。
+- 计数:
+  - 参照：tests 6、pass 6、fail 0；恢复后的参照同样 6/6。
+  - ① F 节 :1042 改回旧句 → 只红「F is in the public-content invisible-text release」（新起点句断言）；② 删掉 F 节角色句 → 只红 F 那条（角色句断言）；③ E 节 :909 句末改回 → 只红「every migration after the released sections is in the member invisible-text release」（起点句断言）；④ 删掉 E 节角色句 → 只红 E 那条（角色句断言）；⑤ F 节 :1035 第二格改回「Nothing of this migration applied」→ 只红 F 那条（PRECHECK fails 断言）；⑥ E 节 :944 第二格改回 → 只红 E 那条（PRECHECK fails 断言）。每次被改文件的 sha256 与 `git status --porcelain` 前后相同。
+  - ⑤、⑥ 第一次没有跑成：我生成串跑脚本时按「; 」切分命令，而这两条的原文本身含「; 」，被切成两行，锚点命中 0 次，mutate.sh 在改文件之前就退出（MUT ANCHOR rc=80，没有改任何字节，之后的参照里 RUNBOOK 的 sha256 不变）；按行生成脚本后重跑，结果如上。
+  - hunk：`git diff -U0 670ae84d -- RUNBOOK.md | grep '^@@'` 的旧行号是 882、909、944、974、1035、1042，都在第 8 项写的 :880–882、:909、:944、:972–974、:1035、:1042 之内；清单测试的旧行号是 230（插入）、263、270（插入），都在 :263 与 :197–271 之内，FROZEN（:29–45）没有 hunk。新增行全是 ASCII。
+  - 提交 g5 = d452f0b8，2 个文件 +19/−7。TEST 增量 +0。
+- ci_run_url: —
+- 未测项: 整套在最终门禁里跑。
+- 下一条: g3
+### L745 · 2026-12-16 23:58 CT · D-65 第 6 项：g3（⑦11，表单必填检查改用 hasVisibleText；裁定 5）
+- task_id: D-65.6
+- code_sha: 2af2a166ed43b77c693d39eff906a138b4588a32（g3，父提交 d452f0b8；Fx 最终 head，本地，未推送）
+- docs_sha: 747ff678333267e3cc03711884ddc4bea810b037（本条写入之前材料 HEAD）
+- 环境: Fx 工作树；单跑和变异照第 4 项前的规则原地做（$EV/mutate.sh，持共享锁）。
+- 命令: 六处判断换成 hasVisibleText：plaza/index.vue:1234、:1235（watch 里 `if (hasVisibleText(value))`）、:1891、:1892（`!hasVisibleText(composerTitle.value)`、`!hasVisibleText(composerText.value)`），publish/index.vue:996、publish/edit.vue:850（`if (!hasVisibleText(form.title))`）；三个文件各加一行 `import { hasVisibleText } from '../../utils/communityEvents'`（插在各自已有的 utils import 旁）。文案和报错方式不变。app/smoke/community-board-deeplink.test.mjs：照 community-public-content-checks.test.mjs:6–25 的写法加载真实的 communityEvents.ts（3 行），依赖对象里加 `hasVisibleText` 键，断言不改。新文件 app/smoke/community-required-visible-forms.test.mjs（4 条：三个 .vue 各一条含 import 断言，码位一条）。单跑新测试、deeplink、composer-status；变异 ①–⑥；恢复后的参照。
+- 计数:
+  - 参照：新测试 4/4；smoke/community-board-deeplink.test.mjs 10/10；smoke/community-composer-status.test.mjs 9/9；恢复后的参照 4/4。
+  - ① plaza :1891 改回 `.trim()` → 只红 plaza 那条（title 初值）；② publish :996 改回 → 只红 publish/index 那条；③ edit :850 改回 → 只红 publish/edit 那条；④ communityEvents.ts:5 的 EVENT_SPACE 去掉 `\uFEFF` → 只红码位那条（期望 false，实得 true）；⑤ plaza :1892 改回 → 只红 plaza 那条（body 初值）；⑥ plaza :1234 的 watch 条件改回 `value.trim()` → 只红 plaza 那条（watch 条件）。每次被改文件的 sha256 与 `git status --porcelain` 前后相同（新测试文件未跟踪时也一样）。
+  - 码位测试：U+0000–U+10FFFF 里 `String.fromCodePoint(cp).trim() === ''` 的码位共 25 个，每一个单字符的 hasVisibleText 都是 false。
+  - 刻意不改照第 6 项：plaza 动态模式 :1901、:1979，:1915，:1217、:1709，publish/index.vue:1014、:456，ListingPreview.vue:13，发送前 trim 取值的 :1121–1122、edit.vue:936–937，评论框；转 FINAL ⑦。
+  - 提交 g3 = 2af2a166，5 个文件 +101/−6，新增行全是 ASCII。TEST 增量：新文件 4 条，deeplink +0。
+  - Fx 提交顺序 g1 5ddda8dc → g2 4c9958df → g4 92a6e913 → g5 d452f0b8 → g3 2af2a166，照第 12 项 a；没有别的提交。
+  - $EV/fx-checks.sh 2af2a166：冻结文件（D-64 第 8 项 b 的列表加 F 的四个文件）零 diff；manifest 第 1–194 行与 670ae84d 相同；`.github`、vercel.json、supabase、scripts/fixtures 零 diff；清单测试 hunk 旧行号 230（插入）、263、270（插入），FROZEN 没有 hunk；根 RUNBOOK hunk 旧行号 882、909、944、974、1035、1042。
+- ci_run_url: —
+- 未测项: H5 与 mp-weixin 构建、整套在最终门禁里跑（05:58:02Z 起，后台）。
+- 下一条: 最终门禁结论
+### L746 · 2026-12-17 00:25 CT · D-65 第 12 项 d：PR-DEP #394 的 PR CI 全绿，审计步骤执行并通过
+- task_id: D-65.9、D-65.12d
+- code_sha: 2b40e2986df8553043f1c4dd6c632774ab650b70（DEP，#394 head）
+- docs_sha: 747ff678333267e3cc03711884ddc4bea810b037（本条写入之前材料 HEAD）
+- 环境: GitHub Actions（pull_request）；本地只读 `gh run view`、`gh pr view`
+- 命令: `gh run view 49987291163 --json status,conclusion,headSha,event,jobs`；`gh pr view 394 --json state,isDraft,headRefOid`
+- 计数:
+  - run 49987291163：pull_request、head 2b40e298，2026-12-17T05:53:16Z–06:23:42Z，conclusion success。
+  - job：Build H5、Boundary regressions、Build mp-weixin、Type-check、Smoke (public page sweep) 都是 success；Smoke (protected staging account)、Production release readiness 是 skipped（只在 push 或手动触发时跑，PR 事件不跑，与第十八批 #393 的 PR run 相同）。
+  - Boundary regressions 里：「Do dependencies change here?」success，随后「Use an npm whose audit endpoint is still served」「Audit production and build dependencies」两步都执行并 success，即 PR CI 的依赖审计在新锁文件上通过（对照：未改的锁文件上 B_AUDIT 只红在 GHSA-rfgr-cjwv-66j6，L738）。
+  - 照第 12 项 d：没有失败 job，不需要重跑；#394 仍是 OPEN、草稿、head 2b40e298。PR-DEP 的 PR CI 结论到位。
+- ci_run_url: https://github.com/EricXu-0805/CAACI_Community_Marketplace_Bazaar/actions/runs/49987291163
+- 未测项: main 上的审计要等 PR-DEP 合并后的第一次 main run（合并归 supervisor）。
+- 下一条: Fx 最终门禁结论
+### L747 · 2026-12-17 00:58 CT · D-65 第 12 项 b：Fx 最终门禁（标签 final，head 2af2a166）
+- task_id: D-65.12b
+- code_sha: 2af2a166ed43b77c693d39eff906a138b4588a32（Fx 最终 head；本地，未推送）
+- docs_sha: 747ff678333267e3cc03711884ddc4bea810b037（本条写入之前材料 HEAD）
+- 环境: 本地容器 localhost/illini-dev:pw1.65-node22-pg17；每步取共享容器锁、一次一个；umask 022；前后磁盘都 ≥ 50 GB（最低 246022832128 B）；后台会话，2026-12-17T05:58:02Z–06:57:52Z。门禁期间 OMO 没有别的容器任务。
+- 命令: `bash $EV/gate.sh final 2af2a166ed43b77c693d39eff906a138b4588a32`（b ⑤ 复制的副本）：run-checks 全量 → :699 六十轮 → CI 边界；门禁前 `$EV/fx-checks.sh 2af2a166ed43b77c693d39eff906a138b4588a32`。
+- 计数:
+  - 全量：install、typecheck、h5、h5accept（304 s）、mp、mpci、migrations、test、smoke 都是 rc=0；npmaudit rc=1。全量步 rc=1 只因 npmaudit。
+  - TEST：tests 3183、pass 3182、fail 0、skipped 1、pg_skips 0（415 s），相对基线 B_TEST 3176 是 +7。逐文件对账（基线与最终门禁两份 test 日志里测试名的多重集合差，新增 7、消失 0）：g1 app/smoke/error-copy-boundary.test.mjs +1；g2 app/smoke/community-public-content-checks.test.mjs +2；g3 app/smoke/community-required-visible-forms.test.mjs +4（新文件的条数），deeplink +0；g4 +0；g5 +0。与第 12 项 b 的预期相同。
+  - smoke：824 passed、1 skipped（37.0 min），与 B_SMOKE 相同，+0。
+  - npmaudit：只有 1 条 moderate GHSA-rfgr-cjwv-66j6，与 B_AUDIT 相同，没有基线之后新发布的 advisory；所以不需要在 confirm-f 上重跑审计核实，FINAL ⑦ 不新增 advisory。Fx 不动依赖。
+  - :699 六十轮：60 passed（2.9 min），rc=0。
+  - CI 边界：tests 3183、pass 3182、fail 0、skipped 1、cancelled 0，372 s，rc=0；head 2af2a166、status_lines 0。抖动规则没有用到（没有 api/_cron-monitor.test.mjs 的红）。
+  - 判法照 D-64 第 8 项 b，基线换成 L738：除 npmaudit 与基线同一条外全绿，TEST 增量与逐文件预期一致，smoke、六十轮、CI 边界都与基线相同或只多出本批新增的测试。
+  - fx-checks（L745）：冻结文件（D-64 第 8 项 b 的列表加 F 的四个文件）零 diff；manifest 第 1–194 行与 670ae84d 相同；`git diff 670ae84d 2af2a166 -- .github vercel.json` 为空；`git diff 670ae84d 2af2a166 -- supabase scripts/fixtures` 为空（裁定 3，F 的 L-SQL formal 结论 L725 带到 Fx）；清单测试与根 RUNBOOK 的 hunk 只在写明的位置。
+- ci_run_url: —
+- 未测项: Fx 的改动没有在托管库或微信运行时上实测（FINAL ⑥）。
+- 下一条: Fx 第一次推送与 PR-Fx
+### L748 · 2026-12-17 01:01 CT · D-65 第 12 项 c：Fx 第一次推送、开草稿 PR-Fx #395
+- task_id: D-65.12c
+- code_sha: 2af2a166ed43b77c693d39eff906a138b4588a32（Fx 最终 head）
+- docs_sha: 747ff678333267e3cc03711884ddc4bea810b037（本条写入之前材料 HEAD）
+- 环境: tony-ws；~/work/illini-public-content-followups；推送在最终门禁结束之后，推送时自己没有容器任务在跑（podman ps 0），不拿共享锁；宿主机 pre-push 钩子照常跑完；后台会话。
+- 命令: `$EV/fx-push.sh 2af2a166… a1`：$EV/r12.sh（`git fetch origin`，裁定 12 各项）；核 HEAD、工作区干净、远端没有 Fx 分支；$EV/fx-checks.sh（冻结与零 diff，同 L745、L747）；`scan17d.py 670ae84d --log`；`git push -u origin codex/community-public-content-followups-20261217`（普通推送，钩子照常）；`git ls-remote`。然后再跑 r12.sh、`gh pr list --head …`（0 个）、`scan17d.py 670ae84d --text <正文> --log`、`gh pr create --draft --base main`。
+- 计数:
+  - 裁定 12：2026-12-17T06:58:20Z 与开 PR 前各一次 fetch，都是第一种状态（main 6eb48293，E 61ab1d99，F 670ae84d，#392、#393 OPEN 草稿、head 不变）。
+  - 17d：scan17d.log 第 164 条 exit 0（基准 670ae84，5 个提交，168 行新增，六类都是 0）。
+  - 推送：06:58:20Z 起，钩子没有拦下，PUSH_RC=0，新建远端分支；07:00:58Z ls-remote 等于本地 2af2a166ed43b77c693d39eff906a138b4588a32。Fx 推送计 1 次（预算 3，修 CI 推送未用）。
+  - PR：#395，OPEN、草稿、base main、head 2af2a166；标题「fix(community): follow-ups to migration F; stacked on #393, merge after it」；正文英文，首句照第 12 项 c 逐字，之后写合并顺序（#392 → #393 → #394 → 本 PR）、做了什么、测了什么、不做什么（不加迁移、不碰托管库、合并不发布）；不写路径、账号、邮箱。正文扫描 scan17d.log 第 165 条 exit 0。草稿 PR 计 2 个（预算 2，用完）。
+  - mergeable（裁定 12）：mergeable=MERGEABLE mergeState=BLOCKED（建 PR 后约 1 分钟读）。
+  - 材料 RUNBOOK §3 里 Fx、DEP 两行的「草稿 PR 待开」本地改成「草稿 PR #395」「草稿 PR #394」，随材料第二次推送。
+- ci_run_url: 待取（监视等 head 2af2a166 的 pull_request run）
+- 未测项: PR-Fx 的 PR CI 在跑。
+- 下一条: PR-Fx 的 PR CI 结论
+### L749 · 2026-12-17 01:20 CT · 【supervisor 指示】更正 PR #395 正文一句（第 12 项 c 改正文）
+- task_id: D-65.12c
+- code_sha: 2af2a166ed43b77c693d39eff906a138b4588a32（#395 head，未变）
+- docs_sha: 747ff678333267e3cc03711884ddc4bea810b037（本条写入之前材料 HEAD）
+- 环境: tony-ws；只读 GitHub 正文与 PR 元数据，写 PR 正文一次
+- 命令: 回读改前正文与本地 $EV/pr-fx-body.md 比对；$EV/r12.sh（2026-12-17T07:19:30Z 与写入前各一次）；`scan17d.py 670ae84d --text <新正文> --log`；`gh pr edit 395 --body-file …`（没改成，见下）；`gh api -X PATCH …/pulls/395 --input <正文 JSON>`；回读正文逐字节比对。
+- 计数:
+  - 【supervisor 指示】（2026-12-17，要点照录）：独立审阅发现 #395 正文第四条里「Their tables and the checks before every run are unchanged; the already released campus section is not touched.」与改动不符（两节失败表 PRECHECK fails 行的第二格改了，E 节 Before every run 里 :909 句末那一句也改了）。照第 12 项 c 改正文：先 fetch、照裁定 12 核对、17d 扫描，改后回读，只把这一句换成给定的句子，正文其余一个字节不改；d452f0b8 提交说明里的同一句不改（不 amend、不 force），在 FINAL 第十九批 ⑦ 记一条；STATUS_LOG 记这次改正文；FINAL ⑤ 的 PR-Fx 一行记「改正文 1 次」，不占代码推送预算。
+  - 改前：GitHub 上的正文与本地正文逐字节相同（只去掉末尾换行比较），旧句出现 1 次。
+  - 改前句：Their tables and the checks before every run are unchanged; the already released campus section is not touched.
+  - 改后句：Their migration, directive and step tables are unchanged. Of the rest, only the second cell of each failure table's "PRECHECK fails" row changes, and under "Before every run" only the last sentence of the member section's ledger line; the already released campus section is not touched.
+  - 裁定 12：两次 fetch 都是第一种状态（main 6eb48293，E 61ab1d99，F 670ae84d，#392、#393 OPEN 草稿、head 不变）。
+  - 17d：scan17d.log 第 166 条 exit 0（新正文，六类都是 0）。
+  - 写入：07:19:32Z 的 `gh pr edit` 报 GitHub GraphQL 的 Projects (classic) 弃用错误退出，回读正文仍是旧句，没有改动。07:19:50Z 改用 REST 接口（PATCH pulls/395，JSON 输入同一份正文）写入成功；#395 仍是 OPEN、草稿、head 2af2a166、base main。
+  - 回读：正文与新正文逐字节相同；新句 1 次、旧句 0 次；与改前相比只有这一句不同（diff 只有第 9 行）。正文全 ASCII。
+  - 【OMO自决】：`gh pr edit` 因 gh 读取 classic Projects 字段失败而没有写入，这不是权限拒绝；同一授权下改用 REST 接口写同一份正文，写后逐字节回读。
+  - 不是代码推送，不占 Fx 预算；PR CI 不因改正文重跑。
+- ci_run_url: —
+- 未测项: —
+- 下一条: PR-Fx 的 PR CI 结论
+### L750 · 2026-12-17 01:38 CT · D-65 第 12 项 d：PR-Fx #395 的 PR CI 全绿
+- task_id: D-65.12d
+- code_sha: 2af2a166ed43b77c693d39eff906a138b4588a32（Fx，#395 head）
+- docs_sha: 747ff678333267e3cc03711884ddc4bea810b037（本条写入之前材料 HEAD）
+- 环境: GitHub Actions（pull_request）；本地只读 `gh run view`、`gh pr view`
+- 命令: `gh run view 49996935126 --json status,conclusion,headSha,event,jobs`；`gh pr view 395 --json state,isDraft,headRefOid,mergeable`；$EV/r12.sh
+- 计数:
+  - run 49996935126：pull_request、head 2af2a166，2026-12-17T07:01:19Z–07:37:30Z，conclusion success。
+  - job：Build H5、Boundary regressions、Build mp-weixin、Type-check、Smoke (public page sweep) 都是 success；Smoke (protected staging account)、Production release readiness 是 skipped（PR 事件不跑，与 #394 相同）。Smoke (public page sweep) 里「Smoke (logged-out page sweep only)」一步 07:02:31Z 起，约 35 分钟，比 #394 的 29 分钟长，正常完成。
+  - Boundary regressions 里「Do dependencies change here?」success，随后两个审计步骤 skipped：Fx 不改依赖，按设计不跑审计（与第十八批 #393 的 PR run 相同）。
+  - mergeable（裁定 12）：建 PR 后与 07:29Z 两次读都是 MERGEABLE，不需要记【PR CI 待 supervisor 并入 main】。
+  - 照第 12 项 d：没有失败 job，不需要重跑。#395 仍是 OPEN、草稿、head 2af2a166；正文在 L749 改过一次，PR CI 不因改正文重跑。
+  - 裁定 12：2026-12-17T07:38:46Z fetch，第一种状态（main 6eb48293，E 61ab1d99，F 670ae84d，#392、#393 OPEN 草稿、head 不变）。
+  - 两个 PR 的 PR CI 都已有结论（#394 L746，#395 本条）；第 12 项完成线里的这一条满足。
+- ci_run_url: https://github.com/EricXu-0805/CAACI_Community_Marketplace_Bazaar/actions/runs/49996935126
+- 未测项: —
+- 下一条: 材料第二次推送（FINAL 第十九批、STATUS、ENGINEERING、§3 PR 号、STATUS_LOG）

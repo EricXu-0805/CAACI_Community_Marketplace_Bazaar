@@ -2,16 +2,27 @@
 
 写于 2026-11-27 16:00 CT · 作者：OMO（tony-ws）。OMO 每完成一个任务改写本文件，并在 [STATUS_LOG.md](STATUS_LOG.md) 末尾追加一条。证据标签定义见 [README.md](README.md#证据标签)。
 
-`next_task_id: D-65（待 supervisor 写入 DECISIONS；D-64 已完成，本批不接 BACKLOG）`
+`next_task_id: D-66（待 supervisor 写入 DECISIONS；D-65 已完成，本批不接 BACKLOG）`
 `latest_batch: appendix/batch/FINAL.md`
 
-D-64 第十八批：第 0–8 项完成；f4 与 ⑦5 记【条件未到，跳过】（首次代码推送前最后一次门禁开跑时没有两库 E 第 6 步的书面回执，L724）。迁移 F（20261216144317）与三份 _ops、根 RUNBOOK 的 F 发布节与成员开关第 7 条、客户端的可见文本检查与判断副本、旧发布文字和测试在 codex/community-public-content-invisible-20261216，草稿 PR #393（叠在 #392 上），推送 2 次：06f57802（PR CI run 49862970899 全绿，L729）、冻结 head 670ae84d（PR CI run 49873855915 全绿，L731）。F 未合并、未应用；E（#392）同样未合并、未应用；回复开关两库已开、成员开关仍关。FINAL 第十八批与本版同一提交。
+D-65 第十九批：第 0–12 项完成，没有【跳过】。Fx（codex/community-public-content-followups-20261217，从 670ae84d 起）五个提交 g1 → g2 → g4 → g5 → g3：zh-Hant 译文没有可见文字时的拒绝映射到 content_required、W 与判断副本链接检查的两条测试、cron-monitor 测试改用 36 位项目号、根 RUNBOOK E、F 两节写明谁发 PRECHECK/VERIFY 和起点账本读法、话题发帖框与 publish、edit 表单的必填判断改用 hasVisibleText；草稿 PR #395（叠在 #393 上），推送 1 次，head 2af2a166（PR CI run 49996935126 全绿，L750）。DEP（codex/config-semver-20261217，从 6eb48293 起）只把 app/package-lock.json 的 semver 从 6.3.1 升到 6.3.2（GHSA-rfgr-cjwv-66j6），草稿 PR #394，推送 1 次，head 2b40e298（PR CI run 49987291163 全绿、审计步骤通过，L746）。第 3 项「在其他各项之前做」有一处顺序偏离，交 supervisor 判（L739）。#392、#393 仍是 OPEN 草稿，未合并（材料第二次推送前 fetch 核过）；合并顺序和并入 main 归 supervisor（FINAL 19 ④）；E、F 未应用；回复开关两库已开、成员开关仍关。FINAL 第十九批与本版同一提交。
 
 第十五批交付时的记录（现况以本批开工背景为准）：D-61第十五批已完成：P3/P4已由supervisor squash进main（e46606b1、a60aa563）并发布到生产H5，五条迁移两库已应用并VERIFY（见「第十五批开工背景」）。三个代码分支都从a60aa563起、保持草稿：#385（1a5dd986）跟上main并补四条活动路由的STUB_READS，PR run 46059363614 success；campus（fac3b935，草稿PR #388）带迁移C、三份运维文件和默认关的学校刷新worker，C按L584冻结、未应用到任何托管库；followups（8d0e308c，草稿PR #387）只改第十四批的测试尾巴。FINAL第十五批与本版同一提交；收尾的STATUS_LOG是第三次材料推送。
 
 D-60已完成：FINAL第十四批与STATUS同提交6fa22a3，L551收尾9720953；目标已结束、提醒已取消。FINAL第十四批不改，更正追加在STATUS_LOG L556–L558，并写进FINAL第十五批②。
 
 D-58已完成：FINAL与STATUS同提交baa2695，L369收尾7ecac74；目标已结束、提醒已取消。第十二批FINAL不改，第十三批另写更正。第十二批P4基线fe80882c的门禁、SQL与终审结果仍见L358–L369。
+
+## 第十九批开工背景（D-65 第 0 项，逐字照录）
+
+- D-64 收尾之后的现场（supervisor 2026-12-16 核实，OMO 照录）：
+  ① #392（E）、#393（F）是 OPEN 草稿，head 分别是 61ab1d99、670ae84d；都没有合并，也没有应用到任何托管库。supervisor 写好并测过一份合并脚本，由发布负责人在本批期间任何时候都可能跑：先合 #392，再照 D-64 第 8 项 f 把 F 的分支并上 main，再合 #393。跑完后，main = 6eb48293 + 一个树等于 61ab1d99 的 squash + 一个树等于 670ae84d 的 squash；F 的分支 head 是第一父 670ae84d、树等于 670ae84d 的 merge commit。
+  ② supervisor 执行脚本用的 SQL 端点以数据库属主身份执行（staging 只读核过：current_user、session_user 都是 postgres；VERIFY_F 调用的两个 private 函数属主是 postgres）。只读角色能否执行它们，没有在托管库上测；说它不能，依据是 F:40 的 REVOKE。
+  ③ E、F 的执行脚本都在各自钉住的提交（#392、#393 的 squash）上读 RUNBOOK 节并核 SHA-256；main 上之后的 RUNBOOK 改动不影响它们。
+  ④ W（communityEvents.ts:5，26 个码位）包含 String.prototype.trim 删掉的全部码位，所以 x.trim() 为空时 hasVisibleText(x) 一定为 false。
+  ⑤ node-semver advisory GHSA-rfgr-cjwv-66j6 于 2026-12-15T21:16:58Z 发布。它之前最后一次 schedule run（2026-12-15T06:14Z，6eb48293）的审计步骤通过。#392 合并后 main 的第一次 push run，预计只因这一条 advisory 在审计步骤失败；D-64 第 8 项 f 允许这样，直到依赖 PR 合并。
+  ⑥ F 的独立评审（四个视角）0 blocker、0 major，4 条 minor m1–m4；它们和 FINAL 18 ⑦11–14 是本批范围。
+- 发布负责人定的和本批范围来源：自 2026-12-15 起发布负责人在考试，请 supervisor 定所有不需要他本人的事，合并、托管库操作和发布仍等他；2026-12-11「全部照建议（推荐）」，含 ci.yml 的过时注释不改（ci.yml 保持零 diff）。本批范围 = F 评审的 m1–m4 + FINAL 18 ⑦11–14；⑦15 条件未到。
 
 ## 第十八批开工背景（D-64 第 0 项，逐字照录）
 
