@@ -220,6 +220,7 @@ import { useItems, type UploadAccountToken } from '../../composables/useItems'
 import { useTranslate } from '../../composables/useTranslate'
 import { mutationCommitState, mutationOutcomeError, shouldCompensateMutationFailure } from '../../api/mutationCommit'
 import { friendlyErrorMessage, navigateBackOr, PUBLISHABLE_CATEGORIES } from '../../utils'
+import { hasVisibleText } from '../../utils/communityEvents'
 import { DIALOG_WARN } from '../../utils/dialogColors'
 import { captureException } from '../../utils/sentry'
 import type { Item, ItemCategory, ItemCondition } from '../../types'
@@ -847,7 +848,7 @@ async function onSubmit() {
   await awaitAuthReady()
   if (!operationStillCurrent()) return
   if (!requireAuth()) return
-  if (!form.title.trim()) { uni.showToast({ title: t('publish.needTitle'), icon: 'none' }); return }
+  if (!hasVisibleText(form.title)) { uni.showToast({ title: t('publish.needTitle'), icon: 'none' }); return }
   const rawPrice = form.price.trim()
   const price = rawPrice === '' && form.listingType === 'wanted'
     ? 0

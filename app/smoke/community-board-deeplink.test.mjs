@@ -11,6 +11,9 @@ const compile = input => ts.transpileModule(input, {
 const moduleUrl = input => `data:text/javascript;base64,${Buffer.from(compile(input)).toString('base64')}`
 const { normalizePostTopic, hiddenTopicShare } = await import(moduleUrl(source('utils/communityPost.ts')))
 const { isSuspensionActive } = await import(moduleUrl(source('utils/suspension.ts')))
+const { hasVisibleText } = await import(moduleUrl(source('utils/communityEvents.ts')
+  .replace("'./eventLinks'", `'${moduleUrl(source('utils/eventLinks.ts'))}'`)
+  .replace("'./eventTime'", `'${moduleUrl(source('utils/eventTime.ts'))}'`)))
 const plaza = source('pages/plaza/index.vue')
 const postPage = source('pages/post/index.vue')
 const POST = '33333333-3333-4333-8333-333333333333'
@@ -200,6 +203,7 @@ test('mini-program temporary HTTP photos upload while owned draft URLs are reuse
       composerUploadProgress: { value: null },
       normalizePostTopic, friendlyErrorMessage: error => String(error), lang: { value: 'en' }, t: key => key,
       safeItemMediaUrls,
+      hasVisibleText,
       uploadImagesWithDims: async files => {
         uploads.push(files)
         return {
