@@ -4164,6 +4164,236 @@ Eric 答复待定项：在 PR #369 或 V5 草稿 PR 留言「D-xx：选 A（补�
       - `git diff --stat 6eb48293 61ab1d99`；SQL 迁移 190 个、manifest 193 行。
       - r5 补读：app/smoke/community-post-topics.test.mjs:1–115、account-page-scope.test.mjs:1–34、105–165、helpers/auth-init-harness.mjs:145–155、215–230、community-member-event-writes.test.mjs:1–45；app/src/composables/useAuth.ts:785–800、app/src/pages/publish/index.vue:1000–1018；RUNBOOK.md:24–28、1256–1290；scripts/community-release-checklist-boundary.test.mjs:229–246；supabase/_ops 的 REGRESSION_20260718230000、REGRESSION_20260917_public_content_english、REGRESSION_20261112120000 全文；20260718230000:240–256、20260917034051:60–123；illini-dev-env/lsql-replay.sh:55–75（只读）。
     - `@43b008ea`（docs/community-platform/）：RUNBOOK.md:125–160、765–780；appendix/batch/FINAL.md:2295–2334；STATUS_LOG.md L700–L704（:9146–9202）；DECISIONS.md:3363、3755；ENGINEERING.md:158–170。
+- **D-65 第十九批：F 审阅的 4 条 minor（m1–m4）与 FINAL 18 ⑦ 第 11–14 条**（2026-12-16 CT，supervisor 按 D-43 定并写入）：依据是发布负责人 2026-12-15 起「不需要他本人的事由 supervisor 定」，原文见第 0 项。
+  - **性质**：本条已并入 supervisor 对 r0 的 13 项裁定（下称「裁定 n」）和评审意见；OMO 照此逐条执行。用户可见的取舍由 supervisor 代发布负责人定，记进 FINAL ⑧。合并、托管库和发布仍等发布负责人。
+  - **基准**：代码 main = `6eb48293d1ae72cddf332adbc696cbeba9e7a15d`；E 冻结 head = `61ab1d99b42faecbb3ba5c6728437b784822c5b3`（#392）；F 冻结 head = `670ae84d6f02a1d2986dc8e1a83aff6da58a38b5`（#393，叠在 #392 上）；材料 codex/community-plan-v5 = `f4ed7486af69930593302c2100f2098cb538582d`。**行号规则**：代码行号指 @670ae84d（省略时同此），材料行号指 @f4ed7486。app/package-lock.json、根 package-lock.json、app/package.json、package.json 在 6eb48293 与 670ae84d 之间没有改动，依赖相关行号两处通用。
+  - **T0**（supervisor 下发时已填；第 3 项开工前核）：T0 = `2026-12-17T04:45Z`（2026-12-16 22:45 CT）；软截止 = `2026-12-19T04:45Z`（2026-12-18 22:45 CT）；硬截止 = `2026-12-20T04:45Z`（2026-12-19 22:45 CT）（裁定 10）。
+  - **记号**：F = `20261216144317_community_public_content_invisible.sql`；E = `20261216021530_community_member_invisible.sql`；PRECHECK_F、VERIFY_F、REGRESSION_F、PRECHECK_E、VERIFY_E 同 D-64；Z_E = `EVENT_INVISIBLE`（app/src/utils/communityEvents.ts:7）；W = `EVENT_SPACE`（同文件 :5，26 个码位）；`<开工日>` = T0 的 UTC 日期（YYYYMMDD）；Fx = 本批代码分支 `codex/community-public-content-followups-<开工日>`；DEP = 依赖分支 `codex/config-semver-<开工日>`；g1–g5 = Fx 上的提交；PR-Fx、PR-DEP = 两个草稿 PR；`$EV` = ~/work/evidence/D65；`$RC` 同 D-63 抬头（D-64 沿用）；`$LOCK` = ~/work/illini-dev-env/.containers.lock。「单跑 <文件>」= `RUN_CMD='cd app && node --test <文件，路径相对 app/>' flock $LOCK $RC <工作树> cmd`，以该步 rc 为准。宿主机有 node（~/.local/opt/node/bin，由 ~/.bashrc 加进 PATH），只有仓库的 pre-push 钩子用它；本批 OMO 自己跑的 node、npm 命令都在容器里跑（$RC 的步骤或 cmd 步，持 `$LOCK`），宿主机上不装任何东西。「G」仍只指下一条前向迁移。
+  - **裁定**（supervisor 2026-12-16 定；正文写「裁定 n」即指这里）：
+    1. 命名照「记号」：代码分支 Fx、依赖分支 DEP；「G」留给下一条前向迁移。
+    2. Fx 在 670ae84d 上新建（不 rebase、不 cherry-pick），装 m1–m4、⑦11、⑦14；DEP 在 6eb48293 上新建，只装锁文件。两个草稿 PR，base 都是 main。PR-Fx 的标题和正文首句写明叠在 #393 上、只在它之后按 supervisor 指定的方式合并。
+    3. 本批不加迁移、不改任何冻结文件、不跑 L-SQL。依据：Fx 最终 head 上 `git diff 670ae84d -- supabase scripts/fixtures` 为空，F 的 L-SQL formal 结论（STATUS_LOG L725）带到 Fx。
+    4. 根 RUNBOOK 只改 E、F 两节（m1、m4）；C+D 节已发布、钉着，不改。PR-Fx 的合并不与托管库发布挂钩：E、F 的执行脚本都在各自钉住的提交（#392、#393 的 squash）上读 RUNBOOK 节并核 SHA-256，main 上之后的改动不影响它们。正文只写合并顺序（裁定 8），合并不归 OMO。
+    5. ⑦11（g3）代发布负责人定，不是条件项：只用已有文案键（plaza.errTitle、plaza.errBody、publish.needTitle），各表单保持现有的报错方式，plaza 发帖框照 SPEC §6.5.3。测试与变异：码位测试遍历全部码位；变异是在 Fx 工作树里原地去掉 EVENT_SPACE 的 `\uFEFF`（记 sha256、改、单跑、恢复、核 sha256）。理由：W 包含 String.prototype.trim 删掉的全部码位，所以把 `.trim()` 检查换成 hasVisibleText 只会收紧，不新增文案。记 FINAL ⑧。软截止砍序：先 g3，再 g5。
+    6. cron-monitor 用改法 B（测试 DSN 和两条正则改用一个 36 位数字项目号），源码 api/_cron-monitor.js 不改。
+    7. DEP 的依据：材料 RUNBOOK §12 第 8 条只允许 D-16 的变化和 D-41 批准的清单；D-41（2026-11-12）批准不加 --force 的 `npm audit fix` 做的安全修复。semver 6.3.1 → 6.3.2 是不加 --force 的 audit fix 对 GHSA-rfgr-cjwv-66j6 选的范围内补丁，所以 supervisor 裁定它属 D-41，另加 8b 具名例外（第 10 项 e）。DEP 的门禁：`flock $LOCK $RC ~/work/illini-config-semver install typecheck h5 mp mpci test npmaudit` exit 0。锁文件只用 `npx -y npm@11 update semver --package-lock-only --legacy-peer-deps`（第 9 项）生成，逐字段核；npm 改了别的任何东西，或命令非 0 退出，就丢掉结果、停下交 supervisor（不手改，不记【OMO自决】）。出现 GHSA-rfgr-cjwv-66j6 以外的 advisory，推送前停下交 supervisor。
+    8. 合并顺序（supervisor 的裁定，不是发布负责人的决定）：#392 → #393（D-64 第 8 项 f）→ PR-DEP → PR-Fx，中间不合别的 PR；合并由发布负责人用 supervisor 的脚本做。PR-DEP、PR-Fx 各自 squash 之前，supervisor 在临时 worktree 里把分支并上 main，不加 --force 推送：
+       - PR-DEP：`git merge --no-ff origin/main`；核 `git diff origin/main HEAD` 与 `git diff 6eb48293 <DEP head>` 逐字节相同（只有锁文件改动）。
+       - PR-Fx（PR-DEP 之后）：`git merge --no-ff -X ours origin/main`（普通 merge 会冲突：按本批全部改动模拟，`git merge --no-ff origin/main` 报 CONFLICT 的是 RUNBOOK.md、app/smoke/community-public-content-checks.test.mjs、app/smoke/error-copy-boundary.test.mjs、app/src/utils/index.ts、scripts/community-release-checklist-boundary.test.mjs 五个文件（两边都改过的 app/src/pages/publish/index.vue 能干净合并），g5 跳过时少 RUNBOOK.md 和清单测试两个；`-X ours` 的结果与 Fx 自己的 diff 逐字节相同）；核 `git diff origin/main HEAD` 与 `git diff 670ae84d <Fx head>` 逐字节相同，且 `git diff <Fx head> HEAD` 与 `git diff origin/main^ origin/main`（PR-DEP 的 squash；origin/main^ 的树等于 670ae84d 的树）逐字节相同。
+       两次都是：推送之后，这个合并 head 的 PR CI 照第 12 项 d 判（除三种「无关」外全绿），再用 `--match-head-commit <这个合并提交的完整值>` squash；PR run 红就停在 squash 之前，交回 supervisor（OMO 的 Fx 预算已关，修复另开一批）。
+       这些推送是 supervisor 的，不占 OMO 预算。OMO 只把顺序和核对写进 FINAL ④、⑦，永不自己做。PR-DEP、PR-Fx 的这两次并入和它们的 squash，都在 OMO 材料第三次推送（第 12 项 f）之后或 OMO 报告停下之后才做，所以裁定 12 不需要接受它们。
+    9. ENGINEERING.md:223 的过时行号与 §5.2 两行新行同一提交改。
+    10. T0 由 supervisor 下发时以 UTC 和 CT 填；软截止 T0 + 48 h，硬截止 T0 + 72 h。
+    11. 预算：Fx ≤ 3 次代码推送（第一次在最终门禁之后，最多两次修 CI）；DEP ≤ 2；草稿 PR 2 个；材料 ≤ 3。要再多的，停下等 supervisor。
+    12. 批次期间的移动：发布负责人随时可能跑 supervisor 的合并脚本。从第 0 项的 PR 核对、开工核对（第 3 项 b）起，到每次推送（代码、开 PR、改正文、材料）之前，OMO 都 `git fetch origin`，只接受下列状态，记进 STATUS_LOG 后继续：
+       - origin/main = 6eb48293；或 6eb48293 加一个树等于 61ab1d99 树的提交；或再加一个树等于 670ae84d 树的提交；
+       - F 的分支 head = 670ae84d，或一个 merge commit：第一父是 670ae84d、树等于 670ae84d 的树；
+       - E 的分支 head = 61ab1d99；
+       - #392、#393 为 OPEN（草稿或已转 ready），head 不变（#392 = 61ab1d99；#393 = 670ae84d 或上面那个 merge commit）；或 #392 MERGED、#393 仍 OPEN（草稿或 ready，head 同上）；或按 #392、#393 的顺序都 MERGED。某个 PR 显示 MERGED 之后，它的 head 分支可以不在远端。照记看到的是哪一种。
+       其余任何移动（main 上的别的提交、E 的分支移动、PR 未合并就关闭、#393 先于 #392 合并）：停下，本地提交保留，报告。#392 合并后，PR-Fx 与 main 冲突，GitHub 在 supervisor 做裁定 8 的合并之前不生成 merge ref。所以推送后 `gh pr view <PR-Fx> --json mergeable` 每 30 秒查一次、最多 10 次：结果是 CONFLICTING，或 10 次后仍是 UNKNOWN 而这个 head 没有 pull_request run，就把输出记进 STATUS_LOG，记【PR CI 待 supervisor 并入 main】，这一条满足 PR-Fx 的 PR CI 完成线。PR-DEP 的 PR CI 必须跑并通过（它与 main 干净合并）。
+    13. Fx、DEP 都不碰 .github/、vercel.json（零 diff），ci.yml 不改。
+  - **改已有断言、钉值或测试辅助，只限下面这些**（其余已有断言、各测试文件的加载器和 scripts/fixtures/ 一个字节不改）：
+    - scripts/community-release-checklist-boundary.test.mjs:263：`'The ledger read in the second line above gives the starting step:'` 换成第 8 项的 F 节新起点句；E、F 两条测试（:197–231、:233–271）只追加第 8 项写的断言。
+    - api/_cron-monitor.test.mjs:19、:135 两处 DSN 的项目号 `4507`，以及 :143、:189 两条正则里的 `4507`，换成第 7 项的 36 位项目号；这四行其余字节不改。
+    - app/smoke/error-copy-boundary.test.mjs、app/smoke/community-public-content-checks.test.mjs：只在文件末尾追加新测试。
+    - app/smoke/community-board-deeplink.test.mjs（g3，同一提交）：:193–215 的依赖对象里加一个 `hasVisibleText`，绑定的是照 community-public-content-checks.test.mjs:6–25 的写法从 app/src/utils/communityEvents.ts 加载的真实函数（不写替身）；只加这个键和加载它所需的最少几行，断言不改。原因：:174 那条测试从 plaza/index.vue 里取出 onSubmitPost 的源文字，用固定依赖对象跑（话题模式），g3 之后不加这个键就报 ReferenceError。
+    - 新增测试文件 app/smoke/community-required-visible-forms.test.mjs（g3）。
+  - **根 RUNBOOK.md 只改**：E 节 :880–882 的只读请求句、:909 句末「The same read gives the starting step in the table below.」那一句、:944 的第二格；F 节 :972–974 的只读请求句、:1035 的第二格、:1042。其余各节、各表、开关节、索引表都不改。E、F 两节的三张表（迁移字节、指令、步骤）和 Before every run 各行一个字节不改，唯一例外是 E 节 :909 句末那一句；该行到「; otherwise stop.」为止的前缀不改。
+  - **材料只改**：STATUS_LOG.md 只追加；STATUS.md :5、:8 和 :16 之前插入新节；ENGINEERING.md §5.2 的 :223 和 :234 之后；材料 RUNBOOK.md §3 表（:143–144 及其后新行）、§12 6b（:774）、§12 8b（:776）；FINAL.md 在 :2475（文件末尾）之后追加第十九批。DECISIONS.md 由 supervisor 写入，OMO 不改。
+  - **【硬】冻结**（一个字节不改）：D-64 抬头【硬】冻结的全部文件；F、PRECHECK_F、VERIFY_F、REGRESSION_F（sha256 见 STATUS_LOG L730）；manifest.sha256 第 1–194 行；清单测试 FROZEN 里已有的全部值。冻结检查命令照 D-64 第 8 项 b，列表末尾加 F 的四个文件，manifest 前缀改成 194 行，基准换成 670ae84d；另加：`git diff -U0 670ae84d <Fx head> -- scripts/community-release-checklist-boundary.test.mjs | grep '^@@'` 的旧行号只落在 :263 和 E、F 两条测试内（:197–271），FROZEN（:29–45）没有 hunk。
+  - **其余规则一条都不放开**，唯一的具名例外是材料 RUNBOOK §12 8b 为 DEP 加的一条（第 10 项 e）。照 D-64 抬头最后一条：不碰托管库和凭据；不合并、不转 ready、不改 base、不 rebase、不 force；calendars.illinois.edu、caaciorg.com 不请求；COMMUNITY_SYNC_CAMPUS_EVENTS 不设；新增源码和测试行只用 ASCII，码位写转义；安全分类器截断就停下报告、不改写重试；公开文字不写邮箱、令牌、带密钥的 URL、人名、家目录绝对路径、生产项目 ref、执行脚本的路径或内容。另加：#392、#393 两个 PR 和它们的分支，OMO 只读，不推送、不评论、不改。
+
+  0. **背景**。下面两段逐字照抄进 STATUS 新节「第十九批开工背景（D-65 第 0 项，逐字照录）」（插在 STATUS.md:16「第十八批开工背景」之前，现有行一字不动），第一段进 STATUS_LOG L733，第二段进 L734（第 10 项 a）。照抄前先 `git fetch origin`，再用 `gh pr view 392 --json state,isDraft,headRefOid`、`gh pr view 393 --json state,isDraft,headRefOid` 核两个 PR：不属于裁定 12 接受的状态，就停下、保留本地提交、报告，不写 L733–L734，也不写 STATUS 新节；属于但与第一段不同的，在 L733 末尾和 STATUS 新节末尾各另起一行写看到的状态，注明「裁定 12 接受」。
+     - D-64 收尾之后的现场（supervisor 2026-12-16 核实，OMO 照录）：
+       ① #392（E）、#393（F）是 OPEN 草稿，head 分别是 61ab1d99、670ae84d；都没有合并，也没有应用到任何托管库。supervisor 写好并测过一份合并脚本，由发布负责人在本批期间任何时候都可能跑：先合 #392，再照 D-64 第 8 项 f 把 F 的分支并上 main，再合 #393。跑完后，main = 6eb48293 + 一个树等于 61ab1d99 的 squash + 一个树等于 670ae84d 的 squash；F 的分支 head 是第一父 670ae84d、树等于 670ae84d 的 merge commit。
+       ② supervisor 执行脚本用的 SQL 端点以数据库属主身份执行（staging 只读核过：current_user、session_user 都是 postgres；VERIFY_F 调用的两个 private 函数属主是 postgres）。只读角色能否执行它们，没有在托管库上测；说它不能，依据是 F:40 的 REVOKE。
+       ③ E、F 的执行脚本都在各自钉住的提交（#392、#393 的 squash）上读 RUNBOOK 节并核 SHA-256；main 上之后的 RUNBOOK 改动不影响它们。
+       ④ W（communityEvents.ts:5，26 个码位）包含 String.prototype.trim 删掉的全部码位，所以 x.trim() 为空时 hasVisibleText(x) 一定为 false。
+       ⑤ node-semver advisory GHSA-rfgr-cjwv-66j6 于 2026-12-15T21:16:58Z 发布。它之前最后一次 schedule run（2026-12-15T06:14Z，6eb48293）的审计步骤通过。#392 合并后 main 的第一次 push run，预计只因这一条 advisory 在审计步骤失败；D-64 第 8 项 f 允许这样，直到依赖 PR 合并。
+       ⑥ F 的独立评审（四个视角）0 blocker、0 major，4 条 minor m1–m4；它们和 FINAL 18 ⑦11–14 是本批范围。
+     - 发布负责人定的和本批范围来源：自 2026-12-15 起发布负责人在考试，请 supervisor 定所有不需要他本人的事，合并、托管库操作和发布仍等他；2026-12-11「全部照建议（推荐）」，含 ci.yml 的过时注释不改（ci.yml 保持零 diff）。本批范围 = F 评审的 m1–m4 + FINAL 18 ⑦11–14；⑦15 条件未到。
+     - 完成线：STATUS 新节存在，除 gh 核对另起的行以外与上面两段逐字相同。
+
+  1. **现状（起草时已核，只读）**
+     - a. **m1（只读请求没写角色）**：F 节 RUNBOOK.md:972–974 写「send each PRECHECK and VERIFY as its own read-only request」，没写端点和角色；E 节 :880–882、C+D 节 :777–779 是同一句。VERIFY_F:87 `IF private.public_content_judgment(E'a\u200Db') …`、:138 `PERFORM private.assert_public_content_visible(expected.input, 'probe');` 直接调两个函数，而 F:40 把它们的 EXECUTE 从 PUBLIC、anon、authenticated、service_role 收回。VERIFY_E、VERIFY_D、VERIFY_cap 不调函数（VERIFY_reply:31 那处是注释）。没有测试钉「own read-only request」这一句。
+     - b. **m2（zh-Hant 落到通用文案）**：app/src/utils/index.ts:284 先 `toLowerCase()`，:323 `/^public_write_boundary:[a-z0-9_]+_invisible$/` 不收 `-`，所以 `…_i18n_zh-hant_invisible` 匹配不上 :323。服务端拒绝（code 22023）之后走 :408 的 SQLSTATE 分支，显示通用文案「操作失败」并报 Sentry；没有 code 的 Error 会在 :439 原样显示 sentinel。:394 的 MACHINE_SENTINEL 测的是没转小写的原串，类 `[a-z0-9]` 不收 `H` 和 `-`，所以这个 sentinel 从来走不到那里。F:78 收 `'zh-Hant'`，F:85、:92 拼 `field_name || '_' || entry.key`；publicResource.ts:5 的 `I18N_KEYS` 也收 `'zh-Hant'`。error-copy-boundary.test.mjs:407–423 只列了 `en`、`zh`。
+     - c. **m3（两处客户端行为没有会变红的测试）**：communityEvents.ts:8 `hasVisibleText` 先去 Z_E 再去 W；现有测试（community-public-content-checks.test.mjs:32–37）的输入都不含 W，而 contentSafety.ts:183 的 `trim()` 会削掉首尾的 W，所以只有「Z_E 中间夹 W」或 trim 不削的 W（U+0085）能区分。contentSafety.ts:198 的判断副本与 :203 `hasSuspiciousLink(judged)`：:160 `URL_ANY` 要求 `www.` 连着，所以 `'www\u200B.evil.com'` 原串不命中、判断副本命中。现有测试没有链接用例。
+     - d. **m4（起点句与 PRECHECK 失败行）**：F 节 :1002 按名字读的是 E 的 stem，:1042「The ledger read in the second line above gives the starting step:」后的起点表 :1044–1047 却按 F 的 stem 查。E 节 :909「…; otherwise stop. The same read gives the starting step in the table below.」那次读的是 C、D 的 stem，起点表 :951–954 按 E 的 stem 查。「| PRECHECK fails | Nothing of this migration applied | … |」在 :944（E）、:1035（F）：F 已应用而账本缺 F 时，PRECHECK_F 报 `community_public_content_invisible_precheck_already_applied`（PRECHECK_F:16），第二格与事实相反；Next 格「Stop.」不变。测试钉的位置：清单测试 F 节 :247–252（Before every run）、:254–264（散文 9 句，**:263 就是要改的那句**）、:266–267（失败表第一列）、:268、:270；E 节 :210–216（:212 只钉到「; otherwise stop.」）、:227–228、:230。失败表第二、三列没有测试钉。C+D 节 :777–779 有同样的只读请求句，:852 有同样的第二格；照裁定 4 不改（已发布、钉着，RUNBOOK 写明不再跑），记进 FINAL ⑦（第 12 项 g）。
+     - e. **⑦11**：plaza/index.vue:1891–1892 的提交校验、:1234–1235 的清错 watch，publish/index.vue:996、publish/edit.vue:850 的标题检查，都用 `.trim()`；只含 Z_E/W 的输入能过，之后由 checkContent 拒绝，显示 content_required 文案。plaza 的字段下方错误已有（:618、:623、:635，SPEC §6.5.3，SPEC.md:540–545）。
+     - f. **⑦12**：ENGINEERING.md §5.2（:223–234）没有 `public_write_boundary:<field>_invisible` 和 `moderation_block:invisible_only`；:223 写的 `index.ts:271`，在 670ae84d 上是 :281。
+     - g. **⑦13**：app/package-lock.json 只有一份 semver：`node_modules/semver` 6.3.1；6 个依赖者都写 `^6.3.1`；`latest-6` = 6.3.2。基线审计只有 GHSA-rfgr-cjwv-66j6 这一条。PR 改了 `app/package(-lock)?.json` 时，ci.yml:145–163 才跑审计，审计在必过的 Boundary regressions job 里。仓库所有安装都带 `--legacy-peer-deps`（ci.yml 各 job、vercel.json buildCommand、run-checks.sh 的 install 步），app/.npmrc 里没有这个设置；不带这个参数时，npm@11 在 @dcloudio/vite-plugin-uni 的 peer vite@5.2.8 处报 ERESOLVE，锁文件不变（评审在 6eb48293 上实测）。
+     - h. **⑦14**：api/_cron-monitor.js:95 用 randomUUID 生成 check_in_id 并写进日志；测试 DSN 的项目号是 `4507`（:19、:135），:143、:189 断言日志不含 `4507`，所以 id 偶尔含 `4507` 时测试变红（STATUS_LOG L727 的那次）。`destination()`（:30–39）接受任意长度的数字项目号。api/_cron-release.test.mjs:26、api/_delete-account.test.mjs:756、api/_resend-webhook-boundary.test.mjs:17、api/_sentry-report-boundary.test.mjs:23/:102/:120 也用 4507 DSN，但都不拿它去反向匹配随机 id，所以不改。
+     - i. **main 分支保护**：strict；必过 Type-check、Build H5、Build mp-weixin、Boundary regressions；线性历史；对管理员同样生效。
+
+  2. （r0 的方案已拆进第 4–9 项和第 12 项 g；本项无操作、无完成线。）
+
+  3. **开工对账与基线（不推送，在其他各项之前做）**
+     - 先核抬头「T0」一行已是具体时刻，不是尖括号占位；还是占位就停下报告，不按本地开工时刻推算。
+     - 顺序：先做 b ⑥（材料 fetch、diff --stat 核对、merge --ff-only），再做第 0 项的 fetch 与 gh 核对（即 b ①，照裁定 12），再写第 10 项 a 的 L733、L734；本项的其余 STATUS_LOG 记录从 L735 起，先写【supervisor 指示】（含 b ① 的输出），然后做 a、b ②–⑤。
+     - a. 原文归档：正式 D-65 全文逐字存为 `$EV/D-65.md`，记 sha256。目标和唯一的 3600 秒续跑提醒照 D-64 第 8 项 h（先 list，只留一个）。
+     - b. 核对：
+       - ① `git fetch origin` 之后，origin/main、E、F 两个分支和 `gh pr view 392/393 --json state,isDraft,headRefOid` 的结果属于裁定 12 接受的状态（照记是哪一种）；
+       - ② 远端没有 Fx、DEP 两个分支；
+       - ③ 进程、容器、monitor、子任务都是 0；
+       - ④ worktree list 与材料 RUNBOOK §3 对表（confirm-e-61ab1d99 已不在）；
+       - ⑤ ~/work/evidence/D64/baseline.sh、gate.sh、ciboundary.sh 复制到 `$EV`，源文件的 sha256 记进 STATUS_LOG。副本只允许这些改动：三个文件里 `~/work/evidence/D64` 一律换成 `~/work/evidence/D65`（含 EV=、ciboundary.sh 的 ci/ 目录和 runs/receipts.txt）；baseline.sh 的 `R=` 换成 ~/work/confirm-f-670ae84d、`H=` 换成 670ae84d6f02a1d2986dc8e1a83aff6da58a38b5，删掉 `step lsql …` 那一行；gate.sh 的 `R=` 换成 ~/work/illini-public-content-followups（H 由参数给）。其余字节不改。每个副本对源文件的 `diff -u` 记进 STATUS_LOG；`grep -c 'evidence/D64'` 三个副本都是 0。任一源文件不存在就停下。
+       - ⑥ `git -C ~/work/illini-docs fetch origin`：`git diff --stat f4ed7486 origin/codex/community-plan-v5` 只涉及 DECISIONS.md（supervisor 写入 D-65 的提交），否则停下；然后 `git -C ~/work/illini-docs merge --ff-only origin/codex/community-plan-v5`，再做 b ①、写 L733（见上面「顺序」）。其他材料文件的行号基准仍是 f4ed7486。
+       任一不符就停下报告。
+     - c. 建工作树（umask 022，目录 755）：~/work/illini-public-content-followups（Fx，`worktree add -b <Fx> … 670ae84d`）、~/work/illini-config-semver（DEP，`-b <DEP> … 6eb48293`）、detached 的 ~/work/confirm-f-670ae84d（基线）。不管那时 main 在哪，三者的 HEAD 都分别核等于 670ae84d、6eb48293、670ae84d 的完整值。然后 `flock $LOCK $RC ~/work/illini-public-content-followups install`（rc 0），第 4–8 项的单跑和变异都用这份 node_modules。
+     - d. 基线（confirm-f-670ae84d 上，`bash $EV/baseline.sh`）：全量、marketplace-responsive.spec.ts:699 跑六十轮、CI 边界，各记 B_* 值。预计 TEST 3176/3175/0/1（同 L730），smoke 824 过 1 跳过，B_AUDIT 只有 GHSA-rfgr-cjwv-66j6。B_AUDIT 若另有 2026-12-15T21:16:58Z 之后发布的 advisory，记下各自的 id 和发布时刻进 STATUS_LOG，继续 Fx，DEP 照裁定 7 在第 9 项停下；其余不一致照下面完成线停下。
+     - 抖动规则（本项基线和第 9 项 DEP 门禁都适用）：唯一的红是 api/_cron-monitor.test.mjs、且日志里的 check_in_id 含 `4507` 时，在同一 head 上重跑一次，以重跑结果为准，两份日志都留。
+     - 完成线：核对都符；基线与预计一致（不一致就停下报告）；都记进 STATUS_LOG。
+
+  - **第 4–8 项的变异一律原地做**（照 D-64 mut-f1、mut-f2）：在 Fx 工作树里、本项改动未提交时做；变异前记 `git status --porcelain` 和被改文件的 sha256，改一处，单跑写明的测试文件，恢复，核 sha256 与变异前相同、`git status --porcelain` 不变。本项的测试和全部变异都按期望之后才提交。不用导出副本。
+
+  4. **g1：m2，zh-Hant 的 _invisible 落到 content_required（Fx）**
+     - 改：app/src/utils/index.ts:323 的正则改成 `/^public_write_boundary:[a-z0-9_-]+_invisible$/`；只改这一行。
+     - 测试：在 app/smoke/error-copy-boundary.test.mjs 末尾追加一条，en、zh 两种语言下：
+       - `public_write_boundary:post_content_i18n_zh-Hant_invisible`、`public_write_boundary:comment_content_i18n_zh-Hant_invisible`、`public_write_boundary:item_title_i18n_zh-Hant_invisible` 都等于 content_required 的文案；
+       - 对照一：`public_write_boundary:post_content_i18n_zh-Hant_invisible:x` 不等于 content_required 的文案（锚 `$`）；
+       - 对照二：`public_write_boundary:post_content_i18n_zh-Hant_language_shape` 不等于 content_required 的文案；
+       - 三条 sentinel 和两条对照都用两种形状各断言一次：`new Error(s)`，和服务端实际发来的 `{ message: s, code: '22023' }`（走 :408 的 SQLSTATE 分支）。
+     - 变异：① 正则改回 `[a-z0-9_]+` → 新测试变红（node:test 停在第一条 sentinel 的第一个断言）；② 去掉 `$` → 对照一变红。每次恢复后核 index.ts 的 sha256。
+     - 完成线：单跑 smoke/error-copy-boundary.test.mjs rc 0；两条变异按期望。
+
+  5. **g2：m3，W 与判断副本链接检查的测试（Fx）**
+     - 改：只在 app/smoke/community-public-content-checks.test.mjs 末尾追加两条测试，源码不改。
+     - 测试一「Z_E 中间夹的 W 也不算可见」：`hasVisibleText('\u200B \u200B')`、`hasVisibleText('\u200B\u3000\u200B')`、`hasVisibleText('\u0085')` 都是 false；`checkContent('\u200B\u3000\u200B', REQUIRED).category` 是 `'invisible_only'`；对照：`hasVisibleText('\u200B a')` 是 true。
+     - 测试二「judgeCopy 对判断副本做链接检查」：`checkContent('www\u200B.evil.com', { kind: 'post', judgeCopy: true }).category` 是 `'suspicious_link'`；`checkContent('www\u200B.evil.com', { kind: 'post' }).ok` 是 true。
+     - 变异：① communityEvents.ts:8 去掉 `.replace(EVENT_SPACE, '')` → 测试一在第一个断言处变红；② contentSafety.ts:203 改回 `hasSuspiciousLink(s)` → 测试二第一条变红。每次恢复后核 sha256。
+     - 完成线：单跑 smoke/community-public-content-checks.test.mjs rc 0（新增两条通过）；两条变异按期望。
+
+  6. **g3：⑦11，表单必填检查改用 hasVisibleText（Fx；裁定 5）**
+     - 改：六处判断换成已有的 `hasVisibleText`（communityEvents.ts:8）：
+       - plaza/index.vue:1234、:1235（watch 里写成 `if (hasVisibleText(value))`）；
+       - plaza/index.vue:1891、:1892（`!hasVisibleText(composerTitle.value)`、`!hasVisibleText(composerText.value)`）；
+       - publish/index.vue:996、publish/edit.vue:850（`if (!hasVisibleText(form.title))`）。
+       三个文件各加一行 `import { hasVisibleText } from '../../utils/communityEvents'`。文案和报错方式都不变（plaza 显示在字段下方，publish、edit 仍弹 toast）。
+     - 刻意不改：plaza 的 legacy 动态模式 :1901、:1979（不在 SPEC §6.5.3 内）；:1915（话题模式，在 :1891 的 errors 检查返回之后，g3 后只含 Z_E/W 的标题走不到它）；:1217、:1709（判断草稿是否为空，不是输入校验）；publish/index.vue:1014（选填的描述）；publish/index.vue:456（判断草稿有没有改动）、app/src/components/ListingPreview.vue:13（预览里的标题占位，两种发布表单都显示它）：都不是输入校验，g3 之后只含 Z_E/W 的标题在 :996、:850 提交前就被拒；publish/index.vue:1121–1122、edit.vue:936–937（发送前 trim 取值，不是检查）；评论框（plaza/index.vue:2284、:556、:559，post/index.vue:1145、:351、:354）。评论框不改的原因：没有字段错误界面，SPEC §6.5.3 只管发帖框；只含 Z_E/W 的评论仍由 checkContent 拒绝，显示 content_required 文案。这一条和动态模式 :1901、:1979 一起记进 FINAL ⑦（第 12 项 g）。
+     - 已有测试：community-board-deeplink.test.mjs 照抬头清单加 `hasVisibleText` 依赖，同一提交。已核不受影响：community-composer-status.test.mjs:84（update 模式，走不到 :1891）、community-restricted-account.test.mjs（不绑 onSubmitPost）、community-post-topics.spec.ts:131–150、:165–190（H5 用例，输入都是可见文字，没有只由 Z_E/W 组成的值，:182 是中文正文；g3 对它不改变什么；必须在最终门禁的 smoke 步里保持绿）。本批不为 g3 加 H5 用例：语法树测试和码位测试已钉住六处判断和 hasVisibleText 的码位集合。publish、edit 的 needTitle toast 没有可见文字测试，语法树测试是它们唯一的覆盖。
+     - 测试：新文件 app/smoke/community-required-visible-forms.test.mjs。communityEvents.ts 照 community-public-content-checks.test.mjs:6–25 的写法，从 ../src 读取并编译；语法树断言照该文件 :84–104 的写法：
+       - plaza/index.vue：onSubmitPost 里 `const errors = { … }` 的 `title`、`body` 初值源文字分别是 `!hasVisibleText(composerTitle.value)`、`!hasVisibleText(composerText.value)`；`watch(composerTitle, …)`、`watch(composerText, …)` 回调里 if 的条件是 `hasVisibleText(value)`；
+       - publish/index.vue、publish/edit.vue：consequent 里弹 `t('publish.needTitle')` 的那个 if，条件是 `!hasVisibleText(form.title)`；
+       - 三个文件都 import 了 hasVisibleText；
+       - 测试分条：每个 .vue 文件一条（含它的 import 断言），码位一条；
+       - 码位测试：遍历 U+0000–U+10FFFF，`String.fromCodePoint(cp).trim() === ''` 的码位共 25 个；每一个单字符的 `hasVisibleText` 都是 false。
+     - 变异：
+       - ①–③ 每个文件改回 `.trim()` 一次（plaza :1891、publish :996、edit :850），各自只红对应文件的那一条测试（node:test 停在该测试第一个失败的断言）；恢复后核 sha256。
+       - ④ 照裁定 5：原地把 communityEvents.ts:5 的 EVENT_SPACE 去掉 `\uFEFF`（记 sha256、改、单跑新测试文件、恢复、核 sha256）→ 只红码位测试。新测试从 ../src 编译的就是这个文件，不另做导出副本（见第 4 项前的规则）。
+       - ⑤ plaza :1892 改回 `!composerText.value.trim()` → 只红 plaza 那一条；⑥ plaza :1234 的 watch 条件改回 `value.trim()` → 只红 plaza 那一条。各自恢复后核 sha256。
+     - TEST 增量：新文件里的条数；community-board-deeplink.test.mjs +0。
+     - 完成线：单跑新测试文件、smoke/community-board-deeplink.test.mjs、smoke/community-composer-status.test.mjs 都 rc 0；六条变异按期望；H5、mp-weixin 构建通过（门禁里的 h5、mp 两步）。
+
+  7. **g4：⑦14，cron-monitor 测试的确定性（Fx；裁定 6）**
+     - 改：api/_cron-monitor.test.mjs:19、:135 两处 DSN 的项目号，以及 :143、:189 两条正则里的 `4507`，都换成 `450745074507450745074507450745074507`（36 位）；源码不改。check_in_id 是 32 位十六进制，不可能含 36 位的子串。其余四个用 4507 DSN 的测试文件（第 1 项 h）不改。
+     - 变异（原地，见第 4 项前的规则）：
+       - ① 把 api/_cron-monitor.js:95 的 id 写死为 `'00000000000045078000000000000000'`：先在测试文件还没改时单跑 ../api/_cron-monitor.test.mjs → :143 和 :161 那五条红；再改好测试文件、源码仍是变异状态时单跑 → 25 条全绿；恢复源码。这一条的 `git status --porcelain` 前后比较，唯一允许的差别是 api/_cron-monitor.test.mjs（本项的改动）。
+       - ② 在 api/_cron-monitor.js:80–81 check-in 那次 diagnostic 调用里加字段 `project: endpoint.split('/')[4]`（只写项目号，不含 `https` 和 key）→ 新测试 :143 因长项目号变红，:161 那五条在 :182（字段集合）变红。
+     - 完成线：单跑 ../api/_cron-monitor.test.mjs rc 0；两条变异按期望；单跑 ../scripts/user-email-language-boundary.test.mjs、../api/_blocked-email-boundary.test.mjs rc 0。
+
+  8. **g5：m1、m4，根 RUNBOOK 的 E、F 两节（Fx；裁定 4）**
+     - 改（英文照写）：
+       - F 节 :972–974：把「send each PRECHECK and VERIFY as its own read-only request」改成「send each PRECHECK and VERIFY as its own request through the Management API SQL endpoint as the database owner, not through a read-only role: VERIFY_20261216144317_community_public_content_invisible.sql calls two private functions whose EXECUTE this migration revokes from PUBLIC and the API roles and grants to no other role, so step 3 needs the owner. Each file still opens its own read-only transaction.」；后面「Before sending a PRECHECK or VERIFY, check that …」原样保留。
+       - F 节 :1035 第二格改成「This run changed nothing; `community_public_content_invisible_precheck_already_applied` means F was applied before this run」，第一、三格不改。
+       - F 节 :1042 改成「A ledger read by name for `20261216144317_community_public_content_invisible` gives the starting step:」。
+       - E 节 :880–882 改成「send each PRECHECK and VERIFY as its own request through the Management API SQL endpoint as the database owner, the same way as the public-content invisible-text release below, so that both pending releases are sent alike. Each file still opens its own read-only transaction.」（不写函数，不写只读角色测过）。
+       - E 节 :909 句末那一句改成「A ledger read by name for `20261216021530_community_member_invisible` gives the starting step in the table below.」（「; otherwise stop.」及之前的前缀不改）。
+       - E 节 :944 第二格照 F 的改法写 `community_member_invisible_precheck_already_applied`（PRECHECK_E:25、:32）。
+     - 测试：F 那条：:263 换成 F 节新起点句，另追加角色句、PRECHECK fails 行第二格含 `already_applied` 两条断言；E 那条追加角色句、起点句、PRECHECK fails 行第二格含 `already_applied` 三条断言。其余已有断言不改。
+     - 变异（原地，见第 4 项前的规则；单跑 ../scripts/community-release-checklist-boundary.test.mjs）：
+       - ① F 节 :1042 改回旧句 → F 那条红；
+       - ② 删掉 F 节角色句 → F 那条红；
+       - ③ E 节 :909 句末改回 → E 那条红；
+       - ④ 删掉 E 节角色句 → E 那条红；
+       - ⑤ F 节 :1035 第二格改回「Nothing of this migration applied」→ F 那条红；
+       - ⑥ E 节 :944 第二格同样改回 → E 那条红。
+     - 完成线：单跑清单测试 rc 0，6 条全绿；六条变异按期望；`git diff -U0 670ae84d -- RUNBOOK.md | grep '^@@'` 的 hunk 只落在 :880–882、:909、:944、:972–974、:1035、:1042。
+
+  9. **DEP：⑦13，semver 6.3.1 → 6.3.2（DEP 分支；裁定 7）**
+     - 改：`RUN_CMD='cd app && npx -y npm@11 update semver --package-lock-only --legacy-peer-deps' flock $LOCK $RC ~/work/illini-config-semver cmd`（容器里在 DEP 工作树的 app/ 下跑；不装 node_modules，不改 package.json）。必须带 `--legacy-peer-deps`：仓库所有安装都带这个参数，不带的话 npm@11 报 ERESOLVE，锁文件不变（第 1 项 g）。
+     - 核对：
+       - 这一步的 rc 是 0（裁定 7 核的退出码就是它）；
+       - `git diff --numstat` 只有 app/package-lock.json；
+       - JSON 逐条比：只有 `packages["node_modules/semver"]` 的 `version`（6.3.1 → 6.3.2）、`resolved`、`integrity` 变了，没有别的条目或顶层键变；6 个依赖者的 `^6.3.1` 原样。
+       不符就丢掉结果，停下交 supervisor（裁定 7）。
+     - 门禁：`flock $LOCK $RC ~/work/illini-config-semver install typecheck h5 mp mpci test npmaudit` exit 0（抖动规则见第 3 项）。预计 npmaudit 0 个 advisory；对照：基线 B_AUDIT 红在 GHSA-rfgr-cjwv-66j6。出现别的 advisory，推送前停下交 supervisor。
+     - 提交：一个，`chore(deps): semver 6.3.2 for GHSA-rfgr-cjwv-66j6`；正文写明只改锁文件这一个条目、6 个依赖者的范围不变。
+     - 草稿 PR：base main，正文英文：只改锁文件；按 supervisor 的顺序在 #392、#393 之后、PR-Fx 之前合并；审计在 PR CI 里跑。
+     - 完成线：锁文件恰好三个字段变了；本地门禁 exit 0；PR-DEP 的 PR CI 除第 12 项 d 的三种「无关」外没有失败，且 Boundary regressions 的审计步骤跑过并通过（这一步没有例外）。
+
+  10. **材料（只追加；只改写明的位置）**
+      - a. STATUS_LOG.md：原 9604 行不动，在 L732（:9588–9604）之后追加。L733 照录第 0 项第一段 ①–⑥（末尾可有第 0 项写的「裁定 12 接受」一行）；L734 照录第 0 项第二段；从 L735 起是第 3 项的记录。号位被占就顺延，不覆盖。核对：`n=$(git show f4ed7486:docs/community-platform/STATUS_LOG.md | wc -c); cmp -n "$n" <(git show f4ed7486:docs/community-platform/STATUS_LOG.md) docs/community-platform/STATUS_LOG.md` exit 0；新增行里 `^### L733 `、`^### L734 ` 各 1 个。
+      - b. DECISIONS.md：D-65 由 supervisor 插在 D-64 最后一行（:4166；:4167 是空行）之后、「## 待定」（:4168）之前；OMO 不改。核对：`git diff -U0 f4ed7486 -- docs/community-platform/DECISIONS.md | grep '^-' | grep -v '^--- '` 无输出。
+      - c. STATUS.md（材料第二次推送，与 FINAL 同一提交）：第 0 项的新节插在 :16 之前；:5 的 next_task_id 和 :8 的本批摘要按 D-65 写。核对：hunk 旧行号只落在 5、8、15（插入）。
+      - d. ENGINEERING.md（⑦12，材料第二次推送；裁定 9）：
+        - :223 的 `app/src/utils/index.ts:271` 改成 `:281`；
+        - §5.2 表 :234 之后加两行：`public_write_boundary:<field>_invisible`（含 `<field>_i18n_<lang>_invisible`）| F 的 `private.assert_public_content_visible`（由 `assert_i18n_payload`、`enforce_public_write_payload_boundary`、`validate_post_topic` 调用），客户端映射到 content_required；`moderation_block:invisible_only` | 客户端 checkContent 的 requireVisible（contentSafety.ts:196），映射到 content_required。
+        - 核对：hunk 只在 :223、:234。
+      - e. 材料 RUNBOOK.md（材料第一次推送；§3 里 Fx、DEP 两行的 PR 号在第二次推送补）：
+        - §3：:143 F 那一行项目格末尾补「D-65 起只读，OMO 不再推送（合并前的并入 main 归 supervisor）」；:144 confirm-e 那一行照 :142 写成「已 remove」；:144 之后加 Fx、DEP、confirm-f-670ae84d 三行（写法照 :143–144；第一次推送时，Fx、DEP 两行在 :143 写「草稿 PR #393」的位置写「草稿 PR 待开」，第二次推送只把它换成「草稿 PR #<实际号>」）。
+        - §12 6b（:774）：分支列表在 codex/community-public-content-invisible-… 之后加 Fx、DEP 两个分支名（写实际日期）。
+        - §12 8b（:776）：在 D-53 那条例外之后加「（例外：DECISIONS D-65 第 9 项，只限分支 codex/config-semver-<开工日> 上把 app/package-lock.json 的 node_modules/semver 从 6.3.1 升到 6.3.2，只改 version、resolved、integrity 三项，不改 package.json、不改 overrides；属 DECISIONS D-41 批准的不加 --force 的 audit fix 范围，supervisor 按发布负责人 2026-12-15 的授权批准，修 GHSA-rfgr-cjwv-66j6）」（写实际日期）。
+        - 9c 不加例外（本批没有迁移）。
+        - 核对：`git diff -U0 f4ed7486 -- docs/community-platform/RUNBOOK.md | grep '^@@'` 的旧行号只落在 143–144、774、776。
+      - f. FINAL.md：在 :2475（文件末尾）之后追加「## 第十九批（D-65）」八节，内容见第 12 项 g。
+      - 完成线：材料第一次推送里有 L733–L734、第 3 项的记录和 e 的改动（Fx、DEP 的 PR 号除外，见第 12 项 c 的第二次推送），上面各项核对都通过。
+
+  11. **⑦ 其余各条（FINAL.md:2448–2462）本批的去向**
+      - ⑦1 旧无标题动态的占位：不做，要靠原子发布契约（D-64 裁定 2）。
+      - ⑦2 ci.yml:521–522：不做；本批 `.github/` 零 diff（裁定 13）。
+      - ⑦3 全局 normalize 类、wechat-login.js:388、remoteModerate 收原文、dupKey：不做。
+      - ⑦4 rideshare 路线字段：不做。
+      - ⑦5 campus_check_idx：不做，本批没有迁移。
+      - ⑦6 `?eventId=`：不做。
+      - ⑦7 private-chat-media.spec.ts:101：继续观察。
+      - ⑦8 回复开关再关：条件未到。
+      - ⑦9 已知限制：不做（D-64 裁定 3 保留）。
+      - ⑦10 客户端翻译补写被拒只 console.warn：不做。
+      - ⑦15（FINAL 17 ⑦5、⑦8）：本批不会收到两库 E 第 6 步的回执（发布等发布负责人），直接记【条件未到，跳过】。
+      - ⑦11–⑦14：见第 6、4/5/8、10 d、9、7 项。
+
+  12. **提交顺序、门禁、推送、截止、收尾**（写法照 D-64 第 7、8 项）
+      - a. 提交顺序：Fx 上 g1 → g2 → g4 → g5 → g3；DEP 上一个提交。一个提交只装写明的项，每项先过本项测试和变异再提交。另允许修 CI 提交（只改让 PR CI 变红的那几处）。
+      - b. 门禁（Fx 最终 head）：`bash $EV/gate.sh <标签> <Fx head 完整值>`（全量、:699 六十轮、CI 边界；标签不得是 baseline，也不与已用的标签重复）；判法照 D-64 第 8 项 b，基线换成第 3 项 d。TEST 增量逐文件对账（g1 +1、g2 +2、g3 = 新文件条数且 deeplink +0、g4 +0、g5 +0），写进 STATUS_LOG。npmaudit 与 B_AUDIT 的差别如果只来自基线之后新发布的 advisory，记进 STATUS_LOG 和 FINAL ⑦，不挡 Fx 的门禁（Fx 不动依赖）；同时用 `flock $LOCK $RC ~/work/confirm-f-670ae84d npmaudit` 在 confirm-f 上重跑审计核实（看 rc 和输出）。`git diff 670ae84d -- .github vercel.json` 为空；`git diff 670ae84d -- supabase scripts/fixtures` 为空（裁定 3）；冻结检查照抬头。DEP 的门禁照第 9 项。
+      - c. 推送：
+        - 每次推送（代码、开 PR、改正文、材料）前照裁定 12 fetch、核对；每次推送、开 PR、改正文前照 17d 扫描，推后核 ls-remote。Fx 的扫描基准是 670ae84d，DEP 的是 6eb48293。
+        - 代码：Fx ≤ 3（第一次在最终门禁之后，最多两次修 CI），DEP ≤ 2（第一次在第 9 项门禁之后，最多一次修 CI），草稿 PR 2 个（裁定 11）。
+        - 代码推送照常经过仓库的 pre-push 钩子（宿主机 node），不用 --no-verify；推送不拿 `$LOCK`，只在自己没有容器任务在跑时推送，不与门禁重叠。钩子要跑边界测试、type-check 和两个构建，推送放在后台会话里跑，不设短超时（至少 30 分钟）。钩子拦下推送，或推送在钩子跑完前被打断，而 ls-remote 没变时，这次不计入 Fx、DEP 预算：结束这次推送留下的进程（工作目录 /proc/<pid>/cwd 在 Fx 或 DEP 工作树里的 git、node、npm、sh 进程，以及命令行含 .githooks/pre-push 的 bash；OMO 自己的 shell 和会话除外），完整输出留进 `$EV`，同一 head 再推一次；第二次仍被拦或被打断，同样先结束残留进程，再停下报告。
+        - PR-Fx 标题：`fix(community): follow-ups to migration F; stacked on #393, merge after it`；正文英文，首句 `This branch starts at #393's head 670ae84d, so #392's and #393's files appear in the diff; merge it only after #393, as the supervisor directs.`；再写做了什么、测了什么、不做什么（不加迁移，不碰任何托管库，合并不发布）。
+        - 材料 ≤ 3：第一次在第 3 项之后（L733–L734、第 3 项的记录、第 10 项 e）；第二次在两个 PR 的 PR CI 都有结论之后：FINAL 第十九批、STATUS、ENGINEERING、材料 RUNBOOK §3 里 Fx、DEP 两行的 PR 号、STATUS_LOG 的追加，同一提交，只这五个文件；推前用最终 head 复核 FINAL 里所有 file:line，并重跑第 10 项 e 的 hunk 核对（旧行号仍只落在 143–144、774、776）；第三次是收尾 STATUS_LOG。
+        - 每次材料提交（不只推送）前 `git -C ~/work/illini-docs fetch origin`：origin/codex/community-plan-v5 若在 OMO 上次推送之后只多了只改 DECISIONS.md 的提交，`merge --ff-only` 后再提交；其他移动就停下报告（不 rebase、不 force）。被拒为 non-fast-forward 的推送不计入材料预算。
+        - 要再多的，停下等 supervisor。PR 不转 ready、不改 base、不合并。
+      - d. PR CI 判法：照 D-64 第 8 项 d 的三种「无关」；同一 head 的失败 job 允许重跑一次；PR-Fx 的 mergeable 照裁定 12。本批没有冻结，所以 PR CI 的结论只决定能否做材料第二次推送。
+      - e. 截止：软截止 T0 + 48 h 时还没进最终门禁的话，g3（⑦11）、g5（m1、m4）中还没提交的记【跳过】：g5 先于 g3 提交，所以总是先砍 g3、再砍 g5（裁定 5）；已提交的项保留（已过本项测试和变异）。跳过项未提交的改动照 D-61 第 10 项 e 收进永不推送的 wip 分支，Fx 工作区回到干净，记进 STATUS_LOG。不砍：g1、g2、g4、DEP、⑦12，没做完就继续做；g1、g2、g4 都提交后直接进最终门禁。硬截止照 D-61 第 10 项 e。任一项记了【跳过】，FINAL ②④⑦⑧ 和 STATUS 里引用它的句子同批改成「未做（【跳过】，原因）」。
+      - f. 收尾：照 D-64 第 8 项 h：目标；唯一提醒；`git worktree remove ~/work/confirm-f-670ae84d`（不带 --force）；追加 STATUS_LOG；扫描；材料第三次推送；停下，不接 BACKLOG。目标工具要求审计通过才允许结束时，照 L732 的做法：先取消提醒、remove、写收尾记录并推送，再结束目标。
+      - g. FINAL 第十九批八节，格式照第十八批，内容按本批写：
+        - ②：做了的各项（Fx、DEP、材料），各写分支、head 前 8 位、PR 号。
+        - ④：裁定 8 的顺序 #392 → #393 → PR-DEP → PR-Fx，另起「【supervisor 做】」一行，写两次并上 main 的命令和 diff 核对（PR-Fx 用 `-X ours`：普通 merge 会冲突，文件名照裁定 8 抄，全部做完时是那五个，g5 跳过时三个；修 CI 提交若改了别的文件，注明「实际冲突以 supervisor 并入时为准」；每次并入后等这个 head 的 PR CI、用 `--match-head-commit` squash，照裁定 8；`-X ours` 的结果与 Fx 自己的 diff 逐字节相同），并写明它们在 OMO 收尾之后做。PR-DEP squash 之后，先等它的 main push run 跑完：六个 job 和 Production release readiness 全绿（记 run 号，含审计步骤成功），再做 PR-Fx 的合并；PR-Fx 的 main push run 也必须全绿。任何 job 红（审计红在任何 advisory 上也算），就停在后续合并和发布之前，交 supervisor（main 的 push run 同组 cancel-in-progress，PR-Fx 合得太快会把它取消）。审计预期：从 #392 合并后 main 的第一次 push run 起（2026-12-15T21:16:58Z 之后的 schedule run 也算），审计步骤只因 GHSA-rfgr-cjwv-66j6 红，直到 PR-DEP 合并；出现别的 advisory 就停。main 上一次 run（push、手动触发或每周一 09:00Z 的 schedule）没跑完时，不做 PR-DEP、PR-Fx 的 squash，也不手动触发 CI；每一步等上一次 main run 结束并记 run 号（同组 cancel-in-progress）。D-64 第 8 项 f ③ 在 staging 之后于 main 上手动触发的 CI，和 main 的任何 H5 发布，都在 PR-DEP squash 且它的 main push run 全绿之后才做；在那之前 main 的 Production release readiness 只因审计红。PR-Fx 的合并不等托管库发布：两个执行脚本都在各自钉住的提交上读 RUNBOOK（第 0 项 ③）。E、F 的两库发布顺序照 D-64 第 8 项 f ③、FINAL 18 ④③④ 不变（各库先 E 第 6 步、再 F 七步，staging 先、生产后，成员开关在两库 F 第 7 步之前不开），仍等发布负责人；Fx、DEP 都不改变它。合并不归 OMO。FINAL 18 ④①–④ 各条的去向：①（#392、#393 的合并做法）并入本节的顺序，仍等发布负责人；③④ 写「不变，仍等」；其余按实际写已结、部分结或仍等。
+        - ⑤：照第十八批的表，Fx、DEP 各一行（推送次数和各次 head、扫描记录、预算用量；钩子拦下或在钩子跑完前被打断、不计预算的推送也逐次记），PR-Fx、PR-DEP 各一行（开 PR 时的扫描、PR run 号，或【PR CI 待 supervisor 并入 main】），材料一行（推送次数，上限 3），子任务一行；写明有没有【暂停推送】或安全分类器截断，有就逐次记。
+        - ⑥ 未测项必写：
+          - Fx 的改动都没有在托管库或微信运行时上实测；
+          - 执行脚本的 SQL 端点以数据库属主（postgres）身份执行（staging 只读核过，生产未核）；只读角色能否执行 F 的 private 函数没有在托管库上测，依据是 F:40；E 节的角色句只是预防，只读角色能否读 E、C+D 所查的 private 表没有核；
+          - DEP 只在锁文件层面和本地门禁上验证；
+          - Fx 与 DEP 不跑 L-SQL：`git diff 670ae84d <Fx head> -- supabase scripts/fixtures` 为空（第 12 项 b 的记录），F 的 L-SQL formal 结论（STATUS_LOG L725）带到 Fx（裁定 3）；DEP 只改锁文件；
+          - g3 有语法树测试、码位测试和构建；community-post-topics.spec.ts 的 H5 用例只用可见文字输入（没有只含 Z_E/W 的输入），publish、edit 的 needTitle toast 没有可见文字测试，没有真机交互测试。
+          FINAL 18 ⑥1–11 各条的去向：仍成立的照写实质，不照抄原句；不成立的写明由什么关掉。
+        - ⑦：⑦11–14 的状态（在 Fx、DEP 上做完，未合并；⑦11 对话题发帖框和 publish、edit 表单已做，动态模式和评论框带走；⑦12 随材料完成；⑦13 在 PR-DEP 合并且 main 的第一次审计通过时关闭）；新增：ListingPreview.vue:13 用 `.trim()` 判断标题：标题只含 Z_E/W 且含 trim 不删的码位（Z_E、U+0085）时，预览标题显示为空白，而不是 publish.previewUntitled 占位（「你的商品标题」），触发条件：下一次改 ListingPreview；C+D 节 :777–779 的只读请求句和 :852 的 PRECHECK fails 第二格与 m1、m4 改前相同，未改（已发布、钉着，RUNBOOK 写明不再跑；裁定 4）；plaza 的 legacy 动态模式（:1901、:1979）和两个评论框仍用 `.trim()`（写 Fx 最终 head 上的 file:line），只含 Z_E/W 的输入提交后由 checkContent 以 content_required 文案拒绝，触发条件：下一次改动态模式或评论框；PR-DEP、PR-Fx 等合并（顺序与核对见 ④；PR-Fx 若记了【PR CI 待 supervisor 并入 main】，并入后的 PR run 由 supervisor 核）；main 的审计步骤从 #392 合并后的第一次 push run 起只因 GHSA-rfgr-cjwv-66j6 红，直到 PR-DEP 合并，触发条件：PR-DEP 合并后的第一次 main run；第 12 项 b 若记了新 advisory，也写在这里；FINAL 18 ⑦1–10 照第 11 项的去向逐条重列为下一批的项，带上 FINAL 18 写的触发条件，file:line 在 Fx 最终 head 上复核；⑦15 记【条件未到，跳过】，触发条件是两库 E 第 6 步的书面回执；末尾照第十八批的写法加一行「FINAL 18 ⑦ 各条的去向：第 n 条转上面第 m 条」。
+        - ⑧ 每条写选了什么、理由、怎么撤回，分两组：
+          - 代发布负责人定的：
+            - 裁定 5（g3）：只含 Z_E/W 的必填输入在表单处按空输入拒绝，用已有文案。理由：W 包含 trim 删掉的全部码位，只收紧，不新增文案；plaza 照 SPEC §6.5.3。撤回：六处改回 `.trim()`。
+            - 材料 RUNBOOK §12 8b 为 DEP 加的例外：理由：属 D-41（§12 第 8 条），是不加 --force 的 npm audit fix 对 GHSA-rfgr-cjwv-66j6 选的范围内补丁，只改锁文件一个条目的三个字段。撤回：PR-DEP 不合并（关闭），并删掉那条例外。
+            - FINAL 18 ⑧1–6 各条的去向（仍有效或变化）。
+          - supervisor 改了 r0 的裁定（supervisor 的裁定，不是代发布负责人定的，单列）：裁定 1（代码分支叫 Fx，G 留给下一条前向迁移）；裁定 4（PR-Fx 的合并不等两库发布，理由是两个执行脚本在各自钉住的提交上读 RUNBOOK 并核 SHA-256）；裁定 8（PR-Fx 并上 main 用 `-X ours`，理由是普通 merge 冲突；完整做法见 ④）。撤回方式写「由 supervisor 另定」。
+        - 十六进制核对照 D-61 第 10 项 g（FINAL 和 PR 正文只写前 8 位）。
+      - 完成线：Fx、DEP 和材料分支都按 c 推送，并核过远端；两个 PR 的 PR CI 都有结论（PR-Fx 可以是裁定 12 的【PR CI 待 supervisor 并入 main】）；FINAL 第十九批和 STATUS 同一提交；目标结束、提醒取消。仍开着：#392、#393、PR-DEP、PR-Fx 的合并，E 和 F 的两库发布，带 F 客户端的 H5 发布，成员开关。
+
+  **需要发布负责人另定的点**：无。r0 的决定点 D1–D10 已由裁定 1–13 结；代发布负责人定的和 supervisor 改 r0 的裁定写进 FINAL ⑧；合并、托管库操作和发布仍等他。
+
+  - **附：起草与评审时读过的文件和行号**（只读；代码 @670ae84d，材料 @f4ed7486，另注者除外）
+    - 代码：RUNBOOK.md 各节标题、:774–780、:814、:852、:877–963、:965–1063；PRECHECK_E:25、:32，PRECHECK_F:16；scripts/community-release-checklist-boundary.test.mjs:58–137、:175–291；VERIFY_F:87、:138；F:40、:70–100；app/src/utils/index.ts:172、:185、:259、:281–284、:323、:394、:408、:439；publicResource.ts:1–10；communityEvents.ts:1–10；contentSafety.ts:61、:160–212；app/smoke/error-copy-boundary.test.mjs:404–424；community-public-content-checks.test.mjs:1–116；community-board-deeplink.test.mjs:174–223；community-post-topics.spec.ts:131–190；community-composer-status.test.mjs:50、:84；plaza/index.vue:556、:559、:618–635、:1217、:1234–1235、:1709、:1889–1915、:1979、:2284；post/index.vue:351、:354、:1145；publish/index.vue:244、:988–1006；publish/edit.vue:843–858；api/_cron-monitor.js:1–100；api/_cron-monitor.test.mjs:1–192；`git grep 4507` 命中的 api 测试。
+    - 依赖与 CI（@6eb48293）：app/package-lock.json 的 semver 条目与依赖者；app/.npmrc、根 .npmrc；ci.yml:21–27、:68–77、:141–198 及 concurrency；vercel.json；run-checks.sh 的 install、npmaudit 步。
+    - 材料：SPEC.md:538–546、:1099–1100；ENGINEERING.md:205–244；FINAL.md:2336、:2394–2475（共 2475 行）；DECISIONS.md:4163–4172；STATUS_LOG.md L725–L732（共 9604 行，L732 :9588）；STATUS.md:5、:8、:16；RUNBOOK.md:141–144、:774–777。
+    - D-64 正式文 :1–80、:250–393；~/work/evidence/D64 的 baseline.sh、gate.sh、ciboundary.sh；~/work/illini-dev-env/run-checks.sh 的 inbox() 与 cmd 步。
 
 ## 待定
 
