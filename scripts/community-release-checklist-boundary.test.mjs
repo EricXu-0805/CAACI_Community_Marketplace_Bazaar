@@ -8,9 +8,12 @@ const sha256 = value => createHash('sha256').update(value).digest('hex')
 // A NOTICE cell escapes its pipe; split only on unescaped pipes.
 const cells = line => line.trim().split(/(?<!\\)\|/).slice(1, -1)
   .map(cell => cell.trim().replace(/^`(.*)`$/, '$1').replaceAll('\\|', '|'))
-// Applied to staging and production on 2026-11-26 (D-61 item 0). A later
-// release section takes every migration after this one.
-const RELEASED_THROUGH = '20261125004742'
+// C and D were applied in full on staging (2026-12-12T00:24:29Z; ledger C 20261212002425,
+// D 20261212002426) and production (run started 01:35Z the same day; ledger C 20261212013505,
+// D 20261212013507). A later release section takes every migration after D.
+const RELEASED_THROUGH = '20261207155104'
+// The P3+P4 release, applied to staging and production on 2026-11-26 (D-61 item 0), ends here.
+const P3P4_THROUGH = '20261125004742'
 const RELEASED = [
   '20261120100354_community_watch_save_activity.sql',
   '20261120122054_community_events.sql',
@@ -21,6 +24,7 @@ const RELEASED = [
 const MEMBER = 'VERIFY_20261122035253_community_member_events.sql'
 const REPLY = 'VERIFY_reply_notice_switch.sql'
 const CAP = 'VERIFY_20261125004742_community_event_sync_cap.sql'
+const VERIFY_D = 'VERIFY_20261207155104_community_campus_manual.sql'
 // What the campus checks release sends, pinned when it was reviewed: [file SHA-256, sent SQL SHA-256].
 const FROZEN = {
   '20261127175345_community_campus_checks.sql': ['37ca561a5cc6cb3919e4c11927bd1bfbbfb5005b8fac29b972c0ede7ef7f1eaf', 'dbec0a07fad8488cb3a936167231ec1de6b47ac80b7199e5e4b9cf3f6faa210f'],
@@ -29,6 +33,9 @@ const FROZEN = {
   '20261207155104_community_campus_manual.sql': ['05adc27e514e7e3c2e9ecc08ff08a1f9b9627b81c4fdf9551b60891e09cf73ed', '3f89d36e9a2cafc827ddb461cf974e5400f3e6105784a968eba0b6944e155fb8'],
   'PRECHECK_20261207155104_community_campus_manual.sql': ['a199844166e31fb61405cd947da52e2ddf67b041bf1294a201408526fcb5a861', '3acbbb4fbc860ec21b4435c5c2bd352f0a4f6cbb2116b684fc82144d63bd0375'],
   'VERIFY_20261207155104_community_campus_manual.sql': ['2ef9161b8348bda5484bdd48772d119ef9b1ddbe192e038712b7b1c12a3356f8', 'f8c9f71c9fc8a9f93f8f89ee1b75ebe351898d670249641b9a0c4219a736e528'],
+  '20261216021530_community_member_invisible.sql': ['0725e39b954ce44526f33b943f753193bb01c71a5716cc8eb59f0f9d6b34ff83', '1151197c77f3d1d7731276115cb3b5f89b28f54e54d33ca110f6d4d5705c2be1'],
+  'PRECHECK_20261216021530_community_member_invisible.sql': ['3d58b9d675f43bd366011b8f3364cbb36d5bde3ca5985d3460916f649b074c86', '2c70523f94b5591fa63aee829d5a47a714aeb0bb7bfc40c0ec5357f336f7ec8b'],
+  'VERIFY_20261216021530_community_member_invisible.sql': ['886ff8d4d56356abb40447c7de8fed5b4ede6363e2e8e5ada924bf7771898633', '8719840ecb52e9e103820b4f109b2d6430090bef51247e5c5a1376d2a95e5834'],
   [CAP]: ['9100124c52d6c9524b4a28ce24a9bf7b67f0dfc460f8e5f458fc2c4729b36f5d', 'f73ce24d57fc8fa638e82ef66de6efe21e163883afa0e51bbfcc95032851d1e7'],
   [MEMBER]: ['ad6068460143fac194a4e7438e6882a76d4562c3281b8d3e8e088867cef9b223', '3b0a2f6ce4d6ec7314f8edd81d0b4429cf2be58a1e2b145b5e36acc9057e2566'],
   [REPLY]: ['5b07b7308f7c825273af387ad15749eac8fc98947730a4bbeb0d67e5e88caa82', '201b50abd79e145736d32e2ff3682da2d61578f1fca129ef4c80208b5d8c6ebe'],
@@ -121,7 +128,7 @@ async function checkRelease(source, { heading, files, rechecks, suffix, firstErr
   assert.deepEqual(found.map(match => [match[1], match[2]]), firstErrors, heading + ': superseded VERIFY first errors')
   for (const [, after, verified, error] of found) {
     const replacing = after === 'B' ? files.at(-1) : files.find(file => file.startsWith(after))
-    const run = files.find(file => file.startsWith(verified))
+    const run = (await migrationFiles()).find(file => file.startsWith(verified))
     const [prefix, signature, md5] = error.split(':')
     const runSql = await readFile(new URL('supabase/_ops/VERIFY_' + run, root), 'utf8')
     const replacingSql = await readFile(new URL('supabase/_ops/VERIFY_' + replacing, root), 'utf8')
@@ -135,7 +142,7 @@ async function checkRelease(source, { heading, files, rechecks, suffix, firstErr
 
 test('the applied P3+P4 release keeps its five migrations and its hosted SQL bytes', async () => {
   const files = await migrationFiles()
-  assert.deepEqual(files.filter(file => file.slice(0, 14) > '20261114015420' && file.slice(0, 14) <= RELEASED_THROUGH), RELEASED,
+  assert.deepEqual(files.filter(file => file.slice(0, 14) > '20261114015420' && file.slice(0, 14) <= P3P4_THROUGH), RELEASED,
     'the applied release section is closed; a new migration belongs to a later section')
   await checkRelease(await readFile(new URL('RUNBOOK.md', root), 'utf8'), {
     heading: '### Community P3+P4 release', files: RELEASED, rechecks: [MEMBER, REPLY], suffix: ' (B).',
@@ -143,15 +150,13 @@ test('the applied P3+P4 release keeps its five migrations and its hosted SQL byt
   })
 })
 
-test('every migration after the applied release is in the campus checks release', async () => {
-  const pending = (await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH)
+test('the released campus checks section keeps C, D and their sent bytes', async () => {
+  const files = ['20261127175345_community_campus_checks.sql', '20261207155104_community_campus_manual.sql']
+  assert.deepEqual((await migrationFiles()).filter(file => file.slice(0, 14) > P3P4_THROUGH && file.slice(0, 14) <= RELEASED_THROUGH), files,
+    'the released campus checks section is closed; a new migration belongs to a later section')
   const source = await readFile(new URL('RUNBOOK.md', root), 'utf8')
-  if (!pending.length) {
-    assert.equal(sectionOf(source, '### Community campus checks release'), null, 'no pending migration, no release section')
-    return
-  }
   const { section, tables, steps } = await checkRelease(source, {
-    heading: '### Community campus checks release', files: pending,
+    heading: '### Community campus checks release', files,
     rechecks: [CAP, MEMBER, REPLY], suffix: ' (C, then D).', hashed: true, firstErrors: [],
   })
   const before = section.indexOf('#### Before every run\n')
@@ -164,7 +169,7 @@ test('every migration after the applied release is in the campus checks release'
     "SELECT count(*) FROM public.community_events WHERE source_type = 'campus';",
     '`COMMUNITY_SYNC_CAMPUS_EVENTS` is not set in any Vercel environment.',
   ]) assert.ok(preflight.includes(line), 'before every run: ' + line)
-  const verified = pending.map(file => String(steps.findIndex(row => row[2] === 'VERIFY_' + file) + 1))
+  const verified = files.map(file => String(steps.findIndex(row => row[2] === 'VERIFY_' + file) + 1))
   const prose = section.replace(/\s+/g, ' ')
   for (const sentence of [
     'Before sending a PRECHECK or VERIFY, check that it contains `SET TRANSACTION READ ONLY`, ends in `ROLLBACK;` and contains no `COMMIT;`.',
@@ -176,6 +181,7 @@ test('every migration after the applied release is in the campus checks release'
     'merges only after step ' + steps.length + ' has passed on production.',
   ]) assert.ok(prose.includes(sentence), sentence)
   assert.doesNotMatch(prose, /end it only on a VERIFY step|does not require C on either database/)
+  assert.match(prose, /This sequence was applied in full on staging \(2026-12-12T00:24:29Z\) and production \(run started 01:35Z the same day\)\. Do not run it again on either database/)
   const failures = tables[3].split('\n')
   assert.deepEqual(cells(failures[0]), ['Failure', 'State of the database', 'Next'])
   assert.deepEqual(failures.slice(2).map(line => cells(line)[0]), ['PRECHECK fails', 'APPLY: committed', 'APPLY: absent',
@@ -185,9 +191,56 @@ test('every migration after the applied release is in the campus checks release'
     [['neither', '1'], ['`20261127175345_community_campus_checks` only', verified[0]], ['both', verified[1]]])
 })
 
+test('every migration after the released sections is in the member invisible-text release', async () => {
+  const pending = (await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH)
+  assert.equal(pending.length, 1, 'migration E alone is pending')
+  const [migration] = pending
+  const source = await readFile(new URL('RUNBOOK.md', root), 'utf8')
+  const { section, tables, steps } = await checkRelease(source, {
+    heading: '### Community member invisible-text release', files: pending,
+    rechecks: [VERIFY_D, CAP, REPLY], suffix: ' (E).', hashed: true, firstErrors: [[migration.slice(0, 14), '20261122035253']],
+  })
+  const before = section.indexOf('#### Before every run\n')
+  const application = section.indexOf('#### Application steps\n')
+  assert.ok(before >= 0 && before < application, 'the checks before every run come before the steps')
+  const preflight = section.slice(before, application)
+  for (const line of [
+    '- `COMMUNITY_SYNC_CAMPUS_EVENTS` is not set in any Vercel environment.',
+    '- A ledger read by name must hold `20261127175345_community_campus_checks` and `20261207155104_community_campus_manual`; otherwise stop.',
+    '- `SELECT singleton, enabled FROM private.community_member_event_config;` returns exactly one row with singleton true and enabled false.',
+    '- `SELECT singleton, enabled FROM private.community_reply_notice_config;` returns exactly one row with singleton true and enabled true',
+    "- `SELECT count(*) FROM public.community_events WHERE source_type = 'member';`",
+  ]) assert.ok(preflight.includes(line), 'before every run: ' + line)
+  const prose = section.replace(/\s+/g, ' ')
+  for (const sentence of [
+    'through step ' + steps.length,
+    'a run that stops after step 3 has not finished',
+    'the reply switch one row with enabled true',
+    'The member switch is not turned on anywhere until step 6 has passed on both databases.',
+    'Migration E adds no function, and no client calls anything new, so the change may merge before this sequence runs; the client change only strips more text locally and works against either server.',
+    'The order is: the change merges, then this sequence runs on staging, then on production; the member switch is considered only after step 6 has passed on both databases.',
+  ]) assert.ok(prose.includes(sentence), sentence)
+  assert.doesNotMatch(prose, /each must still return one row with enabled false|Neither switch|merges only after/)
+  assert.deepEqual(tables[3].split('\n').slice(2).map(line => cells(line)[0]), ['PRECHECK fails', 'APPLY: committed', 'APPLY: absent',
+    'APPLY: unknown', 'VERIFY of E fails', 'Steps 4-6 or a switch read fail'])
+  const stem = migration.replace(/\.sql$/, '')
+  assert.deepEqual(tables[4].split('\n').slice(2).map(cells), [['`' + stem + '` absent', '1'], [stem, '3']])
+})
+
 test('neither switch turns on before the campus checks release has passed step 9 on both databases', async () => {
   const source = await readFile(new URL('RUNBOOK.md', root), 'utf8')
   for (const heading of ['## Reply notice switch', '## Member events switch']) {
     assert.ok(sectionOf(source, heading)?.includes('The Community campus checks release has passed step 9 on both databases.'), heading)
   }
+  const migration = '20261216021530_community_member_invisible.sql'
+  const member = sectionOf(source, '## Member events switch')
+  assert.ok(member.includes('The Community member invisible-text release has passed step 6 on both databases.'), 'member switch condition 6')
+  assert.ok(member.includes('VERIFY_' + migration), 'member switch condition 1 names VERIFY_E')
+  assert.ok(!member.includes('VERIFY_20261122035253'), 'member switch no longer reads VERIFY_20261122035253')
+  assert.ok(sectionOf(source, '## Reply notice switch').includes('VERIFY_' + migration), 'reply switch condition 1 names VERIFY_E')
+})
+
+test('no migration is added at or before the released sections', async () => {
+  assert.equal((await migrationFiles()).filter(file => file.slice(0, 14) <= RELEASED_THROUGH).length, 101,
+    'a migration timestamped at or before RELEASED_THROUGH belongs to no release section')
 })
