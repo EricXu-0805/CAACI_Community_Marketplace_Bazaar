@@ -33,7 +33,11 @@ async function loadCheckContent() {
   const end = src.indexOf('/* ---------- Remote AI moderation')
   assert.ok(start !== -1 && end > start, 'contentSafety.ts no longer exposes checkContent')
 
-  const js = src.slice(start, end)
+  // D-64: checkContent uses communityEvents' class and hasVisibleText; their three lines go in front, as shipped.
+  const shared = (await readFile(new URL('../src/utils/communityEvents.ts', import.meta.url), 'utf8')).split('\n')
+    .filter(line => /^export (const EVENT_SPACE|const EVENT_INVISIBLE|function hasVisibleText)\b/.test(line))
+    .map(line => line.replace(/^export /, '').replace('(value: string): boolean', '(value)'))
+  const js = [...shared, src.slice(start, end)].join('\n')
     .replace(/export interface CheckOptions \{[\s\S]*?\n\}\n/, '')
     .replace(/^export /gm, '')
     .replace(/\(text: string, opts: CheckOptions\): SafetyResult \{/, '(text, opts) {')

@@ -36,6 +36,9 @@ const FROZEN = {
   '20261216021530_community_member_invisible.sql': ['0725e39b954ce44526f33b943f753193bb01c71a5716cc8eb59f0f9d6b34ff83', '1151197c77f3d1d7731276115cb3b5f89b28f54e54d33ca110f6d4d5705c2be1'],
   'PRECHECK_20261216021530_community_member_invisible.sql': ['3d58b9d675f43bd366011b8f3364cbb36d5bde3ca5985d3460916f649b074c86', '2c70523f94b5591fa63aee829d5a47a714aeb0bb7bfc40c0ec5357f336f7ec8b'],
   'VERIFY_20261216021530_community_member_invisible.sql': ['886ff8d4d56356abb40447c7de8fed5b4ede6363e2e8e5ada924bf7771898633', '8719840ecb52e9e103820b4f109b2d6430090bef51247e5c5a1376d2a95e5834'],
+  '20261216144317_community_public_content_invisible.sql': ['7ac8b2b6e79240e47a992bb1fddb6b56d9148505d426da5e4d1b856ebb90cbec', 'fa66ad313f2d6e2454345e6217992f2f6bef9dca2a899c9232eb67eea51149cc'],
+  'PRECHECK_20261216144317_community_public_content_invisible.sql': ['6a0fbecce96732b575193cd3ba2ff34430406dacf47659d9644019c48dfd020d', 'eb394ca16b8990254683dc8059273d71ea17ad7e3380007ddccdb2fb74401cac'],
+  'VERIFY_20261216144317_community_public_content_invisible.sql': ['a900d827d82b5c1c232687316cfefafebbfef3321349b003546e452f80c76f15', '4150a33cd82f46038bb04c3b1e03beb15611a27fd0e0b95cc25b45b0c2fd5e87'],
   [CAP]: ['9100124c52d6c9524b4a28ce24a9bf7b67f0dfc460f8e5f458fc2c4729b36f5d', 'f73ce24d57fc8fa638e82ef66de6efe21e163883afa0e51bbfcc95032851d1e7'],
   [MEMBER]: ['ad6068460143fac194a4e7438e6882a76d4562c3281b8d3e8e088867cef9b223', '3b0a2f6ce4d6ec7314f8edd81d0b4429cf2be58a1e2b145b5e36acc9057e2566'],
   [REPLY]: ['5b07b7308f7c825273af387ad15749eac8fc98947730a4bbeb0d67e5e88caa82', '201b50abd79e145736d32e2ff3682da2d61578f1fca129ef4c80208b5d8c6ebe'],
@@ -52,7 +55,7 @@ async function migrationFiles() {
 
 // One release section: its bytes, directive and step tables, the stated order
 // and the first errors of the VERIFY files it supersedes.
-async function checkRelease(source, { heading, files, rechecks, suffix, firstErrors, deep = true, hashed = false }) {
+async function checkRelease(source, { heading, files, rechecks, suffix, firstErrors, deep = true, hashed = false, switches = {} }) {
   const section = sectionOf(source, heading)
   assert.ok(section !== null, heading + ' must exist and list ' + files.join(', '))
   const tables = section.split(/\n\s*\n/).filter(block => block.startsWith('|'))
@@ -118,7 +121,7 @@ async function checkRelease(source, { heading, files, rechecks, suffix, firstErr
   for (const [, operation, file, notice] of steps) {
     if (operation === 'APPLY') { assert.equal(notice, 'none', file); continue }
     const sql = await readFile(new URL('supabase/_ops/' + file, root), 'utf8')
-    const raised = [...sql.matchAll(/RAISE NOTICE '([^']+)'/g)].map(match => match[1].replace('%', 'f'))
+    const raised = [...sql.matchAll(/RAISE NOTICE '([^']+)'/g)].map(match => match[1].replace('%', switches[file] ?? 'f'))
     assert.deepEqual(raised, notice === 'none' ? [] : [notice], file + ': expected NOTICE')
   }
   assert.ok(section.replace(/\s+/g, ' ').includes('The order is ' + files.map(file => '`' + file.slice(0, 14) + '`').join(' → ') + suffix),
@@ -193,11 +196,11 @@ test('the released campus checks section keeps C, D and their sent bytes', async
 
 test('every migration after the released sections is in the member invisible-text release', async () => {
   const pending = (await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH)
-  assert.equal(pending.length, 1, 'migration E alone is pending')
+  assert.equal(pending[0], '20261216021530_community_member_invisible.sql', 'migration E is pending first')
   const [migration] = pending
   const source = await readFile(new URL('RUNBOOK.md', root), 'utf8')
   const { section, tables, steps } = await checkRelease(source, {
-    heading: '### Community member invisible-text release', files: pending,
+    heading: '### Community member invisible-text release', files: [migration],
     rechecks: [VERIFY_D, CAP, REPLY], suffix: ' (E).', hashed: true, firstErrors: [[migration.slice(0, 14), '20261122035253']],
   })
   const before = section.indexOf('#### Before every run\n')
@@ -227,6 +230,46 @@ test('every migration after the released sections is in the member invisible-tex
   assert.deepEqual(tables[4].split('\n').slice(2).map(cells), [['`' + stem + '` absent', '1'], [stem, '3']])
 })
 
+test('F is in the public-content invisible-text release', async () => {
+  const pending = (await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH)
+  const migration = pending.find(file => file.endsWith('_community_public_content_invisible.sql'))
+  assert.deepEqual(pending, ['20261216021530_community_member_invisible.sql', migration], 'E and F are pending, E first')
+  const source = await readFile(new URL('RUNBOOK.md', root), 'utf8')
+  const { section, tables, steps } = await checkRelease(source, {
+    heading: '### Community public-content invisible-text release', files: [migration],
+    rechecks: ['VERIFY_20261216021530_community_member_invisible.sql', VERIFY_D, CAP, REPLY], suffix: ' (F).',
+    hashed: true, firstErrors: [], switches: { [REPLY]: 't' },
+  })
+  const before = section.indexOf('#### Before every run\n')
+  const application = section.indexOf('#### Application steps\n')
+  assert.ok(before >= 0 && before < application, 'the checks before every run come before the steps')
+  const preflight = section.slice(before, application)
+  for (const line of [
+    '- `COMMUNITY_SYNC_CAMPUS_EVENTS` is not set in any Vercel environment; otherwise stop.',
+    '- A ledger read by name must hold `20261216021530_community_member_invisible`, and the release owner must hold the written result that the Community member invisible-text release passed step 6 on this database; otherwise stop.',
+    '- `SELECT singleton, enabled FROM private.community_member_event_config;` returns exactly one row with singleton true and enabled false; otherwise stop.',
+    '- `SELECT singleton, enabled FROM private.community_reply_notice_config;` returns exactly one row with singleton true and enabled true (the reply switch was turned on in both databases on 2026-12-12; if it is turned off again, change this line and the same line of the Community member invisible-text release before running either section); otherwise stop.',
+  ]) assert.ok(preflight.includes(line), 'before every run: ' + line)
+  const prose = section.replace(/\s+/g, ' ')
+  for (const sentence of [
+    'In this section the Expected NOTICE column is what each file raises, with each switch notice at the state this section requires; a fresh psql replay prints the reply switch at its default, enabled=f, and the hosted endpoint returns no NOTICE, so there each step is judged only by the rule at the top of this section.',
+    'through step ' + steps.length,
+    'a run that stops after step 3 has not finished',
+    'Migration F adds two private functions that no API role can call and redefines five existing functions in place without changing their signatures or grants; it adds no trigger and no client calls anything new, so the change may merge before this sequence runs, and the client change adds local visibility checks and moderates a judgment copy of these fields; it calls no new RPC and changes no stored value, so it works against either server.',
+    'The order is: the member invisible-text change merges, then this change merges; on each database this sequence runs only after the Community member invisible-text release has passed step 6 there, staging first, then production.',
+    'The member switch is not turned on anywhere until this sequence has passed step 7 on both databases.',
+    'Until this sequence has passed step 2 on a database, `scripts/schema-drift-probe.mjs` lists `private.public_content_judgment` and `private.assert_public_content_visible` as missing there; that is expected, not drift.',
+    'It does not compare the five redefined bodies, so only the ledger and `VERIFY_' + migration + '` show whether F is applied on a database.',
+    'The ledger read in the second line above gives the starting step:',
+  ]) assert.ok(prose.includes(sentence), sentence)
+  assert.doesNotMatch(prose, /Neither switch|merges only after/)
+  assert.deepEqual(tables[3].split('\n').slice(2).map(line => cells(line)[0]), ['PRECHECK fails', 'APPLY: committed', 'APPLY: absent',
+    'APPLY: unknown', 'VERIFY of F fails', 'Steps 4-7 or a switch read fail'])
+  assert.ok(section.includes('| VERIFY of F fails | F is applied but not as reviewed | Stop. Follow Migration roll-forward. |'), 'VERIFY of F fails row')
+  const stem = migration.replace(/\.sql$/, '')
+  assert.deepEqual(tables[4].split('\n').slice(2).map(cells), [['`' + stem + '` absent', '1'], [stem, '3']])
+})
+
 test('neither switch turns on before the campus checks release has passed step 9 on both databases', async () => {
   const source = await readFile(new URL('RUNBOOK.md', root), 'utf8')
   for (const heading of ['## Reply notice switch', '## Member events switch']) {
@@ -235,6 +278,7 @@ test('neither switch turns on before the campus checks release has passed step 9
   const migration = '20261216021530_community_member_invisible.sql'
   const member = sectionOf(source, '## Member events switch')
   assert.ok(member.includes('The Community member invisible-text release has passed step 6 on both databases.'), 'member switch condition 6')
+  assert.ok(member.includes('The Community public-content invisible-text release has passed step 7 on both databases.'), 'member switch condition 7')
   assert.ok(member.includes('VERIFY_' + migration), 'member switch condition 1 names VERIFY_E')
   assert.ok(!member.includes('VERIFY_20261122035253'), 'member switch no longer reads VERIFY_20261122035253')
   assert.ok(sectionOf(source, '## Reply notice switch').includes('VERIFY_' + migration), 'reply switch condition 1 names VERIFY_E')

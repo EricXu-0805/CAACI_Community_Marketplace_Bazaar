@@ -401,3 +401,23 @@ test('a rejection from the database says which rule it broke', async () => {
     )
   }
 })
+
+// D-64: a required public text, or one of its translations, refused because nothing in it is visible,
+// is asked for again in the words of content_required, whether the database or the client refused it.
+test('a public text with nothing visible is asked for again, in both languages', async () => {
+  const { friendlyErrorMessage } = await loadFriendlyErrorMessage()
+  for (const lang of ['en', 'zh']) {
+    const asked = friendlyErrorMessage(new Error('content_required'), lang)
+    assert.notEqual(asked, 'content_required')
+    for (const sentinel of [
+      'public_write_boundary:post_title_invisible',
+      'public_write_boundary:post_content_invisible',
+      'public_write_boundary:comment_content_invisible',
+      'public_write_boundary:item_title_invisible',
+      'public_write_boundary:post_content_i18n_en_invisible',
+      'public_write_boundary:comment_content_i18n_en_invisible',
+      'public_write_boundary:item_title_i18n_zh_invisible',
+      'moderation_block:invisible_only',
+    ]) assert.equal(friendlyErrorMessage(new Error(sentinel), lang), asked, `${lang} ${sentinel}`)
+  }
+})

@@ -4,6 +4,10 @@ import { readFile } from 'node:fs/promises'
 import ts from 'typescript'
 
 const CONTENT_SAFETY_URL = new URL('../src/utils/contentSafety.ts', import.meta.url)
+// D-64: the three lines of communityEvents.ts that contentSafety.ts imports, as shipped.
+const EVENT_LINES = (await readFile(new URL('../src/utils/communityEvents.ts', import.meta.url), 'utf8')).split('\n')
+  .filter(line => /^export (const EVENT_SPACE|const EVENT_INVISIBLE|function hasVisibleText)\b/.test(line))
+  .map(line => line.replace(/^export /, '') + '\n').join('')
 
 /**
  * remoteModerate gates six write paths — publishing, editing, plaza posts and
@@ -29,7 +33,8 @@ async function loadContentSafety(stub) {
         'const readBoundedJson = globalThis.__MODERATION_STUB__.readBoundedJson\n')
       .replace(/import \{\n(?:[^}]*)\} from '\.\.\/composables\/accountScope'\n/,
         'const { captureAccountRequest, getActiveAccountId, isAccountRequestCurrent } = globalThis.__MODERATION_STUB__\n')
-      .replace(/await import\('\.\.\/composables\/useSupabase'\)/, 'globalThis.__MODERATION_STUB__'),
+      .replace(/await import\('\.\.\/composables\/useSupabase'\)/, 'globalThis.__MODERATION_STUB__')
+      .replace(/import \{ EVENT_INVISIBLE, hasVisibleText \} from '\.\/communityEvents'\n/, () => EVENT_LINES),
     { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } },
   ).outputText
   return import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)

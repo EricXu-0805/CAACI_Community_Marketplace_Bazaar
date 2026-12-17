@@ -880,10 +880,10 @@ async function handleRequest(req) {
     // template — the behaviour everyone had before this existed.
     //
     // Deploy order makes the try/catch load-bearing, not defensive noise:
-    // merging to main ships these handlers but applies no migration, so between
-    // the merge and the apply this table does not exist. Failing soft costs
-    // those runs their per-user language; failing hard would cost them the
-    // entire digest.
+    // a supervised H5 release ships these handlers but applies no migration, so
+    // between that release and the database apply this table does not exist.
+    // Failing soft costs those runs their per-user language; failing hard would
+    // cost them the entire digest.
     const langById = new Map()
     try {
       for (const group of chunks(mailable.map(profile => profile.id), 50)) {

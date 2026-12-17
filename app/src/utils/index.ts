@@ -168,6 +168,8 @@ const MODERATION_MESSAGES: Record<string, { en: string; zh: string }> = {
   suspicious_link:  { en: 'Links are not allowed in this field.',            zh: '此处不允许发送链接' },
   qr_image:         { en: 'Images containing QR codes are not allowed.',     zh: '图片中检测到二维码，不允许发送' },
   spam_pattern:     { en: 'This looks like spam. Please rewrite.',           zh: '疑似垃圾内容，请修改' },
+  // D-64: the client's check for a required text with nothing visible; the copy of content_required.
+  invisible_only:   { en: 'Please write something first.',                   zh: '\u8bf7\u5148\u8f93\u5165\u5185\u5bb9' },
 }
 
 // Content-length / attachment guards thrown by usePlaza + useMessages.
@@ -315,6 +317,11 @@ export function friendlyErrorMessage(err: any, lang: 'en' | 'zh' = 'en'): string
       ? new Date(refusal.until).toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-US')
       : m['suspended.endsPerma']
     return `${m['suspended.badge']} · ${m['suspended.endsAt']} ${ends}`
+  }
+
+  // D-64: the write boundary refuses a required text, or one of its translations, with nothing visible.
+  if (/^public_write_boundary:[a-z0-9_]+_invisible$/.test(raw)) {
+    return CONTENT_MESSAGES.content_required[lang]
   }
 
   if (raw.startsWith('moderation_block:')) {
