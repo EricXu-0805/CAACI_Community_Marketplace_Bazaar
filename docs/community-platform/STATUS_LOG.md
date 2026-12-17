@@ -9946,3 +9946,20 @@ REJECTED | anon posts a topic | 42501 | permission denied for table posts
 - ci_run_url: https://github.com/EricXu-0805/CAACI_Community_Marketplace_Bazaar/actions/runs/49996935126
 - 未测项: —
 - 下一条: 材料第二次推送（FINAL 第十九批、STATUS、ENGINEERING、§3 PR 号、STATUS_LOG）
+### L751 · 2026-12-17 01:39 CT · D-65 第 12 项 f：收尾
+- task_id: D-65.12f
+- code_sha: 2af2a166ed43b77c693d39eff906a138b4588a32（Fx，#395）；2b40e2986df8553043f1c4dd6c632774ab650b70（DEP，#394）
+- docs_sha: 3f598756ab1709d876b006bb73dd0287e2e63b99（材料第二次推送，本条写入之前材料 HEAD）
+- 环境: tony-ws；收尾时没有在跑的容器、后台会话或监视
+- 命令: 材料第二次推送 $EV/mpush2.sh；`schedule cancel`；`git worktree remove ~/work/confirm-f-670ae84d`（不带 --force）；`git worktree list`；本条随材料第三次推送（$EV/mpush3.sh：r12、材料 fetch、只提交 STATUS_LOG、扫描、推送、ls-remote）。
+- 计数:
+  - 材料第二次推送：2026-12-17T07:38:59Z fetch，裁定 12 第一种状态；核对都符（HEAD 与远端 = 747ff678，STATUS_LOG、FINAL 的 f4ed7486 前缀不变，RUNBOOK hunk 143、774、776，STATUS 5、8、15，ENGINEERING 223、234，DECISIONS 0 删，恰好五个文件，无占位，第十九批八节）；十六进制核对：名单 191 个，第十九批这一节与两份 PR 正文 64 位 0 个、50–63 位 0 个、名单外 0 个，三步对照通过、变红、通过；提交 3f598756（ENGINEERING.md、RUNBOOK.md、STATUS.md、STATUS_LOG.md、appendix/batch/FINAL.md，作者 OMO 身份）；scan17d.log 第 167 条 exit 0；747ff67..3f59875 推送，07:39:04Z ls-remote 等于本地。
+  - 唯一提醒：取消（之前 list 只有这一个；取消时 07:39:17Z 那次已触发，正在收尾，照提醒文字不另动作）。
+  - confirm-f-670ae84d：工作区 0 行、HEAD 670ae84d；`git worktree remove` 不带 --force，rc=0，目录已不在。worktree list 里本批相关的是 ~/work/illini-public-content-followups（2af2a166，#395）、~/work/illini-config-semver（2b40e298，#394），以及只读的 ~/work/illini-member-invisible（#392）、~/work/illini-public-content-invisible（#393）。
+  - 预算用量：Fx 推送 1/3，DEP 推送 1/2，草稿 PR 2/2，材料推送 3/3（含本条这一次），#395 改正文 1 次（不占代码推送预算，L749）；钩子没有拦下任何推送；没有【暂停推送】，没有安全分类器截断；子任务 0。
+  - 第 12 项完成线：Fx、DEP、材料都按 c 推送并核过远端（L742、L748、L738 之后与本批第二次推送）；两个 PR 的 PR CI 都有结论（#394 L746，#395 L750，都全绿）；FINAL 第十九批与 STATUS 同一提交（3f598756）；提醒取消、confirm-f remove；目标在本条推送之后结束。
+  - 仍开着（不归 OMO）：#392、#393、#394、#395 的合并（顺序与并入 main 的做法见 FINAL 19 ④，归 supervisor 与发布负责人）；E、F 的两库发布；带 F、Fx 客户端的 H5 发布；成员开关。第 3 项的顺序偏离（L739）交 supervisor 判。
+  - 本批到此停下，不从 BACKLOG 往下接。
+- ci_run_url: —
+- 未测项: 见 FINAL 第十九批 ⑥
+- 下一条: 等 supervisor 的下一条决定
