@@ -4397,7 +4397,7 @@ Eric 答复待定项：在 PR #369 或 V5 草稿 PR 留言「D-xx：选 A（补�
 - **D-66 第二十批：E、F 两库发布与成员活动开关的记录，清单测试的已发布节，build-compat 轮询测试的竞态，FINAL 19 ⑦ 的去向**（2026-12-18 CT，supervisor 按 D-43 定并写入）
   - **性质**：E、F 已在两库跑完，成员活动开关两库已开，H5 已发布 156c5bde（第 0 项）。本批只补记录、改清单测试的已发布节、修一个 CI 偶发、给 FINAL 19 ⑦ 定去向。不加迁移，不碰托管库，合并不发布任何用户看得到的东西（第 9 项 a）。PR-R 的合并、D-28 和其余只有发布负责人能定的事是开着的项，写进完成线和 FINAL 20 ⑦，不问 OMO。
   - **基准**：代码 main = `156c5bde2a90a87c067211a85514ad3cf5495f2d`（树 d9a46082；#395 的 squash）；其前依次是 ee6cd338（#394）、f4901816（#393）、2792c86d（#392）、6eb48293。材料 codex/community-plan-v5 = `2eb5475b73aa26df1de24e647a850d4b16da1cd0`。**行号规则**：代码行号指 @156c5bde，材料行号指 @2eb5475b（省略时同此）。
-  - **T0**（supervisor 下发时填）：T0 = `<UTC>`（`<CT>`）；软截止 T0 + 48 h；硬截止 T0 + 72 h。
+  - **T0**（supervisor 下发时已填；第 9 项 b 开工前核）：T0 = `2026-12-18T09:00Z`（2026-12-18 03:00 CT）；软截止 = `2026-12-20T09:00Z`（2026-12-20 03:00 CT）；硬截止 = `2026-12-21T09:00Z`（2026-12-21 03:00 CT）；`<开工日>` = 20261218。
   - **记号**：E = `20261216021530_community_member_invisible.sql`；F = `20261216144317_community_public_content_invisible.sql`；PRECHECK_E、VERIFY_E、PRECHECK_F、VERIFY_F 同 D-65；`<开工日>` = T0 的 UTC 日期；R = 本批代码分支 `codex/community-release-records-<开工日>`，工作树 ~/work/illini-release-records；PR-R = 它的草稿 PR；r1、r2 = R 上的提交；`$EV` = ~/work/evidence/D66；`$RC`、`$LOCK` 同 D-65；清单测试 = scripts/community-release-checklist-boundary.test.mjs；W 测试 = app/build-compat/watch/watcher.test.cjs；四个已合并工作树见第 8 项。
   - **裁定**：
     1. 一个代码分支 R，从 156c5bde 新建，一个草稿 PR，base main。r1 = 发布记录（第 2、3 项，同一提交，因为第 3 项的新断言读第 2 项的段落）；r2 = W 测试（第 5 项）。
