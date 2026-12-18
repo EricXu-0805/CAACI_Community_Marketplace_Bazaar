@@ -9963,3 +9963,241 @@ REJECTED | anon posts a topic | 42501 | permission denied for table posts
 - ci_run_url: —
 - 未测项: 见 FINAL 第十九批 ⑥
 - 下一条: 等 supervisor 的下一条决定
+### L752 · 2026-12-18 02:28 CT · D-65 收尾之后的现场（supervisor 2026-12-18 核实，OMO 照录）
+- task_id: D-66.0、D-66.7a
+- code_sha: 156c5bde2a90a87c067211a85514ad3cf5495f2d（main，#395 的 squash）
+- docs_sha: 38a594366bd07183926c752a06c1b5ec0779f775（追加前材料 HEAD）
+- 环境: 本地；现场事实由 supervisor 核实
+- 命令: git fetch origin；gh pr view 392、393、394、395 --json state,isDraft,headRefOid,mergeCommit,mergedAt,baseRefName
+- 计数:
+  ① 合并（都带 --match-head-commit；squash 正文都只列提交标题，d452f0b8 说明里那句没有进 main）：#392 → 2792c86d（2026-12-17T09:03:17Z），main push run 50016321058 审计步骤只因 GHSA-rfgr-cjwv-66j6 红、Production release readiness 随之红，其余五个 job 绿（D-64 第 8 项 f 允许）；F 分支以 -s ours 并上 main 得 52969c53，PR run 50023136059 全绿，#393 → f4901816（22:30:23Z），树 e49fdac3 等于 670ae84d 的树，main push run 50173445032 同上只有审计红；第一份合并脚本 09:55Z 中途退出过一次，没留下原因，22:29Z 由 supervisor 重跑完成，重跑先逐项核对已完成的步骤；DEP 分支以 --no-ff 并上 main 得 78345ebf，对 main 的 diff 只有 app/package-lock.json，PR run 50179231379 全绿，#394 → ee6cd338（23:40:38Z），main push run 50185310800 七个 job 全绿、审计执行并通过；Fx 分支以 -X ours 并上 main 得 4a749945，PR run 50190988463 全绿，#395 → 156c5bde（2026-12-18T00:49:43Z），树 d9a46082 等于 4a749945 的树。
+  ② main push run 50195855499 第 1 次：Boundary regressions 红在 app/build-compat/watch/watcher.test.cjs:31「real polling events cover initial scan, future paths, edits, unlink, add/unwatch and close」，Timed out: file edit，4053 ms。判为偶发：这条测试在前 6 次 run 里用时 566–615 ms；整场 364 s，与同在 eastus、全部通过的 PR run 50190988463（357 s）相当；#395 不动 build-compat。第 2 次（只重跑失败的 job）七个 job 全绿，审计执行并通过。
+  ③ staging：E FINAL ok 2026-12-18T01:30:27Z，账本 20261218013025；F FINAL ok 01:30:34Z，账本 20261218013032。supervisor 另外直接查库：账本两条都在；F 加的两个 private 函数、改写的五个函数和 E 改写的两个函数都在；assert_public_content_visible 对只含 U+200B、U+3164、U+00A0、U+FEFF 的串报 public_write_boundary:title_invisible，对普通文字和「a U+200B b」都放行。
+  ④ main 上手动触发的 CI run 50201801606（01:31:15Z 开始，head 156c5bde，晚于 staging F 第 7 步）七个 job 全绿，审计执行并通过。
+  ⑤ 生产：E FINAL ok 03:51:24Z，账本 20261218035121；F FINAL ok 03:51:33Z，账本 20261218035131。九个函数定义的 md5、community_events_member_shape 约束定义的 md5 与 staging 逐个相同；拒绝与放行的实测结果与 staging 相同。
+  ⑥ H5：156c5bde 的部署 03:53:03Z READY，两个正式域名自动指向它。用新 nonce 回读 www 的 deployment-identity，部署、完整 commit、项目和 appOrigin 都一致；根域 308 到 www。Sentry 上传 168 个文件，Release 156c5bd；入口引用的 85 个 JS 的 .map 全部 404、都没有 sourceMappingURL。发布后运行时错误 0；活动页、社区页控制台 0 条，没有加载失败的资源。回滚目标是 6eb48293 的部署。
+  ⑦ 成员活动开关：staging 03:55:42Z 开，生产 03:55:56Z 开，都由 supervisor 照根 RUNBOOK「Member events switch」的 Turn it on 发。两库都照 Check it 核过：1 行 enabled=true；anon、authenticated、service_role 都没有表 SELECT，也没有任何列权限；非表主的列授权 0；community_member_events_open() 为 true。
+  ⑧ Vercel 三个环境（production、preview、development 分别 34、10、3 个变量）都没有 COMMUNITY_SYNC_CAMPUS_EVENTS。E6 仍未设，第一条 3715 仍未导入；H5 发布后用浏览器看，活动页上没有任何活动。
+  ⑨ 四条已合并分支（codex/community-member-invisible-20261215、codex/community-public-content-invisible-20261216、codex/config-semver-20261217、codex/community-public-content-followups-20261217）2026-12-18 04:35Z 核过：tip 分别等于 61ab1d99、52969c53、78345ebf、4a749945，即各自已合并 PR 的 head，没有开着的 PR 以它们为 head 或 base。发布负责人放行后，supervisor 2026-12-18 约 04:56Z 逐条再核 tip 后删除，回读四条都已不在远端。
+  ⑩ FINAL 19 ⑤ 的顺序偏离：supervisor 裁定接受，不补做（基线不读那两个工作树，结论不受影响；两者都在基线结束、材料第一次推送之后才推送）。
+  ⑪ 两库成员开关打开之后，supervisor 在 main 上手动触发 CI run 50228168804（2026-12-18T04:54:42Z 创建，head 156c5bde）：第 1 次 Smoke (public page sweep) 红在 app/smoke/viewport-inset-consumers.spec.ts:203（Playwright 严格模式：名为 New topic 的按钮同时匹配广场空状态按钮和悬浮按钮），Production release readiness 随之红，其余五个 job 绿，审计执行并通过；这条用例的请求全部打桩，两个开关都影响不到它，判为偶发（原因记进 FINAL 20 ⑦ 新增的一条）；第 2 次（只重跑失败的 job，2026-12-18T06:07:47Z 结束）七个 job 全绿。
+- 核对: 2026-12-18T08:23:02Z git fetch origin 之后，origin/main = 156c5bde2a90a87c067211a85514ad3cf5495f2d；#392 MERGED（mergeCommit 2792c86dfcc28810eb2624831f6161a47baca7ee，mergedAt 2026-12-17T09:03:17Z）；#393 MERGED（f4901816a58b78ac1d4c0cd9cb07caa14461a518，2026-12-17T22:30:23Z）；#394 MERGED（ee6cd338586bfa38ed5084d9d38639819e9da83f，2026-12-17T23:40:38Z）；#395 MERGED（156c5bde2a90a87c067211a85514ad3cf5495f2d，2026-12-18T00:49:43Z）；四个 PR 的 base 都是 main，head 分别是 61ab1d99、52969c53、78345ebf、4a749945，与第一段 ①⑨ 一致。⑪ 已填（第 0 项要求的占位核对：正式文里那串占位只出现在第 0 项的核对句里，⑪ 本身没有）。
+- ci_run_url: —（照录，不另取日志）
+- 未测项: 第一段是 supervisor 核实的现场，OMO 未另读托管库、部署和 CI 日志（本批不碰托管库）
+- 下一条: D-66 范围来源
+### L753 · 2026-12-18 02:28 CT · D-66 范围来源
+- task_id: D-66.0、D-66.7a
+- code_sha: 156c5bde2a90a87c067211a85514ad3cf5495f2d
+- docs_sha: 38a594366bd07183926c752a06c1b5ec0779f775（追加前材料 HEAD）
+- 环境: 本地；范围来源照录正式 D-66
+- 命令: 读取正式 D-66 第 0 项第二段并逐字照录
+- 计数: 第二段「发布负责人定的和本批范围来源」：2026-12-18 约 03:40Z 的弹窗，原选项：生产 E、F 选「现在跑 E 再跑 F（推荐）」；H5 选「E、F 之后发（推荐）」；成员开关选「两库都开」，这个选项的说明原文「你确认有人 48 小时内处理举报、没有小程序版本在用户手里；我在 H5 发布核完后先开 staging 再开生产，每次开完跑检查」。supervisor 把它记为「成员开关条件第 2 条已确认」，不算答复了 D-28（没有指定轮值伙伴，也没有每周小时数）。2026-12-18 04:16Z 发布负责人答「开 D-66」：本批范围 = 发布记录、清单测试的已发布节、W 测试的竞态、FINAL 19 ⑦ 的去向、材料。
+- ci_run_url: —
+- 未测项: 本项为决定原文照录，无新增实测
+- 下一条: D-66 第 9 项 b 开工对账，从 L754 记录【supervisor 指示】
+### L754 · 2026-12-18 02:28 CT · 【supervisor 指示】D-66 第二十批开工；开工对账（材料 fetch、T0、代码 fetch 与 gh）
+- task_id: D-66.9b
+- code_sha: 156c5bde2a90a87c067211a85514ad3cf5495f2d（main；R 与 confirm-main 的起点）
+- docs_sha: 38a594366bd07183926c752a06c1b5ec0779f775（本条写入之前材料 HEAD）
+- 环境: 本地
+- 命令: 材料 `git -C ~/work/illini-docs fetch origin`、`git diff --stat 2eb5475b origin/codex/community-plan-v5`、`git merge --ff-only origin/codex/community-plan-v5`；代码仓库 `git fetch origin`、`git ls-remote origin refs/heads/codex/community-release-records-*`、`gh pr view 392/393/394/395 --json number,state,isDraft,headRefOid,mergeCommit,mergedAt,baseRefName`。
+- 计数:
+  - 【supervisor 指示】（2026-12-18 开工消息，要点照录）：
+    1. 材料新提交 9cbf6241 写入正式 D-66（DECISIONS.md 第 4397 行起，紧接 D-65），38a59436 填了 T0。先 fetch，核 `git diff --stat 2eb5475b origin/codex/community-plan-v5` 只涉及 DECISIONS.md，再 merge --ff-only；读全文（抬头、第 0–9 项和附），一律以原文为准，照第 9 项 b 所引的 D-65 第 3 项 a 把全文逐字存成 $EV/D-66.md。草稿 $EV/d66-draft.md 只作参考，与正式文不同的照正式文；正文引用的旧条目用到时读 DECISIONS 原文；会话压缩或换号后按项重读 $EV/D-66.md。OMO_PROMPT.md 的五条硬规则和材料 RUNBOOK §12 标【硬】的各条照旧有效；它里面 11-13 的旧 P1 队列不照做。
+    2. 草稿在号池上审了七轮（blocker 与 major 5→10→3→4→4→2→0），第七轮的 6 条 minor 改过后 supervisor 单独复核；草稿末尾的决定点已由抬头裁定 1–12 结。基准 main 156c5bde、材料 2eb5475b（材料行号都指它；merge 之后 HEAD 38a59436，只多了 DECISIONS 里的 D-66）。T0 = 2026-12-18T09:00Z（03:00 CT），<开工日> = 20261218，R = codex/community-release-records-20261218；开工前核抬头 T0 一行。用号：不查用量、不切号、不切模型、不调 account_order，不改 ~/.omo 下的文件，子任务一律带 category。
+    3. 宿主机 node 只给仓库的 pre-push 钩子用；OMO 自己跑的 node、npm 一律在容器里（$RC，持 $LOCK），宿主机不装任何东西。网络照裁定 11：除了工作树里的 npm ci 和 run-checks 的 npmaudit 步，不下载任何东西。
+    4. 先做第 9 项 b：开工对账、两个工作树（R 与 detached 的 confirm-main-156c5bde，都从 156c5bde）与两处 install、六份脚本副本（只许写明的改动，对 D65 原件的 diff 记进 STATUS_LOG）、在 confirm-main 上跑基线（全量、W 五十轮、CI 边界）。基线的 W_FAILED 照记，不是停下的理由；W-only 的红照第 9 项 b 的抖动规则（WONLY）重跑一次；:31 的测试级限时（test timed out after 15000ms）不满足 WONLY，照写明的停法停下报告。之后的顺序照第 9 项 a 与第 7 项完成线。
+    5. R 的 head 带 r2 之后，W 测试在全量、CI 边界、五十轮、pre-push 钩子或 PR run 里任何一次红都停下报告，不重跑到绿、不推送（第 9 项 c、d、e）。viewport-inset-consumers.spec.ts:203 在「New topic」上的严格模式失败是已知竞态：本地全量步照第 9 项 b（持锁单跑三次全过，门禁上只许一次），PR CI 照第 9 项 e（同一 head 重跑一次）。
+    6. 裁定 10：每次推送之前 fetch，只接受写明的状态。PR-R 的 PR CI 有结论之后，发布负责人随时可能合并它；那是接受的状态，照裁定 10 记录后继续。其余移动一律停下、保留本地提交、报告。
+    7. 预算：R ≤ 3 次代码推送（第一次在最终门禁之后），草稿 PR 1 个，材料 ≤ 3。代码推送照常经过 pre-push 钩子，不用 --no-verify，后台跑、不设短超时，日志以 `> 文件 2>&1` 合并留存。软截止 2026-12-20T09:00Z（12-20 03:00 CT）还没进最终门禁：STATUS_LOG 记一行进度，继续，r1、r2 都不砍；硬截止 2026-12-21T09:00Z（12-21 03:00 CT）照 D-61 第 10 项 e。
+    8. 本批不加迁移、不改任何冻结文件、不跑 L-SQL；.github/、vercel.json 零 diff。不碰任何托管库和凭据；不 merge、不转 ready、不改 base、不 rebase、不 force push；只推 R 与材料分支，对仓库以外不提交任何东西（含 chokidar 上游的 issue，它留给发布负责人）。calendars.illinois.edu、caaciorg.com 一律不请求；COMMUNITY_SYNC_CAMPUS_EVENTS 永远不设。新增源码和测试行只用 ASCII，码位写成转义；模型输出被安全分类器截断时停下报告，不改写重试。公开文字不写邮箱、令牌、带密钥的 URL、人名、以家目录开头的绝对路径、生产 ref、执行脚本的路径和内容、任何生产行数。
+    9. 目标和唯一的 3600 秒续跑提醒照 D-65 第 3 项 a 设（先 list，只留一个）。收尾照第 9 项 g：remove confirm-main-156c5bde（不带 --force），照第 8 项处理四个已合并工作树，追加 STATUS_LOG 并推送，然后停下，不从 BACKLOG 往下接。PR-R 的合并归发布负责人。不提问，拿不准的按 D-43 自决并记【OMO自决】。
+  - 材料 fetch（第 9 项 d 的材料规则，基准 2eb5475b）：2eb5475b..origin/codex/community-plan-v5 两个提交 9cbf6241e290c8252b193749416e51014afa3ad3（docs: add D66 batch 20 instructions）、38a594366bd07183926c752a06c1b5ec0779f775（docs: fill the D66 start time）；`git diff --stat` 只有 docs/community-platform/DECISIONS.md（+207，0 删）；merge --ff-only 后 HEAD = 38a59436，工作区 0 行。正式 D-66 在 DECISIONS.md:4397–4603（207 行），「## 待定」移到 :4605。其他材料文件的行号基准仍是 2eb5475b。
+  - T0 核对：抬头 T0 一行是具体时刻 2026-12-18T09:00Z（2026-12-18 03:00 CT），软截止 2026-12-20T09:00Z，硬截止 2026-12-21T09:00Z，<开工日> = 20261218，不是占位。本地开工（08:20Z）比 T0 早 40 分钟；截止照抬头从 T0 算，<开工日> 照记号取 T0 的 UTC 日期。
+  - 代码 fetch 与 gh（第 0 项照抄前的核对，也是第 9 项 b 的 fetch）：见 L752「核对」。origin/main = 156c5bde，#392–#395 都是 MERGED，属于裁定 10 写明的状态；⑪ 已填。远端没有 R（ls-remote 0 行）。
+- ci_run_url: —
+- 未测项: 第 9 项 b 的其余核对、两个工作树、install 与基线见下面几条；本条不是完成证明。
+- 下一条: 原文归档、目标与唯一提醒、只读核对、六份脚本副本
+### L755 · 2026-12-18 02:28 CT · D-66 第 9 项 b：原文归档、目标与唯一提醒、只读核对、六份脚本副本
+- task_id: D-66.9b
+- code_sha: 156c5bde2a90a87c067211a85514ad3cf5495f2d
+- docs_sha: 38a594366bd07183926c752a06c1b5ec0779f775（本条写入之前材料 HEAD）
+- 环境: 本地
+- 命令: 照 D-65 第 3 项 a 从 DECISIONS.md 原样取 D-66 的字节存 $EV/D-66.md 并 sha256sum；create_goal；schedule list 之后建一个 3600 秒续跑提醒；`git ls-remote`（R）；`podman ps`、`podman ps -a`、`pgrep`、`flock -n $LOCK true`；`git worktree list` 与材料 RUNBOOK §3 表（:101–162）比对；照第 9 项 b 复制六份脚本，`diff -u`、`grep -c evidence/D65`、`bash -n`、sha256sum；WONLY 判据用四份合成 TAP 自测（临时目录，测完删掉）。
+- 计数:
+  - 原文归档：$EV/D-66.md = DECISIONS.md:4397–4604（D-66 的 207 行加节后空行，取到「## 待定」之前，取法同 L736 的 D-65.md），208 行，70566 字节，sha256 7ecf871693611cb10f94247531b1e162b9fc5b0a965d0e79fb23fe03038209cf；前 207 行与 2eb5475b..38a59436 在 DECISIONS.md 的新增行逐字节相同，DECISIONS.md 0 删。
+  - 目标已设（完成线照第 9 项）。提醒：list 原为空，新建唯一一个 sch_9230d256071a，每 3600 秒，提示词照材料 RUNBOOK §10。
+  - 远端 R：08:23:02Z、08:26:19Z（建工作树之前）两次 ls-remote 都是 0 个；本地没有同名分支。
+  - 进程与容器：运行中容器 0，`podman ps -a` 共 0 个；run-checks、lsql、playwright、node --test、vite 进程 0 个；容器锁空闲；monitor 0、子任务 0（新会话，上一会话 04:31Z 退出）。
+  - worktree list（建 R 与 confirm-main 之前）共 44 个（目录与 HEAD 前 8 位）：~/work/illini 8f5fc43e；~/.cache/illini-d50-dialog-proof 4a44a412；~/.cache/illini-following-d47-proof 86ffd0ed；~/.cache/illini-home-proof-st01a1d65b 6d6c5986；~/.cache/illini-subpackage-d48-baseline 3d24a8e1；~/work/confirm-369-8f5fc43 8f5fc43e；~/work/confirm-final-3778952 37789526；~/work/evidence/D50-followup/history-tree 0eabe737；~/work/evidence/D53/vite645/baseline-55716ba 55716ba5；~/work/evidence/D55/p3/red-e67481c e67481c5；~/work/evidence/D59/campus-worktree 2eb55393；~/work/evidence/D59/delivery-tree 0e7fbc13；~/work/evidence/D59/sql-worktree cfc36a81；~/work/evidence/D59/ui-worktree ca4f1ea3；~/work/illini-b14-followups 8d0e308c；~/work/illini-b15-followups 8145f519；~/work/illini-brand f5dd0440；~/work/illini-campus-20261127 fac3b935；~/work/illini-campus-client 86da8819；~/work/illini-campus-import 5047e468；~/work/illini-ci-runner f0ccd8f1；~/work/illini-config b259105e；~/work/illini-config-semver 2b40e298；~/work/illini-d46-integration 412e14d9；~/work/illini-d51-seal 8f263f77；~/work/illini-deps 55716ba5；~/work/illini-docs 38a59436；~/work/illini-docs-brand7 15aa47e5；~/work/illini-events 5f62ddd6；~/work/illini-events-20261120 962f785b；~/work/illini-home 75a3447b；~/work/illini-main 7b18f205；~/work/illini-member-invisible 61ab1d99；~/work/illini-mpbudget dfa1aa0a；~/work/illini-p3 80aae635；~/work/illini-public-content-followups 2af2a166；~/work/illini-public-content-invisible 670ae84d；~/work/illini-restricted 9a31e753；~/work/illini-seal c1cacb6e；~/work/illini-smoke-fixture 1a5dd986；~/work/illini-smoke-stub a9c271b0；~/work/illini-viewport 19c46577；~/work/illini-viewport-consumers cca63d95；~/work/illini-vite645 80b3eb0c。与 §3 对表：表里是 git 工作树的各行都在，第 121 行合写的 5 个目录都在；~/work/evidence/ 下的 5 个（D53、D55、D59 三处）属 §3 的 `$EV`，与 L736 相同；~/work/illini-7b18f20 照其行在 P2.10 后 remove，不在 list；confirm-main-a60aa563、confirm-main-c3b6ae6b、confirm-main-6eb48293、confirm-e-61ab1d99、confirm-f-670ae84d 都已不在（confirm-f 由 L751 remove，§3 :147 在第 7 项 e 改写「已 remove」）。本批相关的是第 8 项的四个已合并工作树：~/work/illini-member-invisible（61ab1d99）、~/work/illini-public-content-invisible（670ae84d）、~/work/illini-public-content-followups（2af2a166）、~/work/illini-config-semver（2b40e298）。
+  - 六份脚本副本：源文件 sha256：baseline.sh 06b342a4d0aed957c0d54c0d86ac7d99239388d7dbe72ecb67c8a1393e95d45d gate.sh ccb25777077a6fe67f89595b9093daef3480d19e38965af900ad37361495cb82 ciboundary.sh f4e091e9a9442cbe01b1fad4350c523eb986e9e56298b4988aa5d09681004b2c fx-checks.sh 931119658e2947774473b7eac3ecea36a6f56a7395d901bcd1d5fa31a486d7c6 mutate.sh 5f9665390b5deaab28c088fd809b2285d09cb77a7283ccda511c02804ea6d41d hexcheck.sh 5b37a5d6899fdfd0d49c5cf25c1053a3012de56e6911fc9b35d2547202899b11。副本 sha256：baseline.sh 00c855134e7ed1d431e9593894d0afc688afa7c7fd5c925b5e9e3c1f62b5cfc6 gate.sh a0606fb52cc8b7773751596266d47520e6a437d490ac1ecef45b2dc24e2ecc13 ciboundary.sh 59cb84a77294423d87436e097bf8888f0ccdc3e086542979bca5ecdab3f4aaf7 r-checks.sh 538bd99b62dca464ee557d3663cb0a7f5db64973f19bdda6664be92355010d89 mutate.sh d9b57ad68a8c48da10e0a97e60638f8f778a745e9e96272d6c039f4f2e019769 hexcheck.sh e425a206019c64c1adef387e4392754cb4390e7bc00a5727e65c598c6ca8eafb。六个副本 `grep -c 'evidence/D65'` 都是 0，`bash -n` 都通过，权限 755。差别只有第 9 项 b 写明的几处：baseline.sh 改 EV、R/H（R = ~/work/confirm-main-156c5bde，H = 156c5bde 的完整值），`step full …` 之后加抖动规则那一行，`step repeat …:699…` 换成 wloop 那一行；gate.sh 改 EV、R（~/work/illini-release-records），`step repeat` 换成 wloop 那一行；ciboundary.sh 只改 D65 → D66 的路径，:21 的 `rc=$?` 之后加 baseline-retry 那一行；r-checks.sh（fx-checks.sh 的副本）改 R、F0（156c5bde 的完整值），冻结文件清单与 manifest 前 194 行检查不变，清单测试与 RUNBOOK 两段 hunk 循环整段换成抬头的三条规则（清单测试、RUNBOOK 恰好四个 hunk、README 只有 -92），另加范围检查那一行；mutate.sh 改 W、EV；hexcheck.sh 只改 EV、W 两处路径，基准 156c5bde 在调用时作第一个参数给（脚本的 H 本来就由参数给），不改代码。WONLY、抖动规则行、baseline-retry 行、wloop 行与范围行都由程序从 $EV/D-66.md 原样取出再填进副本（<WONLY> 替换成原文），没有手抄。
+  - 156c5bde 的 supabase/migrations/manifest.sha256 共 194 行，与 670ae84d 逐字节相同（r-checks 的 manifest 两项检查不需改）；14 位时间戳迁移 103 个（同第 1 项 e）。
+  - WONLY 自测（合成 TAP，只验副本里那串判据的行为）：只有第一条 W 测试 `not ok`、location 为 watcher.test.cjs:31:1、error 为 `'Timed out: file edit'` → 成立；同样但 error 为 `'test timed out after 15000ms'` → 不成立；W 红之外另有一条别的 `not ok` → 不成立；全绿 → 不成立。
+- 附: 六个 diff -u（在证据目录的上一级执行；家目录前缀在本条写作 ~，hexcheck.sh 原件与副本里写的是绝对路径；原始 diff 在 $EV/copy-<名字>.diff）：
+
+```diff
+--- D65/baseline.sh	2026-12-17 04:39:44.074211831 +0000
++++ D66/baseline.sh	2026-12-18 08:25:53.322945006 +0000
+@@ -3,8 +3,8 @@
+ set -uo pipefail
+ umask 022
+ export GIT_MASTER=1 TZ=UTC
+-EV=~/work/evidence/D65
+-R=~/work/confirm-f-670ae84d; H=670ae84d6f02a1d2986dc8e1a83aff6da58a38b5; E=$EV/baseline; mkdir -p "$E" "$EV/runs"
++EV=~/work/evidence/D66
++R=~/work/confirm-main-156c5bde; H=156c5bde2a90a87c067211a85514ad3cf5495f2d; E=$EV/baseline; mkdir -p "$E" "$EV/runs"
+ RC=~/work/illini-dev-env/run-checks.sh; LSQL=~/work/illini-dev-env/lsql-replay.sh; LOCK=~/work/illini-dev-env/.containers.lock
+ TS7="20261120100354 20261120122054 20261122035253 20261123201501 20261125004742 20261207155104 20261216021530"
+ step() {
+@@ -22,7 +22,8 @@
+ }
+ specs=$(cd "$R/app/smoke" && ls *.spec.ts | grep -v -e compiled-chunk-recovery -e compiled-draft-persistence | tr "\n" " ")
+ step full env SMOKE_SPECS="$specs" "$RC" "$R" install typecheck h5 h5accept mp mpci migrations test smoke npmaudit
++log=$(grep -oE 'log=[^ ]+' "$E/full.stdout" | head -1 | cut -d= -f2); T=${log%.log}-test.log; [ -s "$T" ] && grep -q '^not ok' "$T" && ! grep '^not ok' "$T" | grep -qvxE 'not ok [0-9]+ - real polling events cover initial scan, future paths, edits, unlink, add/unwatch and close' && ! grep -E '^ +location: ' "$T" | grep -qvE "/app/build-compat/watch/watcher\.test\.cjs:31:1'\$" && ! grep -E '^ +error: ' "$T" | grep -qvxE " +error: 'Timed out: (file edit|new nested file|dynamic file|re-add observes future file)'" && { cp "$T" "$E/full-test.log"; step test-retry "$RC" "$R" test; }
+ cp -a "$R/app/test-results" "$E/full-browser" 2>/dev/null
+-step repeat env SMOKE_SPECS="marketplace-responsive.spec.ts:699 --repeat-each=60" "$RC" "$R" smoke
++step wloop env RUN_CMD='cd app && f=0; for i in $(seq 1 50); do timeout 120 node --test build-compat/watch/watcher.test.cjs > /tmp/w.log 2>&1; r=$?; echo "W_ROUND $i rc=$r"; [ $r -eq 0 ] || { f=$((f+1)); sed "s/^/W_FAIL_$i /" /tmp/w.log; }; done; rm -f /tmp/w.log; echo "W_FAILED=$f"; [ $f -eq 0 ]' "$RC" "$R" cmd
+ bash "$EV/ciboundary.sh" "$R" baseline
+ echo "baseline-all done utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$EV/runs/receipts.txt"
+```
+
+```diff
+--- D65/gate.sh	2026-12-17 04:39:44.075211819 +0000
++++ D66/gate.sh	2026-12-18 08:25:53.335226366 +0000
+@@ -4,9 +4,9 @@
+ set -uo pipefail
+ umask 022
+ export GIT_MASTER=1 TZ=UTC
+-EV=~/work/evidence/D65
++EV=~/work/evidence/D66
+ L=${1:?label}; H=${2:?head}
+-R=~/work/illini-public-content-followups; E=$EV/gate-$L; mkdir -p "$E" "$EV/runs"
++R=~/work/illini-release-records; E=$EV/gate-$L; mkdir -p "$E" "$EV/runs"
+ RC=~/work/illini-dev-env/run-checks.sh; LSQL=~/work/illini-dev-env/lsql-replay.sh; LOCK=~/work/illini-dev-env/.containers.lock
+ TS7="20261120100354 20261120122054 20261122035253 20261123201501 20261125004742 20261207155104 20261216021530"
+ step() {
+@@ -25,6 +25,6 @@
+ specs=$(cd "$R/app/smoke" && ls *.spec.ts | grep -v -e compiled-chunk-recovery -e compiled-draft-persistence | tr "\n" " ")
+ step full env SMOKE_SPECS="$specs" "$RC" "$R" install typecheck h5 h5accept mp mpci migrations test smoke npmaudit
+ cp -a "$R/app/test-results" "$E/full-browser" 2>/dev/null
+-step repeat env SMOKE_SPECS="marketplace-responsive.spec.ts:699 --repeat-each=60" "$RC" "$R" smoke
++step wloop env RUN_CMD='cd app && f=0; for i in $(seq 1 50); do timeout 120 node --test build-compat/watch/watcher.test.cjs > /tmp/w.log 2>&1; r=$?; echo "W_ROUND $i rc=$r"; [ $r -eq 0 ] || { f=$((f+1)); sed "s/^/W_FAIL_$i /" /tmp/w.log; }; done; rm -f /tmp/w.log; echo "W_FAILED=$f"; [ $f -eq 0 ]' "$RC" "$R" cmd
+ bash "$EV/ciboundary.sh" "$R" "gate-$L"
+ echo "gate-$L-all done utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$EV/runs/receipts.txt"
+```
+
+```diff
+--- D65/ciboundary.sh	2026-12-17 04:39:44.075211819 +0000
++++ D66/ciboundary.sh	2026-12-18 08:25:53.342139456 +0000
+@@ -2,10 +2,10 @@
+ set -uo pipefail
+ umask 022
+ export GIT_MASTER=1
+-dir=${1:?dir}; label=${2:?label}; E=~/work/evidence/D65/ci; mkdir -p "$E" ~/work/evidence/D65/runs
++dir=${1:?dir}; label=${2:?label}; E=~/work/evidence/D66/ci; mkdir -p "$E" ~/work/evidence/D66/runs
+ finish() {
+   local rc=$?
+-  echo "ci-$label rc=$rc utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> ~/work/evidence/D65/runs/receipts.txt
++  echo "ci-$label rc=$rc utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> ~/work/evidence/D66/runs/receipts.txt
+ }
+ trap finish EXIT
+ D=$(cd "$dir" && pwd -P); G=$(git -C "$D" rev-parse --path-format=absolute --git-common-dir)
+@@ -19,6 +19,7 @@
+   -v "$HOME/.cache/illini-dev:/cache" -v "$D:$D" -v "$G:$G:ro" -w "$D" "$IMAGE" \
+   bash -lc 'cd supabase/migrations && shasum -a 256 -c manifest.sha256 >/dev/null && cd ../../app && start=$(date +%s) && node --test --test-concurrency=3 ../api/*.test.mjs ../scripts/*.test.mjs smoke/*.test.mjs; rc=$?; echo "CI_BOUNDARY rc=$rc secs=$(( $(date +%s) - start ))"; exit $rc' >> "$E/$label.stdout" 2>&1
+ rc=$?
++T=$E/$label.stdout; [ "$label" = baseline ] && [ "$rc" -ne 0 ] && grep -q '^not ok' "$T" && ! grep '^not ok' "$T" | grep -qvxE 'not ok [0-9]+ - real polling events cover initial scan, future paths, edits, unlink, add/unwatch and close' && ! grep -E '^ +location: ' "$T" | grep -qvE "/app/build-compat/watch/watcher\.test\.cjs:31:1'\$" && ! grep -E '^ +error: ' "$T" | grep -qvxE " +error: 'Timed out: (file edit|new nested file|dynamic file|re-add observes future file)'" && bash "$0" "$dir" baseline-retry
+ a=$(df -B1 --output=avail "$D" | tail -1)
+ echo "disk_after=$a" >> "$E/$label.stdout"
+ [ "$a" -ge 50000000000 ] || exit 96
+```
+
+```diff
+--- D65/fx-checks.sh	2026-12-17 05:57:35.908845921 +0000
++++ D66/r-checks.sh	2026-12-18 08:25:53.364151740 +0000
+@@ -5,7 +5,7 @@
+ # usage: fx-checks.sh <Fx head, 40 hex>. Prints FX_CHECKS_OK or FX_CHECKS_STOP <reason> as the last line.
+ set -uo pipefail
+ export LC_ALL=C
+-R=~/work/illini-public-content-followups; F0=670ae84d6f02a1d2986dc8e1a83aff6da58a38b5; H=${1:?head}
++R=~/work/illini-release-records; F0=156c5bde2a90a87c067211a85514ad3cf5495f2d; H=${1:?head}
+ stop() { echo "FX_CHECKS_STOP $1"; exit 1; }
+ cd "$R" || stop cd
+ git merge-base --is-ancestor "$F0" "$H" || stop not_on_670ae84d
+@@ -29,12 +29,13 @@
+ old() { git diff -U0 "$F0" "$H" -- "$1" | grep '^@@' | sed -E 's/^@@ -([0-9]+)(,([0-9]+))?.*/\1 \3/'; }
+ while read -r s n; do
+   [ -z "$s" ] && continue; n=${n:-1}; e=$(( n == 0 ? s : s + n - 1 ))
+-  { [ "$s" -eq 263 ] && [ "$e" -eq 263 ]; } || { [ "$s" -ge 197 ] && [ "$e" -le 271 ]; } || stop "checklist_hunk_$s"
++  { { [ "$s" -ge 11 ] && [ "$e" -le 14 ]; } || [ "$s$e" = 158158 ] || { [ "$s" -ge 197 ] && [ "$e" -le 200 ]; } || { [ "$s" -ge 236 ] && [ "$e" -le 239 ]; } || [ "$s$e" = 293293 ] \
++    || { [ "$n" -eq 0 ] && { [ "$s" -eq 225 ] || [ "$s" -eq 267 ] || [ "$s" -eq 286 ] || [ "$s" -eq 291 ]; }; }; } || stop "checklist_hunk_$s"
+   { [ "$e" -lt 29 ] || [ "$s" -gt 45 ]; } || stop "checklist_frozen_hunk_$s"
+ done < <(old scripts/community-release-checklist-boundary.test.mjs)
+-while read -r s n; do
+-  [ -z "$s" ] && continue; n=${n:-1}; e=$(( n == 0 ? s : s + n - 1 ))
+-  { { [ "$s" -ge 880 ] && [ "$e" -le 882 ]; } || [ "$s$e" = 909909 ] || [ "$s$e" = 944944 ] || { [ "$s" -ge 972 ] && [ "$e" -le 974 ]; } || [ "$s$e" = 10351035 ] || [ "$s$e" = 10421042 ]; } || stop "runbook_hunk_$s"
+-done < <(old RUNBOOK.md)
++hunks() { git diff -U0 "$F0" "$H" -- "$1" | grep '^@@' | sed -E 's/^@@ -([0-9]+)(,([0-9]+))? \+[0-9]+(,([0-9]+))? @@.*/\1:\3:\5/' | tr '\n' ';'; }
++rb=$(hunks RUNBOOK.md); re='^26::;(891|892):0:[0-9]+;(987|988):0:[0-9]+;1441::4;$'; [[ $rb =~ $re ]] || stop "runbook_hunks_$rb"
++rd=$(hunks README.md); [ "$rd" = "92::;" ] || stop "readme_hunks_$rd"
++scope_files=$(git diff --name-only "$F0" "$H" | sort | tr '\n' ' '); [ "$scope_files" = 'README.md RUNBOOK.md app/build-compat/watch/watcher.test.cjs scripts/community-release-checklist-boundary.test.mjs ' ] || { [ "${R2_SKIPPED:-}" = 1 ] && [ "$scope_files" = 'README.md RUNBOOK.md scripts/community-release-checklist-boundary.test.mjs ' ]; } || stop scope
+ echo "checklist_hunks=[$(old scripts/community-release-checklist-boundary.test.mjs | tr '\n' ';')] runbook_hunks=[$(old RUNBOOK.md | tr '\n' ';')]"
+ echo "FX_CHECKS_OK $H"
+```
+
+```diff
+--- D65/mutate.sh	2026-12-17 04:43:23.006575955 +0000
++++ D66/mutate.sh	2026-12-18 08:25:53.348925658 +0000
+@@ -6,7 +6,7 @@
+ # usage: mutate.sh <label> <file in the worktree> <test path relative to app/> [<old literal> <new literal>]
+ set -uo pipefail
+ umask 022
+-W=~/work/illini-public-content-followups; EV=~/work/evidence/D65
++W=~/work/illini-release-records; EV=~/work/evidence/D66
+ LOCK=~/work/illini-dev-env/.containers.lock; RC=~/work/illini-dev-env/run-checks.sh
+ label=${1:?label}; file=${2:?file}; test=${3:?test}; old=${4-}; new=${5-}
+ O=$EV/mut/$label; rm -rf "$O"; mkdir -p "$O"
+```
+
+```diff
+--- D65/hexcheck.sh	2026-12-17 07:03:30.245167294 +0000
++++ D66/hexcheck.sh	2026-12-18 08:25:53.355142243 +0000
+@@ -2,8 +2,8 @@
+ # D-61 item 10 g, as D-65 item 12 g asks: the list is the first column of manifest.sha256 at the Fx head given.
+ # Usage: hexcheck.sh <Fx head> <file>...   Runs the control on a copy of the first file.
+ set -uo pipefail
+-EV=~/work/evidence/D65
+-W=~/work/illini-public-content-followups
++EV=~/work/evidence/D66
++W=~/work/illini-release-records
+ H=${1:?Fx head}; shift
+ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+ git -C "$W" show "$H:supabase/migrations/manifest.sha256" | awk '{print $1}' | grep -E '^[0-9a-f]{64}$' | sort -u > "$T/list"
+```
+- ci_run_url: —
+- 未测项: r-checks.sh 要在 R 有提交之后才能跑（R 的 head 上）；其余副本在基线与门禁里第一次实跑。
+- 下一条: 建两个工作树并 install
+### L756 · 2026-12-18 02:28 CT · D-66 第 9 项 b：建 R 与 confirm-main 两个工作树、两处 install
+- task_id: D-66.9b
+- code_sha: 156c5bde2a90a87c067211a85514ad3cf5495f2d（R 与 confirm-main 的起点）
+- docs_sha: 38a594366bd07183926c752a06c1b5ec0779f775（本条写入之前材料 HEAD）
+- 环境: 本地；umask 022；共享容器锁
+- 命令: `git -C ~/work/illini worktree add -b codex/community-release-records-20261218 ~/work/illini-release-records 156c5bde2a90a87c067211a85514ad3cf5495f2d`；`git -C ~/work/illini worktree add --detach ~/work/confirm-main-156c5bde 156c5bde2a90a87c067211a85514ad3cf5495f2d`；然后 `flock $LOCK $RC ~/work/illini-release-records install` 与 `flock $LOCK $RC ~/work/confirm-main-156c5bde install`（$EV/run-9b.sh：每次先核 HEAD、工作区、没有容器、磁盘 ≥ 50 GB，跑后再核磁盘；两处都 rc 0 才接着跑 $EV/baseline.sh；后台会话）。
+- 计数: 两个工作树 2026-12-18T08:26:19Z 建好，`git rev-parse HEAD` 都等于 156c5bde2a90a87c067211a85514ad3cf5495f2d；R 在分支 codex/community-release-records-20261218、没有上游；confirm-main 是 detached；两者工作区 0 行，目录权限 755。install：R rc=0（08:26:56Z 回执；disk_before=241942351872 STEP install rc=0 secs=13 disk_after=241560305664）；confirm-main rc=0（08:27:13Z 回执；disk_before=241560301568 STEP install rc=0 secs=17 disk_after=241177874432）。第 2–5 项的单跑与变异用 R 的这份 node_modules，在基线结束之后做。
+- ci_run_url: —
+- 未测项: 基线在跑（confirm-main 上，后台会话，install 之后紧接着开始）。
+- 下一条: confirm-main 上的基线结论
+### L757 · 2026-12-18 03:25 CT · D-66 第 9 项 b：confirm-main-156c5bde 上的基线
+- task_id: D-66.9b
+- code_sha: 156c5bde2a90a87c067211a85514ad3cf5495f2d（confirm-main，detached；工作区 0 行）
+- docs_sha: 38a594366bd07183926c752a06c1b5ec0779f775（本条写入之前材料 HEAD）
+- 环境: 本地容器 localhost/illini-dev:pw1.65-node22-pg17；每步取共享容器锁、一次一个；umask 022；前后磁盘都 ≥ 50 GB（最低 240764837888 B）。基线在后台会话里跑，2026-12-18T08:27:14Z（confirm-main install 之后）起，09:24:52Z 完；其间没有在任何工作树里做第 2–5 项的单跑或变异，R 未改动。
+- 命令: `bash $EV/baseline.sh`（L755 的副本）：run-checks 全量（install typecheck h5 h5accept mp mpci migrations test smoke npmaudit）→ 抖动规则那一行 → wloop（W 测试 50 轮，每轮新进程、限时 120 s）→ CI 边界（`$EV/ciboundary.sh … baseline`）。
+- 计数:
+  - 全量：install、typecheck、h5、h5accept（320 s）、mp、mpci、migrations、test、smoke、npmaudit 全部 rc=0，步 rc=0；TEST = tests 3183、pass 3182、fail 0、skipped 1、pg_skips 0（420 s），同 L747；smoke 824 passed、1 skipped（36.6 min）；npmaudit rc=0，found 0 vulnerabilities（没有 #394 之后发布的 advisory）。test 日志里 `not ok` 0 行（顶格与缩进都是 0），W 测试三条都 ok（ok 886–888）；抖动规则那一行的 WONLY 不成立，没有跑 test-retry（回执里没有 baseline-test-retry）。smoke 没有失败：viewport-inset-consumers.spec.ts:203 的已知竞态没有出现，没有用三次单跑；private-chat-media.spec.ts:101 没有超时。
+  - wloop：STEP cmd rc=0（61 s）；W_ROUND 1–50 都 rc=0，W_FAIL_ 行 0，W_FAILED=0；照第 9 项 b 把头行 `log=` 指的 `${log%.log}-cmd.log` 复制成 $EV/baseline/wloop.cmd.log。这次基线上竞态没有出现（W_FAILED 照记）。
+  - CI 边界：tests 3183、pass 3182、fail 0、cancelled 0、skipped 1，364 s，rc=0；head 156c5bde、status_lines 0；`not ok` 0 行；baseline-retry 那一行不成立，没有跑。
+  - 与预计一致（TEST 3183/3182/0/1，smoke 824 过 1 跳过，npmaudit 0 个 advisory）。第 9 项 b 完成（a–b 的核对见 L754–L756）。测试名对账用的基线 test 日志另存为 $EV/baseline/test.log。
+- ci_run_url: —
+- 未测项: 第 2–5 项（r1、r2）的单跑与变异在本条之后做。
+- 下一条: 材料第一次推送；然后 r1（第 2、3 项）
