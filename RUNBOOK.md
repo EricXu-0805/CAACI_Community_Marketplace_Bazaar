@@ -23,7 +23,7 @@ explicit pre-conditions, an "if it goes wrong" exit.
 | New admin needs access | [Admin token mint](#admin-token-mint) |
 | Need to ship a hotfix to prod fast | [Hotfix deploy](#hotfix-deploy) |
 | Community P3 is released; reply notices were turned on in both databases (2026-12-12) | [Reply notice switch](#reply-notice-switch) |
-| Community P4.6 is released; member events are still off (only after the Community campus checks release has passed step 9, the Community member invisible-text release has passed step 6 and the Community public-content invisible-text release has passed step 7 on both databases, and an H5 release carries the D-63 client) | [Member events switch](#member-events-switch) |
+| Community P4.6 is released; member events were turned on in both databases (2026-12-18) | [Member events switch](#member-events-switch) |
 
 ## Common emergencies
 
@@ -890,6 +890,11 @@ other status, any other body or no response fails the step. An APPLY passes only
 when the migrations endpoint returns HTTP 200 or 201 and a fresh ledger read then
 holds its full filename stem.
 
+This sequence was applied in full on staging (2026-12-18T01:30:27Z) and production
+(03:51:24Z the same day). Do not run it again on either database: its Before every run
+requires the member switch off, which no longer holds (it was turned on in both databases
+on 2026-12-18), and a run started at step 1 stops at its PRECHECK by design.
+
 #### Migration bytes
 
 | Migration file | File SHA-256 | BEGIN line | COMMIT line | Sent SQL SHA-256 |
@@ -985,6 +990,11 @@ response is HTTP 200 or 201 and the body is exactly the empty JSON array `[]`; a
 other status, any other body or no response fails the step. An APPLY passes only
 when the migrations endpoint returns HTTP 200 or 201 and a fresh ledger read then
 holds its full filename stem.
+
+This sequence was applied in full on staging (2026-12-18T01:30:34Z) and production
+(03:51:33Z the same day). Do not run it again on either database: its Before every run
+requires the member switch off, which no longer holds (it was turned on in both databases
+on 2026-12-18), and a run started at step 1 stops at its PRECHECK by design.
 
 #### Migration bytes
 
@@ -1438,7 +1448,10 @@ UPDATE private.community_member_event_config
 RETURNING enabled;          -- one row: false
 ```
 
-Record each database's switch time with its release.
+Switch changes, oldest first (add each later change at the end of this list, with the database and the UTC time):
+- Staging: turned on at 2026-12-18T03:55:42Z.
+- Production: turned on at 2026-12-18T03:55:56Z.
+
 `supabase/_ops/VERIFY_20261216021530_community_member_invisible.sql` can be run again
 with either value; it reports the switch without requiring it off.
 
