@@ -879,7 +879,10 @@ The release owner applies the reviewed files; this
 checklist does not authorize an agent to apply hosted migrations or merge a PR.
 Remove only the lines listed below, apply through the ledger-aware migrations
 endpoint under the full filename stem, and send each PRECHECK and VERIFY as its
-own read-only request. Before sending a PRECHECK or VERIFY, check that it contains
+own request through the Management API SQL endpoint as the database owner, the
+same way as the public-content invisible-text release below, so that both pending
+releases are sent alike. Each file still opens its own read-only transaction.
+Before sending a PRECHECK or VERIFY, check that it contains
 `SET TRANSACTION READ ONLY`, ends in `ROLLBACK;` and contains no `COMMIT;`. Through it,
 a PRECHECK or VERIFY step passes only when the
 response is HTTP 200 or 201 and the body is exactly the empty JSON array `[]`; any
@@ -906,7 +909,7 @@ holds its full filename stem.
 #### Before every run
 
 - `COMMUNITY_SYNC_CAMPUS_EVENTS` is not set in any Vercel environment.
-- A ledger read by name must hold `20261127175345_community_campus_checks` and `20261207155104_community_campus_manual`; otherwise stop. The same read gives the starting step in the table below.
+- A ledger read by name must hold `20261127175345_community_campus_checks` and `20261207155104_community_campus_manual`; otherwise stop. A ledger read by name for `20261216021530_community_member_invisible` gives the starting step in the table below.
 - `SELECT singleton, enabled FROM private.community_member_event_config;` returns exactly one row with singleton true and enabled false.
 - `SELECT singleton, enabled FROM private.community_reply_notice_config;` returns exactly one row with singleton true and enabled true (the reply switch was turned on in both databases on 2026-12-12; if it is turned off again, change this line before running this section).
 - `SELECT count(*) FROM public.community_events WHERE source_type = 'member';` gives a count to record; it need not be 0.
@@ -941,7 +944,7 @@ the ledger by name before sending any APPLY again.
 
 | Failure | State of the database | Next |
 |---|---|---|
-| PRECHECK fails | Nothing of this migration applied | Stop. Fix nothing on the database; the release owner reviews the error. |
+| PRECHECK fails | This run changed nothing; `community_member_invisible_precheck_already_applied` means E was applied before this run | Stop. Fix nothing on the database; the release owner reviews the error. |
 | APPLY: committed | The ledger holds the stem | Continue at the VERIFY step: step 3. |
 | APPLY: absent | The ledger does not hold the stem after repeated reads | Stop. Only with the release owner's approval, rerun from that migration's PRECHECK. |
 | APPLY: unknown | No ledger read succeeded | Send nothing until a ledger read by name succeeds. |
@@ -971,7 +974,11 @@ The release owner applies the reviewed files; this
 checklist does not authorize an agent to apply hosted migrations or merge a PR.
 Remove only the lines listed below, apply through the ledger-aware migrations
 endpoint under the full filename stem, and send each PRECHECK and VERIFY as its
-own read-only request. Before sending a PRECHECK or VERIFY, check that it contains
+own request through the Management API SQL endpoint as the database owner, not
+through a read-only role: VERIFY_20261216144317_community_public_content_invisible.sql
+calls two private functions whose EXECUTE this migration revokes from PUBLIC and the
+API roles and grants to no other role, so step 3 needs the owner. Each file still
+opens its own read-only transaction. Before sending a PRECHECK or VERIFY, check that it contains
 `SET TRANSACTION READ ONLY`, ends in `ROLLBACK;` and contains no `COMMIT;`. Through it,
 a PRECHECK or VERIFY step passes only when the
 response is HTTP 200 or 201 and the body is exactly the empty JSON array `[]`; any
@@ -1032,14 +1039,14 @@ the ledger by name before sending any APPLY again.
 
 | Failure | State of the database | Next |
 |---|---|---|
-| PRECHECK fails | Nothing of this migration applied | Stop. Fix nothing on the database; the release owner reviews the error. |
+| PRECHECK fails | This run changed nothing; `community_public_content_invisible_precheck_already_applied` means F was applied before this run | Stop. Fix nothing on the database; the release owner reviews the error. |
 | APPLY: committed | The ledger holds the stem | Continue at the VERIFY step: step 3. |
 | APPLY: absent | The ledger does not hold the stem after repeated reads | Stop. Only with the release owner's approval, rerun from that migration's PRECHECK. |
 | APPLY: unknown | No ledger read succeeded | Send nothing until a ledger read by name succeeds. |
 | VERIFY of F fails | F is applied but not as reviewed | Stop. Follow Migration roll-forward. |
 | Steps 4-7 or a switch read fail | F is applied | Stop. Change no switch. Revise this section and its test first. |
 
-The ledger read in the second line above gives the starting step:
+A ledger read by name for `20261216144317_community_public_content_invisible` gives the starting step:
 
 | Ledger holds | Start at step |
 |---|---:|

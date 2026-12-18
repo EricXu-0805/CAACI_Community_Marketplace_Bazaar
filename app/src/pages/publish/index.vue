@@ -242,6 +242,7 @@ import { useTranslate } from '../../composables/useTranslate'
 import { mutationCommitState, mutationOutcomeError, shouldCompensateMutationFailure } from '../../api/mutationCommit'
 import { friendlyErrorMessage, PUBLISHABLE_CATEGORIES } from '../../utils'
 import { checkContent } from '../../utils/contentSafety'
+import { hasVisibleText } from '../../utils/communityEvents'
 import { DIALOG_INK, DIALOG_WARN } from '../../utils/dialogColors'
 import { captureException } from '../../utils/sentry'
 import type { ItemCategory, ItemCondition } from '../../types'
@@ -993,7 +994,7 @@ async function onSubmit() {
   if (!operationStillCurrent()) return
   if (!requireAuth()) return
   // Required-field hard blocks — order matches form visual top-to-bottom flow
-  if (!form.title.trim()) { uni.showToast({ title: t('publish.needTitle'), icon: 'none' }); return }
+  if (!hasVisibleText(form.title)) { uni.showToast({ title: t('publish.needTitle'), icon: 'none' }); return }
   /*
    * Pre-flight the same checks createItem runs. Without this they fire only
    * after every photo has finished uploading, so a one-character title costs a

@@ -16,7 +16,7 @@ afterEach(() => {
 })
 function setup(overrides = {}) {
   for (const name of names) delete process.env[name]
-  Object.assign(process.env, { SENTRY_DSN: 'https://public123@o99.ingest.us.sentry.io/4507',
+  Object.assign(process.env, { SENTRY_DSN: 'https://public123@o99.ingest.us.sentry.io/450745074507450745074507450745074507',
     VERCEL_ENV: 'production', CRON_SECRET: 'private-test-cron', SENTRY_CRON_MONITORS: 'background-jobs',
     VERCEL_GIT_COMMIT_SHA: 'abcdef12345678', ...overrides })
   const events = []
@@ -132,7 +132,7 @@ test('authenticated configuration decisions are logged only when they change', a
   await monitor(request(), 'background-jobs', run)
   await monitor(request(), 'background-jobs', run)
   assert.equal(events.attempts, 0)
-  process.env.SENTRY_DSN = 'https://public123@o99.ingest.us.sentry.io/4507'
+  process.env.SENTRY_DSN = 'https://public123@o99.ingest.us.sentry.io/450745074507450745074507450745074507'
   await monitor(request(), 'background-jobs', run)
   await monitor(request(), 'background-jobs', run)
   assert.equal(events.attempts, 4)
@@ -140,7 +140,7 @@ test('authenticated configuration decisions are logged only when they change', a
     ['not_enabled', 'missing_dsn', 'invalid_dsn', 'enabled'].map(outcome => ({
       event: 'cron_monitor_gate', job: 'background-jobs', outcome,
     })))
-  assert.doesNotMatch(JSON.stringify(events.logs), /private|public123|evil|https|4507/)
+  assert.doesNotMatch(JSON.stringify(events.logs), /private|public123|evil|https|450745074507450745074507450745074507/)
 })
 
 test('unauthenticated and inapplicable requests do not produce diagnostics', async () => {
@@ -186,7 +186,7 @@ for (const [httpStatus, outcome] of [[201, 'http_2xx'], [204, 'http_2xx'],
       assert.equal(record.http_status, httpStatus)
       assert.equal(record.body_cancel, httpStatus === 204 ? 'not_needed' : 'complete')
     }
-    assert.doesNotMatch(JSON.stringify(events.logs), /private|public123|https|4507/)
+    assert.doesNotMatch(JSON.stringify(events.logs), /private|public123|https|450745074507450745074507450745074507/)
   })
 }
 

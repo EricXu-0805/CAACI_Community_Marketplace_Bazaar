@@ -421,3 +421,31 @@ test('a public text with nothing visible is asked for again, in both languages',
     ]) assert.equal(friendlyErrorMessage(new Error(sentinel), lang), asked, `${lang} ${sentinel}`)
   }
 })
+
+// D-65: the database also accepts a zh-Hant translation, so its key carries a capital and a hyphen;
+// the refusal is asked for again like the others, as a plain Error and as the database's 22023 error.
+test('a zh-Hant translation with nothing visible is asked for again, in both languages', async () => {
+  const { friendlyErrorMessage } = await loadFriendlyErrorMessage()
+  const shapes = message => [['Error', new Error(message)], ['22023', { message, code: '22023' }]]
+  for (const lang of ['en', 'zh']) {
+    const asked = friendlyErrorMessage(new Error('content_required'), lang)
+    assert.notEqual(asked, 'content_required')
+    for (const sentinel of [
+      'public_write_boundary:post_content_i18n_zh-Hant_invisible',
+      'public_write_boundary:comment_content_i18n_zh-Hant_invisible',
+      'public_write_boundary:item_title_i18n_zh-Hant_invisible',
+    ]) {
+      for (const [shape, err] of shapes(sentinel)) {
+        assert.equal(friendlyErrorMessage(err, lang), asked, `${lang} ${shape} ${sentinel}`)
+      }
+    }
+    for (const other of [
+      'public_write_boundary:post_content_i18n_zh-Hant_invisible:x',
+      'public_write_boundary:post_content_i18n_zh-Hant_language_shape',
+    ]) {
+      for (const [shape, err] of shapes(other)) {
+        assert.notEqual(friendlyErrorMessage(err, lang), asked, `${lang} ${shape} ${other}`)
+      }
+    }
+  }
+})

@@ -113,3 +113,18 @@ test('publish/index.vue asks for both checks on the title and the judgment copy 
 test('useAuth.ts checks a nickname with its kind alone', () => {
   assert.deepEqual(checkOptions('composables/useAuth.ts'), [{ kind: 'item_title' }])
 })
+
+// D-65: W between invisible code points is no more visible than they are; U+0085 is W that trim() keeps.
+test('W between invisible code points does not count as visible text', () => {
+  assert.equal(hasVisibleText('\u200B \u200B'), false)
+  assert.equal(hasVisibleText('\u200B\u3000\u200B'), false)
+  assert.equal(hasVisibleText('\u0085'), false)
+  assert.equal(checkContent('\u200B\u3000\u200B', REQUIRED).category, 'invisible_only')
+  assert.equal(hasVisibleText('\u200B a'), true)
+})
+
+// D-65: with judgeCopy the link check reads the judgment copy, so an invisible code point does not split www.
+test('judgeCopy checks links on the judgment copy', () => {
+  assert.equal(checkContent('www\u200B.evil.com', { kind: 'post', judgeCopy: true }).category, 'suspicious_link')
+  assert.equal(checkContent('www\u200B.evil.com', { kind: 'post' }).ok, true)
+})

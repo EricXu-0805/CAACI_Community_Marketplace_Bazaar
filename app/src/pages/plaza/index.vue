@@ -745,6 +745,7 @@
 import { useDomKeydown } from '../../composables/useDomKeydown'
 import { resolveHtmlElement } from '../../utils/domElement'
 import { photoPickerErrorKey } from '../../utils/photoPicker'
+import { hasVisibleText } from '../../utils/communityEvents'
 import { mpChromeVars, mpThemeClass } from '../../composables/useMpChrome'
 const mpChrome = mpChromeVars()
 // #ifndef H5
@@ -1231,8 +1232,8 @@ function focusComposerField(field: 'board' | 'title' | 'body') {
 }
 const composerText = ref('')
 watch(composerCategory, value => { if (value) composerErrors.value.board = false })
-watch(composerTitle, value => { if (value.trim()) composerErrors.value.title = false })
-watch(composerText, value => { if (value.trim()) composerErrors.value.body = false })
+watch(composerTitle, value => { if (hasVisibleText(value)) composerErrors.value.title = false })
+watch(composerText, value => { if (hasVisibleText(value)) composerErrors.value.body = false })
 watch(composerMode, () => { composerErrors.value = {} })
 const composerImages = ref<string[]>([])
 const composerFocused = ref(false)
@@ -1888,8 +1889,8 @@ async function onSubmitPost() {
   if (composerMode.value === 'topic') {
     const errors = {
       board: !composerCategory.value,
-      title: !composerTitle.value.trim(),
-      body: !composerText.value.trim(),
+      title: !hasVisibleText(composerTitle.value),
+      body: !hasVisibleText(composerText.value),
     }
     composerErrors.value = errors
     const first = (['board', 'title', 'body'] as const).find(field => errors[field])

@@ -228,6 +228,9 @@ test('every migration after the released sections is in the member invisible-tex
     'APPLY: unknown', 'VERIFY of E fails', 'Steps 4-6 or a switch read fail'])
   const stem = migration.replace(/\.sql$/, '')
   assert.deepEqual(tables[4].split('\n').slice(2).map(cells), [['`' + stem + '` absent', '1'], [stem, '3']])
+  assert.ok(prose.includes('send each PRECHECK and VERIFY as its own request through the Management API SQL endpoint as the database owner, the same way as the public-content invisible-text release below, so that both pending releases are sent alike. Each file still opens its own read-only transaction.'), 'E: who sends each PRECHECK and VERIFY')
+  assert.ok(prose.includes('A ledger read by name for `' + stem + '` gives the starting step in the table below.'), 'E: the ledger read that gives the starting step')
+  assert.ok(cells(tables[3].split('\n').find(line => line.startsWith('| PRECHECK fails ')))[1].includes('`community_member_invisible_precheck_already_applied` means E was applied before this run'), 'E: PRECHECK fails after E was applied')
 })
 
 test('F is in the public-content invisible-text release', async () => {
@@ -260,7 +263,7 @@ test('F is in the public-content invisible-text release', async () => {
     'The member switch is not turned on anywhere until this sequence has passed step 7 on both databases.',
     'Until this sequence has passed step 2 on a database, `scripts/schema-drift-probe.mjs` lists `private.public_content_judgment` and `private.assert_public_content_visible` as missing there; that is expected, not drift.',
     'It does not compare the five redefined bodies, so only the ledger and `VERIFY_' + migration + '` show whether F is applied on a database.',
-    'The ledger read in the second line above gives the starting step:',
+    'A ledger read by name for `20261216144317_community_public_content_invisible` gives the starting step:',
   ]) assert.ok(prose.includes(sentence), sentence)
   assert.doesNotMatch(prose, /Neither switch|merges only after/)
   assert.deepEqual(tables[3].split('\n').slice(2).map(line => cells(line)[0]), ['PRECHECK fails', 'APPLY: committed', 'APPLY: absent',
@@ -268,6 +271,8 @@ test('F is in the public-content invisible-text release', async () => {
   assert.ok(section.includes('| VERIFY of F fails | F is applied but not as reviewed | Stop. Follow Migration roll-forward. |'), 'VERIFY of F fails row')
   const stem = migration.replace(/\.sql$/, '')
   assert.deepEqual(tables[4].split('\n').slice(2).map(cells), [['`' + stem + '` absent', '1'], [stem, '3']])
+  assert.ok(prose.includes('send each PRECHECK and VERIFY as its own request through the Management API SQL endpoint as the database owner, not through a read-only role: VERIFY_' + migration + ' calls two private functions whose EXECUTE this migration revokes from PUBLIC and the API roles and grants to no other role, so step 3 needs the owner. Each file still opens its own read-only transaction.'), 'F: who sends each PRECHECK and VERIFY')
+  assert.ok(cells(tables[3].split('\n').find(line => line.startsWith('| PRECHECK fails ')))[1].includes('`community_public_content_invisible_precheck_already_applied` means F was applied before this run'), 'F: PRECHECK fails after F was applied')
 })
 
 test('neither switch turns on before the campus checks release has passed step 9 on both databases', async () => {
