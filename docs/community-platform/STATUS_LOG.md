@@ -10306,3 +10306,21 @@ REJECTED | anon posts a topic | 42501 | permission denied for table posts
 - ci_run_url: —
 - 未测项: —
 - 下一条: 材料第二次推送（STATUS_LOG、STATUS、ENGINEERING、RUNBOOK、FINAL 同一提交），然后收尾（第 9 项 g）
+### L764 · 2026-12-18 05:06 CT · D-66 第 9 项 g：收尾
+- task_id: D-66.9g、D-66.8
+- code_sha: 54e1174adb9fb3368417ea3d2c0f9d7388963b59（R，PR-R #396 head）
+- docs_sha: ddf8d9a4fcc673bf4f74a13cede5c8a559f52080（材料第二次推送，本条写入之前材料 HEAD）
+- 环境: tony-ws；收尾时没有在跑的容器、后台会话或监视
+- 命令: 材料第二次推送 $EV/mpush2.sh；schedule list、cancel；`git worktree remove ~/work/confirm-main-156c5bde`（不带 --force）；第 8 项四个工作树逐个 `git status --porcelain` 为空才 `git worktree remove`（不带 --force）；`git worktree list`；材料 RUNBOOK §3 写 removed；`r10.sh 396 <head> ci_done`；本条随材料第三次推送（$EV/mpush3.sh：裁定 10、材料 fetch、只提交 STATUS_LOG 与 RUNBOOK、扫描、推送、ls-remote）。
+- 计数:
+  - 材料第二次推送：2026-12-18T11:04:39Z fetch，裁定 10 prR_open_draft；核对都符（HEAD 与远端 = 8e36aec5；STATUS_LOG、FINAL 的 2eb5475b 前缀不变；L752–L763 各一条；FINAL 第二十批八节、没有占位；STATUS hunk 5、8、15、319–321、327、381、390；ENGINEERING 948；RUNBOOK 148；DECISIONS 0 删；恰好五个文件）；提交 ddf8d9a4（ENGINEERING.md、RUNBOOK.md、STATUS.md、STATUS_LOG.md、appendix/batch/FINAL.md，作者与提交者都是 OMO 身份）；scan17d.log 第 173 条 exit 0；8e36aec..ddf8d9a 推送，11:04:45Z ls-remote 等于本地。
+  - 唯一提醒：list 只有 sch_9230d256071a，11:05Z 取消，之后 list 为空。回执、门禁 test 步与 PR CI 的监视都已结束或停掉；没有在跑的后台会话，没有容器。
+  - confirm-main-156c5bde：工作区 0 行、HEAD 156c5bde；`git worktree remove` 不带 --force，rc=0，目录已不在。
+  - 第 8 项四个已合并工作树（11:05:25Z）：~/work/illini-member-invisible（61ab1d99）、~/work/illini-public-content-invisible（670ae84d）、~/work/illini-public-content-followups（2af2a166）、~/work/illini-config-semver（2b40e298）的 `git status --porcelain` 都是 0 行；`git worktree remove`（不带 --force）都 rc=0，目录都已不在；四条本地分支保留，tip 不变。worktree list 剩 41 个，这五个目录都不在。材料 RUNBOOK §3 :141、:143、:145、:146 写「已 remove」（写在分支格末尾，分支信息留着），confirm-main 那一行写「已 remove」；hunk（对 ddf8d9a4）141、143、145–146、149。R 那一行不变：收尾前 `r10.sh 396 54e1174a ci_done` 仍是 R10_OK prR_open_draft（草稿、没有合并）。
+  - 预算用量：R 推送 1/3（另有 1 次被钩子以 node 不在 PATH 拦下、远端没变，不计预算），没有修 CI 提交；草稿 PR 1/1；材料推送 3/3（含本条这一次）；没有【暂停推送】，没有安全分类器截断；子任务 0。软截止 2026-12-20T09:00Z 之前进了最终门禁，r1、r2 都没有【跳过】。
+  - 第 9 项完成线：R 与材料都按 d 推送并核过远端（8e36aec5、54e1174a、ddf8d9a4 与本条这一次）；PR-R 的 PR CI 有结论（L762，全绿）；FINAL 第二十批与 STATUS 同一提交（ddf8d9a4）；本条记下四个工作树的状态；提醒取消；目标在本条推送之后结束。
+  - 仍开着（归发布负责人，见 FINAL 20 ④⑦）：PR-R #396 的合并（合并后不需要 H5 发布）；D-28；第一条 3715 导入；E6、E8；回复通知三账号核对；向 chokidar 上游报告轮询基准竞态。
+  - 本批到此停下，不从 BACKLOG 往下接。
+- ci_run_url: https://github.com/EricXu-0805/CAACI_Community_Marketplace_Bazaar/actions/runs/50276580342
+- 未测项: 见 FINAL 第二十批 ⑥
+- 下一条: 等 supervisor 的下一条决定

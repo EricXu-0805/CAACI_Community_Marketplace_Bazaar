@@ -138,15 +138,15 @@ rm "$T"/node-$V-linux-x64.tar.xz "$T"/SHASUMS256.txt && rmdir "$T"
 | ~/work/illini-campus-import | codex/community-campus-import-20261207（从 c3b6ae6b 起，草稿 PR，base main；#390 已由 supervisor squash 进 main 00ee773d） | D-62 第 3–6 项；D-63 起退役，只读，不再推送 | umask 022 后建，目录 755；D-62 具名授权的表外分支，合并归 supervisor |
 | ~/work/illini-campus-client | codex/community-campus-client-20261207（从 c3b6ae6b 起，草稿 PR，base main；#391 已由 supervisor squash 进 main 6eb48293） | D-62 第 7 项；D-63 起退役，只读，不再推送 | umask 022 后建，目录 755；D-62 具名授权的表外分支，合并归 supervisor |
 | ~/work/confirm-main-c3b6ae6b | 已 remove | D-62 基线与对照，只跑不提交 | D-63 开工核 worktree list 已无此目录 |
-| ~/work/illini-member-invisible | codex/community-member-invisible-20261215（从 6eb48293 起，PR，base main）（#392，合并归 supervisor） | D-63 第 2–4 项；D-64 起只读，不再推送；#392 已由 supervisor squash（2792c86d） | umask 022 后建，目录 755；D-63 具名授权的表外分支，合并归 supervisor |
+| ~/work/illini-member-invisible | codex/community-member-invisible-20261215（从 6eb48293 起，PR，base main）（#392，合并归 supervisor）；已 remove（D-66 收尾，工作区干净，不带 --force；本地分支保留） | D-63 第 2–4 项；D-64 起只读，不再推送；#392 已由 supervisor squash（2792c86d） | umask 022 后建，目录 755；D-63 具名授权的表外分支，合并归 supervisor |
 | ~/work/confirm-main-6eb48293 | 已 remove | D-63 基线与对照，只跑不提交 | D-64 开工核 worktree list 已无此目录 |
-| ~/work/illini-public-content-invisible | codex/community-public-content-invisible-20261216（从 61ab1d99 起；PR #393，base main，叠在 #392 上） | D-64 第 2–5 项；D-65 起只读，OMO 不再推送（合并前的并入 main 归 supervisor）；#393 已由 supervisor squash（f4901816） | umask 022 后建，目录 755；D-64 具名授权的表外分支，合并归 supervisor |
+| ~/work/illini-public-content-invisible | codex/community-public-content-invisible-20261216（从 61ab1d99 起；PR #393，base main，叠在 #392 上）；已 remove（D-66 收尾，工作区干净，不带 --force；本地分支保留） | D-64 第 2–5 项；D-65 起只读，OMO 不再推送（合并前的并入 main 归 supervisor）；#393 已由 supervisor squash（f4901816） | umask 022 后建，目录 755；D-64 具名授权的表外分支，合并归 supervisor |
 | ~/work/confirm-e-61ab1d99 | 已 remove | D-64 基线与对照，只跑不提交 | D-65 开工核 worktree list 已无此目录 |
-| ~/work/illini-public-content-followups | codex/community-public-content-followups-20261217（从 670ae84d 起；草稿 PR #395，base main，叠在 #393 上） | D-65 第 4–8 项；已由 supervisor squash（#395 156c5bde），D-66 起只读 | umask 022 后建，目录 755；D-65 具名授权的表外分支，合并归 supervisor |
-| ~/work/illini-config-semver | codex/config-semver-20261217（从 6eb48293 起；草稿 PR #394，base main） | D-65 第 9 项；已由 supervisor squash（#394 ee6cd338），D-66 起只读 | umask 022 后建，目录 755；D-65 具名授权的表外分支，合并归 supervisor |
+| ~/work/illini-public-content-followups | codex/community-public-content-followups-20261217（从 670ae84d 起；草稿 PR #395，base main，叠在 #393 上）；已 remove（D-66 收尾，工作区干净，不带 --force；本地分支保留） | D-65 第 4–8 项；已由 supervisor squash（#395 156c5bde），D-66 起只读 | umask 022 后建，目录 755；D-65 具名授权的表外分支，合并归 supervisor |
+| ~/work/illini-config-semver | codex/config-semver-20261217（从 6eb48293 起；草稿 PR #394，base main）；已 remove（D-66 收尾，工作区干净，不带 --force；本地分支保留） | D-65 第 9 项；已由 supervisor squash（#394 ee6cd338），D-66 起只读 | umask 022 后建，目录 755；D-65 具名授权的表外分支，合并归 supervisor |
 | ~/work/confirm-f-670ae84d | 已 remove | D-65 基线与对照，只跑不提交 | D-66 开工核 worktree list 已无此目录 |
 | ~/work/illini-release-records | codex/community-release-records-20261218（从 156c5bde 起；草稿 PR #396，base main） | D-66 第 2、3、5 项 | umask 022 后建，目录 755；D-66 具名授权的表外分支，合并归发布负责人 |
-| ~/work/confirm-main-156c5bde | detached 156c5bde | D-66 基线与对照，只跑不提交 | 收尾时 `git worktree remove`，不带 --force |
+| ~/work/confirm-main-156c5bde | 已 remove | D-66 基线与对照，只跑不提交 | D-66 收尾时 `git worktree remove`（不带 --force） |
 | ~/work/caaciorg | feat/public-events-feed；origin = fork EricXu-0805/caaciorg，upstream = a2751012962/caaciorg | P4.3 | 按 BACKLOG P4.3 的命令：E8 之前只读 clone 上游并把 remote 改名为 upstream，在本地写；E8 之后再加 fork 为 origin 并推送。git 已配置用 gh 做凭据（2026-11-12 核对） |
 | ~/work/demo-publish | 不是 git 目录 | demo 预览部署（P1.13、BRAND.7）。全机只有这里允许有 .vercel | 见 §9 |
 | ~/work/evidence/\<任务编号\> | 不是 git 目录 | BACKLOG 的 `$EV`：每个任务的原始输出 | `mkdir -p "$EV"` |
