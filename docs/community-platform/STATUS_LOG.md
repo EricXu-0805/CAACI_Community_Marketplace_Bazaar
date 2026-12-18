@@ -10201,3 +10201,108 @@ REJECTED | anon posts a topic | 42501 | permission denied for table posts
 - ci_run_url: —
 - 未测项: 第 2–5 项（r1、r2）的单跑与变异在本条之后做。
 - 下一条: 材料第一次推送；然后 r1（第 2、3 项）
+### L758 · 2026-12-18 03:29 CT · D-66 第 2、3 项：r1（发布记录与清单测试的已发布节）
+- task_id: D-66.2、D-66.3
+- code_sha: 6c3a5cd74a1d85bc7a207c235c3eefcfe11eb431（r1，R 上；起点 156c5bde）
+- docs_sha: 8e36aec5a551e4b3086f544b7349857817942b39（本条写入之前材料 HEAD）
+- 环境: R 工作树 ~/work/illini-release-records；单跑与变异在容器里，持共享容器锁、一次一个；umask 022；前后磁盘都 ≥ 50 GB
+- 命令: $EV/drafts/r1.py（按行号改 RUNBOOK.md、README.md、清单测试，每处先核锚点原文）；`git diff -U0 156c5bde` 核 hunk；`$EV/mutate.sh` 的参照与变异 ①–④、⑦（由 $EV/drafts/mut.py r1 依次调用）；⑤⑥ 手工（见下）；`git commit`（OMO 身份）。
+- 计数:
+  - RUNBOOK.md 的 hunk：-26 +26；-892,0 +893,5（E 段）；-988,0 +994,5（F 段）；-1441 +1451,4，与抬头规则相符。README.md：只有 -92。清单测试：-13,2、-158、-197,4、-225,0、-236,4、-267,0、-286,0、-291,0、-293，都在第 3 项表里的行；FROZEN（:29–45）没有 hunk。新增行里非 ASCII 只有 README.md:92 一行（中文说明，不是源码或测试）；RUNBOOK 与清单测试的新增行 0 个非 ASCII。
+  - 【OMO自决】r1.py 第一次运行改完 RUNBOOK.md、README.md 之后，在清单测试那一段因 ASCII 检查查的是整个文件（:133 原有一个非 ASCII 箭头，156c5bde 就有）而退出，清单测试没有写；RUNBOOK、README 的 diff 当场核过与第 2 项相符。把检查改成只查新增行、按文件分段运行，再只跑清单测试那一段。撤回：无（只改 $EV 的草稿脚本，不进仓库）。
+  - 参照 r1-ref（清单测试，加上读 RUNBOOK 或 README 的 release-migration-count-boundary、runbook-safety-boundary、community-campus-manual、community-member-invisible 四个文件）：24/24 通过，STEP cmd rc=0。
+  - 变异（mutate.sh：持锁改一处、单跑清单测试、恢复；每次 sha256 与 `git status --porcelain` 都与变异前相同）：
+    - ① RELEASED_THROUGH 改回 '20261207155104' → 3 红：F 那条、守卫那条、计数那条（7 条中 4 过）。
+    - ② CAMPUS_THROUGH 改成 '20261216144317' → 2 红：C+D 那条、E 那条（7 条中 5 过）。
+    - ③ 删 E 节「已跑完」段 → 只红 E 那条。
+    - ④ 删 F 节「已跑完」段 → 只红 F 那条。
+    - ⑦ 删开关节 Staging 那一行 → 只红开关那条。
+  - ⑤⑥ 手工（第 3 项写明不写新脚本）：每个探针在同一个 `flock $LOCK bash -c '…'` 里依次做：核没有容器、磁盘 ≥ 50 GB、探针路径不存在；`git status --porcelain > status.before`；`: > supabase/migrations/<探针>`；`git status --porcelain > status.with-probe`（多一行 `?? supabase/migrations/<探针>`）；`RUN_CMD="cd app && node --test ../scripts/community-release-checklist-boundary.test.mjs" $RC <R> cmd`；`rm <探针>`；`git status --porcelain > status.after`；核 status.before 与 status.after 相同、探针路径不存在。输出在 $EV/mut/r1-m5、$EV/mut/r1-m6。
+    - ⑤ 20261217000000_d66_probe.sql → rc=1，只红守卫那条（7 条中 6 过，计数仍 103）；status_same=yes、probe_gone=yes。
+    - ⑥ 20261210000000_d66_probe.sql → rc=1，红 E 那条（[probe, E]）与计数那条（104）（7 条中 5 过）；status_same=yes、probe_gone=yes。
+    - 探针在时只跑了清单测试这一个文件；删掉并核过之后才提交、才跑别的测试。
+  - 七条变异都按期望。提交 r1 = 6c3a5cd7（RUNBOOK.md、README.md、清单测试三个文件；作者与提交者都是 OMO 身份），提交后工作区 0 行。
+- ci_run_url: —
+- 未测项: 全量、五十轮与 CI 边界在最终门禁里跑。
+- 下一条: r2（第 5 项）
+### L759 · 2026-12-18 03:29 CT · D-66 第 5 项：r2（build-compat 轮询测试的竞态）与 r-checks
+- task_id: D-66.5、D-66.9b（r-checks）
+- code_sha: 54e1174adb9fb3368417ea3d2c0f9d7388963b59（r2，R head）
+- docs_sha: 8e36aec5a551e4b3086f544b7349857817942b39（本条写入之前材料 HEAD）
+- 环境: 同 L758
+- 命令: 把 $EV/drafts/watcher.test.cjs（由程序从 156c5bde 的原文按锚点逐处替换生成）放进 R；`git diff -U0` 核 hunk；mutate.sh 的参照、变异 ①②与两条钉值测试单跑（$EV/drafts/mut.py r2）；`git commit`；`bash $EV/r-checks.sh <R head>`。
+- 计数:
+  - hunk（app/build-compat/watch/watcher.test.cjs，旧行号）：:12（`eventually` 加可选的每轮回调参数）、:15 之后插入一行（每轮调用它）、:29 之后插入（共用的 ASCII 注释与三个辅助：从同级目录改名进来、把目录 mtime 补触到当前时刻、以新长度重写）、:47–50、:54–55、:65（:31 那条的四处等待，照第 5 项 b ①–④）、:78 之后插入（新测试「an edit made before the polling baseline stat is still reported」，照第 5 项 d）。:31 的测试名不变；:51–52、:56–63、:67–76 与另两条已有测试不变；新增行 0 个非 ASCII；没有新增固定等待。
+  - 参照 r2-ref（单跑 W 测试）：4/4 通过，1.4 s。
+  - 变异 ①（新测试里循环改写换回单次改写：`'file edit', edit);` → `'file edit');`，闸门照扣）：rc=1，只红新测试，error 'Timed out: file edit'，5.2 s，没有挂住。
+  - 变异 ②（原测试的改动步换回旧写法：单次写入 edited contents 再等 change）：通过（照第 5 项只记录，不作判据）。
+  - scripts/build-compat.test.mjs、scripts/bundled-braces-source.test.mjs 单跑：24/24 通过（W 测试四条随前者以各自测试名出现）。
+  - 每次 sha256 与 `git status --porcelain` 都与变异前相同。
+  - 提交 r2 = 54e1174a（只改 W 测试；OMO 身份），工作区 0 行。
+  - r-checks.sh 54e1174a：FX_CHECKS_OK（checklist_hunks=[13 2;158 ;197 4;225 0;236 4;267 0;286 0;291 0;293 ;]，runbook_hunks=[26 ;892 0;988 0;1441 ;]，README 只有 -92，范围行四个文件；冻结文件、manifest 前 194 行都不变）。`git diff --name-only 156c5bde 54e1174a -- app/build-compat` 只有 watcher.test.cjs；supabase、scripts/fixtures、.github、vercel.json 零 diff。
+- ci_run_url: —
+- 未测项: 全量、五十轮与 CI 边界在最终门禁里跑（后台会话，`bash $EV/gate.sh final 54e1174adb9fb3368417ea3d2c0f9d7388963b59`）。
+- 下一条: 最终门禁结论
+### L760 · 2026-12-18 04:25 CT · D-66 第 9 项 c：R 最终门禁（标签 final，head 54e1174a）
+- task_id: D-66.9c
+- code_sha: 54e1174adb9fb3368417ea3d2c0f9d7388963b59（R head）
+- docs_sha: 8e36aec5a551e4b3086f544b7349857817942b39（本条写入之前材料 HEAD）
+- 环境: 本地容器 localhost/illini-dev:pw1.65-node22-pg17；每步取共享容器锁、一次一个；后台会话；umask 022；前后磁盘都 ≥ 50 GB（最低 240487231488 B）。2026-12-18T09:31Z 起，10:25:24Z 完。
+- 命令: `bash $EV/gate.sh final 54e1174adb9fb3368417ea3d2c0f9d7388963b59`（L755 的副本）：run-checks 全量 → wloop（W 测试 50 轮）→ CI 边界。
+- 计数:
+  - 全量：install 到 npmaudit 各步都 rc=0，步 rc=0；TEST = tests 3185、pass 3184、fail 0、skipped 1、pg_skips 0（414 s），比基线 +2，与第 9 项 c 的预计一致；smoke 824 passed、1 skipped（36.3 min），没有失败（viewport-inset-consumers.spec.ts:203 的竞态没有出现，门禁上那一次三次单跑没有用；private-chat-media.spec.ts:101 没有超时）；npmaudit rc=0，found 0 vulnerabilities。test 日志 `not ok` 0 行（顶格与缩进）、`test timed out after` 0 行；W 测试四条都 ok（ok 886–889）。
+  - wloop：STEP cmd rc=0（67 s）；W_ROUND 1–50 都 rc=0，W_FAIL_ 行 0，W_FAILED=0；cmd 日志复制成 $EV/gate-final/wloop.cmd.log。
+  - CI 边界：tests 3185、pass 3184、fail 0、cancelled 0、skipped 1，364 s，rc=0；head 54e1174a、status_lines 0；`not ok` 0 行；W 测试四条都 ok。
+  - 测试名对账（基线 $EV/baseline/test.log 对门禁 $EV/gate-final/test.log 的测试名多重集合差，$EV/gate-final-test-reconcile.txt）：新增 4、消失 2。清单测试新增 3（the released member invisible-text section keeps E and its sent bytes；the released public-content invisible-text section keeps F and its sent bytes；no migration after the released sections is waiting without a release section）、消失 2（every migration after the released sections is in the member invisible-text release；F is in the public-content invisible-text release）；W 测试新增 1（an edit made before the polling baseline stat is still reported）、消失 0；其余文件新增 0、消失 0。与第 3 项、第 5 项 d 写的相同。
+  - 冻结与范围：r-checks.sh 在同一 head 上通过（L759）。
+  - 判定：第 9 项 c 满足（STEP cmd rc=0 且 W_FAILED=0；全量 test 步与 CI 边界里 W 测试没有任何红，含测试级限时）。
+- ci_run_url: —
+- 未测项: PR CI 在推送之后。
+- 下一条: R 第一次推送、开草稿 PR-R
+### L761 · 2026-12-18 04:32 CT · D-66 第 9 项 d：R 第一次推送、开草稿 PR-R #396
+- task_id: D-66.9d
+- code_sha: 54e1174adb9fb3368417ea3d2c0f9d7388963b59（R head；推送后远端等于本地）
+- docs_sha: 8e36aec5a551e4b3086f544b7349857817942b39（本条写入之前材料 HEAD）
+- 环境: tony-ws；推送不拿容器锁，推送时没有容器在跑，不与门禁重叠；后台会话、不设短超时；钩子用宿主机已有的 node（~/.local/opt/node/bin，v22.23.5）
+- 命令: `bash $EV/r-push.sh <head> a1`、`… a2`（每次：r10.sh；HEAD 与工作区；远端 R 不存在；r-checks.sh；没有容器；scan17d 基准 156c5bde；`git push -u origin <R>` 经 pre-push 钩子，stdout 与 stderr 以 `> $EV/r-push-<尝试>-git.log 2>&1` 合并留存；对这份日志查 W 测试任一条名字的 `not ok` 与落在 watcher.test.cjs 的 `location:`；ls-remote）；`bash $EV/pr-open.sh <head>`（r10.sh；远端 head；R 还没有 PR；scan17d `--text` 正文；`gh pr create --draft --base main`；回读核对）；`bash $EV/r10.sh 396 <head>`。
+- 计数:
+  - a1（2026-12-18T10:26Z）：裁定 10 before_pr（origin/main 156c5bde，#392–#395 都 MERGED，R 不在远端）；r-checks OK；scan17d.log 第 170 条 exit 0；钩子在 .githooks/pre-push:153 报 `node: command not found`（后台会话不读 ~/.bashrc，宿主机 node 不在 PATH）而拦下，PUSH_RC=1；钩子日志没有 `not ok`（W_HOOK_CLEAN）；ls-remote 远端仍没有 R。照第 9 项 d（D-65 第 12 项 c）不计预算；残留进程核过为 0（工作目录在 R 里的进程 0，命令行含 .githooks/pre-push 的进程 0）。
+  - 【OMO自决】第二次推送只在命令前把宿主机已有的 ~/.local/opt/node/bin 加进 PATH（与 ~/.bashrc:126 那一行相同），不装任何东西、不改钩子、不用 --no-verify。理由：拦下的原因是会话环境，不是边界测试的结果；照第 9 项 d「只有别的拦下或打断才同一 head 再推一次」。撤回：无（不进仓库）。
+  - a2（10:27:22Z 起，10:30:07Z 完）：裁定 10 before_pr；r-checks OK；scan17d.log 第 171 条 exit 0（commits 2，new_lines 125）；钩子 boundary tests、type-check、build:h5（加产物边界）、build:mp-weixin（加产物边界）都通过，「all checks passed — pushing.」，`* [new branch]`；钩子日志 `not ok` 0 行（W_HOOK_CLEAN）；ls-remote = 本地 = 54e1174a，等于 scan17d.log 第 171 条的 HEAD。R 推送 1/3。
+  - PR-R：10:30:25Z scan17d.log 第 172 条（`--text` 正文，exit 0）；#396 开出，state OPEN、isDraft true、base main、head 54e1174a，标题照第 9 项 d；正文回读与发送稿逐字节相同（gh `-q` 输出另加的一个末尾换行除外，REST 接口回读同样）。草稿 PR 1/1。
+  - 10:31:04Z `r10.sh 396 54e1174a`：R10_OK prR_open_draft（origin/main 156c5bde；#392–#395 MERGED；PR-R 草稿、base main、head 是推的那个提交）。
+  - PR run 50276580342（pull_request，head 54e1174a，10:30:31Z 创建）在跑；Type-check、Build mp-weixin 已过，Smoke (protected staging account) 照设计 skipping。只读的 checks 列表里有既有的 Supabase Preview 集成一项（skipping），它的链接里有生产项目标识；没有打开该地址，没有连接或请求任何托管库，判法同 L506：不属于 D-42 第 2 项的执行或请求条件，记录后继续观察 CI。
+  - 别的 PR：开着的 #370（材料分支）、#363、#350、#352–#355 都没有变化，只记录。
+- ci_run_url: https://github.com/EricXu-0805/CAACI_Community_Marketplace_Bazaar/actions/runs/50276580342
+- 未测项: PR CI 的结论见下一条。
+- 下一条: PR-R 的 PR CI 判定
+### L762 · 2026-12-18 05:04 CT · D-66 第 9 项 e：PR-R #396 的 PR CI 全绿
+- task_id: D-66.9e
+- code_sha: 54e1174adb9fb3368417ea3d2c0f9d7388963b59（R head，PR-R head）
+- docs_sha: 8e36aec5a551e4b3086f544b7349857817942b39（本条写入之前材料 HEAD）
+- 环境: GitHub Actions（只读读取 run 与 job 日志）
+- 命令: `gh run view 50276580342 --json …`；两个 job 的日志经 REST（`gh api …/actions/jobs/<job id>/logs`）取到 $EV/prci-a1-*.log（`gh run view --log` 用的缓存目录在这台共用机上本用户不可写，不碰它）；`bash $EV/r10.sh 396 <head> ci_done`。
+- 计数:
+  - run 50276580342：pull_request，head 54e1174a，2026-12-18T10:30:31Z 创建、11:01:03Z 结束，conclusion success。Type-check、Build H5、Build mp-weixin、Boundary regressions、Smoke (public page sweep) 都 success；Smoke (protected staging account)、Production release readiness 照设计 skipped（PR 上不跑）；没有重跑。
+  - Boundary regressions 日志：tests 3185、pass 3184、fail 0、cancelled 0、skipped 1，与本地最终门禁相同；`not ok` 0 行；W 测试四条（ok 886–889）都 ok；没有 `test timed out after`。第 9 项 e 的 W 停下条件没有触发。
+  - Smoke (public page sweep)：预检 1 条通过；825 条里 819 passed、6 skipped（29.3 min），没有失败；日志里没有 Playwright 严格模式失败（viewport-inset-consumers.spec.ts:203 的竞态没有出现）；private-chat-media.spec.ts:101 通过（1.0 s）。它读的是候选库，不拿第 0 项 ⑪ 对照（第 1 项 j）。
+  - 11:02:57Z `r10.sh 396 54e1174a ci_done`：R10_OK prR_open_draft（origin/main 156c5bde；#392–#395 MERGED；PR-R 草稿、base main、head 54e1174a、没有合并）。别的开着的 PR（#370、#363、#350、#352–#355）没有变化，只记录。
+  - PR-R 的 PR CI 有结论（全绿），第 9 项完成线的这一条满足。
+- ci_run_url: https://github.com/EricXu-0805/CAACI_Community_Marketplace_Bazaar/actions/runs/50276580342
+- 未测项: staging 受保护 smoke 与发布就绪只在 main 上跑，合并前的证据仍是第 0 项 ⑪（第 1 项 j）。
+- 下一条: 材料第二次推送前的核对
+### L763 · 2026-12-18 05:04 CT · D-66 第 7 项 c–f、第 9 项 d：材料第二次推送前的核对
+- task_id: D-66.7c、D-66.7d、D-66.7e、D-66.7f、D-66.9d
+- code_sha: 54e1174adb9fb3368417ea3d2c0f9d7388963b59
+- docs_sha: 8e36aec5a551e4b3086f544b7349857817942b39（本条写入之前材料 HEAD，即第一次推送）
+- 环境: 本地
+- 命令: $EV/drafts/status_eng.py（STATUS :5、:8、:16 之前插入新节、:319、:320、:321、:327、:381、:390；ENGINEERING :948 末格；每处先核锚点原文；新节的两段由程序从 $EV/D-66.md 原样取出）；FINAL.md 末尾追加「## 第二十批（D-66）」八节（$EV/final20-section.md 是同一段的副本）；材料 RUNBOOK §3 R 行补 PR 号；第 7 项 c 的 grep；十六进制核对；推送由 $EV/mpush2.sh 做（裁定 10、材料 fetch、前缀、八节、hunk、恰好五个文件、扫描、推送、ls-remote）。
+- 计数:
+  - hunk：STATUS（对 2eb5475b）5、8、15（插入 16 行）、319–321、327、381、390；ENGINEERING（对 2eb5475b）只有 948；RUNBOOK（对第一次推送 8e36aec5）只有 148（R 行「草稿 PR 待开」→「草稿 PR #396」）。与第 7 项 c、d、e 的核对相符。
+  - 第 7 项 c 的 grep：插入 16 行之后，:319–:321、:327、:381、:390 移到 :335–:337、:343、:397、:406；命令 `for n in 5 8 335 336 337 343 397 406; do sed -n "${n}p" STATUS.md | grep -nE '仍关|开关false|未应用|未合并'; done`，输出为空（0 处命中）。接受清单：各开工背景节（逐字照录，含新插入的第二十批开工背景）不查、不改；照 2eb5475b 的命中，:10（第十五批交付时的记录）与插入前的 :30（第十八批开工背景，逐字照录）是接受的历史，不查、不改。
+  - STATUS 新节「第二十批开工背景（D-66 第 0 项，逐字照录）」插在「第十九批开工背景」之前，两段与第 0 项逐字相同（程序取自 $EV/D-66.md 第 30–41、43 行，只去掉行首缩进），现有行一字不动。
+  - FINAL.md：原 2630 行逐字节不变，之后追加第二十批，共 2774 行；八节 ①–⑧ 各一个，没有占位。
+  - 十六进制核对（D-61 第 10 项 g；名单取 156c5bde 的 manifest 第一列，191 个）：第二十批这一节、PR-R 存的正文都是 64 位 0 个、名单外 0 个、50–63 位 0 个；三步对照通过、变红、通过，HEXCHECK rc=0。
+- ci_run_url: —
+- 未测项: —
+- 下一条: 材料第二次推送（STATUS_LOG、STATUS、ENGINEERING、RUNBOOK、FINAL 同一提交），然后收尾（第 9 项 g）

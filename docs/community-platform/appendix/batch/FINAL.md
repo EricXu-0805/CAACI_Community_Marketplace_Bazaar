@@ -2628,3 +2628,147 @@ supervisor 改了 r0 的裁定（supervisor 的裁定，不是代发布负责人
 3. 裁定 8：PR-Fx 并上 main 用 `-X ours`，理由是普通 merge 冲突；完整做法见 ④。
 
 十六进制核对照 D-61 第 10 项 g（名单取 Fx 最终 head 2af2a166 的 manifest 第一列，去掉 3 行注释共 191 个）：本节与两份 PR 正文里 64 位十六进制 0 个、50–63 位 0 个；三步对照（插入一个名单值、截掉两位、恢复）分别为通过、变红、通过。
+
+## 第二十批（D-66）
+
+### ① 起止与 SHA 范围
+
+2026-12-18 02:20 CT 开工（L752–L756），2026-12-18 05:04 CT 定稿；STATUS_LOG L752–L763。范围限 D-66.0–9 及附，不接 BACKLOG。以下状态在第二次材料推送前以 gh pr view 和 git ls-remote 核对。
+
+| 对象 | 起点 | 本批交付或最终状态 |
+|---|---|---|
+| main | 156c5bde（#395 的 squash，树 d9a46082） | 156c5bde；本批 OMO 没有合 PR；材料第二次推送前 2026-12-18T11:02:57Z git fetch，origin/main 仍是这一提交（裁定 10：#392–#395 MERGED，PR-R 草稿、base main、head 54e1174a） |
+| #392–#395 | 都已 MERGED（2792c86d、f4901816、ee6cd338、156c5bde） | 不变；四条已合并分支 supervisor 已删除（第 0 项 ⑨） |
+| 材料 | 2eb5475b（12-18 快进到 38a59436 取 D-66） | 第一次推送 8e36aec5；本节与 STATUS 同一提交，前置 HEAD 8e36aec5 |
+| R | 156c5bde | 54e1174a（r1 6c3a5cd7、r2 54e1174a）；codex/community-release-records-20261218；草稿 PR #396，推送 1 次（另有 1 次被钩子拦下、远端没变，不计预算），PR CI 全绿（run 50276580342），未合并（合并归发布负责人） |
+
+### ② 完成的任务
+
+| 项 | 结论与提交 | 证据和范围 |
+|---|---|---|
+| D-66.0 | 完成 | 背景两段逐字照录进 STATUS「第二十批开工背景（D-66 第 0 项，逐字照录）」与 L752、L753；照抄前 fetch，origin/main = 156c5bde，#392–#395 都是 MERGED，⑪ 已填（L752） |
+| D-66.1 | 只读，无操作 | 起草时已核的现状；开工时复核 main、#392–#395、四条分支已不在远端（L752、L754） |
+| D-66.2 | 完成（r1 6c3a5cd7） | 根 RUNBOOK :26 状态行、E 段（旧 :892 后）、F 段（旧 :988 后）、开关节 :1441 一行换四行；根 README :92 两处；hunk 与抬头三条规则相符（L758） |
+| D-66.3 | 完成（r1 6c3a5cd7） | 清单测试只改第 3 项表里的行，FROZEN 没有 hunk；七条变异按期望（①–④、⑦ 用 mutate.sh，⑤⑥ 在同一把锁下手工做，探针删掉、status 核过）（L758） |
+| D-66.4 | 完成（无代码改动） | 其余写着「未发布」「关着」的地方照第 4 项不改，理由写进 ⑦ |
+| D-66.5 | 完成（r2 54e1174a） | 只改 W 测试：`eventually` 的每轮回调、三个辅助、:31 那条的四处等待、新的确定性测试；变异 ① 只红新测试（Timed out: file edit，没有挂住），② 照记录通过；build-compat 与 bundled-braces-source 单跑 24/24（L759） |
+| D-66.6 | 完成 | FINAL 19 ⑦ 各条的去向见 ⑦ 末尾 |
+| D-66.7 | 完成 | a STATUS_LOG 原 9965 行不动，L752 起追加；b DECISIONS 不改；c STATUS 与本节同一提交；d ENGINEERING §13 :948 末格与本节同一提交；e 材料 RUNBOOK §3、§12 6b 随第一次推送 8e36aec5，§3 的 PR 号随本提交；f 本节 |
+| D-66.8 | 收尾时做 | 四个已合并工作树的处理记在收尾那条 STATUS_LOG 和材料 RUNBOOK §3（第三次推送） |
+| D-66.9 | 完成（R 推送 1 次、草稿 PR #396） | a R 上 r1 → r2，没有修 CI 提交；b 开工对账、两个工作树与 install、六份副本、confirm-main 基线：TEST 3183/3182/0/1、smoke 824 过 1 跳过、npmaudit 0、W 五十轮 W_FAILED=0、CI 边界 3183 条 364 秒，抖动规则没有用到（L754–L757）；c 最终门禁 54e1174a：全量 TEST 3185/3184/0/1（+2）、smoke 824 过 1 跳过、npmaudit 0；W 五十轮 W_FAILED=0；CI 边界 3185 条 364 秒；全量与 CI 边界里 W 测试都没有红；r-checks 冻结、零 diff、hunk 与范围都符（L759、L760）；d 推送与开 PR：R 推送 1 次（被钩子拦下、不计预算的 1 次另记），草稿 PR #396（L761）；e PR CI：PR run 50276580342（pull_request，head 54e1174a）success：Type-check、Build H5、Build mp-weixin、Boundary regressions（3185/3184/0/1，W 测试四条都 ok、没有 not ok）、Smoke (public page sweep)（819 过 6 跳过，29.3 min）都过，Smoke (protected staging account) 与 Production release readiness 照设计跳过；没有重跑（L762）；f 软截止前进了最终门禁，r1、r2 都没有【跳过】；g 收尾见收尾那条 STATUS_LOG |
+
+测试名对账（基线 confirm-main 与最终门禁 test 日志里测试名的多重集合差，$EV/gate-final-test-reconcile.txt）：
+
+| 提交 | 文件 | 新增 | 消失 |
+|---|---|---|---|
+| r1 | scripts/community-release-checklist-boundary.test.mjs | 3（E、F 两节的新名，守卫那条） | 2（E、F 两节的旧名） |
+| r2 | app/build-compat/watch/watcher.test.cjs | 1（an edit made before the polling baseline stat is still reported） | 0 |
+| — | 其余文件 | 0 | 0 |
+
+合计 TEST +2（3183→3185），Playwright smoke 没有新 spec。
+
+### ③ [OMO自决] 清单
+
+1. 本地开工（2026-12-18T08:20Z）比抬头的 T0 早 40 分钟；截止照抬头从 T0 算，<开工日> 取 T0 的 UTC 日期 20261218（L754）。
+2. 第 9 项 b 的 worktree 对表：~/work/evidence/ 下的 5 个 worktree（D53、D55、D59 三处）判为材料 RUNBOOK §3 `$EV` 的子目录，~/work/illini-7b18f20 照其行在 P2.10 后 remove，与 L736 的判法相同（L755）。
+3. hexcheck.sh 的副本只改 EV、W 两处路径；基准 156c5bde 在调用时作第一个参数给（脚本的 H 本来就由参数给），不改代码（L755）。
+4. STATUS_LOG 里六个副本的 diff：家目录前缀写作 ~（hexcheck.sh 原件与副本写的是绝对路径），原始 diff 留在 $EV/copy-<名字>.diff（L755）。
+5. WONLY 判据、抖动规则行、baseline-retry 行、wloop 行与范围行都由程序从 $EV/D-66.md 原样取出填进副本，不手抄；WONLY 用四份合成 TAP 自测过（L755）。
+6. r1.py 第一次运行时 ASCII 检查查的是整个清单测试（:133 原有一个非 ASCII 箭头），在写清单测试之前退出；RUNBOOK、README 的改动当场核过与第 2 项相符；把检查改成只查新增行、按文件分段运行，再只跑清单测试那一段（L758）。
+7. R 的第一次推送尝试被钩子以 `node: command not found` 拦下（后台会话不读 ~/.bashrc），远端没变、不计预算；第二次只在命令前把宿主机已有的 ~/.local/opt/node/bin 加进 PATH（与 ~/.bashrc 同一行），不装任何东西、不改钩子、不用 --no-verify（L761）。
+8. PR checks 列表里既有的 Supabase Preview 集成一项（skipping）的链接含生产项目标识：没有打开、没有连接或请求任何托管库，照 L506 的判法不属于 D-42 第 2 项的执行或请求条件，记录后继续（L761）。
+9. 测试名对账照 L747 的做法：基线与最终门禁 test 日志里测试名的多重集合差（L760）。
+10. STATUS 新节的版式照第十九批开工背景：两段各一个列表项，第一段的 ①–⑪ 缩进两格，正文逐字取自 $EV/D-66.md。
+
+### ④ 等发布负责人或 supervisor 的清单
+
+1. PR-R（#396，草稿，base main）的合并：由发布负责人或经他弹窗批准的 supervisor 做（裁定 8）；OMO 不合并、不转 ready、不改 base。合并后不需要 H5 发布：r1 只改根 RUNBOOK、根 README 和清单测试，r2 只改 W 测试，都不进 node_modules，也不进 H5 产物（第 9 项 a）。材料第二次推送前（2026-12-18T11:02:57Z）PR-R 仍是草稿、没有合并，它的 PR CI 已有结论（全绿）；之后若合并，只记进收尾的 STATUS_LOG（裁定 10）。
+2. D-28 仍未答复：成员开关弹窗里的「两库都开」只记为「成员开关条件第 2 条已确认；D-28 未答复」（裁定 6）；D-28 仍挡 LEGAL.6 与 P5，仍归发布负责人。
+3. 第一条 3715 导入、E6、E8、回复通知的三账号核对：仍等发布负责人，本批没有新信息。
+4. 向 chokidar 上游报告轮询基准竞态（第 5 项 a）：留给发布负责人；OMO 不在仓库以外提交任何东西。
+
+FINAL 19 ④ 各条的去向：
+- 合并顺序 #392 → #393 → PR-DEP → PR-Fx 与 PR-DEP、PR-Fx 的两次并入 main：已做。#392 → 2792c86d；F 分支以 -s ours 并上 main 得 52969c53，#393 → f4901816；DEP 分支以 --no-ff 并上 main 得 78345ebf，#394 → ee6cd338；Fx 分支以 -X ours 并上 main 得 4a749945，#395 → 156c5bde（第 0 项 ①）。
+- 合并之后的 run 与审计预期：已结。#392、#393 之后 main 的 push run 只因 GHSA-rfgr-cjwv-66j6 在审计步骤红（D-64 第 8 项 f 允许）；#394 之后 main push run 50185310800 七个 job 全绿、审计执行并通过；#395 之后 50195855499 第 1 次 Boundary regressions 红在 W 测试（本批第 5 项），第 2 次全绿；手动 run 50201801606 全绿（第 0 项 ①②④）。
+- staging 之后于 main 上手动触发的 CI：已做，run 50201801606（01:31:15Z 开始，head 156c5bde，晚于 staging F 第 7 步），七个 job 全绿（第 0 项 ④）。
+- 带 F、Fx 客户端的 H5 发布：已做，156c5bde 的部署 03:53:03Z READY（第 0 项 ⑥）。
+- E、F 的两库发布：已做，staging 先、生产后，各库先 E 再 F（第 0 项 ③⑤）。
+- 成员开关：已开，staging 03:55:42Z、生产 03:55:56Z（第 0 项 ⑦）。
+- FINAL 18 ④ 转来的：带 e3 客户端的受监督 H5 发布已结（156c5bde 含 e3）；第一条 3715 导入、回复通知三账号核对、E6、E8 仍等发布负责人；D-28 未答复（上面第 2、3 条）。
+- private-chat-media.spec.ts:101：照旧在 ⑦。
+- 四条已合并分支（codex/community-member-invisible-20261215、codex/community-public-content-invisible-20261216、codex/config-semver-20261217、codex/community-public-content-followups-20261217）：supervisor 约 2026-12-18T04:56Z 逐条再核 tip 后删除，回读已不在远端（第 0 项 ⑨），已做。本机的四个工作树照第 8 项在收尾处理，结果记在收尾那条 STATUS_LOG。
+- 2026-12-21T09:00Z 的定时 run 不落在本批期间（本批在那之前收尾），不适用。
+
+### ⑤ 【硬】与【暂停推送】事件
+
+| 对象 | 本报告发布时的累计次数 | 扫描/远端依据 |
+|---|---|---|
+| 材料分支 | 推送 2 次、有扫描记录 2 次（上限 3）；收尾的第三次在本节之后 | 第一次 8e36aec5：scan169 exit 0（L757 之后）；第二次即本报告所在提交：扫描在提交之后、推送之前做，号记在收尾那条 STATUS_LOG |
+| R | 推送 1 次、有扫描记录 2 次（预算 3，第一次在最终门禁之后，修 CI 推送未用） | 54e1174a：a1 scan170 exit 0，钩子在 .githooks/pre-push:153 以 `node: command not found` 拦下，远端没变、不计预算、残留进程 0；a2 scan171 exit 0，钩子各步通过，W 测试在钩子日志里没有红（L761） |
+| PR-R | 草稿 PR #396，开 PR 时扫描 scan172 exit 0（--text 正文） | PR run 50276580342（pull_request，head 54e1174a）success：Type-check、Build H5、Build mp-weixin、Boundary regressions（3185/3184/0/1，W 测试四条都 ok、没有 not ok）、Smoke (public page sweep)（819 过 6 跳过，29.3 min）都过，Smoke (protected staging account) 与 Production release readiness 照设计跳过；没有重跑（L762）；未转 ready、未改 base |
+| 子任务 | 0 个 | — |
+
+本批没有【暂停推送】，也没有模型输出被安全分类器截断；代码、材料、PR 都没有超预算。
+
+### ⑥ 未测项与风险
+
+1. R 的改动都没有在托管库上实测（本批不碰托管库）；RUNBOOK 与 README 记的时刻、账本 stem 都照第 0 项 ③⑤⑦ 照录，OMO 没有另读托管库。
+2. W 测试的修法只在容器（单跑、五十轮循环、全量、CI 边界）和 PR CI 上验证，没有在开发者长跑的开发模式下验证。确定性测试只复现改动那一步（扣住新文件的基准 stat）；add 的三处等待（原 :47–48、:54–55、:64–65）靠改名写法与目录 mtime 补触消除竞态，没有确定性复现。libuv 的基准 stat 是异步取的，这一点出自上游源码（src/fs-poll.c），没有在本机核；CI 那次失败的原因是推断（4053 ms 与 4000 ms 期限吻合、重跑通过），没有 runner 指标。
+3. 成员活动开关打开之后的举报处理没有实测。
+
+FINAL 19 ⑥ 各条的去向：
+- ⑥1（Fx 没有在托管库或微信运行时上实测）：托管库与 H5 的部分由第 0 项 ③⑤⑥ 关闭（E、F 两库应用并实测拒绝与放行，156c5bde 发布到 H5）；微信运行时与真机的部分仍成立（同 ⑥5）。
+- ⑥2（执行脚本的端点角色）：部分变化。生产 E、F 的 VERIFY 经同一端点通过（第 0 项 ⑤），说明它在生产能执行 VERIFY_F 调用的 private 函数；角色名在生产没有读；只读角色能否执行仍未测。
+- ⑥3（DEP 只在锁文件层面与本地门禁上验证，main 的审计等 PR-DEP）：由 main push run 50185310800 关闭（审计执行并通过）。
+- ⑥4（Fx 与 DEP 不跑 L-SQL）：作为历史仍成立；本批同样不跑 L-SQL（裁定 2）。
+- ⑥5（g3 没有小程序与真机测试）：仍成立。
+- FINAL 19 ⑥ 转来的 FINAL 18 ⑥ 各条：第 1 条（F 没有应用到任何托管库）由第 0 项 ③⑤ 关闭；第 2 条（REGRESSION_F 只在本机 L-SQL 上验证）、第 3 条（finish_listing_translation 旧用例）、第 5 条（表情渲染）、第 6 条（finisher 被拒那一轮 state 写 complete）、第 8 条（REGRESSION_20260718230000 已红）仍成立，本批没有碰；第 4 条（微信运行时）仍成立（同 FINAL 19 ⑥5）；第 7 条（两库计数）仍成立，本批没有新计数；第 9 条（main 审计）由 50185310800 关闭；第 10 条（F 的服务端没有经 CI 或托管写入路径实测）由第 0 项 ③④⑤ 关闭；第 11 条（生产第 2 步之后、带 F 客户端的 H5 发布之前旧客户端报通用错误）窗口已过：生产 F 03:51:33Z，156c5bde 的部署 03:53:03Z READY（第 0 项 ⑤⑥）。
+
+### ⑦ 下一批
+
+行号按 R 的最终 head 54e1174a 复核（R 不动 app/src，app 下的行号与 156c5bde 相同）。
+
+1. 旧无标题动态的占位（恰好一个 ASCII 空格）要靠原子发布契约才能补上（D-64 裁定 2）；触发条件：下一次做原子发布契约。
+2. ci.yml:521–522 的过时注释：不改；本批 `.github/` 零 diff（裁定 12）；触发条件：下一次因别的原因动 ci.yml。
+3. 全局 normalize 类、api/auth/wechat-login.js:388、remoteModerate 收原文、本地去重键 dupKey 仍用旧 normalize（位置照 FINAL 19 ⑦3）；触发条件：下一次动全局审核、昵称、去重边界。
+4. rideshare 路线字段（listing_details 的 origin、destination）不在 F 的范围；触发条件：下一次改 listing_details 或 guard_listing_details。
+5. community_events_campus_check_idx：随下一次动 campus 表的迁移一起删，并写接替 VERIFY；本批没有迁移。
+6. `?eventId=` 与路径式的跨来源去重归一：去重函数在生产仍没有调用方；等有调用方那一批再做。
+7. private-chat-media.spec.ts:101：继续观察，再超时再查。基线、最终门禁的 smoke 都是 824 过 1 跳过，没有超时；PR-R 的 public smoke（50276580342）里 private-chat-media.spec.ts:101 通过（1.0 s），没有超时
+8. 已知限制（D-64 裁定 3）：已有 min/max、UTF-16 与码点的差异；客户端短词用 NFKC、数据库用 folded 的差别；post_content_i18n 每值 2000 与 finisher 8000 的差别。
+9. 客户端翻译补写被 F 拒时只 console.warn；listing 补写一条 UPDATE 同时写 title_i18n 和 description_i18n，任一值被拒两者都不写；触发条件：下一次改翻译补写。
+10. 仍用 `.trim()` 判断的输入（FINAL 19 ⑦12）：plaza 的动态模式（app/src/pages/plaza/index.vue:1902、:1980）和两个评论框（plaza/index.vue:2285、:556、:559；app/src/pages/post/index.vue:1145、:351、:354）。只含 Z_E/W 的输入提交后由 checkContent 以 content_required 文案拒绝，没有新的放行路径；成员开关打开不改这几处代码，所以不在本批（裁定 7）；触发条件：下一次改动态模式或评论框。
+11. app/src/components/ListingPreview.vue:13 用 `.trim()` 判断标题（FINAL 19 ⑦13）：标题只含 Z_E/W 且含 trim 不删的码位时，预览标题显示为空白而不是 publish.previewUntitled 占位；不在本批（裁定 7）；触发条件：下一次改 ListingPreview。
+12. C+D 节 RUNBOOK.md:777–779 的只读请求句和 :852 的 PRECHECK fails 第二格与 m1、m4 改前相同，未改（已发布、钉着，RUNBOOK 写明不再跑）。
+13. 向 chokidar 上游报告轮询基准竞态（第 5 项 a：新文件的 add 出自一次 stat，改动的基准出自之后另一次异步的 stat；目录同样）：发布负责人的后续，OMO 不在仓库以外提交；触发条件：发布负责人决定报告时。
+14. D-28 仍开着（④2）：仍挡 LEGAL.6 与 P5；触发条件：发布负责人答复 D-28。
+15. PR-R 的合并（④1）：PR CI 已全绿，仍是草稿；触发条件：发布负责人或经他批准的 supervisor 合并。
+16. 第一条 3715 导入、E6、E8、回复通知的三账号核对（④3）：仍等发布负责人。
+17. 第 0 项 ⑪：开关打开之后 main 上第一次 run（50228168804）唯一的红是 viewport-inset-consumers.spec.ts:203 的严格模式失败，这条用例的请求全部打桩，两个开关都影响不到它；没有能由开关已开解释的红 job（第 1 项 j），所以本条没有发布负责人要处理的 job。PR 上不跑 staging 受保护 smoke 与发布就绪，⑪ 仍是它们在合并前唯一的证据。
+18. viewport-inset-consumers.spec.ts:203 的 smoke 竞态：50228168804 第 1 次红在 :193 那条用例的 :203，`getByRole('button', { name: 'New topic', exact: true }).filter({ visible: true })` 同时命中广场空状态按钮与悬浮按钮（Playwright 严格模式）。广场的 loading 初值是 false（app/src/composables/usePlaza.ts:34），所以首屏帖子还没加载完时可能先渲染空状态；慢加载时用户可能看到空状态一闪。本批基线与最终门禁的 smoke 都没有碰到；PR-R 的 public smoke（50276580342）也没有碰到触发条件：下一次改广场的空状态或加载态，或这条用例再红。
+19. 第 4 项不改的各处（仍写着发布当时的规则或「关着」的地方）与理由：RUNBOOK E、F 两节和开关节里发布当时的规则（:933–934、:1063–1064「The member switch is not turned on anywhere until …」；:929–931、:1028–1030 开关须 enabled false；:962 开关只在两库第 6 步之后才考虑；:882–884「so that both pending releases are sent alike」，清单测试逐字钉；:870、:1064–1069「Until this sequence has passed …」；开关节「When」与七个条件 :1364–1390）：加了「已跑完」段之后它们仍是正确的历史，清单测试钉着；RUNBOOK.md:1370–1374「new events are disabled by default」说的是迁移的默认值，仍对；app/smoke/pages.smoke.spec.ts:209、community-member-events.spec.ts:176、scripts/public-read-schema.test.mjs:22、:90、scripts/community-member-events.test.mjs:112–184 测的是开关两种取值的行为或探针，不是生产状态；scripts/fixtures/community-member-events-database.mjs:111、:128 只是 E、F 文件名常量（scripts/fixtures 零 diff）；材料 STATUS 各开工背景逐字照录，不改；材料 ENGINEERING.md:561、:572 说的是迁移默认值和关着时的行为，仍对；ENV_CHECKLIST、docs/ 没有命中。行号是 156c5bde 上的（R 只在这些行之前插入了 E、F 两段，根 RUNBOOK 里 :891 之后的行号在 R 上 +5、:987 之后 +10、:1441 之后 +13）。
+
+FINAL 19 ⑦ 各条的去向：
+- 已关闭：第 8 条（回复开关若再关，先改 E、F Before every run 里那一行）：E、F 已在两库跑完，两节现在写明不再跑（第 2 项 b），这个提醒不会再触发（C+D 节对它自己的回复开关行也是这样处理的）；第 11 条（FINAL 18 ⑦11–14 的状态）：⑦11 随 #395 进 main（156c5bde），随 156c5bde 的 H5 发布上线，⑦12 在材料 3f598756 完成，⑦13 由 #394（ee6cd338）关闭、main push run 50185310800 审计执行并通过，⑦14 随 #395 进 main；第 15 条（PR-DEP、PR-Fx 等合并）：四个 PR 都已合并；第 16 条（审计只因 GHSA-rfgr-cjwv-66j6 红到 PR-DEP 合并）：50185310800、50195855499 第 2 次、50201801606 审计都执行并通过；第 18 条（d452f0b8 说明那句）：156c5bde 的 squash 正文没有那句（`git show -s --format=%B 156c5bde` 核过）；第 17 条里的 FINAL 17 ⑦8：由本批第 3 项做（RELEASED_THROUGH 提到 F），条件「两库 E 第 6 步的书面回执」由第 0 项 ③⑤ 满足，F 同样；第 17 条里的 FINAL 17 ⑦5：由本批第 7 项 d 在材料里做（ENGINEERING §13 第 13 行）。
+- 不在本批（裁定 7）：第 12 条转上面第 10 条，第 13 条转上面第 11 条，触发条件照旧。
+- 其余照旧：第 1–6 条转上面第 1–6 条；第 7 条转上面第 7 条；第 9、10 条转上面第 8、9 条；第 14 条转上面第 12 条。
+
+### ⑧ 代发布负责人定的事
+
+代发布负责人定的：
+1. 裁定 7：FINAL 19 ⑦12、⑦13 不在本批，保持现有行为。理由：成员开关打开不是它们的触发条件，开关打开不改这几处代码；只含 Z_E/W 的评论仍由 checkContent 以 content_required 文案拒绝，没有新的放行路径。撤回：把 ⑦12、⑦13 排进一批去做。
+
+supervisor 的裁定（不是代发布负责人定的，单列；撤回方式都是「由 supervisor 另定」）：
+1. 裁定 6：D-28 记为未答复。发布负责人在成员开关弹窗里选「两库都开」，记为「成员开关条件第 2 条已确认」，不算答复了 D-28（没有指定轮值伙伴，也没有每周小时数）。
+2. 守卫测试（第 3 项）：清单测试新增一条，F 之后的迁移没有自己的发布节就变红。
+3. 起草子任务为读上游源码临时下载两个文件（读后删掉，没有碰任何仓库）的接受。
+4. D-65 顺序偏离（FINAL 19 ⑤）的接受，不补做（第 0 项 ⑩）。
+5. r1 与 r2 都不砍（第 9 项 f）。
+
+FINAL 19 ⑧ 各条的去向：
+- 代发布负责人定的 ⑧1（g3 裁定：只含 Z_E/W 的必填输入在表单处按空输入拒绝）：仍有效，随 #395 进 main、随 156c5bde 的 H5 发布上线。
+- ⑧2（材料 RUNBOOK §12 8b 为 DEP 加的例外）：写的撤回方式「PR-DEP 不合并（关闭）」随 #394 合并已不存在；现在的状态：例外只限已合并的 codex/config-semver-20261217 上那一项改动，那条分支已由 supervisor 删除（第 0 项 ⑨），例外不再有可用的场合；要撤回只剩删掉那条例外的文字，由 supervisor 另定。
+- ⑧3（FINAL 18 ⑧ 转来的）：⑧1（存储照原样、只在判断副本里去 Z_E）仍有效，F 已在两库应用；⑧2（必填字段的范围）、⑧3（comments.content_i18n 与 finisher 记 invalid_translation）仍有效，本批没有改；⑧4（ci.yml:521–522 按宽义不改）仍有效，本批 `.github/` 零 diff；⑧5（冻结记录随 FINAL 公开）本批没有新的冻结记录，不适用；⑧6（客户端正则 `u` 标志覆盖话题、评论、商品，并由 g3 扩到必填判断）仍有效，随 156c5bde 的 H5 发布上线。
+- supervisor 单列的三条：1（裁定 1，代码分支叫 Fx，「G」留给下一条前向迁移）仍有效；2（裁定 4，PR-Fx 的合并不等两库发布）、3（裁定 8，`-X ours`）已做完：Fx 以 `-X ours` 并上 main 得 4a749945，#395 → 156c5bde（第 0 项 ①）。
+
+十六进制核对照 D-61 第 10 项 g（名单取 156c5bde 的 manifest 第一列，去掉 3 行注释共 191 个）：本节与 PR-R 正文里 64 位十六进制 0 个、50–63 位 0 个、名单外 0 个；三步对照（插入一个名单值、截掉两位、恢复）分别为通过、变红、通过。
