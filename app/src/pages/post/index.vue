@@ -850,6 +850,12 @@ async function loadPostForCurrentAccount() {
     // If it cannot be read the topic still opens: a block hides, it does not gate.
     if (currentUser.value) await ensureBlockedLoaded()
     if (!pageMounted || requestEpoch !== postLoadEpoch) return
+    // The replies are asked for along with the topic, not after it, so opening a topic does not
+    // wait on two requests in a row. Their answer is read further down, under a topic that is
+    // there to show them under. When the topic is missing or could not be read nothing reads it,
+    // so a failure is marked as seen here and is never left unhandled.
+    const repliesRead = fetchComments(postId.value)
+    repliesRead.catch(() => {})
     const p = await fetchPost(postId.value)
     if (!pageMounted || requestEpoch !== postLoadEpoch) return
     if (p) {
@@ -859,7 +865,7 @@ async function loadPostForCurrentAccount() {
       void loadMarks(p)
       loadTopicEvent(p)
       try {
-        const rows = await fetchComments(postId.value)
+        const rows = await repliesRead
         if (!pageMounted || requestEpoch !== postLoadEpoch || commentsRequestEpoch !== commentsLoadEpoch) return
         comments.value = rows
         commentsError.value = false

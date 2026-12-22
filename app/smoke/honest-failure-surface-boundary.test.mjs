@@ -93,6 +93,15 @@ test('provider internals never reach the user as copy', async () => {
   assert.match(login, /console\.warn\('\[auth\] Google sign-in request failed'\)/)
   assert.match(login, /formError\.value = friendlyErrorMessage\(error, lang\.value as 'en' \| 'zh'\) \|\| t\('login\.googleFail'\)/)
   assert.doesNotMatch(login, /\$\{t\('login\.googleFail'\)\}: \$\{error\.message\}/)
+  // The request can also throw before the provider answers. That failure is reported the same
+  // way, and the toast is the dictionary entry alone: nothing in the handler reads an error's
+  // message, whatever the error is called there.
+  const google = login.slice(
+    login.indexOf('async function onSignInWithGoogle'),
+    login.indexOf('\nfunction openAccountLink'),
+  )
+  assert.doesNotMatch(google, /\.message\b/)
+  assert.match(google, /captureAuthFailure\(err, 'login-oauth-google'\)[\s\S]{0,160}?title: t\('login\.googleFail'\),/)
   // Sign-in / sign-up fallbacks go through the same dictionary.
   assert.match(login, /formError\.value = friendlyErrorMessage\(error, lang\.value as 'en' \| 'zh'\) \|\| t\('login\.loginFail'\)/)
   assert.match(login, /formError\.value = friendlyErrorMessage\(error, lang\.value as 'en' \| 'zh'\) \|\| t\('login\.signupFail'\)/)
