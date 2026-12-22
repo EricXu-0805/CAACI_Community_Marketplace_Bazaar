@@ -10,8 +10,14 @@ const cells = line => line.trim().split(/(?<!\\)\|/).slice(1, -1)
   .map(cell => cell.trim().replace(/^`(.*)`$/, '$1').replaceAll('\\|', '|'))
 // C and D were applied in full on staging (2026-12-12T00:24:29Z; ledger C 20261212002425,
 // D 20261212002426) and production (run started 01:35Z the same day; ledger C 20261212013505,
-// D 20261212013507). A later release section takes every migration after D.
-const RELEASED_THROUGH = '20261207155104'
+// D 20261212013507). E and F were applied in full on staging (E 2026-12-18T01:30:27Z, ledger
+// 20261218013025; F 01:30:34Z, ledger 20261218013032) and production (E 03:51:24Z, ledger
+// 20261218035121; F 03:51:33Z, ledger 20261218035131). A later release section takes every
+// migration after F.
+const RELEASED_THROUGH = '20261216144317'
+// The campus checks release (C, then D) ends here.
+const CAMPUS_THROUGH = '20261207155104'
+const E_THROUGH = '20261216021530'
 // The P3+P4 release, applied to staging and production on 2026-11-26 (D-61 item 0), ends here.
 const P3P4_THROUGH = '20261125004742'
 const RELEASED = [
@@ -155,7 +161,7 @@ test('the applied P3+P4 release keeps its five migrations and its hosted SQL byt
 
 test('the released campus checks section keeps C, D and their sent bytes', async () => {
   const files = ['20261127175345_community_campus_checks.sql', '20261207155104_community_campus_manual.sql']
-  assert.deepEqual((await migrationFiles()).filter(file => file.slice(0, 14) > P3P4_THROUGH && file.slice(0, 14) <= RELEASED_THROUGH), files,
+  assert.deepEqual((await migrationFiles()).filter(file => file.slice(0, 14) > P3P4_THROUGH && file.slice(0, 14) <= CAMPUS_THROUGH), files,
     'the released campus checks section is closed; a new migration belongs to a later section')
   const source = await readFile(new URL('RUNBOOK.md', root), 'utf8')
   const { section, tables, steps } = await checkRelease(source, {
@@ -194,10 +200,10 @@ test('the released campus checks section keeps C, D and their sent bytes', async
     [['neither', '1'], ['`20261127175345_community_campus_checks` only', verified[0]], ['both', verified[1]]])
 })
 
-test('every migration after the released sections is in the member invisible-text release', async () => {
-  const pending = (await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH)
-  assert.equal(pending[0], '20261216021530_community_member_invisible.sql', 'migration E is pending first')
-  const [migration] = pending
+test('the released member invisible-text section keeps E and its sent bytes', async () => {
+  const files = (await migrationFiles()).filter(file => file.slice(0, 14) > CAMPUS_THROUGH && file.slice(0, 14) <= E_THROUGH)
+  assert.deepEqual(files, ['20261216021530_community_member_invisible.sql'], 'the released member invisible-text section is closed; a new migration belongs to a later section')
+  const [migration] = files
   const source = await readFile(new URL('RUNBOOK.md', root), 'utf8')
   const { section, tables, steps } = await checkRelease(source, {
     heading: '### Community member invisible-text release', files: [migration],
@@ -223,6 +229,7 @@ test('every migration after the released sections is in the member invisible-tex
     'Migration E adds no function, and no client calls anything new, so the change may merge before this sequence runs; the client change only strips more text locally and works against either server.',
     'The order is: the change merges, then this sequence runs on staging, then on production; the member switch is considered only after step 6 has passed on both databases.',
   ]) assert.ok(prose.includes(sentence), sentence)
+  assert.match(prose, /This sequence was applied in full on staging \(2026-12-18T01:30:27Z\) and production \(03:51:24Z the same day\)\. Do not run it again on either database/)
   assert.doesNotMatch(prose, /each must still return one row with enabled false|Neither switch|merges only after/)
   assert.deepEqual(tables[3].split('\n').slice(2).map(line => cells(line)[0]), ['PRECHECK fails', 'APPLY: committed', 'APPLY: absent',
     'APPLY: unknown', 'VERIFY of E fails', 'Steps 4-6 or a switch read fail'])
@@ -233,10 +240,10 @@ test('every migration after the released sections is in the member invisible-tex
   assert.ok(cells(tables[3].split('\n').find(line => line.startsWith('| PRECHECK fails ')))[1].includes('`community_member_invisible_precheck_already_applied` means E was applied before this run'), 'E: PRECHECK fails after E was applied')
 })
 
-test('F is in the public-content invisible-text release', async () => {
-  const pending = (await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH)
-  const migration = pending.find(file => file.endsWith('_community_public_content_invisible.sql'))
-  assert.deepEqual(pending, ['20261216021530_community_member_invisible.sql', migration], 'E and F are pending, E first')
+test('the released public-content invisible-text section keeps F and its sent bytes', async () => {
+  const files = (await migrationFiles()).filter(file => file.slice(0, 14) > E_THROUGH && file.slice(0, 14) <= RELEASED_THROUGH)
+  const migration = files.find(file => file.endsWith('_community_public_content_invisible.sql'))
+  assert.deepEqual(files, [migration], 'the released public-content invisible-text section is closed; a new migration belongs to a later section')
   const source = await readFile(new URL('RUNBOOK.md', root), 'utf8')
   const { section, tables, steps } = await checkRelease(source, {
     heading: '### Community public-content invisible-text release', files: [migration],
@@ -265,6 +272,7 @@ test('F is in the public-content invisible-text release', async () => {
     'It does not compare the five redefined bodies, so only the ledger and `VERIFY_' + migration + '` show whether F is applied on a database.',
     'A ledger read by name for `20261216144317_community_public_content_invisible` gives the starting step:',
   ]) assert.ok(prose.includes(sentence), sentence)
+  assert.match(prose, /This sequence was applied in full on staging \(2026-12-18T01:30:34Z\) and production \(03:51:33Z the same day\)\. Do not run it again on either database/)
   assert.doesNotMatch(prose, /Neither switch|merges only after/)
   assert.deepEqual(tables[3].split('\n').slice(2).map(line => cells(line)[0]), ['PRECHECK fails', 'APPLY: committed', 'APPLY: absent',
     'APPLY: unknown', 'VERIFY of F fails', 'Steps 4-7 or a switch read fail'])
@@ -284,12 +292,19 @@ test('neither switch turns on before the campus checks release has passed step 9
   const member = sectionOf(source, '## Member events switch')
   assert.ok(member.includes('The Community member invisible-text release has passed step 6 on both databases.'), 'member switch condition 6')
   assert.ok(member.includes('The Community public-content invisible-text release has passed step 7 on both databases.'), 'member switch condition 7')
+  assert.ok(member.includes('- Staging: turned on at 2026-12-18T03:55:42Z.'), 'member switch: staging turn-on time')
+  assert.ok(member.includes('- Production: turned on at 2026-12-18T03:55:56Z.'), 'member switch: production turn-on time')
   assert.ok(member.includes('VERIFY_' + migration), 'member switch condition 1 names VERIFY_E')
   assert.ok(!member.includes('VERIFY_20261122035253'), 'member switch no longer reads VERIFY_20261122035253')
   assert.ok(sectionOf(source, '## Reply notice switch').includes('VERIFY_' + migration), 'reply switch condition 1 names VERIFY_E')
 })
 
+test('no migration after the released sections is waiting without a release section', async () => {
+  assert.deepEqual((await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH), [],
+    'a migration after F needs its own release section in RUNBOOK.md and in this test')
+})
+
 test('no migration is added at or before the released sections', async () => {
-  assert.equal((await migrationFiles()).filter(file => file.slice(0, 14) <= RELEASED_THROUGH).length, 101,
+  assert.equal((await migrationFiles()).filter(file => file.slice(0, 14) <= RELEASED_THROUGH).length, 103,
     'a migration timestamped at or before RELEASED_THROUGH belongs to no release section')
 })
