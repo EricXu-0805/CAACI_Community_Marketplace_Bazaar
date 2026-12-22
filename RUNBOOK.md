@@ -1253,6 +1253,9 @@ The order is `20261222182610` (H). After step 9 run the two switch reads above; 
 must still return one row with enabled true. A run on a database goes from its starting
 step through step 9. Steps 4-9 are part of the release, not an optional extra: a run that
 stops after step 3 has not finished. Never run the two databases at the same time.
+Step 2 creates two foreign keys, so it locks `public.items` and `public.profiles` against
+writes until it commits. It waits at most 5 seconds for each lock; if it does not get one,
+the database is unchanged and the step shows as `APPLY: absent` below.
 
 #### If a step fails
 

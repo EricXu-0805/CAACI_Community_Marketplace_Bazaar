@@ -199,12 +199,17 @@ PERFORM pg_temp.expect('trusted write, ledger row of the owner', pg_temp.try(
 PERFORM pg_temp.expect('status', (SELECT status::text FROM public.items WHERE id = pg_temp.id(201)), 'sold');
 $case$),
 (12,'ledger-closed-to-api-roles',$case$
-FOREACH got IN ARRAY ARRAY['anon', 'authenticated', 'service_role'] LOOP
-  PERFORM pg_temp.expect(got || ' reads', left(pg_temp.as_role(got, NULL,
-    'SELECT count(*)::text FROM private.item_direct_sales'), 23), '42501:permission denied');
-  PERFORM pg_temp.expect(got || ' writes', left(pg_temp.as_role(got, NULL,
-    format('INSERT INTO private.item_direct_sales(item_id,owner_id) VALUES (%L,%L) RETURNING item_id::text', pg_temp.id(201), pg_temp.id(1))), 23),
-    '42501:permission denied');
+-- authenticated has USAGE on schema private, so its refusal names the table.
+PERFORM pg_temp.expect('authenticated reads', pg_temp.as_role('authenticated', NULL,
+  'SELECT count(*)::text FROM private.item_direct_sales'), '42501:permission denied for table item_direct_sales');
+PERFORM pg_temp.expect('authenticated writes', pg_temp.as_role('authenticated', NULL,
+  format('INSERT INTO private.item_direct_sales(item_id,owner_id) VALUES (%L,%L) RETURNING item_id::text', pg_temp.id(201), pg_temp.id(1))),
+  '42501:permission denied for table item_direct_sales');
+-- anon and service_role are stopped at the schema, which would hide a grant on the table; read the table's own privileges.
+FOREACH got IN ARRAY ARRAY['anon', 'service_role'] LOOP
+  PERFORM pg_temp.expect(got || ' table privileges', coalesce((SELECT string_agg(privilege, ',' ORDER BY privilege)
+    FROM unnest(ARRAY['DELETE', 'INSERT', 'REFERENCES', 'SELECT', 'TRIGGER', 'TRUNCATE', 'UPDATE']) AS privilege
+    WHERE has_table_privilege(got, 'private.item_direct_sales', privilege)), 'none'), 'none');
 END LOOP;
 $case$),
 (13,'sold-is-final-for-the-owner',$case$
