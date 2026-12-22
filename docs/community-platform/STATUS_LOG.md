@@ -10711,3 +10711,94 @@ REJECTED | anon posts a topic | 42501 | permission denied for table posts
 - task_id: D-68.11；规则：材料 RUNBOOK §12 6b（新分支名只用 codex/community- 或 codex/config- 开头）
 - 选择：照 D-68 记号用 codex/listing-sold-no-buyer-20261222；三条分支名都加进 6b 的清单。理由：D-68 是 supervisor 的具名决定，6b 是【自决】类，具名决定优先。
 - 证据：$EV/D-68.md「记号」一行。撤回：supervisor 改名时照新名建，本地分支另起，不推旧名。
+
+### L785 · 2026-12-22 17:58 CT · D-68 第 1 项：P1 删回复后重读
+- task_id: D-68.1；分支 P；提交 cde626ec（初版）+ 6437e8fd（审阅 PA1、PA2 的修复）；环境: 本地容器（$RC 持 $LOCK）
+- 改动：plaza/index.vue、post/index.vue 删除成功后重读回复与计数；重读失败保留本地去掉的结果、不弹错误；计数取重读值；重读期间有发送在途或另一次删除开始则不应用；服务端计数同时写回动态行。
+- 红：P1/red.log 12 条里例一 2 条红（重读后子回复仍显示）；P-fix/PA1-red.log 18 条红 6、PA2-red.log 20 条红 2。绿：P1/green.log 12/12、PA1-green.log 18/18、PA2-green.log 20/20。
+- 例二（子回复 parent 为 null、计数减 1）在基线上本来就绿，作 G 上线后的护栏。
+- 依赖 P1 两页的已有测试 310/310（P-fix/dependents.log）；community-restricted-account.test.mjs 夹具作用域加一项 commentListEpoch，断言不改。行号与 @053fc54a 一致。
+### L786 · 2026-12-22 17:58 CT · D-68 第 2 项：P2 成员活动说明
+- task_id: D-68.2；提交 1286df13（P-B wip 25e120ef 的 cherry-pick）
+- 改动：useCommunityEvents 增读讨论话题正文（读者权限、status = active），event/detail 对成员活动 summary 为空且有 discussion_post_id 时显示，localize 同话题页，纯文本保留换行；读不到或失败不显示、不报错、不挡页面。不改 RPC。
+- 红：P2/red.log（桩改 summary null 之后）73 过 5 红，说明块不出现、页面不读话题。绿：node 83/83、community-member-events.spec 78/78；用这个桩的其余 5 个 spec 加 community-events 103/103（P2/others.log）。
+- 桩行号 community-member-event-fixture.ts:88 与 @053fc54a 一致。【OMO自决】只对成员活动读话题（其他来源的话题由站方开、正文是固定句），spec 钉了这一条。
+### L787 · 2026-12-22 17:58 CT · D-68 第 3 项：P3 被拒的草稿重试说出原因
+- task_id: D-68.3；提交 7ec84506（wip 40f10c3f）
+- 改动：usePlaza.ts 重试发布时，恢复读取确实跑过且为空、错误是 isDefinitiveMutationRejection，就报未提交并给原因；23505、不明确的错误、恢复读取失败照旧不确定。
+- 红：P3/red.log 新例得 mutationCommitState unknown（11 过 1 红）。绿：P3/green.log 12/12；已有各例不改。
+- 行号：恢复调用在 :563–565、抛出在 :566–572，同一块。useItems 的商品重试是同样的写法，不在本批，记 FINAL ⑦。
+### L788 · 2026-12-22 17:58 CT · D-68 第 4 项：P4 旧品牌名
+- task_id: D-68.4；提交 7d9efa70（wip b1654c2a）
+- 改动：index/index.vue、AppSidebar.vue 用 regionLabel(lang)；illini-verify 徽章用 t('profile.verifiedShort')；i18n-key-parity.test.mjs 去掉 Illini 的豁免；侧栏这一行加 text-transform: uppercase 与手机页头一致。
+- 红：P4/red.log 新 spec 8 条与 parity 1 条红在文字。绿：node 10/10、spec 17/17；390 px 页头与徽章、768/1280 px 侧栏中英文都一行、不溢出（新 spec brand-region-label.spec.ts 断言几何）。行号 :599、:104、:9 一致。
+### L789 · 2026-12-22 17:58 CT · D-68 第 5 项：P5 改约邮件
+- task_id: D-68.5；提交 9888797c（wip 03f07415）
+- 区分办法（读代码定，不改 RPC）：两条来源写下的行相同，只有同一事务写的站内通知标题不同（reschedule_accepted_meetup 写「改约请求 · Meetup change requested」，respond_to_meetup 写「新的见面提议 · Meetup updated」）；处理函数按这条通知的 id 读 title，精确等于改约标题才用改约文案，读不到或别的标题一律用还价文案（不说「已经约好」）。
+- 红：P5/red.log 52 条红 3（三种改约都得首次提议的标题）。绿：52/52；读这个处理函数的另外 10 个文件 124 过 1 跳过。
+### L790 · 2026-12-22 17:58 CT · D-68 第 6 项：P6 纯图片动态的标题
+- task_id: D-68.6；提交 1f2f7431
+- 改动：my-topics 标题为空时用 plaza.formatUpdate；share-post.js 在读行处先 trim（:171、:175 含中文字面量，不改那两行）；post :959 与 plaza onSharePost 的复制预览先 trim、为空用回退。topicRowTitle 不改。
+- 红：P6/red.log 27 条红 5。绿：27/27；依赖文件 881 过 1 跳过。plaza onSharePost 不在 D-68 列表里，是同一缺陷，一并修，提交说明写明。
+### L791 · 2026-12-22 17:58 CT · D-68 第 7 项：P7 翻译失败告警每小时一次
+- task_id: D-68.7；提交 0940e1ef（wip f4343780）
+- 改动：background-jobs.js 用 :176 算 deadline 的同一时刻判 UTC 整点那一分钟，只有那次报 Sentry error 并读、报两个队列的失败数；其余只写日志。docs/admin/BACKGROUND_JOBS.md 在媒体重置那节后加一段手工重置翻译任务的语句。
+- 红：P7/red.log 22 条红 2（12:01 仍报；整点 listing 耗尽预算时 public 不报）。绿：22/22。行号 :176、:241、:244、:255–256、vercel.json:13、手册 :64–69 一致。
+### L792 · 2026-12-22 17:58 CT · D-68 第 8 项：P8 四处小的
+- task_id: D-68.8；提交 c6d1ec2b
+- a：回复与话题同时开始读，epoch 检查不变，回复的 promise 先挂空 catch；红 P8/a-red.log（扣住话题时回复请求没发出，6 条红 1），绿 6/6，去掉 catch 的变异红 3 条。b：Google 登录失败只显示 t('login.googleFail')；红 P8/b-red.log 7 条红 1，绿 7/7。c、d 只改文案（en、zh），不钉文字。
+- 最终 head 上 6 个打开话题页、回复框与我的话题的 spec 77 passed。
+
+### L793 · 2026-12-22 17:58 CT · D-68 第 9 项：迁移 G（Q）
+- task_id: D-68.9；分支 Q；提交 f58f2511（G、三份 _ops、注册）、b35d07dd（根 RUNBOOK G 节）、88410ff4（夹具 :159 改 SET NULL）、f449e5d0（审阅 QA1、QA2、QB2、QB1 的修复）
+- sha256：G f2ea5a2e29e7503e29bad0f3829b6c4960d5a8336dc02c1d98b46a449cf05ab2；PRECHECK_G 9455e0b17accda299c8c868ad197831caac528f62679f26aa6b50642ab18c930；VERIFY_G ff47cd6404973217b5d858dee8d132db42a6df26611bd79b850967d391048b47；REGRESSION_G 71f64240c9c7818d0eface85def3d24853dd258fcb8ee5f24c3526d31351931b
+- 红：G/red.log（没有 G 的整链回放）REGRESSION_G 十例红九例，「被删回复下面的回复跟着没了」；删话题那例照旧通过。绿：G/lsql/formal-2 在 f449e5d0 上 RESULT=PASS（192 个文件 0 错误、RSP 10/10、钩子 39/39，含六个新负对照）。
+- 钉这个外键的（G/pins.md）：PRECHECK_20260718_cover_foreign_key_prefixes.sql 只按名字；LOCAL_BOOTSTRAP_20260718_golden_replay_post_history.sql 冻结不改、回放不读；夹具 :159 已改。没有现有 VERIFY 因 G 变红。读这个夹具的 script 测试是 11 个（D-68 写 10 个），都跑过、都过。
+### L794 · 2026-12-22 17:58 CT · D-68 第 10 项：迁移 H 与界面（R）
+- task_id: D-68.10；分支 R（从 Q 的 f449e5d0 起）；提交 ef9214e3（H、三份 _ops）、d91b938d（根 RUNBOOK H 节，在 G 节之后，重跑 VERIFY_G）、8e948c03（注册：manifest 第 196 行、README 193、计数 193、清单 [G, H]）、d9d22600（界面）、0d227f4e（审阅 RA5、RA4）、237b4901（审阅 RA2、RB2）、eb4f5992（RA5 的写法改回页面作用域测试钉着的形状，L800）
+- sha256：H bf247cf2e051a61bda7572f7b2ddfa6be6de1eb0118e83f1fb3ac7f1f0d7a547；PRECHECK_H ae4a27ef8f8e9beab57e415b388f769c7d029cf448d891583681eef14555b6ce；VERIFY_H c2cd3f6a95749ff84681645dd36a25c45fe29d238bcccb66980e96b84d849e7d；REGRESSION_H fb4230d5da003ed80d875f615c8188577e2b792a3b3d7945b4f38261a221d671（审阅 RA2 之前是 96571d635d9786d721a15b550a492c35340ed37e894f0e0dd0cfe8282fce9231；R 第一次推送之前改，H 尚未冻结）
+- 红：H/red.log（没有 H）13 例全红，新函数不存在（42883）、现有路径都拒绝。绿：H/lsql/rr-final-2 在 R 的 237b4901 上 RESULT PASS（193 个文件 0 错误，G、H 依次回放）；REGRESSION_G 10/10、REGRESSION_H 13/13。
+- 两条连接各测两种先后（四次结果相同）：先接受报价 → 标记得 55000 accepted_offer_exists；先标记 → 接受得 55000 item_unavailable_for_offer；都没有死锁；对照把商品行改成 FOR UPDATE，标记方成为死锁牺牲者（40P01），与 D-68 的理由一致。
+- 界面：H-UI/10de/red.log 24 条红 20（无报价时确认框不给取消、新错误码进未映射的哨兵），绿 24/24；相关 51 条 node 测试与 typecheck 过；浏览器 390、1440 px 中英文 8/8。ChatThread 入口本来只在有已接受报价时出现（:145–157、:1781–1789），不改。
+### L795 · 2026-12-22 17:58 CT · [OMO自决] D-68 第 10 项 b：生命周期回归与本地镜像
+- 规则：D-68 第 10 项 b「REGRESSION_20260717_item_lifecycle_terminal_boundaries.sql 的全部断言照旧通过」。
+- 事实：这份文件在整链之后、基线 053fc54a 上就跑不完：:270 要一次会被拒的 delete_my_account() 调用，本地回放镜像 supabase/postgres 17.6.1.104 遇到任何被拒的函数 EXECUTE 都让后端 signal 11 崩溃（H/NOTES-server-crash.md）；:326 以 service_role 调 admin_takedown_content，整链末尾 service_role 已没有 EXECUTE。
+- 选择：「照旧」按「有没有 H 结果相同」判；原文件在基线与带 H 时停在同一处；把这两句换成读目录事实的副本在基线与带 H 时都干净（各次运行的 hook/lifecycle-copy.diff）。anon、service_role 标不了按目录里没有 EXECUTE 证明。REGRESSION_20260718_deal_attributed_ratings.sql 原样通过。
+- 撤回：supervisor 另定时照新判法补跑。写进 FINAL ⑥。
+### L796 · 2026-12-22 17:58 CT · D-68 第 11 项 c：P 的两审一驳
+- 审 A（行为）：PA1 minor 重读会覆盖在途的发送或另一次删除；PA2 minor 动态行计数停在旧值减一。审 B（规则）：PB1 minor 改约标题键含中文；PB2 minor 测试 DSN 形如带密钥。
+- 反驳：PA1 成立（修法要再加在途判断）；PA2 成立（同一守卫下写动态行）；PB1 驳回（meetup-notify.js 是邮件模板模块）；PB2 驳回（同一写法原文件已有）。没有 major。PA1、PA2 已修（6437e8fd）。
+### L797 · 2026-12-22 17:58 CT · D-68 第 11 项 c：Q 的两审一驳
+- 审 A：QA1 minor PRECHECK_G、VERIFY_G 不核兄弟外键 reply_to_comment_id；QA2 minor 不核 UPDATE 触发器的列清单。审 B：QB1 minor 账本一行缺 F 节写过的「F 第 7 步通过的书面结果」；QB2 minor 锁的说明不全。
+- 反驳：QA1 成立（改精确匹配）；QA2 成立（给出确切条件）；QB1 实质驳回（成员开关一行已间接保证），照 F 补上无害；QB2 部分成立（写 ACCESS EXCLUSIVE 与等待）。没有 major。四条都已改（f449e5d0），并加六个负对照。
+### L798 · 2026-12-22 17:58 CT · D-68 第 11 项 c：R 的两审一驳
+- 审 A：RA1 minor 取消待定报价碰到聊天拉黑边界会整体回滚；RA2 minor REGRESSION_H 第 12 例对 anon、service_role 的子断言测不出表级授权；RA3 minor 同一卖家两次并发标记的 advisory 锁顺序；RA4 minor 测试不断言确认框正文；RA5 minor profile 页重读失败仍弹确认框。审 B：RB1（同 RA4）；RB2 minor RUNBOOK H 节没写第 2 步对 items、profiles 的写锁。
+- 反驳：七条都成立、都是 minor，没有 major。RA1、RA3 继承自 mark_item_sold（第 10 项 a 要求照它取消），不改代码，记 FINAL ⑦；RA2、RA4/RB1、RA5、RB2 已改（0d227f4e、237b4901），各有红绿（H/node/rr-red、rr-final；RA2 在回放里给 service_role 授表权限时红）。
+### L799 · 2026-12-22 17:58 CT · [OMO自决] 子任务的中断、接手与 R 的建法
+- H-SQL 第一个子任务在读完代码后被宿主的输出规则打断（两次「output interrupted by stream rule」后报错退出），判为宿主规则、不是安全分类器拒绝；它没有留下进程或容器，wip 分支未推过；用新口令重起，沿用已生成的 H 时间戳 20261222182610。
+- H-UI 子任务四次在等锁时提前结束：续派三次（#20261222181440、#20261222182706、#20261222183641，它都照做了），最后由主会话接手；17c 三件事核过（无它的进程与容器；锁当时由别的运行占着；远端没有它的分支）。主会话把它新加的截图环境变量与 base64 输出改成与邻居 spec 相同的 page.screenshot({ path })。
+- R 在 Q 推送之前、从 Q 将要推送的 f449e5d0 建；Q 推送的 head 若不同就重建 R。R 自己的四个提交与审过的候选 2b9bdf5f 的差别只有 H 节 VERIFY_G 那一行 hash（Q 修复后的新值）与注册提交里 G 的两条 FROZEN 上下文（range-diff 留档）。
+
+### L800 · 2026-12-22 17:58 CT · D-68 第 11 项 b：三条分支的最终门禁
+- P 6437e8fd（check-20261222T203617Z）：install、typecheck、h5、h5accept、mp、mpci 都是 rc 0；全量公开 smoke 841 条 840 过、1 跳过（pages.smoke 登录后巡检，基线同样跳过）、0 失败；CI 边界 3241 条 3240 过、0 失败、1 跳过；主包 1,473,478。
+- Q f449e5d0（check-20261222T201354Z）：上面六步 rc 0；CI 边界 3201/3200/0/1；主包 1,472,893；Q 不跑 smoke，全迁移回放与 L-SQL 是 G/lsql/formal-2 PASS（192 个文件）。
+- R 第一次门禁在 237b4901（check-20261222T213940Z）：六步 rc 0，smoke 836 条 835 过、1 跳过、0 失败，主包 1,474,302；CI 边界 3227 条 1 失败：account-page-scope.test.mjs:185 用正则钉着 profile 页重读那一行的写法，RA5 的修复改了写法。eb4f5992 把提前返回放回原有判断的 else 分支，行为不变，两个测试文件 28/28、typecheck 过（H/node/rr2-fix.txt）。
+- R 最终门禁在 eb4f5992（check-20261222T223127Z）：全量公开 smoke 836 条 835 过、1 跳过（同一条登录后巡检）、0 失败；CI 边界 3227 条 3226 过、0 失败、1 跳过；主包 1,474,305（较基线增加 1,412）；H/lsql/rr-final-2 PASS（193 个文件，在 237b4901 上跑；eb4f5992 只改 profile 页，不动 SQL）。
+- 基线不另跑全量；R 第一次门禁那一条红是本批改动引起的，不是无关的红，没有在 053fc54a 上单跑任何一条。d68-checks（裁定 8）在每次推送前都 OK。
+
+### L801 · 2026-12-22 17:58 CT · D-68 第 11 项 d：推送与草稿 PR
+- P：2026-12-22T21:30:43Z 第一次推送 6437e8fd，推送前 r11、d68-checks 与 17d 扫描（9 个提交，各项 0）通过，pre-push 钩子全过；草稿 PR #398，base main；正文回读去掉 gh 补的末尾换行后逐字节相同。
+- Q：第一次尝试 21:31:14Z 被推送脚本拦下（锁里另有本批的容器在跑，什么也没推），改为持锁推送，21:34:54Z 推上 f449e5d0；草稿 PR #399。G 自此冻结（裁定 8），R 的起点 f449e5d0 等于 Q 第一次推送的 head。
+- R：2026-12-22T23:23:48Z 第一次推送 eb4f5992，扫描基准为 Q 推上去的 f449e5d0（7 个提交，各项 0），推送前 r11、d68-checks 通过，pre-push 钩子全过；草稿 PR #400，base main，标题写明叠在 #399 上、在它之后合并，正文第一行是「G、H 上了 staging 才能合并」；正文回读同上。H 自此冻结（裁定 8）。
+- 代码推送各 1 次（预算 4），草稿 PR 各 1 个；没有修 CI 的提交。
+
+### L802 · 2026-12-22 17:58 CT · D-68 第 12 项：三个 PR 的 CI
+- P #398 run 51175022020（pull_request，head 6437e8fd）：第 1 次就有结论，success：Type-check、Boundary regressions、Build H5、Build mp-weixin、Smoke (public page sweep) 都是 success，受保护 smoke 与发布就绪照例 skipped；public smoke 841 条 835 过、6 跳过，首读 smoke 三条、brand-region-label 九条与 viewport :193 都过
+- Q #399 run 51175841033（pull_request，head f449e5d0）：第 1 次就有结论，success：Type-check、Boundary regressions、Build H5、Build mp-weixin、Smoke (public page sweep) 都是 success，受保护 smoke 与发布就绪照例 skipped；public smoke 828 条 822 过、6 跳过，首读 smoke 三条与 viewport :193 都过
+- R #400 run 51197014429（pull_request，head eb4f5992）：第 1 次就有结论，success：Type-check、Boundary regressions、Build H5、Build mp-weixin、Smoke (public page sweep) 都是 success，受保护 smoke 与发布就绪照例 skipped；public smoke 836 条 830 过、6 跳过，首读 smoke 三条、listing-sold-without-buyer 八条与 viewport :193 都过
+- 三次都是第一次就有结论、success，没有重跑，没有用到裁定 10 的无关判定；三条的 6 条跳过都是 CI 环境里照条件跳过的 auth-init-timeout-recovery 五条与登录后巡检一条（本地门禁只跳过后者）。2026-12-22T23:57:06Z 核：main 仍是 053fc54a，三个 PR 都是 OPEN 草稿、base main、head 不变，GitHub 显示 MERGEABLE、CLEAN，没有冲突
+
+### L803 · 2026-12-22 17:58 CT · D-68 第 12 项：收尾
+- 材料第 2 次推送（预算 4）：STATUS 的 next_task_id、本批摘要与分支表、主包表四行；STATUS_LOG L785–L803；FINAL 第二十二批；材料 RUNBOOK §3 的 P、Q、R 与 wip 行。第 0 项新节随第一次推送 1d192c0b。
+- 临时工作树 d68-pb、d68-pc、d68-h、d68-hui、d68-r 已用不带 --force 的 git worktree remove 移除（工作区都干净）；本地 wip 分支保留，都没推过。P、Q、R 三个交付工作树留着，等 supervisor 的审阅。
+- 续跑提醒已取消，只留过一个；本批的目标随本提交结束。

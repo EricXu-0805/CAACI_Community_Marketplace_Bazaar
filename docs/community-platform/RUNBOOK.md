@@ -149,10 +149,10 @@ rm "$T"/node-$V-linux-x64.tar.xz "$T"/SHASUMS256.txt && rmdir "$T"
 | ~/work/confirm-main-156c5bde | 已 remove | D-66 基线与对照，只跑不提交 | D-66 收尾时 `git worktree remove`（不带 --force） |
 | ~/work/illini-plaza-visible | codex/community-plaza-visible-20261222（从 291f13a7 起；PR #397，base main；已由 supervisor squash（053fc54a），D-68 起只读） | D-67 第 2–4 项 | umask 022 后建，目录 755；D-67 具名授权的表外分支，合并与受监督 H5 发布归发布负责人 |
 | ~/work/confirm-main-291f13a7 | 已 remove | D-67 基线与对照，只跑不提交 | D-67 收尾时 `git worktree remove`（不带 --force） |
-| ~/work/illini-audit-fixes | codex/community-audit-fixes-20261222（从 053fc54a 起；草稿 PR 待开，base main） | D-68 第 1–8 项（P） | umask 022 后建，目录 755；D-68 具名授权的表外分支，合并与受监督 H5 发布归发布负责人 |
-| ~/work/illini-reply-delete | codex/community-reply-delete-20261222（从 053fc54a 起；草稿 PR 待开，base main） | D-68 第 9 项（Q，迁移 G） | 同上；G 上两库归发布负责人 |
-| ~/work/illini-sold-no-buyer | codex/listing-sold-no-buyer-20261222（待建：从 Q 第一次推送的 head 起，D-68 裁定 1） | D-68 第 10 项（R，迁移 H 与界面） | 同上；合并前 G、H 须已在 staging |
-| ~/work/d68-pb、~/work/d68-pc、~/work/d68-h、~/work/d68-hui | 本地 wip/d68-pb-20261222、wip/d68-pc-20261222、wip/d68-h-20261222、wip/d68-hui-20261222（从 053fc54a 起，不推送） | D-68 并行起草；提交由主会话 cherry-pick 到 P、R | D-68 收尾时 `git worktree remove`（不带 --force） |
+| ~/work/illini-audit-fixes | codex/community-audit-fixes-20261222（从 053fc54a 起；草稿 PR #398，base main） | D-68 第 1–8 项（P） | umask 022 后建，目录 755；D-68 具名授权的表外分支，合并与受监督 H5 发布归发布负责人 |
+| ~/work/illini-reply-delete | codex/community-reply-delete-20261222（从 053fc54a 起；草稿 PR #399，base main） | D-68 第 9 项（Q，迁移 G） | 同上；G 上两库归发布负责人 |
+| ~/work/illini-sold-no-buyer | codex/listing-sold-no-buyer-20261222（从 Q 第一次推送的 head f449e5d0 起，D-68 裁定 1；草稿 PR #400，base main，叠在 #399 上） | D-68 第 10 项（R，迁移 H 与界面） | 同上；合并前 G、H 须已在 staging |
+| ~/work/d68-pb、~/work/d68-pc、~/work/d68-h、~/work/d68-hui、~/work/d68-r | 本地 wip/d68-pb-20261222、wip/d68-pc-20261222、wip/d68-h-20261222、wip/d68-hui-20261222（从 053fc54a 起）与 wip/d68-r-20261222（从 Q 的 88410ff4 起），都不推送；已 remove（D-68 收尾，工作区干净，不带 --force；本地分支保留） | D-68 并行起草；提交由主会话 cherry-pick 到 P、R | D-68 收尾时 `git worktree remove`（不带 --force） |
 | ~/work/caaciorg | feat/public-events-feed；origin = fork EricXu-0805/caaciorg，upstream = a2751012962/caaciorg | P4.3 | 按 BACKLOG P4.3 的命令：E8 之前只读 clone 上游并把 remote 改名为 upstream，在本地写；E8 之后再加 fork 为 origin 并推送。git 已配置用 gh 做凭据（2026-11-12 核对） |
 | ~/work/demo-publish | 不是 git 目录 | demo 预览部署（P1.13、BRAND.7）。全机只有这里允许有 .vercel | 见 §9 |
 | ~/work/evidence/\<任务编号\> | 不是 git 目录 | BACKLOG 的 `$EV`：每个任务的原始输出 | `mkdir -p "$EV"` |

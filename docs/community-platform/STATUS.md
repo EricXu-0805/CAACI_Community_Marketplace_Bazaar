@@ -2,10 +2,16 @@
 
 写于 2026-11-27 16:00 CT · 作者：OMO（tony-ws）。OMO 每完成一个任务改写本文件，并在 [STATUS_LOG.md](STATUS_LOG.md) 末尾追加一条。证据标签定义见 [README.md](README.md#证据标签)。
 
-`next_task_id: D-68（进行中：P、Q、R 三条分支；本批不接 BACKLOG）`
+`next_task_id: D-69（待 supervisor 写入 DECISIONS；D-68 已完成，本批不接 BACKLOG）`
 `latest_batch: appendix/batch/FINAL.md`
 
-D-67 第二十一批：第 0–8 项完成（第 8 项 h 收尾见 STATUS_LOG），没有【跳过】。P（codex/community-plaza-visible-20261222，从 291f13a7 起）三个提交：p1 cc14e02c 广场列表在首读结束之前显示骨架、不显示空状态（FINAL 20 ⑦18）；p2 3acebd42 动态模式与两处评论框改用 hasVisibleText，无可见字符的动态加图片按纯图片帖发出（⑦10，裁定 3、4）；p3 9c3152bc 商品预览的标题、封面 alt 与描述块用 hasVisibleText（⑦11，裁定 5）。草稿 PR #397（合并与受监督 H5 发布归发布负责人），推送 1 次，head 9c3152bc，PR CI run 51005754981 success。门禁：TEST 3200/3199/0/1、smoke 827 过 1 跳过、重复步 120 passed、CI 边界 3200 条，W 测试与 viewport :193 都没有红；主包 1,472,893。没有迁移，没有碰托管库。材料：第一次推送 390780a1，FINAL 第二十一批与本文件同一提交。
+D-68 第二十二批：第 0–12 项完成（第 12 项收尾见 STATUS_LOG L803），没有【跳过】，软截止之前进了最终门禁，没有砍。三条分支各推送 1 次、各一个草稿 PR（base main）：P 是 P1–P8 八组修复，不加迁移；Q 是迁移 G（20261222180810，回复的父外键改 ON DELETE SET NULL，删回复不再连带删掉别人的回复）与三份 _ops、根 RUNBOOK G 节；R 从 Q 第一次推送的 head 建，是迁移 H（20261222182610，没有报价的商品也能标为已售：私有账本表、新函数、guard 原地替换）与商品页、我的商品两处确认框。G、H 都没有应用到任何托管库。门禁、两审一驳与 sha256 见 STATUS_LOG L785–L802 与 FINAL 第二十二批。材料：第一次推送 1d192c0b，FINAL 第二十二批与本文件同一提交。
+
+| 分支 | 起点 | head | PR | PR CI | 合并顺序与之后的发布 |
+|---|---|---|---|---|---|
+| P codex/community-audit-fixes-20261222 | 053fc54a | 6437e8fd | #398 草稿 | run 51175022020：success | 不依赖 Q、R；合并后受监督的 H5 |
+| Q codex/community-reply-delete-20261222 | 053fc54a | f449e5d0 | #399 草稿 | run 51175841033：success | 合并后 G 上两库（staging 先、生产后） |
+| R codex/listing-sold-no-buyer-20261222 | f449e5d0（Q 第一次推送的 head） | eb4f5992 | #400 草稿，叠在 #399 上 | run 51197014429：success | 合并之前 G、H 必须已在 staging；之后 G、H 上生产，在 Q 之后合并，再受监督的 H5 |
 
 第十五批交付时的记录（现况以本批开工背景为准）：D-61第十五批已完成：P3/P4已由supervisor squash进main（e46606b1、a60aa563）并发布到生产H5，五条迁移两库已应用并VERIFY（见「第十五批开工背景」）。三个代码分支都从a60aa563起、保持草稿：#385（1a5dd986）跟上main并补四条活动路由的STUB_READS，PR run 46059363614 success；campus（fac3b935，草稿PR #388）带迁移C、三份运维文件和默认关的学校刷新worker，C按L584冻结、未应用到任何托管库；followups（8d0e308c，草稿PR #387）只改第十四批的测试尾巴。FINAL第十五批与本版同一提交；收尾的STATUS_LOG是第三次材料推送。
 
@@ -256,6 +262,10 @@ PR #369 · run [44647478789](https://github.com/EricXu-0805/CAACI_Community_Mark
 | 新分支4fc14fff（#385） | 1,381,447（较321a916f差0） | 191,417 | check-20261125T005840Z，L506；与CI45529252152同head |
 | main 291f13a7（第二十一批基线） | 1,472,228（与 e3edc78e 那次相同） | 100,636 | D-67 基线 confirm-main 的 mpci 段，L771 |
 | P 9c3152bc（第二十一批，草稿 PR #397） | 1,472,893（较基线增加 665） | 99,971 | D-67 最终门禁的 mpci 段，L775；plaza 页的骨架包装、可见检查与预览 |
+| main 053fc54a（第二十二批基线） | 1,472,893（树 a674710d 等于 9c3152bc 的树，沿用 L775，本批没有另量） | 99,971 | D-68 第 11 项 b：基线不另跑 |
+| P 6437e8fd（第二十二批，草稿 PR #398） | 1,473,478（较基线增加 585） | 99,386 | D-68 最终门禁 check-20261222T203617Z 的 mpci 段，L800；P1–P8 |
+| Q f449e5d0（第二十二批，草稿 PR #399） | 1,472,893（与基线相同） | 99,971 | D-68 最终门禁 check-20261222T201354Z 的 mpci 段，L800；只动 SQL、脚本、文档与测试 |
+| R eb4f5992（第二十二批，草稿 PR #400） | 1,474,305（较基线增加 1,412） | 98,559 | D-68 最终门禁 check-20261222T223127Z 的 mpci 段，L800；两页的确认框与 useItems 新方法 |
 
 main · 定时 run [42684660097](https://github.com/EricXu-0805/CAACI_Community_Marketplace_Bazaar/actions/runs/42684660097) · 2026-11-09 · runner ubuntu-26.04 [CI run#42684660097]
 
