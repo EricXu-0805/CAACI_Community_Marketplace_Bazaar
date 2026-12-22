@@ -48,7 +48,7 @@ const candidate = {
   counterparty_name: 'Buyer', agreed_price: 15, accepted_at: '2026-12-22T18:00:00Z',
 }
 
-function fixture(which, { error = null, candidates = [], response, lang = 'en', status = 'active' } = {}) {
+function fixture(which, { error = null, candidates = [], response, lang = 'en', status = 'active', rereadOk = true } = {}) {
   const account = load('composables/accountScope.ts')
   const { createAccountPageScope } = load('composables/accountPageScope.ts', { './accountScope': account })
   account.transitionAccount('seller')
@@ -91,8 +91,8 @@ function fixture(which, { error = null, candidates = [], response, lang = 'en', 
     },
     async loadMine(uid, options) {
       reads.push({ uid, options })
-      myItems.value = [{ ...row }]
-      return { itemsOk: true, savedOk: true }
+      if (rereadOk) myItems.value = [{ ...row }]
+      return { itemsOk: rereadOk, savedOk: true }
     },
     reportActionFailure: (...args) => reports.push(args),
     reportOwnerActionFailure: (...args) => reports.push(args),
@@ -144,6 +144,7 @@ for (const which of ['detail', 'profile']) {
     test(`${which}: no candidates confirms a ${status} item without a buyer`, async () => {
       const f = fixture(which, { status })
       const modal = await confirmation(f)
+      assert.equal(modal.content, 'profile.markSoldWithoutBuyerHint')
       assert.equal(f.writes().length, 0)
       await modal.success({ confirm: true })
       assert.deepEqual(f.writes(), [{
@@ -264,3 +265,10 @@ for (const lang of ['en', 'zh']) {
     }
   })
 }
+
+test('profile: a failed reread opens no sale confirmation', async () => {
+  const f = fixture('profile', { rereadOk: false })
+  await f.start()
+  assert.deepEqual(f.modals, [])
+  assert.deepEqual(f.writes(), [])
+})
