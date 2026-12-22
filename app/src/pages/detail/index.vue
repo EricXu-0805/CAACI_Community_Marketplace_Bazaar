@@ -445,7 +445,13 @@ const { isDark } = useTheme()
 const defaultAvatarSrc = computed(() =>
   isDark.value ? '/static/default-avatar-dark.svg' : '/static/default-avatar.svg'
 )
-const { fetchItem, updateItemStatus, fetchItemSaleCandidates, markItemSold } = useItems()
+const {
+  fetchItem,
+  updateItemStatus,
+  fetchItemSaleCandidates,
+  markItemSold,
+  markItemSoldWithoutBuyer,
+} = useItems()
 const { addToHistory } = useHistory()
 const { supabase } = useSupabase()
 const { currentUser, requireAuth, awaitAuthReady } = useAuth()
@@ -1166,13 +1172,7 @@ function onUnreserve() {
   return updateOwnedItemStatus('active', 'detail.unreserved')
 }
 
-/*
- * Marking an item sold is the write that creates the deal row every rating
- * hangs off, and it can fail ten different ways the seller cannot see. Two of
- * its three entry points threw the error away and showed one fixed sentence,
- * so the flow that has never once completed in production would also have
- * failed without leaving a trace.
- */
+// Keep owner-action failures visible to both the seller and diagnostics.
 function reportActionFailure(source: string, error: unknown): void {
   // #ifdef H5
   captureException(error, { tags: { source }, level: 'warning' })
@@ -1194,7 +1194,7 @@ async function onMarkSold() {
     if (!actionIsCurrent()) return
     if (candidates.length === 0) {
       // A lost response can hide a committed sale. Re-read the authoritative
-      // row before telling the owner to accept an offer that was already used.
+      // row before offering another sale confirmation.
       const refreshed = await fetchItem(id, { incrementView: false })
       if (!actionIsCurrent()) return
       if (refreshed.status === 'sold') {
@@ -1202,7 +1202,7 @@ async function onMarkSold() {
         uni.showToast({ title: t('profile.markedSold'), icon: 'success' })
         return
       }
-      uni.showModal({ title: t('profile.saleOfferRequiredTitle'), content: t('profile.saleOfferRequired'), showCancel: false })
+      confirmSale(null)
       return
     }
     if (candidates.length > 6) {
@@ -1214,23 +1214,34 @@ async function onMarkSold() {
       })
       return
     }
-    const confirmCandidate = (candidate: typeof candidates[number]) => {
+    function confirmSale(candidate: typeof candidates[number] | null) {
       if (!actionIsCurrent()) return
       uni.showModal({
         title: t('profile.markSoldTitle'),
-        content: t('profile.confirmDealWith')
-          .replace('{name}', candidate.counterparty_name || t('app.user'))
-          .replace('{price}', formatPrice(candidate.agreed_price, t('home.free'))),
+        content: candidate
+          ? t('profile.confirmDealWith')
+            .replace('{name}', candidate.counterparty_name || t('app.user'))
+            .replace('{price}', formatPrice(candidate.agreed_price, t('home.free')))
+          : t('profile.markSoldWithoutBuyerHint'),
         confirmText: t('profile.markSoldConfirm'),
         success: async (res) => {
           if (!res.confirm || !actionIsCurrent()) return
           try {
-            await markItemSold(id, candidate.offer_id, { accountToken })
+            if (candidate) await markItemSold(id, candidate.offer_id, { accountToken })
+            else await markItemSoldWithoutBuyer(id, { accountToken })
             if (!actionIsCurrent()) return
             if (item.value) item.value.status = 'sold'
             uni.showToast({ title: t('profile.markedSold'), icon: 'success' })
           } catch (error: any) {
             if (!actionIsCurrent()) return
+            if (!candidate && error?.code === 'PGRST202') {
+              uni.showModal({ title: t('profile.saleOfferRequiredTitle'), content: t('profile.saleOfferRequired'), showCancel: false })
+              return
+            }
+            if (!candidate && error?.message === 'accepted_offer_exists') {
+              await onMarkSold()
+              return
+            }
             reportActionFailure('detail.mark_item_sold', error)
             uni.showToast({
               title: friendlyErrorMessage(error, lang.value as 'en' | 'zh') || t('profile.markFail'),
@@ -1242,14 +1253,14 @@ async function onMarkSold() {
       })
     }
     if (candidates.length === 1) {
-      confirmCandidate(candidates[0])
+      confirmSale(candidates[0])
       return
     }
     uni.showActionSheet({
       itemList: candidates.map(candidate => `${candidate.counterparty_name} · ${formatPrice(candidate.agreed_price, t('home.free'))}`),
       success: (res) => {
         const candidate = candidates[res.tapIndex]
-        if (candidate) confirmCandidate(candidate)
+        if (candidate) confirmSale(candidate)
       },
     })
   } catch (error: any) {

@@ -344,6 +344,10 @@ export function friendlyErrorMessage(err: any, lang: 'en' | 'zh' = 'en'): string
     return CONTENT_MESSAGES[rawMessage][lang]
   }
 
+  if (raw === 'accepted_offer_exists' || raw === 'sale_already_attributed') {
+    return (messages[lang] || {})[`error.${raw}`]
+  }
+
   if (OFFER_MEETUP_MESSAGES[raw]) {
     return OFFER_MEETUP_MESSAGES[raw][lang]
   }

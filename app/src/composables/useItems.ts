@@ -1267,9 +1267,9 @@ export function useItems() {
     return (Array.isArray(data) ? data : []) as ItemSaleCandidate[]
   }
 
-  async function markItemSold(
+  async function commitItemSale(
     id: string,
-    offerId: string,
+    offerId: string | null,
     opts: { accountToken?: AccountRequestToken } = {},
   ): Promise<Item> {
     const entryUserId = getActiveAccountId()
@@ -1278,16 +1278,36 @@ export function useItems() {
     if (accountToken.userId !== entryUserId || !isAccountRequestCurrent(accountToken)) {
       throw accountChangedError()
     }
-    const { data, error } = await supabase.rpc('mark_item_sold', {
-      p_item_id: id,
-      p_offer_id: offerId,
-      expected_user_id_in: accountToken.userId,
-    })
+    const { data, error } = offerId !== null
+      ? await supabase.rpc('mark_item_sold', {
+        p_item_id: id,
+        p_offer_id: offerId,
+        expected_user_id_in: accountToken.userId,
+      })
+      : await supabase.rpc('mark_item_sold_without_buyer', {
+        p_item_id: id,
+        expected_user_id_in: accountToken.userId,
+      })
     if (!isAccountRequestCurrent(accountToken)) throw accountChangedError(!error)
     if (error) throw error
     items.value = items.value.filter(item => item.id !== id)
     invalidateMyItems()
     return data as Item
+  }
+
+  function markItemSold(
+    id: string,
+    offerId: string,
+    opts: { accountToken?: AccountRequestToken } = {},
+  ): Promise<Item> {
+    return commitItemSale(id, offerId, opts)
+  }
+
+  function markItemSoldWithoutBuyer(
+    id: string,
+    opts: { accountToken?: AccountRequestToken } = {},
+  ): Promise<Item> {
+    return commitItemSale(id, null, opts)
   }
 
   async function removeOwnedItemImages(
@@ -1418,6 +1438,7 @@ export function useItems() {
     updateItemStatus,
     fetchItemSaleCandidates,
     markItemSold,
+    markItemSoldWithoutBuyer,
     uploadImages,
     uploadImagesWithDims,
     uploadOneImage,
