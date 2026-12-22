@@ -156,7 +156,7 @@ export function startCommunityDatabase({ legacy = '', migrate = true } = {}) {
       CREATE TABLE public.post_comments(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
         post_id uuid NOT NULL REFERENCES public.posts(id) ON DELETE CASCADE,
         user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE, content text NOT NULL,
-        parent_comment_id uuid REFERENCES public.post_comments(id) ON DELETE CASCADE,
+        parent_comment_id uuid REFERENCES public.post_comments(id) ON DELETE SET NULL,
         created_at timestamptz NOT NULL DEFAULT now(), like_count integer NOT NULL DEFAULT 0,
         status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','hidden')), content_i18n jsonb);
       CREATE TABLE public.notifications(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
