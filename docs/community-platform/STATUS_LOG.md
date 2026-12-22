@@ -10688,3 +10688,26 @@ REJECTED | anon posts a topic | 42501 | permission denied for table posts
 - ci_run_url: —
 - 未测项: 无新增实测。
 - 下一条: 无；停下，不从 BACKLOG 往下接，等 supervisor
+### L780 · 2026-12-22 12:09 CT · D-68 第 0 项第一段（逐字照录）
+- task_id: D-68.0；code_sha: 053fc54ad979ba21cdd87a1628bec0f96b9ad015（main，#397 的 squash）；docs_sha: c3de44e0（追加前材料 HEAD）；环境: 本地，现场事实由 supervisor 核实
+- 计数: 第一段：D-67 的 PR #397 由 supervisor 独立复核后，于 2026-12-22T16:53:53Z 带 --match-head-commit 9c3152bc649e7678da66d17774d1a38a678c51a8 squash 合并，main = 053fc54ad979ba21cdd87a1628bec0f96b9ad015，树 a674710d 等于 9c3152bc 的树。复核做了：PR CI 日志逐项读数（边界 3200 条里 3199 过、0 失败、1 跳过；公开 smoke 822 过、6 跳过）；干净工作树里 145 条相关测试全过、type-check 过；18 条变异全部按预期变红；Chromium 里首读三例在 head 上全过，把模板修复改回去后前两例变红。main push run 51115502832（head 053fc54a）第 1 次七个 job 全绿。053fc54a 的受监督 H5 发布在本条写入时还没有做，归 supervisor。远端分支 codex/community-plaza-visible-20261222 仍在，删它要发布负责人放行。
+- 核对: 2026-12-22T18:02:43Z fetch：origin/main = 053fc54a，唯一父提交 291f13a7，树 a674710d；#397 MERGED，mergeCommit 053fc54a，head 9c3152bc；远端 codex/community-plaza-visible-20261222 仍是 9c3152bc。与第一段一致。
+- 未测项: OMO 没有另读 run 51115502832 的日志和部署状态；下一条: 第 0 项第二段
+### L781 · 2026-12-22 12:09 CT · D-68 第 0 项第二段（逐字照录）
+- task_id: D-68.0；code_sha: 053fc54ad979ba21cdd87a1628bec0f96b9ad015；docs_sha: c3de44e0
+- 计数: 第二段：2026-12-23（北京时间）发布负责人允许 supervisor 这几天连续迭代：评审过的 PR 可以合并，受监督的 H5 发布可以做，下一批可以直接派；生产库迁移、对外发送、删除和花钱仍逐次问他。本批范围来自 supervisor 在号池上做的一次只读全面排查（基准 053fc54a，九个方向，每个方向一个查找、一个反驳）：报 16 条，反驳后留 14 条，本批做 12 条；L5 删号那条等发布负责人，纯图片动态的重复检查见裁定 3。
+- 未测项: 决定原文照录，无新增实测；下一条: 开工对账
+### L782 · 2026-12-22 12:09 CT · 【supervisor 指示】D-68 第二十二批开工；开工对账
+- task_id: D-68.11、D-68.12；code_sha: 053fc54ad979ba21cdd87a1628bec0f96b9ad015；docs_sha: c3de44e0；环境: 本地
+- 指示要点：材料 c3de44e0 写入正式 D-68；fetch 后核 diff 只涉及 DECISIONS.md 再 ff；全文逐字存 $EV/D-68.md、按项重读；三条分支 P、Q、R 与三个草稿 PR，顺序 P、Q、R，R 从 Q 第一次推送的 head 建；只给目标、裁定、验收和红线，行号自己核；推送前两审一驳；宿主机 node 只给 pre-push；不碰托管库和凭据，不 merge、不转 ready、不改 base、不 rebase、不 force、不用 --no-verify；子任务带 category；续跑提醒只留一个 3600 秒；三个 PR 有 CI 结论后照第 12 项收尾停下。
+- 对账：材料 9da665f5 → c3de44e0 只改 DECISIONS.md（+67 行），ff 完成；$EV/D-68.md 67 行、23703 字节，与新增行逐字节相同；origin/main = 053fc54a；远端没有 P、Q、R；容器 0、run-checks 与 lsql 进程 0、锁空闲；可用磁盘约 215 GB；T0 = 2026-12-22T18:00Z，软截止 2026-12-24T18:00Z，硬截止 2026-12-25T18:00Z。
+- 本会话原本没有续跑提醒，新建唯一的 sch_97d96bf3305c（每 3600 秒）；本批目标已建。下一条: 工作树与子任务
+### L783 · 2026-12-22 12:09 CT · D-68：六个工作树、install 与子任务
+- task_id: D-68.1–D-68.11；code_sha: 053fc54ad979ba21cdd87a1628bec0f96b9ad015；环境: 本地容器（$RC 持 $LOCK，umask 022）
+- 工作树（都从 053fc54a 建，HEAD 用完整 SHA 核过，各跑一次 install，rc 都是 0）：P ~/work/illini-audit-fixes、Q ~/work/illini-reply-delete；本地 wip（不推送）~/work/d68-pb、~/work/d68-pc、~/work/d68-h、~/work/d68-hui。R 等 Q 第一次推送后再建。
+- 子任务（category deep-low，各带本批口令，照 §12 第 17 条）：P-A 做 P1、P6、P8（在 P 上）；P-B 做 P2–P4、P-C 做 P5、P7（wip，之后 cherry-pick 到 P）；Q 做 G；H-SQL 做 H 的迁移与三份 _ops；H-UI 做 H 的界面（wip，之后移到 R）。
+- 材料 RUNBOOK §3 加 P、Q、R 与四个 wip 工作树行，#397 那行改成已 squash（053fc54a）；§12 6b 加三个分支名（下一条）。下一条: [OMO自决] 6b
+### L784 · 2026-12-22 12:09 CT · [OMO自决] §12 6b：R 的分支名
+- task_id: D-68.11；规则：材料 RUNBOOK §12 6b（新分支名只用 codex/community- 或 codex/config- 开头）
+- 选择：照 D-68 记号用 codex/listing-sold-no-buyer-20261222；三条分支名都加进 6b 的清单。理由：D-68 是 supervisor 的具名决定，6b 是【自决】类，具名决定优先。
+- 证据：$EV/D-68.md「记号」一行。撤回：supervisor 改名时照新名建，本地分支另起，不推旧名。

@@ -2,7 +2,7 @@
 
 写于 2026-11-27 16:00 CT · 作者：OMO（tony-ws）。OMO 每完成一个任务改写本文件，并在 [STATUS_LOG.md](STATUS_LOG.md) 末尾追加一条。证据标签定义见 [README.md](README.md#证据标签)。
 
-`next_task_id: D-68（待 supervisor 写入 DECISIONS；D-67 已完成，本批不接 BACKLOG）`
+`next_task_id: D-68（进行中：P、Q、R 三条分支；本批不接 BACKLOG）`
 `latest_batch: appendix/batch/FINAL.md`
 
 D-67 第二十一批：第 0–8 项完成（第 8 项 h 收尾见 STATUS_LOG），没有【跳过】。P（codex/community-plaza-visible-20261222，从 291f13a7 起）三个提交：p1 cc14e02c 广场列表在首读结束之前显示骨架、不显示空状态（FINAL 20 ⑦18）；p2 3acebd42 动态模式与两处评论框改用 hasVisibleText，无可见字符的动态加图片按纯图片帖发出（⑦10，裁定 3、4）；p3 9c3152bc 商品预览的标题、封面 alt 与描述块用 hasVisibleText（⑦11，裁定 5）。草稿 PR #397（合并与受监督 H5 发布归发布负责人），推送 1 次，head 9c3152bc，PR CI run 51005754981 success。门禁：TEST 3200/3199/0/1、smoke 827 过 1 跳过、重复步 120 passed、CI 边界 3200 条，W 测试与 viewport :193 都没有红；主包 1,472,893。没有迁移，没有碰托管库。材料：第一次推送 390780a1，FINAL 第二十一批与本文件同一提交。
@@ -12,6 +12,11 @@ D-67 第二十一批：第 0–8 项完成（第 8 项 h 收尾见 STATUS_LOG）
 D-60已完成：FINAL第十四批与STATUS同提交6fa22a3，L551收尾9720953；目标已结束、提醒已取消。FINAL第十四批不改，更正追加在STATUS_LOG L556–L558，并写进FINAL第十五批②。
 
 D-58已完成：FINAL与STATUS同提交baa2695，L369收尾7ecac74；目标已结束、提醒已取消。第十二批FINAL不改，第十三批另写更正。第十二批P4基线fe80882c的门禁、SQL与终审结果仍见L358–L369。
+
+## 第二十二批开工背景（D-68 第 0 项，逐字照录）
+
+- 第一段：D-67 的 PR #397 由 supervisor 独立复核后，于 2026-12-22T16:53:53Z 带 --match-head-commit 9c3152bc649e7678da66d17774d1a38a678c51a8 squash 合并，main = 053fc54ad979ba21cdd87a1628bec0f96b9ad015，树 a674710d 等于 9c3152bc 的树。复核做了：PR CI 日志逐项读数（边界 3200 条里 3199 过、0 失败、1 跳过；公开 smoke 822 过、6 跳过）；干净工作树里 145 条相关测试全过、type-check 过；18 条变异全部按预期变红；Chromium 里首读三例在 head 上全过，把模板修复改回去后前两例变红。main push run 51115502832（head 053fc54a）第 1 次七个 job 全绿。053fc54a 的受监督 H5 发布在本条写入时还没有做，归 supervisor。远端分支 codex/community-plaza-visible-20261222 仍在，删它要发布负责人放行。
+- 第二段：2026-12-23（北京时间）发布负责人允许 supervisor 这几天连续迭代：评审过的 PR 可以合并，受监督的 H5 发布可以做，下一批可以直接派；生产库迁移、对外发送、删除和花钱仍逐次问他。本批范围来自 supervisor 在号池上做的一次只读全面排查（基准 053fc54a，九个方向，每个方向一个查找、一个反驳）：报 16 条，反驳后留 14 条，本批做 12 条；L5 删号那条等发布负责人，纯图片动态的重复检查见裁定 3。
 
 ## 第二十一批开工背景（D-67 第 0 项，逐字照录）
 
