@@ -816,7 +816,7 @@ const defaultAvatarSrc = computed(() =>
 )
 const { currentUser, isLoggedIn, requireAuth, awaitAuthReady } = useAuth()
 const replyRestricted = computed(() => isSuspensionActive(currentUser.value))
-const { posts, loading, hasMore, fetchError, fetchPosts, invalidatePosts, createPost, recoverCreatedPost, updatePostI18n, deletePost, toggleLike, toggleCommentLike, fetchComments, createComment, deleteComment, fetchMyActiveItems, clearPosts } = usePlaza()
+const { posts, loading, hasMore, fetchError, fetchPosts, invalidatePosts, fetchPost, createPost, recoverCreatedPost, updatePostI18n, deletePost, toggleLike, toggleCommentLike, fetchComments, createComment, deleteComment, fetchMyActiveItems, clearPosts } = usePlaza()
 const { following, followingLoaded, loadMyFollowing } = useFollow()
 const { ensureLoaded: ensureBlockedLoaded, reportTarget } = useModeration()
 
@@ -2459,6 +2459,19 @@ async function onCommentLongPress(c: PostComment) {
         await deleteComment(c.id, actionPostId)
         if (!actionIsCurrent()) return
         comments.value = comments.value.filter(x => x.id !== c.id)
+        // What else changed is the server's to say: the replies under this one are removed with
+        // it, or kept as replies to the update. Read the list and the count again and show what
+        // the server has. If either cannot be read, the removal above stays as shown and nothing
+        // is reported.
+        const [rows, fresh] = await Promise.all([fetchComments(actionPostId), fetchPost(actionPostId)])
+          .catch(() => [null, null] as const)
+        if (!rows || !fresh || !actionIsCurrent()) return
+        comments.value = rows
+        commentsError.value = false
+        // deleteComment took one off the list's copy of this update. The count read replaces
+        // that; it is never the larger of the two.
+        const listed = posts.value.find(p => p.id === actionPostId)
+        if (listed) listed.comment_count = fresh.comment_count
       } catch (err: any) {
         if (!actionIsCurrent()) return
         uni.showToast({ title: friendlyErrorMessage(err, lang.value as 'en' | 'zh') || t('msg.actionFailed'), icon: 'none' })

@@ -1061,6 +1061,16 @@ async function onCommentLongPress(c: PostComment) {
         // decrements the feed-list copy, not this detail page's post ref,
         // so the header count would otherwise go stale.
         if (post.value) post.value.comment_count = Math.max(0, (post.value.comment_count || 0) - 1)
+        // What else changed is the server's to say: the replies under this one are removed with
+        // it, or kept as replies to the topic. Read the list and the count again and show what
+        // the server has; the count is the one read, never the larger of it and the local one.
+        // If either cannot be read, the removal above stays as shown and nothing is reported.
+        const [rows, fresh] = await Promise.all([fetchComments(actionPostId), fetchPost(actionPostId)])
+          .catch(() => [null, null] as const)
+        if (!rows || !fresh || !actionIsCurrent()) return
+        comments.value = rows
+        commentsError.value = false
+        if (post.value) post.value.comment_count = fresh.comment_count
       } catch (err: any) {
         if (!actionIsCurrent()) return
         uni.showToast({ title: friendlyErrorMessage(err, lang.value as 'en' | 'zh'), icon: 'none' })
