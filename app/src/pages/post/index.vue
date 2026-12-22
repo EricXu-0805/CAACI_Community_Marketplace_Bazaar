@@ -348,10 +348,10 @@
           maxlength="1000"
         />
         <view
-          :class="['send-btn', { disabled: !commentText.trim() || submitting }]"
+          :class="['send-btn', { disabled: !hasVisibleText(commentText) || submitting }]"
           role="button"
           :aria-label="replyTo ? t('plaza.reply') : t('plaza.comment')"
-          :aria-disabled="!commentText.trim() || submitting ? 'true' : 'false'"
+          :aria-disabled="!hasVisibleText(commentText) || submitting ? 'true' : 'false'"
           @click="onSubmitComment"
         >
           <text class="send-btn-label">{{ replyTo ? t('plaza.reply') : t('plaza.comment') }}</text>
@@ -406,7 +406,7 @@ import { captureException } from '../../utils/sentry'
 import { hiddenTopicShare } from '../../utils/communityPost'
 import { useTopicLists, type TopicListRow, type TopicMark } from '../../composables/useTopicLists'
 import { useCommunityEvents } from '../../composables/useCommunityEvents'
-import type { CommunityEvent } from '../../utils/communityEvents'
+import { hasVisibleText, type CommunityEvent } from '../../utils/communityEvents'
 import { dimsToAspectStyle, readNaturalDims } from '../../utils/imgStyle'
 import type { ImageDim, Post, PostComment } from '../../types'
 import { BASE_URL } from '../../config/runtime'
@@ -1142,7 +1142,7 @@ async function onSubmitComment() {
   await awaitAuthReady()
   if (!requireAuth() || !currentUser.value) return
   if (replyRestricted.value) return
-  if (!commentText.value.trim() || !post.value) return
+  if (!hasVisibleText(commentText.value) || !post.value) return
   if (submitting.value) return
   const commentAccountToken = captureAccountRequest(currentUser.value.id)
   const submittedText = commentText.value

@@ -105,6 +105,7 @@ function replyFixture(path, user, lang) {
     currentUser, lang: Vue.ref(lang), t: translate(lang),
     awaitAuthReady: async () => {}, requireAuth: () => !!user,
     commentText: Vue.ref('A preserved reply'), replyTo: Vue.ref(null),
+    hasVisibleText: (() => { const module = { exports: {} }; new Function('module', 'exports', 'require', compile(source('utils/communityEvents.ts')))(module, module.exports, () => ({})); return module.exports.hasVisibleText })(),
     post: Vue.ref({ id: 'post-1', comment_count: 0 }),
     commentingPost: Vue.ref({ id: 'post-1' }),
     comments: Vue.ref([]), commentSubmitting: Vue.ref(false), submitting: Vue.ref(false),

@@ -553,10 +553,10 @@
           maxlength="1000"
         />
         <view
-          :class="['ci-send', { disabled: !commentText.trim() || commentSubmitting }]"
+          :class="['ci-send', { disabled: !hasVisibleText(commentText) || commentSubmitting }]"
           role="button"
           :aria-label="t('a11y.sendMessage')"
-          :aria-disabled="!commentText.trim() || commentSubmitting ? 'true' : 'false'"
+          :aria-disabled="!hasVisibleText(commentText) || commentSubmitting ? 'true' : 'false'"
           @click.stop="onSubmitComment"
         >
           <text class="ci-send-label">{{ replyTo ? t('plaza.reply') : t('plaza.comment') }}</text>
@@ -1215,7 +1215,7 @@ const composerBodyHint = computed(() => composerMode.value !== 'topic'
   ? t('plaza.postHint')
   : composerCategory.value ? t(`plaza.bodyHint.${composerCategory.value}`) : t('plaza.bodyHintDefault'))
 const submitDisabled = computed(() => submitting.value || (!outcomeUncertain.value && composerMode.value !== 'topic'
-  && !composerText.value.trim() && composerImages.value.length === 0 && composerAttachedItems.value.length === 0))
+  && !hasVisibleText(composerText.value) && composerImages.value.length === 0 && composerAttachedItems.value.length === 0))
 
 function focusComposerField(field: 'board' | 'title' | 'body') {
   if (field === 'title') {
@@ -1927,7 +1927,7 @@ async function onSubmitPost() {
       return
     }
   } else if (
-    !composerText.value.trim()
+    !hasVisibleText(composerText.value)
     && composerImages.value.length === 0
     && composerAttachedItems.value.length === 0
   ) {
@@ -2005,11 +2005,12 @@ async function onSubmitPost() {
       }
     }
 
-    const trimmed = composerText.value.trim()
+    const bodyText = hasVisibleText(composerText.value) ? composerText.value : ''
+    const trimmed = bodyText.trim()
     const sourceLang = authoredLang(trimmed, lang.value)
 
     const result = await createPost(
-      composerText.value,
+      bodyText,
       imageUrls,
       composerAttachedItems.value.map(c => c.id),
       {
@@ -2310,7 +2311,7 @@ async function onSubmitComment() {
   await awaitAuthReady()
   if (!requireAuth() || !currentUser.value) return
   if (replyRestricted.value) return
-  if (!commentText.value.trim() || !commentingPost.value) return
+  if (!hasVisibleText(commentText.value) || !commentingPost.value) return
   if (commentSubmitting.value) return
   commentSubmitting.value = true
 

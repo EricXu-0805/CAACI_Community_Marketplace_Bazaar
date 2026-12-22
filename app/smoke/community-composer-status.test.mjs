@@ -44,6 +44,7 @@ function composerFixture({ lang = 'en', error, images = [], upload, publish } = 
   const token = { userId: 'user-a', generation: 1 }
   const scope = {
     ...mutation,
+    hasVisibleText: load('utils/communityEvents.ts').hasVisibleText,
     awaitAuthReady: async () => {},
     requireAuth: () => true,
     outcomeUncertain: ref(false),
