@@ -286,6 +286,52 @@ test('the released public-content invisible-text section keeps F and its sent by
   assert.ok(cells(tables[3].split('\n').find(line => line.startsWith('| PRECHECK fails ')))[1].includes('`community_public_content_invisible_precheck_already_applied` means F was applied before this run'), 'F: PRECHECK fails after F was applied')
 })
 
+test('G is in the reply survives parent release', async () => {
+  const pending = (await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH)
+  const migration = pending.find(file => file.endsWith('_community_reply_survives_parent.sql'))
+  assert.ok(migration, 'migration G is waiting for its release section')
+  const verifyE = 'VERIFY_20261216021530_community_member_invisible.sql'
+  const source = await readFile(new URL('RUNBOOK.md', root), 'utf8')
+  // Both switches are on in both databases, so the two switch notices read enabled=t.
+  const { section, tables, steps } = await checkRelease(source, {
+    heading: '### Community reply survives parent release', files: [migration],
+    rechecks: ['VERIFY_20261216144317_community_public_content_invisible.sql', verifyE, VERIFY_D, CAP, REPLY], suffix: ' (G).',
+    hashed: true, firstErrors: [], switches: { [verifyE]: 't', [REPLY]: 't' },
+  })
+  const before = section.indexOf('#### Before every run\n')
+  const application = section.indexOf('#### Application steps\n')
+  assert.ok(before >= 0 && before < application, 'the checks before every run come before the steps')
+  const preflight = section.slice(before, application).split('\n').filter(line => line.startsWith('- '))
+  const checks = [
+    '- `COMMUNITY_SYNC_CAMPUS_EVENTS` is not set',
+    '- A ledger read by name must hold `20261216144317_community_public_content_invisible`',
+    '- `SELECT singleton, enabled FROM private.community_member_event_config;` returns exactly one row with singleton true and enabled true',
+    '- `SELECT singleton, enabled FROM private.community_reply_notice_config;` returns exactly one row with singleton true and enabled true',
+  ]
+  assert.equal(preflight.length, checks.length, 'before every run: one line per check')
+  for (const [index, start] of checks.entries()) {
+    assert.ok(preflight[index].startsWith(start), 'before every run: ' + start)
+    assert.ok(preflight[index].endsWith('; otherwise stop.'), 'before every run ends in otherwise stop: ' + start)
+  }
+  const verified = steps.findIndex(row => row[2] === 'VERIFY_' + migration) + 1
+  const prose = section.replace(/\s+/g, ' ')
+  for (const sentence of [
+    'through step ' + steps.length,
+    'a run that stops after step ' + verified + ' has not finished',
+  ]) assert.ok(prose.includes(sentence), sentence)
+  const failures = tables[3].split('\n')
+  assert.deepEqual(cells(failures[0]), ['Failure', 'State of the database', 'Next'])
+  assert.deepEqual(failures.slice(2).map(line => cells(line)[0]), ['PRECHECK fails', 'APPLY: committed', 'APPLY: absent',
+    'APPLY: unknown', 'VERIFY of G fails', 'Steps ' + (verified + 1) + '-' + steps.length + ' or a switch read fail'])
+  assert.ok(failures.find(line => line.includes('APPLY: committed')).includes('step ' + verified + '.'), 'a committed APPLY continues at VERIFY of G')
+  const applied = 'community_reply_survives_parent_precheck_already_applied'
+  assert.ok(cells(failures.find(line => line.startsWith('| PRECHECK fails ')))[1].includes('`' + applied + '`'), 'G: PRECHECK fails after G was applied')
+  assert.ok((await readFile(new URL('supabase/_ops/PRECHECK_' + migration, root), 'utf8')).includes("RAISE EXCEPTION '" + applied + "'"),
+    'PRECHECK of G raises what the failure table names')
+  const stem = migration.replace(/\.sql$/, '')
+  assert.deepEqual(tables[4].split('\n').slice(2).map(cells), [['`' + stem + '` absent', '1'], [stem, String(verified)]])
+})
+
 test('neither switch turns on before the campus checks release has passed step 9 on both databases', async () => {
   const source = await readFile(new URL('RUNBOOK.md', root), 'utf8')
   for (const heading of ['## Reply notice switch', '## Member events switch']) {
