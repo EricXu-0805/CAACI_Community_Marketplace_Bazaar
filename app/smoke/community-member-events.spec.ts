@@ -207,6 +207,8 @@ for (const width of [390, 1280]) {
         event_in: { starts_at: '2026-11-24T16:00:00.000Z', ends_at: '2026-11-24T18:00:00.000Z', location: 'ARC' },
       }])
       await expect(page.getByRole('heading', { name: 'Saturday badminton', exact: true })).toBeVisible()
+      // The list gives a member's event no summary: what its organizer wrote is read from the topic.
+      await expect(page.locator('.ed-summary')).toHaveText('Bring a racket. Split court costs in person.')
     })
 
     test('an omitted end is sent as null', async ({ page }) => {
@@ -322,3 +324,96 @@ for (const width of [390, 1280]) {
     }
   })
 }
+
+// D-68: list_community_events gives a member's event no summary. What its organizer wrote is the content of
+// the discussion topic, which the event page reads as the reader, the way the topic page does.
+test.describe('member event description', () => {
+  const isTopicRead = (url: URL) => url.pathname === '/rest/v1/posts' && url.searchParams.get('id') === `eq.${TOPIC.id}`
+
+  test("shows the topic text in the reader's language, as plain text that keeps its line breaks", async ({ page }) => {
+    const fixture = await installMemberEvents(page, { lang: 'zh' })
+    fixture.rows = [fixture.member]
+    const written = 'Bring a racket.\n<b>Split court costs in person.</b>'
+    const translated = '\u5e26\u4e0a\u7403\u62cd\u3002\n<b>\u573a\u5730\u8d39\u73b0\u573a\u5e73\u644a\u3002</b>'
+    await page.route(isTopicRead, route => route.fulfill({
+      contentType: 'application/json', body: JSON.stringify([{ content: written, content_i18n: { en: written, zh: translated } }]),
+    }))
+    await openFresh(page, DETAIL)
+    const description = page.locator('.ed-summary')
+    await expect(description).toBeVisible()
+    expect(await description.evaluate(node => (node as HTMLElement).innerText)).toBe(translated)
+    await expect(description.locator('b')).toHaveCount(0)
+  })
+
+  test('without a usable answer the page has no description and no error', async ({ page }) => {
+    const fixture = await installMemberEvents(page)
+    fixture.rows = [fixture.member]
+    let reply: { status: number; body: string } | undefined
+    await page.route(isTopicRead, route => reply
+      ? route.fulfill({ status: reply.status, contentType: 'application/json', body: reply.body })
+      : route.fallback())
+    const description = page.locator('.ed-summary')
+    const actions = () => page.locator('[data-action]').evaluateAll(nodes => nodes.map(node => node.getAttribute('data-action')))
+    await openFresh(page, DETAIL)
+    await expect(description).toHaveText(TOPIC.content)
+    const shown = await actions()
+    for (const next of [
+      // Row security returns no row for a topic that is hidden or deleted.
+      { status: 200, body: '[]' },
+      { status: 500, body: '{"message":"Synthetic failure"}' },
+    ]) {
+      reply = next
+      const response = page.waitForResponse(candidate => isTopicRead(new URL(candidate.url())))
+      await page.reload({ waitUntil: 'networkidle' })
+      await (await response).finished()
+      // Absence is judged after the answer has arrived and the page has drawn the frames after it.
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(null)))))
+      await expect(page.getByRole('heading', { name: 'Saturday badminton', exact: true })).toBeVisible()
+      expect(await actions(), next.body).toEqual(shown)
+      expect(await description.count(), next.body).toBe(0)
+      expect(await page.getByRole('alert').count(), next.body).toBe(0)
+      expect(await announced(page), next.body).toEqual([])
+    }
+  })
+
+  test('a pending topic read never holds the event page, and the description appears once it arrives', async ({ page }) => {
+    const fixture = await installMemberEvents(page)
+    fixture.rows = [fixture.member]
+    let release = () => {}
+    const pending = new Promise<void>(resolve => { release = resolve })
+    await page.route(isTopicRead, async route => {
+      await pending
+      await route.fallback()
+    })
+    const asked = page.waitForRequest(request => isTopicRead(new URL(request.url())))
+    const description = page.locator('.ed-summary')
+    try {
+      await page.goto(`/#/${DETAIL}`, { waitUntil: 'domcontentloaded' })
+      await asked
+      await expect(page.getByRole('heading', { name: 'Saturday badminton', exact: true })).toBeVisible()
+      await expect(page.locator('[data-test="event-wrong-info"]')).toBeVisible()
+      expect(await description.count()).toBe(0)
+    } finally {
+      release()
+    }
+    await expect(description).toHaveText(TOPIC.content)
+  })
+
+  // The discussion of another source's event is opened by the site with a stock sentence, not by its organizer.
+  test("another source's discussion topic is not read as its description", async ({ context }) => {
+    for (const source of ['caaci', 'partner', 'campus'] as const) {
+      const page = await context.newPage()
+      const fixture = await installMemberEvents(page, { reader: 'guest' })
+      fixture.rows = [{ ...fixture.member, source_type: source, title_en: 'Synthetic event', organizer_user_id: null, organizer_nickname: null }]
+      let asks = 0
+      page.on('request', request => {
+        if (isTopicRead(new URL(request.url()))) asks += 1
+      })
+      await page.goto(`/#/${DETAIL}`, { waitUntil: 'networkidle' })
+      await expect(page.locator('.ed-title')).toBeVisible()
+      expect(asks, source).toBe(0)
+      expect(await page.locator('.ed-summary').count(), source).toBe(0)
+      await page.close()
+    }
+  })
+})
