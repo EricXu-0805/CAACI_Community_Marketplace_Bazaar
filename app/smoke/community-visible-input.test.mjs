@@ -160,3 +160,31 @@ test('a comment or reply with no visible character writes nothing on either page
     }
   }
 })
+
+// D-67 p3: the listing preview shows a title or a description only when it has a visible character.
+const preview = source('components/ListingPreview.vue')
+const previewExpression = pattern => {
+  const match = preview.match(pattern)
+  assert.ok(match, `ListingPreview.vue: missing ${pattern}`)
+  return new Function('form', 't', 'hasVisibleText', `return ${match[1]}`)
+}
+const previewTitle = previewExpression(/<text class="preview-title">\{\{ (.+?) \}\}<\/text>/)
+const previewAlt = previewExpression(/<image v-if="images\[0\]" :src="images\[0\]" :alt="([^"]+)"/)
+const previewDescription = previewExpression(/<view v-if="([^"]+)" class="preview-description">/)
+const key = name => name
+
+test('the preview title falls back to its placeholder when the title has no visible character', () => {
+  assert.equal(previewTitle({ title: '\u200B' }, key, hasVisibleText), 'publish.previewUntitled')
+  assert.equal(previewTitle({ title: ' Desk ' }, key, hasVisibleText), 'Desk')
+})
+
+test('the preview cover alt falls back to the cover label when the title has no visible character', () => {
+  assert.equal(previewAlt({ title: '\u200B' }, key, hasVisibleText), 'publish.cover')
+  assert.equal(previewAlt({ title: ' Desk ' }, key, hasVisibleText), 'Desk')
+})
+
+test('the preview shows the description block only for a description with a visible character', () => {
+  assert.ok(!previewDescription({ description: '\u200B' }, key, hasVisibleText))
+  assert.ok(previewDescription({ description: 'a' }, key, hasVisibleText))
+  assert.ok(!previewDescription({ description: undefined }, key, hasVisibleText))
+})
