@@ -1108,8 +1108,8 @@ holds its full filename stem.
 
 | PRECHECK or VERIFY file | Remove line | File SHA-256 | Sent SQL SHA-256 |
 |---|---:|---|---|
-| `PRECHECK_20261222180810_community_reply_survives_parent.sql` | 2 | `b22bca0089353b5372239c1c76dba34131ce2058ec9c4df7240a52f966e4263a` | `11416263412c1b16ce78bc6d25579728835006cb80175c863cdc40ff9c18a8c5` |
-| `VERIFY_20261222180810_community_reply_survives_parent.sql` | 2 | `470f63c16089795d54b6dfbff94e23a6574be05878237f66a1c5110d8b6b5358` | `4f3de02f7dc271fe9efbf11db52ec418bc771dc6dc7564f4611b35a05430980c` |
+| `PRECHECK_20261222180810_community_reply_survives_parent.sql` | 2 | `9455e0b17accda299c8c868ad197831caac528f62679f26aa6b50642ab18c930` | `da9768cf97855faad8f150c53e33aa6fdb2679ca58292a348778c337949dbdf8` |
+| `VERIFY_20261222180810_community_reply_survives_parent.sql` | 2 | `ff47cd6404973217b5d858dee8d132db42a6df26611bd79b850967d391048b47` | `e33a1e45c4ded6e5729e7fe06dc9e43e7367669269619cdf4b8ab5aad656f5d1` |
 | `VERIFY_20261216144317_community_public_content_invisible.sql` | 2 | `a900d827d82b5c1c232687316cfefafebbfef3321349b003546e452f80c76f15` | `4150a33cd82f46038bb04c3b1e03beb15611a27fd0e0b95cc25b45b0c2fd5e87` |
 | `VERIFY_20261216021530_community_member_invisible.sql` | 5 | `886ff8d4d56356abb40447c7de8fed5b4ede6363e2e8e5ada924bf7771898633` | `8719840ecb52e9e103820b4f109b2d6430090bef51247e5c5a1376d2a95e5834` |
 | `VERIFY_20261207155104_community_campus_manual.sql` | 3 | `2ef9161b8348bda5484bdd48772d119ef9b1ddbe192e038712b7b1c12a3356f8` | `f8c9f71c9fc8a9f93f8f89ee1b75ebe351898d670249641b9a0c4219a736e528` |
@@ -1119,7 +1119,7 @@ holds its full filename stem.
 #### Before every run
 
 - `COMMUNITY_SYNC_CAMPUS_EVENTS` is not set in any Vercel environment; otherwise stop.
-- A ledger read by name must hold `20261216144317_community_public_content_invisible`; otherwise stop.
+- A ledger read by name must hold `20261216144317_community_public_content_invisible`, and the release owner must hold the written result that the Community public-content invisible-text release passed step 7 on this database; otherwise stop.
 - `SELECT singleton, enabled FROM private.community_member_event_config;` returns exactly one row with singleton true and enabled true (the member switch was turned on in both databases on 2026-12-18; if it is turned off again, change this line before running this section); otherwise stop.
 - `SELECT singleton, enabled FROM private.community_reply_notice_config;` returns exactly one row with singleton true and enabled true (the reply switch was turned on in both databases on 2026-12-12; if it is turned off again, change this line before running this section); otherwise stop.
 
@@ -1143,8 +1143,10 @@ The order is `20261222180810` (G). After step 8 run the two switch reads above; 
 still return one row with enabled true. A run on a database goes from its starting step
 through step 8. Steps 4-8 are part of the release, not an optional extra: a run that stops
 after step 3 has not finished. Never run the two databases at the same time.
-Step 2 takes an exclusive lock on `public.post_comments` while it checks the stored rows
-against the new key. It waits at most 5 seconds for that lock; if it does not get it, the
+Step 2 takes an ACCESS EXCLUSIVE lock on `public.post_comments` while it checks the stored
+rows against the new key. Every read and write of replies waits while step 2 waits for that
+lock (at most 5 seconds) and while it holds it (at most the 60 seconds of the migration's
+`statement_timeout`). If it does not get the lock, or the check runs out of time, the
 database is unchanged and the step shows as `APPLY: absent` below.
 
 #### If a step fails

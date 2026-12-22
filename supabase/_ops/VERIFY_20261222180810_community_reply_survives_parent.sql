@@ -6,6 +6,8 @@ SET LOCAL search_path = pg_catalog;
 DO $verify$
 DECLARE
   listed text;
+  others text;
+  fired text;
 BEGIN
   -- Every foreign key on post_comments.parent_comment_id, each as
   -- name:delete action:update action:match:validated:deferrable:same table:only that column:only id.
@@ -36,6 +38,36 @@ BEGIN
        AND am.amname = 'btree' AND (idx.indkey::smallint[])[0] = child.attnum
   ) THEN
     RAISE EXCEPTION 'community_reply_survives_parent_index:%', 'no index on parent_comment_id';
+  END IF;
+  -- Every other foreign key from post_comments to post_comments, each as
+  -- name:delete action:update action:match:validated:deferrable:only reply_to_comment_id:only id.
+  -- There is one, and it clears its column too: an answer also stays when the reply it names is removed.
+  SELECT pg_catalog.string_agg(pg_catalog.concat_ws(':', fk.conname, fk.confdeltype, fk.confupdtype, fk.confmatchtype,
+           fk.convalidated, fk.condeferrable, fk.conkey = ARRAY[child.attnum], fk.confkey = ARRAY[parent.attnum]),
+           ',' ORDER BY fk.conname::text COLLATE "C") INTO others
+    FROM pg_catalog.pg_constraint AS fk
+    LEFT JOIN pg_catalog.pg_attribute AS child
+      ON child.attrelid = fk.conrelid AND child.attname = 'reply_to_comment_id' AND NOT child.attisdropped
+    LEFT JOIN pg_catalog.pg_attribute AS parent
+      ON parent.attrelid = fk.confrelid AND parent.attname = 'id' AND NOT parent.attisdropped
+   WHERE fk.conrelid = pg_catalog.to_regclass('public.post_comments') AND fk.confrelid = fk.conrelid
+     AND fk.contype = 'f' AND fk.conname <> 'post_comments_parent_comment_id_fkey';
+  IF others IS DISTINCT FROM 'post_comments_reply_to_comment_id_fkey:n:a:s:t:f:t:t' THEN
+    RAISE EXCEPTION 'community_reply_survives_parent_other_keys:%', coalesce(others, 'missing');
+  END IF;
+  -- Clearing parent_comment_id is an UPDATE of that column alone. The enabled triggers it fires, the ones on
+  -- UPDATE with no column list or with one naming parent_comment_id, each as name:type, are this one and no other.
+  SELECT pg_catalog.string_agg(pg_catalog.concat_ws(':', tg.tgname, tg.tgtype), ',' ORDER BY tg.tgname::text COLLATE "C")
+    INTO fired
+    FROM pg_catalog.pg_trigger AS tg
+    JOIN pg_catalog.pg_attribute AS child
+      ON child.attrelid = tg.tgrelid AND child.attname = 'parent_comment_id' AND NOT child.attisdropped
+   WHERE tg.tgrelid = pg_catalog.to_regclass('public.post_comments') AND NOT tg.tgisinternal
+     AND tg.tgenabled <> 'D' AND (tg.tgtype & 16) <> 0
+     AND (coalesce(pg_catalog.array_length(tg.tgattr::smallint[], 1), 0) = 0
+       OR child.attnum = ANY (tg.tgattr::smallint[]));
+  IF fired IS DISTINCT FROM 'authoritative_public_write_boundary:23' THEN
+    RAISE EXCEPTION 'community_reply_survives_parent_update_triggers:%', coalesce(fired, 'missing');
   END IF;
   RAISE NOTICE 'community_reply_survives_parent_verified';
 END
