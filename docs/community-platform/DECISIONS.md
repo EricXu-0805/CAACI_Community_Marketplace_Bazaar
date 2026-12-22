@@ -4807,6 +4807,73 @@ Eric 答复待定项：在 PR #369 或 V5 草稿 PR 留言「D-xx：选 A（补�
     - 材料：DECISIONS.md D-66（:4397–4603，作格式范本）；appendix/batch/FINAL.md 第二十批 ⑦（:2727–2756）；STATUS.md 各节标题、:193–249（主包表）；材料 RUNBOOK.md §3 :141–149（D-66 收尾后的行）。
     - 改定时另核（@291f13a7）：plaza/index.vue:104–118、:336–352、:1090–1100、:1215–1219、:1552–1612、:1976–2006、:2280–2300；ListingPreview.vue:8–42；useAuth.ts:80–100、:157–256、:439–480；accountScope.ts:15–56；community-restricted-account.test.mjs:1–20、:98–125；community-composer-status.test.mjs:1–20、:36–48；community-routing-harness.mjs:70–100；app/smoke 里 onAccountTransition 与 resetPlazaAccountState 的引用；材料 RUNBOOK.md §3 :140–150。
     - 没有读：main push run 50950295704 与定时 run 的日志（第 0 项由 supervisor 核实）；docs/SUPERVISED_RELEASE.md（只引用它的名字）。
+- **D-68 第二十二批：全面排查确认的 14 条里可以直接做的 12 条——删回复不再连带删别人的回复（迁移 G），卖家能把没有报价的商品标成已售（迁移 H），活动说明、旧品牌名、草稿提示等 8 组客户端与接口修复**（2026-12-22 CT，supervisor 按 D-43 定并写入）
+  - **性质**：一条不加迁移的代码分支 P，两条各加一个前向迁移的分支 Q、R。合并、托管库和 H5 发布都不归 OMO。发布负责人 2026-12-22 放开了这几天的连续迭代（第 0 项第二段）；生产库的迁移仍由他逐次批准。
+  - **写法的变化**（和 D-67 不同的地方，本条优先）：本文只写目标、裁定、验收和红线，不逐行给代码；怎么改由 OMO 读代码后定。行号是排查时读到的，开工先自己核，和正文不符时以代码为准，差异记进 STATUS_LOG；只有「目标」本身在代码里不成立才停下报告。每条修复只要求一次反证（下面的「验收」），不做成套变异表，不做重复步。
+  - **基准**：代码 main = `053fc54ad979ba21cdd87a1628bec0f96b9ad015`（#397 的 squash，唯一父提交 291f13a7，树 a674710d 等于 9c3152bc 的树）。材料 codex/community-plan-v5 = `9da665f5`。代码行号指 @053fc54a。
+  - **T0** = `2026-12-22T18:00Z`；软截止 = `2026-12-24T18:00Z`；硬截止 = `2026-12-25T18:00Z`。
+  - **记号**：P = `codex/community-audit-fixes-20261222`；Q = `codex/community-reply-delete-20261222`；R = `codex/listing-sold-no-buyer-20261222`；G = `<Gts>_community_reply_survives_parent.sql`；H = `<Hts>_listing_sold_without_buyer.sql`（时间戳各在写文件时按 UTC 生成一次，G 晚于 20261216144317，H 晚于 G）；`$EV` = ~/work/evidence/D68；`$RC`、`$LOCK` 同 D-65。
+  - **裁定**
+    1. 三条分支：P 从 053fc54a 新建；Q 从 053fc54a 新建；R 从 Q 第一次推送的 head 新建（两个迁移共用 manifest、README 计数和清单测试，叠着写才不冲突）。Q 之后每有新提交，R 在下一次推送之前用 `git merge --no-ff <Q 的新 head>` 并入（不算 rebase，计入 R 的推送预算），并核 G、它的三份 _ops、manifest 的 G 行和 FROZEN 的 G 项与 Q 的 head 逐字节相同。三个草稿 PR，base 都是 main；R 的标题写明叠在 Q 的 PR 上、在它之后合并。顺序：先 P，再 Q，再 R；等 CI 的时间可以做下一条，不空等。
+    2. 回复被删时，它下面别人的回复留下，变成顶层回复。只改 `post_comments_parent_comment_id_fkey` 的删除动作为 SET NULL；不加「该回复已删除」的占位（产品选择，记 FINAL ⑦）。删话题连带删它的全部回复，本批不改。
+    3. 「60 秒内第二条纯图片动态被当成重复」本批不修：它在 rl_posts_before_insert 里，而 VERIFY_20261216021530:47、VERIFY_20261122035253:47、VERIFY_20261120122054:44 钉着这个函数的 md5，改它就要接替三份冻结的 VERIFY，不值得和 G 绑在一起。记 FINAL ⑦，触发条件「下一次动这个函数的迁移」。P3 之后用户至少看得到真实原因。
+    4. 没有已接受报价的商品，卖家可以「标为已售，不指定买家」。这种成交不进 `private.item_deals`，双方都没有评价资格，也不发「买家」通知；收藏者的售出通知照旧。代发布负责人定（记 FINAL ⑧，写明撤回办法）。没有选「让买家按标价发一个报价」：交易多在线下完成，卖家事后要买家补一个报价做不到，免费商品也没有价可报。
+    5. 有已接受报价时，服务端拒绝不指定买家的标记（`accepted_offer_exists`），界面照旧让卖家选报价，免得卖家借它绕开评价。sold 是终态（20260717145701:37、:49 不许客户端再改、再删），所以确认框必须说清不能撤销。已接受报价的买家没来、卖家想换人的情形本批不做，记 FINAL ⑦。
+    6. 卖家资料上的已售件数照旧数 `status = 'sold'` 的商品，包含不指定买家的；写进 FINAL ⑧，说明它因此可以由卖家自己增加。
+    7. 永久限制（L5）账号没有应用内的删号入口：要发布负责人定，本批不碰，记 FINAL ⑦。翻译失败六次之后的重试策略同样不定，只做 P7 的告警与手册。
+    8. 冻结：D-67 抬头【硬】冻结的全部照旧，另加 E、F 的迁移与三份 _ops。唯一放开：scripts/community-release-checklist-boundary.test.mjs 可以为 G、H 加待发布节、它们的 FROZEN 项和测试，并把 :302 那条「没有迁移在等发布节」改成恰好等于待发布的清单（Q 上是 G，R 上是 G、H），照 D-64 里 E、F 待发布时的写法；RELEASED_THROUGH、已有的 FROZEN 值和其余测试一个字节不改。manifest.sha256 已有的行不改，只追加。冻结检查用 `$EV/d68-checks.sh`（复制 D-67 的 p-checks.sh，基准换成 053fc54a，照本条放开的范围改允许表），每次推送前跑，输出留档。G、H 在各自的 PR 第一次推送之后冻结；CI 或评审要求改时可以用新提交改，每次在 STATUS_LOG 记新旧 sha256，直到 supervisor 写明冻结。
+    9. 预算：每条分支 ≤ 4 次代码推送，草稿 PR 各 1 个；材料 ≤ 4 次推送。软截止砍 P8、P6、P5；G、H、P1、P2 不砍。
+    10. PR CI 红：先照 D-64 第 8 项 d 判是否无关（第三种里的 6eb48293 换成 053fc54a 的树 a674710d；main 前进后换成这个 PR 的 base 那次 main push run 的树），无关的同一 head 允许重跑一次；`viewport-inset-consumers.spec.ts:203` 与 `plaza-first-read.spec.ts` 红了不算无关。
+    11. 本批期间 supervisor 随时可能合并有 CI 结论的 PR，或发布 H5；main 因此前进时，还没推过的分支改从新 main 建，已推过的不 rebase，照记录继续。R 例外：Q 没合并时总是从 Q 当时的 head 建（照裁定 1 并入）；Q 已合并而 R 还没推时才从新 main 建。已推的分支因为 main 前进而在 GitHub 上显示冲突时，OMO 不处理，记下冲突的文件；并入 main 归 supervisor（main 只比 R 的基多出 Q 的 squash、且树等于 Q 的 head 时才照 D-64 第 8 项 f 用 -s ours；main 上另有 P 或别的提交时用普通 merge 解冲突，否则会把 P 悄悄退掉）。这种 PR 以「冲突，CI 未运行」作为结论，计入第 12 项的停下条件。别的意外移动停下报告。
+  - **不放开的规则**：照 D-67 抬头最后一条（不碰托管库和凭据；不合并、不转 ready、不改 base、不 rebase、不 force、不用 --no-verify；calendars.illinois.edu、caaciorg.com 不请求；COMMUNITY_SYNC_CAMPUS_EVENTS 不设；新增源码和测试行只用 ASCII，中文文案除外，它只进 i18n 字典和邮件模板；安全分类器截断就停下）。公开文字不写邮箱、令牌、带密钥的 URL、人名、/home 或 /Users 开头的路径、生产项目 ref、执行脚本的路径或内容、任何生产行数。
+
+  0. **背景**（逐字照录进 STATUS 新节「第二十二批开工背景（D-68 第 0 项，逐字照录）」和 STATUS_LOG 的下两段）
+
+     第一段：D-67 的 PR #397 由 supervisor 独立复核后，于 2026-12-22T16:53:53Z 带 --match-head-commit 9c3152bc649e7678da66d17774d1a38a678c51a8 squash 合并，main = 053fc54ad979ba21cdd87a1628bec0f96b9ad015，树 a674710d 等于 9c3152bc 的树。复核做了：PR CI 日志逐项读数（边界 3200 条里 3199 过、0 失败、1 跳过；公开 smoke 822 过、6 跳过）；干净工作树里 145 条相关测试全过、type-check 过；18 条变异全部按预期变红；Chromium 里首读三例在 head 上全过，把模板修复改回去后前两例变红。main push run 51115502832（head 053fc54a）第 1 次七个 job 全绿。053fc54a 的受监督 H5 发布在本条写入时还没有做，归 supervisor。远端分支 codex/community-plaza-visible-20261222 仍在，删它要发布负责人放行。
+
+     第二段：2026-12-23（北京时间）发布负责人允许 supervisor 这几天连续迭代：评审过的 PR 可以合并，受监督的 H5 发布可以做，下一批可以直接派；生产库迁移、对外发送、删除和花钱仍逐次问他。本批范围来自 supervisor 在号池上做的一次只读全面排查（基准 053fc54a，九个方向，每个方向一个查找、一个反驳）：报 16 条，反驳后留 14 条，本批做 12 条；L5 删号那条等发布负责人，纯图片动态的重复检查见裁定 3。
+
+  1. **P1：删掉一条回复之后重读列表。** plaza/index.vue:2453–2461、post/index.vue:1051–1063 现在只从本地去掉那一条、把数字减一。改成删除成功后重读这个话题的回复与计数，重读失败时保留本地去掉的结果，不弹错误。这一条在 G 上线前后都对：之前别人的回复真的没了，之后它们以顶层回复留下。
+     - 验收：删掉一条有两条子回复的顶层回复。例一，重读返回子回复都没了、计数减 3：界面不再显示它们，计数等于服务端返回的值（这一例在基线上必须红）。例二，重读返回子回复 parent 为 null、计数减 1：两条以顶层显示（基线上本来就绿，作为 G 上线后的护栏，不算违反第 11 项 a）。计数取重读的结果，不和本地值取大。
+  2. **P2：活动详情显示成员写的活动说明。** event/detail 对 source_type 为 member 的活动从不显示说明，因为 list_community_events 对成员活动返回 summary null，说明存在讨论话题的正文里。改成：summary 为空且有 discussion_post_id 时，以读者自己的权限读那条话题的 content 与 content_i18n，用话题页同样的 localize 取读者的语言，按纯文本保留换行显示；读不到（被隐藏、已删）时不显示说明，也不报错；读取失败不挡详情页其余部分。不改 RPC。
+     - 验收：app/smoke/community-member-event-fixture.ts:88 的桩返回了真 RPC 从不返回的 summary，改成 null 并从话题读正文，成员活动的 spec 断言说明出现；改桩之后、改页面之前这一条必须红。六个用这个桩的 spec 都要跑。
+  3. **P3：恢复的草稿被服务端明确拒绝时，说出原因。** usePlaza.ts:563–571：重试发布时，恢复读取已经证明没有这条帖子、错误又是明确拒绝（isDefinitiveMutationRejection），应报未提交并显示原因，不再说「不确定有没有发出去」。23505 和不明确的错误照旧算不确定；恢复读取本身失败也照旧算不确定。
+     - 验收：community-post-idempotency.test.mjs 加一例（重试、服务端报小时上限、恢复读取为空 → 未提交），已有各例不改。
+  4. **P4：旧品牌名。** index/index.vue:599 与 AppSidebar.vue:104 的「ILLINI MARKET」「UIUC · CAACI」改用 utils/region.ts 的 regionLabel(lang)；illini-verify/index.vue:9 写死的「Illini」改用 `t('profile.verifiedShort')`。核 390 px 手机宽度和侧边栏里不折行、不溢出。
+     - 验收：中英文各断言首页与侧边栏的这一行等于 regionLabel，验证页徽章等于字典值。
+  5. **P5：改约邮件说清是改约。** 带 parent_meetup_id 的待定约见有两个来源，现在的邮件都写成「新的见面提议」，也分不出来：① reschedule_accepted_meetup，原约见已经确认过；② respond_to_meetup 的 reschedule，是对还没确认的提议还价。只有 ① 用「改约请求 · Meetup change requested」，正文说明对方想更改你们已经约好的见面；函数在发出请求时就把原约见改成 rescheduled，对方拒绝或过期也不会恢复，正文要如实写原来的约定已经不再有效。② 用「新的见面提议 · Meetup updated」一类的还价说法，不许说「已经约好」。怎么在处理函数里区分两者由 OMO 读代码定（例如读同一事务写下的站内通知标题），理由写进 STATUS_LOG；不改 RPC。
+     - 验收：跑处理函数（桩 fetch）三例：① 得到改约的标题与动词；② 不出现「已经约好」；没有 parent_meetup_id 的不变。
+  6. **P6：纯图片动态的标题。** my-topics/index.vue:45、:50 在标题为空时显示本地化的占位；api/share-post.js:171、:175 对只有空格的正文先 trim 再取回退；post/index.vue:959 复制链接的预览同样先 trim，为空时用 :803 那个回退。topicRowTitle 仍是纯函数，不改（community-topic-lists.test.mjs:200 钉着）。
+     - 验收：_share-boundary.test.mjs 加正文为一个空格的例子；我的话题那一行的可读名非空。
+  7. **P7：翻译永久失败的告警每分钟响一次。** api/background-jobs.js:255–256：这个任务每分钟跑一次（vercel.json:13）。改成只有「运行开始的时刻是 UTC 整点那一分钟」的那次才报 Sentry error（取 :176 算 deadline 的同一时刻，不在循环里另取），报告照旧带失败数，其余只写日志，不加新存储。整点那次两个队列的失败数都要读、都要按数报，不取决于这次有没有轮到翻译：:241 在整点总是先 listing 后 public，照现在的顺序，积压时 public 会每个整点都被 :244 跳过。整点那次整个没跑或更早失败，就等下一个整点，接受，并写进手册。provider_timeout 那种「这一跳没做完」的报告不变。docs/admin/BACKGROUND_JOBS.md 在媒体重置那节旁边加一节：怎样重置一条看过的翻译任务（语句写法照 :64–69，只写给操作者手工执行，不加脚本）。
+     - 验收：把时刻固定在 12:00:xx 与 12:01:xx 各一例：前者报 error，后者不报；另加一例：整点那次 listing 翻译耗尽预算时，public 的失败数仍然报。
+  8. **P8：四处小的。** a. post/index.vue:851–865：拉黑名单就绪之后，回复与话题同时开始读；沿用同一套 epoch 检查，话题为空或失败时忽略回复的结果，并且不能出现未处理的 rejection。b. login/index.vue:771–775：Google 登录失败的提示只显示 t('login.googleFail')，不再拼 err.message（captureAuthFailure 已经记了错误；friendlyErrorMessage 对这类错误只会给更泛的一句）。c. 设置里改密码的说明写的是「链接」，邮件里是六位验证码，中英文都改。d. `a11y.removeChip` 改成「移除关联商品」/「Remove linked item」。
+     - 验收：a 用扣住话题响应的方式断言回复请求已发出；b 扩 honest-failure-surface-boundary.test.mjs；c、d 只改文案，不钉文字。
+
+  9. **G（分支 Q）：别人的回复不再随父回复一起删掉。**
+     - a. 迁移 G 只做一件事：`post_comments_parent_comment_id_fkey` 换成 `ON DELETE SET NULL`（同名、同列、验证过的约束，不用 NOT VALID；支撑它的索引不动）。照 E、F 的前向迁移写法：单事务、lock_timeout、开头的前置断言。不重定义任何函数，不增删触发器。
+     - b. 必须证明的行为（在本地真 PostgreSQL 容器里，按最终定义的全部触发器跑，用 authenticated 角色和真实的 RLS）：
+       - A 发顶层回复 C，B、D 回复它，D 的那条 reply_to 指向 B 的。A 删 C：B、D 的回复都在、parent 为 null、正文与时间不变，D 的 reply_to 仍指向 B 的回复，话题计数只减 1，没有多发通知，也没有重新排翻译。
+       - A 是受限账号时、话题已锁定时、话题已隐藏时、子回复已被版主隐藏时，这个级联仍能完成，不被 authoritative_public_write_boundary 或别的触发器挡下；被隐藏的子回复仍是隐藏。
+       - 删除 A 的账号（走 delete-account 用的同一条路径），其中一条顶层回复下同时有 A 自己的和别人的子回复：A 的都没了，别人的都在。
+       - 恢复成顶层的回复可以继续被回复、被举报、被作者删除。
+       - 删除整个话题仍连带删掉它的全部回复（不变）。
+       - 在没有 G 的库上，第一条必须是失败的（反证）。
+     - c. PRECHECK_G、VERIFY_G、REGRESSION_G 与根 RUNBOOK 的 G 发布节，照 F 的样子：PRECHECK 核现在的外键动作（CASCADE），VERIFY 核改后的动作、约束已验证、列与引用不变。节里的步骤是 PRECHECK_G、APPLY、VERIFY_G，再跑 F 节第 3–7 步那几份仍然适用的 VERIFY。「Before every run」每条以「otherwise stop」结尾，并照两库现在的状态写开关：回复通知开、成员活动开（F 节写的是成员活动关，那是发布当时的状态，不照抄）。先 grep 仓库里所有 VERIFY、PRECHECK、fixture 和测试，列出谁钉了这个外键；supervisor 查到两处：PRECHECK_20260718_cover_foreign_key_prefixes.sql 只按名字核；scripts/fixtures/community-p3-database.mjs:159 写着 CASCADE，在 Q 上改成 SET NULL，并跑一次用它的十个 script 测试。现有的 VERIFY 有一份因 G 变红就停下报告。
+     - d. manifest 追加一行；README 的迁移计数、release-migration-count-boundary 与清单测试各加 G（裁定 8）；G 记为待发布。
+  10. **H 与界面（分支 R）：没有报价的商品也能标为已售。**
+     - a. 迁移 H：① 新表 private.item_direct_sales（item_id 主键，引用 items，随商品删除；owner_id 引用 profiles，删号置空，并建索引（VERIFY_20260719083511 要求每个外键都有）；confirmed_at），RLS 打开并 FORCE，anon、authenticated、service_role 无任何权限；② 新函数 `public.mark_item_sold_without_buyer(p_item_id uuid, expected_user_id_in uuid) returns public.items`，写法、错误码、锁和授权照 mark_item_sold 的最后一版：未登录、账号不符、不是自己的商品、状态不是 active 或 reserved 都照它拒；存在 get_item_sale_candidates 会返回的报价时拒 `accepted_offer_exists`；已经由本函数标过的重复调用幂等返回；由报价成交的返回 sale_already_attributed；函数的锁：先锁商品行，用 FOR NO KEY UPDATE（respond_to_offer 持着报价锁时会插入引用这件商品的通知，要拿商品行的 KEY SHARE，这里用 FOR UPDATE 会互等成死锁），再按 id 顺序用 FOR UPDATE 锁住这件商品所有 pending、accepted 的报价（范围照 mark_item_sold 取消报价那段的条件），锁到之后才判断 accepted_offer_exists；成功时在同一事务里照 mark_item_sold 取消 pending 的报价。respond_to_offer、make_offer、mark_item_sold 都不改；③ guard_item_sale_attribution 改成接受 item_deals 行（条件不变）或 item_direct_sales 行（owner 等于商品主人）；authenticated 直接改 status 仍拒；只用 CREATE OR REPLACE 换函数体，保持 SECURITY INVOKER 与开头的 current_user 检查，items 上的触发器不增不删（VERIFY_20261216144317:75 按名字钉着）。
+     - b. 必须证明的行为：卖家标一件不接受议价的商品、一件免费的商品，都变成 sold，没有 item_deals 行，get_transaction_rating_eligibility 对双方都是 false，submit_transaction_rating 拒绝；收藏者收到一次售出通知，没有「买家」通知，notify_deal_buyer_on_sold 在没有买家时不插行也不报错；别人、anon、过期账号令牌都标不了；并发接受报价与标记时只有一个成功、没有死锁，开始锁报价时已经存在的报价不会既被接受、商品又被标成不指定买家（两条连接，两种先后各实测一次；与这里写的理由不符时以实测为准并停下报告）；两处已知的窄窗口不修，记 FINAL ⑦：锁报价之后才新建、又在提交前被接受的报价；mark_item_sold 用 FOR UPDATE 锁商品，和正在接受另一条报价的 respond_to_offer 可能死锁，一方回滚，数据不坏；有报价的正常路径不变，REGRESSION_20260718_deal_attributed_ratings.sql 与 REGRESSION_20260717_item_lifecycle_terminal_boundaries.sql 的全部断言照旧通过（用完整文件名；REGRESSION_20260718230000 已知在整链之后红，不跑）。
+     - c. PRECHECK_H、VERIFY_H、REGRESSION_H、RUNBOOK 发布节、manifest、计数照第 9 项 c、d；同样先列出谁钉了 guard_item_sale_attribution 与它的触发器，现有的 VERIFY 因 H 变红就停下报告。
+     - d. 界面：detail/index.vue:1194–1206、profile/index.vue:776–789 在没有可选报价、重读又不是 sold 时，弹确认框代替现在的死路：标题沿用「确认标为已售？」，正文说明没有已接受的报价、标记后从首页下架、收藏者会收到通知、双方不能互评、标记后不能撤销也不能再改或删；确认后调新函数。两页共用 useItems 里的一个方法。函数在库里还不存在（PGRST202）时退回今天的「请先接受一个报价」弹窗，这样线上 H5 与迁移谁先谁后都不坏（只指运行时；合并顺序见第 11 项 d）。服务端回 accepted_offer_exists 时重取候选并走选报价的流程。ChatThread 的标记入口只在有已接受报价时出现，不改；若读代码发现不是这样，一并处理并记下。i18n 中英文都加；错误码进 friendlyErrorMessage 的映射。
+     - e. 界面测试：没有候选 → 确认框 → 成功；取消不发请求；PGRST202 退回旧弹窗；accepted_offer_exists 走选报价；账号切换后不落到新账号上。两页都覆盖。桌面宽度下这个入口同样可用。
+
+  11. **验收与门禁**
+     - a. 每条修复：先写测试，在基线代码上看它红，再改到绿；红与绿的输出各留一份在 `$EV/<项>/`。红的理由必须是缺陷本身，不是缺 import 或桩。
+     - b. 每条分支在第一次推送之前，对最终 head 各跑一次 D-67 门禁里的这些：type-check、H5 与小程序构建、CI 边界；P 和 R 另跑一次全量公开 smoke，Q 只动 SQL、脚本和文档时不跑 smoke，但跑 D-64 用的本地全迁移回放和 L-SQL。基线不另跑全量；有红且怀疑与本批无关时，才在 detached 的 053fc54a 上单跑那一条。容器只在 `$LOCK` 下跑。
+     - c. 推送之前，每条分支用两个互不相干的子任务审自己的 diff：一个只找错误（行为、竞态、权限、回归），一个对照本文与 D-64、D-67 的规则。各条先由第三个子任务反驳，留下的 major 改完再推。结论写进 STATUS_LOG，每条一行。
+     - d. PR 正文写：改了什么、用户看到什么不同、怎么测的、合并顺序、合并后要做的发布（P：受监督的 H5；Q：G 上两库；R：**合并之前** G、H 必须已经在 staging，否则 main 的「Verify staging has the RPCs this client calls」会红，连带挡住所有 H5 发布，这句写在 PR 正文第一行；之后 G、H 上生产，再合并，再 H5）。
+  12. **材料与收尾**：STATUS（第 0 项新节、主包表、分支表）、STATUS_LOG（每项一段，不超过八行，只写结论、数字和文件名）、FINAL 第二十二批（①–⑧，⑦ 收进本批没做的和 FINAL 21 ⑦ 仍开着的，按编号写去向，不重抄全文）、材料 RUNBOOK 的分支表。DECISIONS 由 supervisor 写。三个 PR 都有 CI 结论之后停下，报告三个 head、三次 CI 的 run id 与每个 job 的结论、G 与 H 的 sha256、没做完的和拿不准的。supervisor 会在号池上再审一遍这三个 PR，要改的会发消息来；停下之前移除本批自己建的、已经干净的临时工作树（不带 --force），分支留着。
 
 ## 待定
 
