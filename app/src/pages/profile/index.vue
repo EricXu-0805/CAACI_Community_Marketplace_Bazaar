@@ -773,12 +773,14 @@ async function markAsSold(id: string, actionRequest: AccountPageRequest) {
       // is intentionally empty because the item is terminal. Refresh once and
       // surface the committed outcome instead of offering another confirmation.
       const uid = actionRequest.accountToken.userId
-      // A reread that failed has not shown the listing is still unsold, and
-      // loadMine has already reported the failure, so stop here.
-      const reread = await loadMine(uid, { forceItems: true })
-      if (!isCurrent() || !reread.itemsOk) return
-      if (myItems.value.some(item => item.id === id && item.status === 'sold')) {
-        uni.showToast({ title: t('profile.markedSold'), icon: 'success' })
+      if ((await loadMine(uid, { forceItems: true })).itemsOk && isCurrent()) {
+        if (myItems.value.some(item => item.id === id && item.status === 'sold')) {
+          uni.showToast({ title: t('profile.markedSold'), icon: 'success' })
+          return
+        }
+      } else {
+        // A reread that failed has not shown the listing is still unsold, and
+        // loadMine has already reported the failure, so stop here.
         return
       }
       confirmSale(null)
