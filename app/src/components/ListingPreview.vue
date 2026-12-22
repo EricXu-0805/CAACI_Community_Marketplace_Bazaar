@@ -8,9 +8,9 @@
     <view v-if="open" class="preview-content">
       <text class="preview-note">{{ t('publish.previewHint') }}</text>
       <view class="preview-card">
-        <image v-if="images[0]" :src="images[0]" :alt="form.title || t('publish.cover')" mode="aspectFit" class="preview-cover" />
+        <image v-if="images[0]" :src="images[0]" :alt="hasVisibleText(form.title) ? form.title.trim() : t('publish.cover')" mode="aspectFit" class="preview-cover" />
         <view class="preview-copy">
-          <text class="preview-title">{{ form.title.trim() || t('publish.previewUntitled') }}</text>
+          <text class="preview-title">{{ hasVisibleText(form.title) ? form.title.trim() : t('publish.previewUntitled') }}</text>
           <view class="preview-price-row">
             <text class="preview-price">{{ priceLabel }}</text>
             <text v-if="form.negotiable && form.listingType !== 'wanted' && Number(form.price) > 0" class="preview-negotiable">{{ t('publish.obo') }}</text>
@@ -19,7 +19,7 @@
           <text class="preview-meta">{{ previewLocation }}</text>
         </view>
       </view>
-      <view v-if="form.description?.trim()" class="preview-description">
+      <view v-if="form.description && hasVisibleText(form.description)" class="preview-description">
         <text class="preview-description-label">{{ t('detail.description') }}</text>
         <text class="preview-description-text">{{ form.description.trim() }}</text>
       </view>
@@ -35,6 +35,7 @@ import { localizeLocation } from '../composables/useCampusSpots'
 import UIcon from './UIcon.vue'
 import ListingDetailsSummary from './ListingDetailsSummary.vue'
 import { hasCategoryDetails, listingDetailsFromForm, type ListingDetailForm } from '../utils/listingDetails'
+import { hasVisibleText } from '../utils/communityEvents'
 const props = defineProps<{ form: { title: string; price: string; category: string; condition: string; location: string; listingType: string; description?: string; negotiable?: boolean; details?: ListingDetailForm }; images: string[] }>()
 const { t, lang } = useI18n()
 const open = ref(false)
