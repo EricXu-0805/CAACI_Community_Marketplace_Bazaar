@@ -173,7 +173,8 @@ async function handleRequest(request) {
   const origin = serviceOrigin()
   if (!origin) return retryable({ error: 'not_configured' })
   if (!(await timingSafeSecretEqual(bearerToken(request), CRON_SECRET))) return json({ error: 'unauthorized' }, 401)
-  const deadline = Date.now() + RUN_TIMEOUT_MS
+  const startedAt = Date.now()
+  const deadline = startedAt + RUN_TIMEOUT_MS
   const timeLeft = () => {
     const remaining = deadline - Date.now()
     if (remaining <= 0) throw new Error('run_deadline_exceeded')
@@ -240,20 +241,32 @@ async function handleRequest(request) {
     // maximum of one request per queue per run and reserve cleanup time.
     const translationQueues = Math.floor(Date.now() / 60_000) % 2
       ? ['public', 'listing'] : ['listing', 'public']
+    // A translation that failed six times stays failed until its text changes
+    // or an operator resets it, and this route runs every minute. Only the run
+    // that started in the first minute of a UTC hour alerts; every other run
+    // logs the count. That run reads both queues even when one gets no turn:
+    // the first minute of an hour puts listing first, so a backlog would
+    // otherwise keep the public count out of every alert.
+    const topOfHour = Math.floor(startedAt / 60_000) % 60 === 0
     for (const queue of translationQueues) {
-      if (!translationEnabled || deadline - Date.now() <= 12_000) continue
+      if (!translationEnabled) continue
       const isPublic = queue === 'public'
-      const translate = isPublic ? translatePublicContent : translateListing
-      const result = await translate({ key: process.env.OPENAI_API_KEY, call, request: serviceCall,
-        timeoutMs: Math.min(8000, deadline-Date.now()-5000) })
       const prefix = isPublic ? 'public_translation' : 'translation'
-      counts[`${prefix}_state`] = result.state
+      if (deadline - Date.now() > 12_000) {
+        const translate = isPublic ? translatePublicContent : translateListing
+        const result = await translate({ key: process.env.OPENAI_API_KEY, call, request: serviceCall,
+          timeoutMs: Math.min(8000, deadline-Date.now()-5000) })
+        counts[`${prefix}_state`] = result.state
+      } else if (!topOfHour) continue
       const status = await call(isPublic ? 'public_content_translation_status' : 'listing_translation_status')
       if (!status || !['pending','failed'].every(k => Number.isSafeInteger(status[k]) && status[k]>=0)) throw new Error('backlog_invalid')
       counts[`${prefix}_pending`] = status.pending
       counts[`${prefix}_failed`] = status.failed
-      if (status.failed) await reportToSentry('api/background-jobs',
-        isPublic ? 'public translation needs attention' : 'listing translation needs attention', { failedCount: status.failed })
+      if (status.failed) {
+        console.error('[background-jobs] translation needs attention', { queue, failedCount: status.failed })
+        if (topOfHour) await reportToSentry('api/background-jobs',
+          isPublic ? 'public translation needs attention' : 'listing translation needs attention', { failedCount: status.failed })
+      }
     }
     // Sweep only database-claimed, unreferenced private uploads. Claims block
     // later message attachment and survive provider timeouts for safe retries.
