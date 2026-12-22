@@ -113,7 +113,7 @@
         <view class="state-btn" role="button" @click="goToLogin">{{ t('login.signIn') }}</view>
       </view>
 
-      <view v-else-if="loading && posts.length === 0" class="post-skel-list">
+      <view v-else-if="(loading || feedSettling) && posts.length === 0" class="post-skel-list">
         <view v-for="n in 3" :key="'ps' + n" class="post-skel">
           <view class="ps-head">
             <view class="ps-avatar u-sk"></view>
@@ -345,7 +345,7 @@
           </template>
         </view>
 
-        <view v-else-if="!loading && visiblePosts.length === 0" class="empty">
+        <view v-else-if="!loading && !feedSettling && visiblePosts.length === 0" class="empty">
           <UEmptyArt :name="activeTab === 'following' ? 'following' : 'posts'" />
           <text class="empty-text">{{ emptyText }}</text>
           <view v-if="view === 'board' && !searchText.trim()" class="board-fill" role="button" @click="openComposer">
@@ -1095,7 +1095,7 @@ watch(currentUser, (u, prev) => {
   // composer or comment draft into B's session.
   if (showComposer.value) resetComposer()
   if (commentingPost.value || commentText.value) closeComments()
-  void reloadPlazaForCurrentAccount()
+  void reloadPlazaAndSettle()
 })
 
 /*
@@ -1608,6 +1608,34 @@ async function reloadPlazaForCurrentAccount() {
   await loadFeed()
 }
 
+// SPEC 7: a list that is still loading shows the three-row skeleton. Opening the page or
+// changing account starts a read that may wait (auth, and the block list when signed in)
+// before loadFeed raises `loading`; until that read settles the list keeps the skeleton.
+const feedSettling = ref(true)
+let feedSettlingRun = 0
+async function reloadPlazaAndSettle() {
+  const run = ++feedSettlingRun
+  feedSettling.value = view.value !== 'home'
+  try {
+    await reloadPlazaForCurrentAccount()
+  } finally {
+    if (run === feedSettlingRun) feedSettling.value = false
+  }
+}
+// A sign-in empties the list before the profile read sets currentUser and the watch
+// starts the next read. Keep the skeleton for that window; drop it if auth settles
+// without that account, so no read follows and the page ends where it does today.
+function holdFeedForAccountTransition(transition: { userId: string | null }) {
+  if (transition.userId === null) return
+  const run = ++feedSettlingRun
+  feedSettling.value = view.value !== 'home'
+  void awaitAuthReady().then(() => {
+    if (run === feedSettlingRun && currentUser.value?.id !== transition.userId) feedSettling.value = false
+  })
+}
+const stopFeedSettlingListener = onAccountTransition(holdFeedForAccountTransition)
+onUnmounted(stopFeedSettlingListener)
+
 async function togglePostTranslate(post: Post) {
   if (!post.content) return
   if (displayPostContent(post) !== post.content) {
@@ -1633,7 +1661,7 @@ async function togglePostTranslate(post: Post) {
   }
 }
 
-onMounted(() => { void reloadPlazaForCurrentAccount() })
+onMounted(() => { void reloadPlazaAndSettle() })
 
 async function onRefresh() {
   if (refreshing.value) return
