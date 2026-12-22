@@ -11,7 +11,7 @@ import { postgrestDouble } from './postgrest-double.mjs'
  * What else changes with a reply is the server's to say: the replies under it are removed with
  * it, or are kept as replies to the topic. The topic page and the reply sheet of the community
  * list both used to drop that one row and take one off the count, whatever the server had done.
- * Each page's own onCommentLongPress runs here with the real usePlaza and a PostgREST double.
+ * Each page's own handlers run here with the real usePlaza and a PostgREST double.
  */
 const require = createRequire(import.meta.url)
 const compiler = require('@vue/compiler-sfc')
@@ -42,11 +42,14 @@ function pageScript(path) {
 }
 
 // The real usePlaza, the way plaza-following-feed.test.mjs runs it: what it imports is handed in.
-function plaza(supabase, currentUser) {
+function plaza(supabase, currentUser, account) {
   const mocks = {
     ref: Vue.ref, useSupabase: () => ({ supabase }), useAuth: () => ({ currentUser }),
     useI18n: () => ({ t: key => key, lang: Vue.ref('en') }),
-    onAccountTransition: () => {}, sanitizePostResources: post => post,
+    onAccountTransition: () => {}, sanitizePostResources: post => post, ...account,
+    // The checks a reply goes through before it is written: each lets it pass.
+    checkContent: () => ({ ok: true }), isLocalDuplicate: () => false, assertWritesAllowed() {},
+    remoteModerate: async () => ({ flagged: false, categories: [] }), mpTextGate: async () => {},
   }
   const input = source('composables/usePlaza.ts').replace(/^import[\s\S]*?from ['"][^'"]+['"]\n/gm, '')
   return new Function(...Object.keys(mocks),
@@ -63,6 +66,10 @@ const reply = (id, minute, user_id, parent_comment_id = null) => ({
 const OWN = reply('own', 1, READER)
 const UNDER = [reply('under-a', 2, 'author', OWN.id), reply('under-b', 3, 'third', OWN.id)]
 const OTHER = reply('other', 4, 'author')
+// A reply the reader sends while another of theirs is being removed.
+const SENT = reply('sent', 5, READER)
+// The replies as the server has them, newest first, when it kept the two under the removed one.
+const KEPT = [OTHER, ...UNDER.map(row => ({ ...row, parent_comment_id: null })).reverse()]
 const topic = comment_count => ({
   id: TOPIC, user_id: 'author', title: 'A topic', content: 'Body', comment_count, locked_at: null, post_items: [],
 })
@@ -74,25 +81,43 @@ const answers = (replies, topicRow) => ({ post_comments: [ok(null), replies], po
 // What is left when only the removed reply is dropped from the list: the two under it have lost
 // the reply they hung under, so the page draws them as replies to the topic.
 const LOCAL = [['under-a', []], ['under-b', []], ['other', []]]
+// A test that holds an answer back waits for the page to ask for it, and not for ever.
+const bounded = { timeout: 4000 }
+// An answer the test gives when it chooses to. `asked` settles once the page has made the request.
+function held() {
+  let give, noteAsked
+  const asked = new Promise(resolve => { noteAsked = resolve })
+  const given = new Promise(resolve => { give = resolve })
+  return { asked, give, answer: { then: (resolve, reject) => { noteAsked(); return given.then(resolve, reject) } } }
+}
 
-function page(path) {
+function page(path, replies = [OWN, ...UNDER, OTHER]) {
   const db = postgrestDouble()
   const currentUser = Vue.ref({ id: READER })
-  const api = plaza(db.supabase, currentUser)
-  const cut = pageScript(path)
   const token = { userId: READER }
   const h = { db, toasts: [], current: true }
-  // The community list holds the update whose reply sheet is open; the topic page has its own copy.
-  api.posts.value = [topic(4)]
-  // What either page's handler closes over.
-  const scope = {
-    ...api, currentUser, lang: Vue.ref('en'), t: key => key,
-    awaitAuthReady: async () => {}, requireAuth: () => true,
+  const account = {
     captureAccountRequest: () => token,
     isAccountRequestCurrent: candidate => candidate === token && h.current,
-    post: Vue.ref(topic(4)), postLoadEpoch: 0,
-    commentingPost: Vue.ref(api.posts.value[0]), plazaAccountEpoch: 0,
-    comments: Vue.ref([OWN, ...UNDER, OTHER].map(row => ({ ...row }))), commentsError: Vue.ref(false),
+  }
+  const api = plaza(db.supabase, currentUser, account)
+  const cut = pageScript(path)
+  // Only the community list draws the replies in a sheet, which can be closed.
+  const sheet = path.includes('/plaza/')
+  // The community list holds the update whose reply sheet is open; the topic page has its own copy.
+  api.posts.value = [topic(replies.length)]
+  // What either page's handlers close over.
+  const scope = {
+    ...api, ...account, currentUser, lang: Vue.ref('en'), t: key => key,
+    awaitAuthReady: async () => {}, requireAuth: () => true,
+    post: Vue.ref(topic(replies.length)), postLoadEpoch: 0,
+    commentingPost: Vue.ref(api.posts.value[0]), plazaAccountEpoch: 0, commentSheetEpoch: 0,
+    comments: Vue.ref(replies.map(row => ({ ...row }))), commentsError: Vue.ref(false),
+    loadingComments: Vue.ref(false), expandedReplies: Vue.ref(new Set()),
+    commentText: Vue.ref(''), hasVisibleText: text => text.trim() !== '',
+    // Each page's own flag for a reply being sent, and the counter both pages keep for the list.
+    commentSubmitting: Vue.ref(false), submitting: Vue.ref(false), replyFailed: Vue.ref(false),
+    commentListEpoch: 0,
     replyRestricted: Vue.ref(false), replyTo: Vue.ref(null), inputFocused: Vue.ref(false),
     isPendingComment: () => false, promptReport() {}, promptReportUser() {},
     DIALOG_DANGER: '', DIALOG_INK: '',
@@ -103,24 +128,48 @@ function page(path) {
       showToast: toast => { h.toasts.push(toast) },
     },
   }
-  const longPress = new Function(...Object.keys(scope),
-    `${compile(cut.fn('onCommentLongPress'))}\nreturn onCommentLongPress`)(...Object.values(scope))
+  // The page's own handlers, in one scope, so that they share what the page keeps between them.
+  const names = ['onCommentLongPress', 'onSubmitComment', ...(sheet ? ['closeComments'] : [])]
+  const handlers = new Function(...Object.keys(scope),
+    `${names.map(name => compile(cut.fn(name))).join('\n')}\nreturn { ${names.join(', ')} }`)(...Object.values(scope))
   // The page's own grouping of the list into what it draws: each reply to the topic with those under it.
   const threads = new Function('computed', 'groupCommentsByParent', 'comments',
     `return ${compile(cut.initializer('commentThreads'))}`)(Vue.computed, api.groupCommentsByParent, scope.comments)
 
   // Long-press the reply, choose "delete" in its menu and confirm. Resolves when the page has finished.
   h.remove = async id => {
-    await longPress(scope.comments.value.find(row => row.id === id))
+    await handlers.onCommentLongPress(scope.comments.value.find(row => row.id === id))
     const choice = h.sheet.itemList.indexOf('plaza.delete')
     assert.notEqual(choice, -1, 'the menu offers to delete the reply')
     h.sheet.success({ tapIndex: choice })
     await h.modal.success({ confirm: true })
   }
+  // Type a reply and send it. Resolves when the page has finished.
+  h.send = text => {
+    scope.commentText.value = text
+    return handlers.onSubmitComment()
+  }
+  // Close the reply sheet of the community list.
+  h.close = handlers.closeComments
   h.shown = () => threads.value.map(thread => [thread.parent.id, thread.children.map(child => child.id)])
+  // The count on the community list's row.
+  h.listed = () => api.posts.value[0].comment_count
   // The count each page draws: the topic page from its own copy, the community list from its row.
-  h.count = () => (path.includes('/plaza/') ? api.posts.value[0] : scope.post.value).comment_count
+  h.count = () => (sheet ? h.listed() : scope.post.value.comment_count)
   return h
+}
+
+// A reply is on its way out when another is removed. Neither the reply nor the replies the removal
+// reads again have been answered yet; `count` is what that removal's read of the topic answers.
+async function removingWhileSending(path, count) {
+  const h = page(path)
+  const saved = held(), replies = held()
+  h.db.reset({ post_comments: [saved.answer, ok(null), replies.answer], posts: [ok(topic(count))] })
+  const sending = h.send(SENT.content)
+  await saved.asked
+  const removing = h.remove(OWN.id)
+  await replies.asked
+  return { h, saved, replies, sending, removing }
 }
 
 for (const path of ['pages/post/index.vue', 'pages/plaza/index.vue']) {
@@ -135,8 +184,7 @@ for (const path of ['pages/post/index.vue', 'pages/plaza/index.vue']) {
 
   test(`${path}: replies the server kept are shown as replies to the topic`, async () => {
     const h = page(path)
-    const kept = UNDER.map(row => ({ ...row, parent_comment_id: null }))
-    h.db.reset(answers(ok([OTHER, kept[1], kept[0]]), ok(topic(3))))
+    h.db.reset(answers(ok(KEPT), ok(topic(3))))
     await h.remove(OWN.id)
     assert.deepEqual(h.shown(), LOCAL)
     assert.equal(h.count(), 3)
@@ -169,4 +217,69 @@ for (const path of ['pages/post/index.vue', 'pages/plaza/index.vue']) {
     assert.equal(h.count(), 3)
     assert.deepEqual(h.toasts, [])
   })
+
+  // What is read again after a removal is as old as its request. A reply sent in the meantime, or
+  // another one removed, is newer than that, and the read is not shown over it.
+  test(`${path}: a reply saved while the list is being read again stays shown, and stays counted`, bounded, async () => {
+    // Both reads were made before the reply was saved, so neither has it.
+    const { h, saved, replies, sending, removing } = await removingWhileSending(path, 3)
+    saved.give(ok(SENT))
+    await sending
+    replies.give(ok(KEPT))
+    await removing
+    assert.deepEqual(h.shown(), [...LOCAL, [SENT.id, []]])
+    assert.deepEqual([h.count(), h.listed()], [4, 4])
+  })
+
+  test(`${path}: a reply still being sent that the read already has is shown once and counted once`, bounded, async () => {
+    // The reply was saved before the two reads were made, and its own answer is the last to arrive.
+    const { h, saved, replies, sending, removing } = await removingWhileSending(path, 4)
+    replies.give(ok([SENT, ...KEPT]))
+    await removing
+    saved.give(ok(SENT))
+    await sending
+    assert.deepEqual(h.shown(), [...LOCAL, [SENT.id, []]])
+    assert.deepEqual([h.count(), h.listed()], [4, 4])
+  })
+
+  test(`${path}: the reads of an earlier removal do not put back a reply removed after it`, bounded, async () => {
+    const LATER = reply('later', 5, READER)
+    const h = page(path, [OWN, ...UNDER, OTHER, LATER])
+    const first = held(), second = held()
+    h.db.reset({ post_comments: [ok(null), first.answer, ok(null), second.answer], posts: [ok(topic(4)), ok(topic(3))] })
+    const one = h.remove(OWN.id)
+    await first.asked
+    const two = h.remove(LATER.id)
+    await second.asked
+    second.give(ok(KEPT))
+    await two
+    // Made before the later reply was removed, and answered last.
+    first.give(ok([LATER, ...KEPT]))
+    await one
+    assert.deepEqual(h.shown(), LOCAL)
+    assert.deepEqual([h.count(), h.listed()], [3, 3])
+  })
 }
+
+// The community list's row is counted from the same read, though the topic page does not draw
+// that row and the reply sheet over it may have been closed by the time the read is back.
+test(`pages/post/index.vue: the count read again is also the count on the community list's row`, async () => {
+  const h = page('pages/post/index.vue')
+  h.db.reset(answers(ok([OTHER]), ok(topic(1))))
+  await h.remove(OWN.id)
+  assert.equal(h.listed(), 1)
+})
+
+test(`pages/plaza/index.vue: the count read again reaches the row of a reply sheet closed meanwhile`, bounded, async () => {
+  const h = page('pages/plaza/index.vue')
+  const replies = held()
+  h.db.reset(answers(replies.answer, ok(topic(1))))
+  const removing = h.remove(OWN.id)
+  await replies.asked
+  h.close()
+  replies.give(ok([OTHER]))
+  await removing
+  assert.equal(h.listed(), 1)
+  // The sheet that was closed is not filled again.
+  assert.deepEqual(h.shown(), [])
+})

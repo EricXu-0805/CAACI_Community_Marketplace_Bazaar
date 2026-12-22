@@ -1491,6 +1491,10 @@ const commentText = ref('')
 const replyTo = ref<PostComment | null>(null)
 const commentSubmitting = ref(false)
 let commentSheetEpoch = 0
+// After a reply is removed the list and the count are read again. This moves when such a read
+// starts and when a reply that was being sent is answered, so a read that was out while either
+// happened is known to be older than what is shown.
+let commentListEpoch = 0
 // A reply is in the list from the moment it is sent, under an id made up here ('temp-…'), until
 // the server's row replaces it. That id names nothing the server knows, so nothing that would send
 // it is offered yet: no reply or like button and no menu, and a reply tap that still arrives is
@@ -2391,6 +2395,7 @@ async function onSubmitComment() {
       duration: 2500,
     })
   } finally {
+    commentListEpoch += 1
     if (isAccountRequestCurrent(commentAccountToken) && sheetEpoch === commentSheetEpoch) commentSubmitting.value = false
   }
 }
@@ -2438,11 +2443,8 @@ async function onCommentLongPress(c: PostComment) {
   const accountToken = captureAccountRequest(currentUser.value.id)
   const actionEpoch = plazaAccountEpoch
   const actionPostId = commentingPost.value?.id || ''
-  const actionIsCurrent = () => (
-    actionEpoch === plazaAccountEpoch
-    && isAccountRequestCurrent(accountToken)
-    && commentingPost.value?.id === actionPostId
-  )
+  const accountIsCurrent = () => actionEpoch === plazaAccountEpoch && isAccountRequestCurrent(accountToken)
+  const actionIsCurrent = () => accountIsCurrent() && commentingPost.value?.id === actionPostId
   // Owner: 回复 / 删除（删除带二次确认 modal）
   // Non-owner: 回复 / 举报评论 / 举报用户 — 三选一拆开是因为举报评论内容
   // 和举报用户是不同的 moderation queue case (评论可能炒人 vs 用户多次违规)。
@@ -2465,15 +2467,22 @@ async function onCommentLongPress(c: PostComment) {
         // it, or kept as replies to the update. Read the list and the count again and show what
         // the server has. If either cannot be read, the removal above stays as shown and nothing
         // is reported.
+        const reread = ++commentListEpoch
         const [rows, fresh] = await Promise.all([fetchComments(actionPostId), fetchPost(actionPostId)])
           .catch(() => [null, null] as const)
-        if (!rows || !fresh || !actionIsCurrent()) return
-        comments.value = rows
-        commentsError.value = false
+        if (!rows || !fresh || !accountIsCurrent()) return
+        // The two reads are as old as their requests. A reply sent since then, or another one
+        // removed, is not in them, and a reply still being sent may already be: the list is newer
+        // than they are, and the removal above stays as shown.
+        if (reread !== commentListEpoch || commentSubmitting.value) return
         // deleteComment took one off the list's copy of this update. The count read replaces
-        // that; it is never the larger of the two.
+        // that; it is never the larger of the two. The update stays on the list when its replies
+        // are closed, so its count does not wait for them to be open.
         const listed = posts.value.find(p => p.id === actionPostId)
         if (listed) listed.comment_count = fresh.comment_count
+        if (!actionIsCurrent()) return
+        comments.value = rows
+        commentsError.value = false
       } catch (err: any) {
         if (!actionIsCurrent()) return
         uni.showToast({ title: friendlyErrorMessage(err, lang.value as 'en' | 'zh') || t('msg.actionFailed'), icon: 'none' })

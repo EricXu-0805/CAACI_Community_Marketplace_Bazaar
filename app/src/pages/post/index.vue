@@ -422,7 +422,7 @@ const defaultAvatarSrc = computed(() =>
 )
 const { currentUser, requireAuth, awaitAuthReady } = useAuth()
 const replyRestricted = computed(() => isSuspensionActive(currentUser.value))
-const { fetchPost, deletePost, toggleLike, toggleCommentLike, fetchComments, createComment, deleteComment, retryAttachPostItems } = usePlaza()
+const { posts, fetchPost, deletePost, toggleLike, toggleCommentLike, fetchComments, createComment, deleteComment, retryAttachPostItems } = usePlaza()
 const { supabase } = useSupabase()
 // P4.9: the event this topic is the discussion of. Only 找搭子 topics can be one.
 const { findTopicEvent } = useCommunityEvents()
@@ -629,6 +629,10 @@ watch(commentText, typed => {
 })
 let postLoadEpoch = 0
 let commentsLoadEpoch = 0
+// After a reply is removed the list and the count are read again. This moves when such a read
+// starts and when a reply that was being sent is answered, so a read that was out while either
+// happened is known to be older than what is shown.
+let commentListEpoch = 0
 const reportLoading = createOwnedLoading()
 let pageMounted = true
 
@@ -1073,12 +1077,20 @@ async function onCommentLongPress(c: PostComment) {
         // it, or kept as replies to the topic. Read the list and the count again and show what
         // the server has; the count is the one read, never the larger of it and the local one.
         // If either cannot be read, the removal above stays as shown and nothing is reported.
+        const reread = ++commentListEpoch
         const [rows, fresh] = await Promise.all([fetchComments(actionPostId), fetchPost(actionPostId)])
           .catch(() => [null, null] as const)
         if (!rows || !fresh || !actionIsCurrent()) return
+        // The two reads are as old as their requests. A reply sent since then, or another one
+        // removed, is not in them, and a reply still being sent may already be: the list is newer
+        // than they are, and the removal above stays as shown.
+        if (reread !== commentListEpoch || submitting.value) return
         comments.value = rows
         commentsError.value = false
         if (post.value) post.value.comment_count = fresh.comment_count
+        // The community list keeps its own copy of this topic, which deleteComment took one off.
+        const listed = posts.value.find(p => p.id === actionPostId)
+        if (listed) listed.comment_count = fresh.comment_count
       } catch (err: any) {
         if (!actionIsCurrent()) return
         uni.showToast({ title: friendlyErrorMessage(err, lang.value as 'en' | 'zh'), icon: 'none' })
@@ -1212,6 +1224,7 @@ async function onSubmitComment() {
       })
     }
   } finally {
+    commentListEpoch += 1
     if (isAccountRequestCurrent(commentAccountToken)) submitting.value = false
   }
 }
