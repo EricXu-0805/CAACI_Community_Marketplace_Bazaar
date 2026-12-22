@@ -2,16 +2,27 @@
 
 写于 2026-11-27 16:00 CT · 作者：OMO（tony-ws）。OMO 每完成一个任务改写本文件，并在 [STATUS_LOG.md](STATUS_LOG.md) 末尾追加一条。证据标签定义见 [README.md](README.md#证据标签)。
 
-`next_task_id: D-67（待 supervisor 写入 DECISIONS；D-66 已完成，本批不接 BACKLOG）`
+`next_task_id: D-68（待 supervisor 写入 DECISIONS；D-67 已完成，本批不接 BACKLOG）`
 `latest_batch: appendix/batch/FINAL.md`
 
-D-66 第二十批：第 0–9 项完成（第 9 项 g 收尾见 STATUS_LOG），没有【跳过】。R（codex/community-release-records-20261218，从 156c5bde 起）两个提交：r1 6c3a5cd7 记 E、F 两库发布与成员活动开关（根 RUNBOOK 状态行、E、F 两节「已跑完」段、开关节的开关时刻，根 README:92），清单测试的已发布节收到 F 并加守卫；r2 54e1174a 去掉 build-compat 轮询测试的竞态并加一条确定性测试。草稿 PR #396（合并归发布负责人），推送 1 次，head 54e1174a，PR CI run 50276580342 全绿（L762）。本批不加迁移、不碰托管库，合并后不需要 H5 发布。E、F 两库已应用，成员开关两库已开（2026-12-18）；D-28 仍没有答复。FINAL 第二十批与本版同一提交。
+D-67 第二十一批：第 0–8 项完成（第 8 项 h 收尾见 STATUS_LOG），没有【跳过】。P（codex/community-plaza-visible-20261222，从 291f13a7 起）三个提交：p1 cc14e02c 广场列表在首读结束之前显示骨架、不显示空状态（FINAL 20 ⑦18）；p2 3acebd42 动态模式与两处评论框改用 hasVisibleText，无可见字符的动态加图片按纯图片帖发出（⑦10，裁定 3、4）；p3 9c3152bc 商品预览的标题、封面 alt 与描述块用 hasVisibleText（⑦11，裁定 5）。草稿 PR #397（合并与受监督 H5 发布归发布负责人），推送 1 次，head 9c3152bc，PR CI run 51005754981 success。门禁：TEST 3200/3199/0/1、smoke 827 过 1 跳过、重复步 120 passed、CI 边界 3200 条，W 测试与 viewport :193 都没有红；主包 1,472,893。没有迁移，没有碰托管库。材料：第一次推送 390780a1，FINAL 第二十一批与本文件同一提交。
 
 第十五批交付时的记录（现况以本批开工背景为准）：D-61第十五批已完成：P3/P4已由supervisor squash进main（e46606b1、a60aa563）并发布到生产H5，五条迁移两库已应用并VERIFY（见「第十五批开工背景」）。三个代码分支都从a60aa563起、保持草稿：#385（1a5dd986）跟上main并补四条活动路由的STUB_READS，PR run 46059363614 success；campus（fac3b935，草稿PR #388）带迁移C、三份运维文件和默认关的学校刷新worker，C按L584冻结、未应用到任何托管库；followups（8d0e308c，草稿PR #387）只改第十四批的测试尾巴。FINAL第十五批与本版同一提交；收尾的STATUS_LOG是第三次材料推送。
 
 D-60已完成：FINAL第十四批与STATUS同提交6fa22a3，L551收尾9720953；目标已结束、提醒已取消。FINAL第十四批不改，更正追加在STATUS_LOG L556–L558，并写进FINAL第十五批②。
 
 D-58已完成：FINAL与STATUS同提交baa2695，L369收尾7ecac74；目标已结束、提醒已取消。第十二批FINAL不改，第十三批另写更正。第十二批P4基线fe80882c的门禁、SQL与终审结果仍见L358–L369。
+
+## 第二十一批开工背景（D-67 第 0 项，逐字照录）
+
+- 第一段「D-66 收尾之后的现场（supervisor 2026-12-22 核实，OMO 照录）」：
+  ① supervisor 在 detached 的 54e1174a 上独立复核 D-66 的交付：R 对 156c5bde 只改 README.md、RUNBOOK.md、app/build-compat/watch/watcher.test.cjs、scripts/community-release-checklist-boundary.test.mjs 四个文件，supabase、scripts/fixtures、.github、vercel.json 零 diff；清单测试单跑 7/7 过，三条变异（F 之后加一个空迁移、改 E 段那句、删开关节生产那行）各只让对应的一条红，还原后干净；W 测试单跑 4/4 过，五十轮 0 失败；把确定性测试的循环改写去掉，它红在 Timed out: file edit（4059 ms）；R 的 diff、两个提交说明、PR #396 正文和材料三次推送的公开文字扫描都干净。
+  ② 发布负责人 2026-12-22 弹窗选「现在合（推荐）」后，supervisor 把 #396 转 ready，带 --match-head-commit 54e1174adb9fb3368417ea3d2c0f9d7388963b59 squash 合并（2026-12-22T02:03:21Z），squash 正文只列两个提交标题：main = 291f13a7fcb8b06f746b9afb93886fc0bda66829，唯一父提交 156c5bde，树 e3edc78e 等于 54e1174a 的树。
+  ③ main push run 50950295704（head 291f13a7，2026-12-22T02:03:24Z 创建）第 1 次七个 job 全绿（Production release readiness 02:39:55Z 结束），审计执行并通过；两个 smoke job 各用 30–36 分钟，与以往相当。
+  ④ 2026-12-21 main 上的定时 CI run 50871878332（head 156c5bde）success；同日另两个 run（50829805462、50829802235）是 Dependabot 的更新任务，不是 CI。
+  ⑤ Vercel 上最新的生产部署仍是 156c5bde 那次（2026-12-18T03:53:03Z，D-66 第 0 项 ⑥ 的发布）；291f13a7 没有生产部署，照 D-66 裁定 8 不需要：#396 只改文档和两个测试文件。
+  ⑥ 远端分支 codex/community-release-records-20261218 仍在（tip 54e1174a）；删它要发布负责人另行放行，OMO 不推、不删它。材料分支 codex/community-plan-v5 = 615145ea，D-66 收尾之后没有别的提交。
+- 第二段「发布负责人定的和本批范围来源」：2026-12-22 约 02:00Z 的弹窗，发布负责人选：PR #396「现在合（推荐）」；D-67 范围「三处一起做（推荐）」，即 FINAL 20 ⑦18（广场列表在读取结束之前显示空状态）、⑦10（动态与两处评论框用 trim 判断是否为空）、⑦11（商品预览用 trim 判断标题与描述）三处一起做。⑦10、⑦11 改变用户看到的表现的几处细节，由 supervisor 代定（裁定 3、4、5，记 FINAL 21 ⑧），PR-P 合并前发布负责人在合并弹窗里再看一次。
 
 ## 第二十批开工背景（D-66 第 0 项，逐字照录）
 
@@ -238,6 +249,8 @@ PR #369 · run [44647478789](https://github.com/EricXu-0805/CAACI_Community_Mark
 | P3 80aae635（第十四批） | 1,422,771（较4e7bd214差0） | 150,093 | check-20261124T235148Z，L493、L499；全量及60轮通过 |
 | P4 962f785b（第十四批） | 1,469,678（较D59基线1,469,411增加267） | 103,186 | check-20261125T072124Z的mpci段；event37,721，较37,679增加42；L537。主包分解W1+118、W2+75、W4b−2、W4a0、W5+76；event增量来自详情按来源读取 |
 | 新分支4fc14fff（#385） | 1,381,447（较321a916f差0） | 191,417 | check-20261125T005840Z，L506；与CI45529252152同head |
+| main 291f13a7（第二十一批基线） | 1,472,228（与 e3edc78e 那次相同） | 100,636 | D-67 基线 confirm-main 的 mpci 段，L771 |
+| P 9c3152bc（第二十一批，草稿 PR #397） | 1,472,893（较基线增加 665） | 99,971 | D-67 最终门禁的 mpci 段，L775；plaza 页的骨架包装、可见检查与预览 |
 
 main · 定时 run [42684660097](https://github.com/EricXu-0805/CAACI_Community_Marketplace_Bazaar/actions/runs/42684660097) · 2026-11-09 · runner ubuntu-26.04 [CI run#42684660097]
 

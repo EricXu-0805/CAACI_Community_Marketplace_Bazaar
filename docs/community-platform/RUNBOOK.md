@@ -147,7 +147,7 @@ rm "$T"/node-$V-linux-x64.tar.xz "$T"/SHASUMS256.txt && rmdir "$T"
 | ~/work/confirm-f-670ae84d | 已 remove | D-65 基线与对照，只跑不提交 | D-66 开工核 worktree list 已无此目录 |
 | ~/work/illini-release-records | codex/community-release-records-20261218（从 156c5bde 起；PR #396，base main） | D-66 第 2、3、5 项；#396 已由 supervisor squash（291f13a7），D-67 起只读 | umask 022 后建，目录 755；D-66 具名授权的表外分支，合并归发布负责人 |
 | ~/work/confirm-main-156c5bde | 已 remove | D-66 基线与对照，只跑不提交 | D-66 收尾时 `git worktree remove`（不带 --force） |
-| ~/work/illini-plaza-visible | codex/community-plaza-visible-20261222（从 291f13a7 起；草稿 PR 待开，base main） | D-67 第 2–4 项 | umask 022 后建，目录 755；D-67 具名授权的表外分支，合并与受监督 H5 发布归发布负责人 |
+| ~/work/illini-plaza-visible | codex/community-plaza-visible-20261222（从 291f13a7 起；草稿 PR #397，base main） | D-67 第 2–4 项 | umask 022 后建，目录 755；D-67 具名授权的表外分支，合并与受监督 H5 发布归发布负责人 |
 | ~/work/confirm-main-291f13a7 | detached 291f13a7 | D-67 基线与对照，只跑不提交 | 收尾时 `git worktree remove`，不带 --force |
 | ~/work/caaciorg | feat/public-events-feed；origin = fork EricXu-0805/caaciorg，upstream = a2751012962/caaciorg | P4.3 | 按 BACKLOG P4.3 的命令：E8 之前只读 clone 上游并把 remote 改名为 upstream，在本地写；E8 之后再加 fork 为 origin 并推送。git 已配置用 gh 做凭据（2026-11-12 核对） |
 | ~/work/demo-publish | 不是 git 目录 | demo 预览部署（P1.13、BRAND.7）。全机只有这里允许有 .vercel | 见 §9 |

@@ -10570,3 +10570,105 @@ REJECTED | anon posts a topic | 42501 | permission denied for table posts
 - ci_run_url: —
 - 未测项: 基线没有在小程序运行时与真机上跑；首读 smoke、包装测试、可见输入测试在基线上不存在，第一次运行在 P 上。
 - 下一条: 材料第一次推送
+### L772 · 2026-12-22 00:52 CT · D-67 第 2 项：p1（⑦18 骨架）、单跑与变异
+- task_id: D-67.2
+- code_sha: cc14e02c9a0be8766013fd8b26b84f6da6bebb31（p1，父提交 291f13a7）
+- docs_sha: 390780a1e8e20574a5df91e55f1ac9e9040a7c00（本条写入之前材料 HEAD）
+- 环境: 本地；共享容器锁；后台会话
+- 命令: 照第 2 项 c 用精确锚点（各恰好一次）改 app/src/pages/plaza/index.vue，加 app/smoke/plaza-first-read.spec.ts 与 app/smoke/plaza-feed-settling.test.mjs，提交 p1；然后一个后台脚本依次：mutate.sh 单跑包装测试、单跑四个读广场源码的已有 node 测试（plaza-following-feed、community-board-deeplink、community-mp-routing、private-page-account-transition）、`$RC <P> typecheck`、`SMOKE_SPECS=plaza-first-read.spec.ts $RC <P> smoke`；单跑都过才做变异：首读 smoke ①–⑤（照第 2 项 d 手工：持锁、记 sha256 与 status、复制原件、改这一条的全部位置、单跑首读 smoke、`${log%.log}-smoke.log` 复制成 $EV/mut-smoke-<n>.log、还原、再核），包装测试 Ⓐ–Ⓕ（mutate.sh，锚点照第 2 项 d）。
+- 计数:
+  - p1 = cc14e02c9a0be8766013fd8b26b84f6da6bebb31：3 个文件 +273 −4（plaza/index.vue +32 −4；两个新测试文件）；新增行全是 ASCII；`git diff 291f13a7 p1 -- app/src/composables app/src/utils scripts supabase .github vercel.json` 为空。所有变异锚点在 p1 上各出现 1 次（应用前在副本上演练过一次，变异时脚本再核一次）。
+  - 单跑：包装测试 7/7 过；四个已有 node 测试 29/29 过；typecheck rc 0；首读 smoke `3 passed (37.4s)`（用例 1 7.0 s、用例 2 6.0 s、用例 3 1.2 s）。每次单跑前后 plaza/index.vue sha256 不变、status 不变。
+  - 首读 smoke 变异（都还原，sha256 与 status 不变）：① 两处模板改回基线 → 用例 1、2 红在 `.post-skel-list` toBeVisible（:84、:94，element(s) not found），用例 3 绿；② 去掉包装设状态、初值 ref(false)、监听直接 return → 用例 1、2 红在同两处，用例 3 绿；③ 删掉 finally 里的清除 → 用例 2 红在空状态 toBeVisible（:98），用例 3 红在 `.post-skel-list` toHaveCount(0)（:107，收到 1），用例 1 绿；④ 对照：:348 恒假 → 只有用例 2 红（:98）；⑤ 只把 :348 改回基线 → 用例 1 红在 New topic 的 toHaveCount(1)（:85，收到 2），用例 2 红在 `__plazaEmptySeen` 为 false 那一步（:95，收到 true；:94 的骨架先过），用例 3 绿。五条都与第 2 项 d 的期望一致。
+  - 包装测试变异（mutate.sh，都还原）：Ⓐ 去掉运行号检查 → 只红 ②（an older read that settles first leaves the newer read its skeleton）；Ⓑ finally 清除换成 void 0 → 7 条全红（含 ①②③；其余因每条用例的起点断言一起红，照第 2 项 d 不算意外）；Ⓒ home 也设 → 只红 ④；Ⓓ 包装不设 → 红 ①、②；Ⓔ 监听不设 → 红 ⑤、⑥；Ⓕ 监听结算后不清 → 只红 ⑥。六条都含期望的红，没有意外仍绿。
+  - 跑完 P 的 HEAD 仍是 p1、工作区 0 行，运行中容器 0。
+- ci_run_url: —
+- 未测项: 账号转换路径没有浏览器 smoke（裁定 8，只由包装测试与读代码覆盖）；小程序运行时与真机没有跑；重复步与全量在最终门禁里跑。
+- 下一条: p2（⑦10）
+### L773 · 2026-12-22 00:54 CT · D-67 第 3 项：p2（⑦10 hasVisibleText）、单跑与变异
+- task_id: D-67.3
+- code_sha: 3acebd42a729a37c0db7b2243e04a099171374bb（p2，父提交 p1 cc14e02c）
+- docs_sha: 390780a1e8e20574a5df91e55f1ac9e9040a7c00（本条写入之前材料 HEAD）
+- 环境: 本地；共享容器锁；后台会话
+- 命令: 照第 3 项 a、b 与抬头用精确锚点（各恰好一次）改 plaza/index.vue（:556、:559、:2285、:1902、:1218、:1980、:1984）、post/index.vue（:351、:354、:1145、:409 的导入），两个已有夹具各加一行 hasVisibleText（抬头写法），加 app/smoke/community-visible-input.test.mjs，提交 p2；然后一个后台脚本：mutate.sh 单跑可见输入测试、单跑两个改过夹具的测试、`$RC <P> typecheck`；都过才用 mutate.sh 跑第 3 项 d 的变异 Ⓐ–Ⓗ（锚点照原文）。
+- 计数:
+  - p2 = 3acebd42a729a37c0db7b2243e04a099171374bb：5 个文件 +176 −11（plaza/index.vue +8 −7、post/index.vue +4 −4、两个夹具各 +1、新测试 162 行）；新增行全是 ASCII；composable、utils、scripts、supabase、.github、vercel.json 与 viewport-inset-consumers.spec.ts 对 291f13a7 零 diff；两个夹具只加了抬头那一行，断言没改。
+  - 可见输入测试的用例：① 语法树（两页发送按钮的 class 与 aria-disabled、两页 onSubmitComment 的守卫、:1902 与 submitDisabled 都调 hasVisibleText，不再有 commentText.trim() / composerText.value.trim()；:1710 不在检查范围）；② 发送按钮表达式求值（\u200B、\u3000、\u0085 时 disabled，a\u200B 与 " a " 时可用）；第 3 项 d 的 ③ 拆成两条：③a 无可见字符、没有附件 → 提示 plaza.needContent，upload 与 createPost 都没调；③b 无可见字符加一张图片 → createPost 第一个参数是空串、content_i18n 为 null、没有启动翻译；④ 两页的顶层评论与回复，文字 \u200B 与 \u0085 → createComment 没被调用。
+  - 单跑：可见输入测试 5/5 过；community-composer-status 与 community-restricted-account 合计 126/126 过；typecheck rc 0。前后 sha256 与 status 不变。
+  - 变异（mutate.sh，都还原，sha256 与 status 不变）：Ⓐ plaza 发送按钮 → 红 ①②；Ⓑ post 发送按钮 → 红 ①②；Ⓒ plaza 评论守卫 → 红 ①④；Ⓓ post 评论守卫 → 红 ①④；Ⓔ :1902 → 红 ①、③a（第 3 项 d 的「③ 第一条」）；Ⓕ :1218 → 红 ①；Ⓖ bodyText 不判可见 → 红 ③b（「③ 第二条」）；Ⓗ trimmed 改回 composerText.value.trim() → 红 ③b，另 ① 一起红（变异把 composerText.value.trim() 放回 onSubmitPost，不算意外）。八条都含期望的红，没有意外仍绿。
+  - 跑完 P 的 HEAD 仍是 p2、工作区 0 行，运行中容器 0。
+- ci_run_url: —
+- 未测项: 裁定 3 的 A 只在 node 测试上验证，没有在托管库写入路径上实测；页面上的按钮状态没有浏览器运行（门禁全量 smoke 里已有的评论 spec 只用可见文字）。
+- 下一条: p3（⑦11）
+### L774 · 2026-12-22 00:55 CT · D-67 第 4 项：p3（⑦11 预览）、单跑与变异
+- task_id: D-67.4
+- code_sha: 9c3152bc649e7678da66d17774d1a38a678c51a8（p3，父提交 p2 3acebd42）
+- docs_sha: 390780a1e8e20574a5df91e55f1ac9e9040a7c00（本条写入之前材料 HEAD）
+- 环境: 本地；共享容器锁；后台会话
+- 命令: 照第 4 项用精确锚点（各恰好一次）改 app/src/components/ListingPreview.vue（:13、:11 alt、:22，:37 之后加 hasVisibleText 的导入；:24 不改），在可见输入测试末尾加三条预览用例，提交 p3；然后一个后台脚本：mutate.sh 单跑可见输入测试、`$RC <P> typecheck`；都过才用 mutate.sh 跑第 4 项的变异 Ⓐ–Ⓒ（锚点照原文）。
+- 计数:
+  - p3 = 9c3152bc649e7678da66d17774d1a38a678c51a8：2 个文件 +32 −3（ListingPreview.vue +4 −3，可见输入测试 +28）；新增行全是 ASCII；`git diff --name-only 291f13a7 p3 -- app/src/components` 只有 ListingPreview.vue；composable、utils、scripts、supabase、.github、vercel.json 零 diff。
+  - 三条预览用例：⑥ 标题 \u200B → publish.previewUntitled，" Desk " → Desk；⑦ alt 同理得 publish.cover；⑧ 描述块条件（:22 整个表达式求真假）：\u200B 不显示、a 显示、undefined 不显示。
+  - 单跑：可见输入测试 8/8 过；typecheck rc 0（:22 的 `form.description &&` 保住收窄，:24 未改仍过）。
+  - 变异（mutate.sh，都还原，sha256 与 status 不变）：Ⓐ :13 改回 `form.title.trim() ||` → 只红 ⑥；Ⓑ :11 改回 `form.title ||` → 只红 ⑦；Ⓒ :22 改回 `form.description?.trim()` → 只红 ⑧。三条都按期望，没有意外仍绿。
+  - 跑完 P 的 HEAD 仍是 p3、工作区 0 行，运行中容器 0。P 上三个提交：cc14e02c（p1）、3acebd42（p2）、9c3152bc（p3）。
+- ci_run_url: —
+- 未测项: 预览的渲染没有浏览器运行（只在 node 里对模板表达式求值）；小程序运行时与真机没有跑。
+- 下一条: 范围检查与最终门禁
+### L775 · 2026-12-22 01:56 CT · D-67 第 8 项 d：P 最终 head 的门禁
+- task_id: D-67.8c、D-67.8d
+- code_sha: 9c3152bc649e7678da66d17774d1a38a678c51a8（P 最终 head，p3）
+- docs_sha: 390780a1e8e20574a5df91e55f1ac9e9040a7c00（本条写入之前材料 HEAD）
+- 环境: 本地；共享容器锁；后台会话
+- 命令: `$EV/p-checks.sh 9c3152bc649e7678da66d17774d1a38a678c51a8`；$EV/gate.sh final 9c3152bc649e7678da66d17774d1a38a678c51a8（第 8 项 b 的副本）：持锁 `$RC ~/work/illini-plaza-visible full`、重复步 `SMOKE_SPECS="plaza-first-read.spec.ts viewport-inset-consumers.spec.ts:193 --repeat-each=30" $RC ~/work/illini-plaza-visible smoke`、`$EV/ciboundary.sh ~/work/illini-plaza-visible gate-final`；重复步的 `${log%.log}-smoke.log` 复制成 $E/repeat.smoke.log；测试名按多重集合差对基线清单。
+- 计数:
+  - p-checks.sh：FX_CHECKS_OK；范围正好是第 8 项 b 的八个文件，冻结文件与新增的两份冻结文件一个字节没动，scripts、RUNBOOK.md、README.md、app/build-compat、app/src/composables、app/src/utils 零 diff。
+  - 全量（07:45:36Z 回执 rc 0）：install rc=0 secs=13；typecheck rc=0 secs=16；h5 rc=0 secs=16；h5accept rc=0 secs=303；mp rc=0 secs=13；mpci rc=0 secs=14；migrations rc=0 secs=2；test rc=0 secs=415；smoke rc=0 secs=2182；npmaudit rc=0 secs=8；TEST tests=3200 pass=3199 fail=0 skipped=1 pg_skips=0（基线 +15）；test 日志 `not ok` 0 行，W 测试 ok。smoke 827 passed、1 skipped、0 failed（36.3m）：首读 smoke 三条都过；viewport-inset-consumers.spec.ts:193 过（6.2 s）；private-chat-media.spec.ts:101 过（3.5 s），没有超时，不需要第 8 项 d 的单跑；community-board-states.spec.ts:283「③ loading」两个宽度都过。npmaudit：found 0 vulnerabilities。mpci 主包 1,472,893 字节（CI 环境，较基线 1,472,228 增加 665；预算 1,572,864，余量 99,971）。
+  - 重复步（07:49:53Z 回执 rc 0）：`Running 120 tests using 1 worker`，汇总恰好 `120 passed (4.2m)`，0 failed、0 skipped、0 flaky，没有 ✘；首读 smoke 90 次、viewport :193 30 次都过；`STEP smoke rc=0` 与之一致。repeat.smoke.log sha256 84b2b1258d0f2764b9f843e3e7845a7695734809e4b097ff5e24cd63061b257a。
+  - CI 边界（07:56:00Z 回执 rc 0）：CI_BOUNDARY rc=0（364 s），tests 3200、pass 3199、fail 0、skipped 1，`not ok` 0 行，W 测试 ok。
+  - 测试名对账（$EV/gate-final-test-reconcile.txt）：node 新增 15 个名字，正好是可见输入测试 8 条与包装测试 7 条，消失 0；smoke 通过 824 → 827，新增的只有首读 smoke 三条，消失 0；基线没有用到裁定 12 的单跑接受。
+  - 停下条件一个都没有触发：W 测试没有红；viewport :193 在全量与重复步里都过；重复步汇总恰好 120 passed；主包在预算内。跑完 P 工作区 0 行，运行中容器 0。
+- ci_run_url: —
+- 未测项: 小程序运行时与真机没有跑；账号转换路径没有浏览器 smoke（裁定 8）；PR CI 见下一条。
+- 下一条: P 第一次推送与草稿 PR-P
+### L776 · 2026-12-22 02:00 CT · D-67 第 8 项 e：P 第一次推送、草稿 PR-P #397
+- task_id: D-67.8e
+- code_sha: 9c3152bc649e7678da66d17774d1a38a678c51a8（P head，推送 1 次）
+- docs_sha: 390780a1e8e20574a5df91e55f1ac9e9040a7c00（本条写入之前材料 HEAD）
+- 环境: 本地；后台会话；GitHub
+- 命令: `$EV/p-push.sh 9c3152bc649e7678da66d17774d1a38a678c51a8 push1`（D66 r-push.sh 的副本，只换路径、分支、基准与脚本名；后台会话的 PATH 前加宿主机已有的 node 目录，供 pre-push 钩子用）：r14 核对、HEAD 与工作区、远端没有 P、p-checks.sh、没有容器、17d 扫描（基准 291f13a7）、`git push -u`（经钩子，不用 --no-verify，stdout 与 stderr 合并进一份日志）、钩子日志查 W 测试、ls-remote；开 PR 前再跑一次 r14，然后 `gh pr create --draft --base main --head codex/community-plaza-visible-20261222 --title <第 8 项 e 的标题> --body-file <正文>`，`gh pr view` 回读。
+- 计数:
+  - 推送前（07:56:59Z fetch）：R14_OK before_pr（origin/main = 291f13a7，#396 MERGED 且 mergeCommit 291f13a7，远端没有 P）；p-checks FX_CHECKS_OK；工作区 0 行；运行中容器 0；17d 扫描 3 个提交、481 行新增，身份、邮箱、号池、路径、凭据、发现各项 0，SCAN_RC=0。
+  - 推送：钩子「running applicable deterministic gates」→「all checks passed」，钩子日志 `not ok` 0 行，W_HOOK_CLEAN；PUSH_RC=0，新建远端分支；ls-remote 回读 9c3152bc649e7678da66d17774d1a38a678c51a8，与本地相同（07:59:37Z）。代码推送用 1 次（预算 3）。
+  - 草稿 PR #397：开前 r14 仍是 R14_OK before_pr；isDraft true、base main、head codex/community-plaza-visible-20261222、headRefOid 9c3152bc649e7678da66d17774d1a38a678c51a8、state OPEN；标题照第 8 项 e（三处都落地，没有跳过）。正文英文，写做了什么、测了什么、不做什么，并写明 FINAL 20 ⑦10 那句对回复的更正；回读与本地正文逐字节相同（gh 的输出另在末尾补一个换行），正文 sha256 55348e465a97c3722dfc6b8e86b3e84ba89b629fc669ee72468565c351cf2de8。正文的公开文字自查：家目录路径、人名、邮箱、生产标识、证据目录或执行脚本的路径都是 0。
+- ci_run_url: 见下一条
+- 未测项: PR CI 在跑。
+- 下一条: PR-P 的 PR CI
+### L777 · 2026-12-22 02:34 CT · D-67 第 8 项 f：PR-P #397 的 PR CI
+- task_id: D-67.8f
+- code_sha: 9c3152bc649e7678da66d17774d1a38a678c51a8（PR-P head）
+- docs_sha: 390780a1e8e20574a5df91e55f1ac9e9040a7c00（本条写入之前材料 HEAD）
+- 环境: GitHub Actions（pull_request）；本地只读
+- 命令: `gh run view 51005754981 --json headSha,event,conclusion,jobs`；public-smoke 那个 job 的日志经 `gh api repos/{owner}/{repo}/actions/jobs/<id>/logs` 取下存档（$EV/prci-public-smoke.log）后 grep；`$EV/r14.sh 397 <P head> ci_done`。
+- 计数:
+  - run 51005754981：event pull_request、head 9c3152bc649e7678da66d17774d1a38a678c51a8，2026-12-22T08:00:03Z 创建、08:32:33Z 结束，conclusion success。Type-check、Boundary regressions（含可见输入测试、包装测试与 W 测试）、Build H5（含编译后的验收）、Build mp-weixin（强制主包预算）、Smoke (public page sweep) 都是 success；Smoke (protected staging account) 与 Production release readiness 是 skipped（只在 main 上跑）。第一次就有结论，没有重跑。
+  - public-smoke 真跑了（第 8 项 f 的三条）：「Smoke (logged-out page sweep only)」这一步 completed/success，不是 skipped；这一步列出并通过了 plaza-first-read.spec.ts 的三条用例（0 失败）；日志里唯一一行含「Smoke skipped」的是「Detect smoke configuration」这一步回显的脚本原文（can_run=false 分支里的 echo），不是这一步的输出，实际走的是能跑的分支。汇总 822 passed、6 skipped（auth-init-timeout-recovery.spec.ts 五条与 pages.smoke.spec.ts 登录后巡检一条，在 CI 环境里照条件跳过）、0 failed。viewport-inset-consumers.spec.ts:193 过（5.2 s），private-chat-media.spec.ts:101 过（1.0 s）。
+  - 检查列表里既有的 Supabase Preview 集成一项是 skipping，它的链接含生产项目标识：没有打开、没有连接或请求任何托管库，也不写进任何公开文字，照 L506、FINAL 20 ③8 的判法记录后继续。
+  - 裁定 14（ci_done）：R14_OK；origin/main 仍是 291f13a7，#396 MERGED，PR-P 仍是草稿、base main、head 是 OMO 最后推的 P head。
+- ci_run_url: run 51005754981
+- 未测项: 受保护 smoke 与发布就绪只在 main 上跑，是合并后的证据。
+- 下一条: 材料第二次推送
+### L778 · 2026-12-22 02:35 CT · D-67 第 6 项：FINAL 第二十一批、STATUS、材料 RUNBOOK §3 P 行（材料第二次推送）
+- task_id: D-67.6b、D-67.6d、D-67.6e、D-67.8e
+- code_sha: 9c3152bc649e7678da66d17774d1a38a678c51a8（PR-P head）
+- docs_sha: 390780a1e8e20574a5df91e55f1ac9e9040a7c00（本条写入之前材料 HEAD，即第一次推送）
+- 环境: 本地
+- 命令: FINAL 第二十一批由起草稿填入门禁、PR 与 PR CI 的结果后追加在 FINAL.md 末尾；STATUS 用脚本改 :5、:8、在 :16 之前插入第 0 项新节（正文从 $EV/D-67.md 原样取）、主包表 :240 之后加两行；材料 RUNBOOK §3 的 P 行补 PR 号；`$EV/hexcheck.sh 291f13a7 <第二十一批> <PR-P 正文>`；`$EV/mpush2.sh 397 <P head> 778`（四个文件、hunk、编号、占位与标记、17d 扫描都核过才提交与推送）。
+- 计数:
+  - FINAL 第二十一批：132 行，八节各一次，sha256 3ede177d187ce642a16511b07edca2bb267b79c6caf8d05976342be27acf93a4；没有 〔待填 占位，也没有起草标记。十六进制核对（名单取 291f13a7 的 manifest 第一列，191 个）：本节与 PR-P 正文里 64 位十六进制 0 个、50–63 位 0 个、名单外 0 个；三步对照（插入一个名单值、截掉两位、恢复）通过、变红、通过；结果写在第二十一批末尾。
+  - STATUS：对 615145ea 的 hunk 旧行号只落在 5、8、15（插入）、240（插入）（第 6 项 b）；新节「第二十一批开工背景（D-67 第 0 项，逐字照录）」第一段 ①–⑥ 与第二段逐字取自正式 D-67；:8 把 PR-P 写作「草稿 PR #397（合并与受监督 H5 发布归发布负责人）」；主包表加基线 291f13a7（1,472,228，余量 100,636）与 P 9c3152bc（1,472,893，余量 99,971）两行。
+  - 材料 RUNBOOK：对第一次推送 390780a1 的 hunk 只有 150（§3 P 行的 PR 号）。ENGINEERING.md、DECISIONS.md 不改。
+  - PR-P 在 08:34:15Z 的 fetch 时仍是草稿、base main、head 9c3152bc，没有合并（L777）；本次推送之后不再推代码（第 6 项完成线）。
+- ci_run_url: run 51005754981（PR-P 的 PR CI）
+- 未测项: 无新增实测。
+- 下一条: 第 8 项 h 收尾与材料第三次推送

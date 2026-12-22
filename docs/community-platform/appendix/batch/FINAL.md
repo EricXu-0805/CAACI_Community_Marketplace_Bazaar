@@ -2772,3 +2772,136 @@ FINAL 19 ⑧ 各条的去向：
 - supervisor 单列的三条：1（裁定 1，代码分支叫 Fx，「G」留给下一条前向迁移）仍有效；2（裁定 4，PR-Fx 的合并不等两库发布）、3（裁定 8，`-X ours`）已做完：Fx 以 `-X ours` 并上 main 得 4a749945，#395 → 156c5bde（第 0 项 ①）。
 
 十六进制核对照 D-61 第 10 项 g（名单取 156c5bde 的 manifest 第一列，去掉 3 行注释共 191 个）：本节与 PR-R 正文里 64 位十六进制 0 个、50–63 位 0 个、名单外 0 个；三步对照（插入一个名单值、截掉两位、恢复）分别为通过、变红、通过。
+
+## 第二十一批（D-67）
+
+### ① 起止与 SHA 范围
+
+2026-12-21 23:43 CT 开工（L765–L769），2026-12-22 02:34 CT 定稿；STATUS_LOG L765–L778。范围限 D-67.0–8 及附，不接 BACKLOG。以下状态在第二次材料推送前以 gh pr view 和 git ls-remote 核对。
+
+| 对象 | 起点 | 本批交付或最终状态 |
+|---|---|---|
+| main | 291f13a7（#396 的 squash，树 e3edc78e） | 291f13a7；本批 OMO 没有合 PR；材料第二次推送前 2026-12-22T08:34:15Z git fetch，origin/main 仍是这一提交（裁定 14：#396 MERGED 且 mergeCommit 291f13a7，PR-P 草稿、base main、head 9c3152bc） |
+| #396 | MERGED（291f13a7，2026-12-22T02:03:21Z） | 不变；它的远端分支 codex/community-release-records-20261218 已于 2026-12-22T06:14:07Z 由 supervisor 经发布负责人放行删除（tip 54e1174a，L770） |
+| 材料 | 615145ea（12-22 快进到 82d4c8b9 取 D-67） | 第一次推送 390780a1；本节与 STATUS 同一提交，前置 HEAD 390780a1 |
+| P | 291f13a7 | 9c3152bc（p1 cc14e02c、p2 3acebd42、p3 9c3152bc）；codex/community-plaza-visible-20261222；草稿 PR #397，推送 1 次，没有修 CI 提交；PR CI run 51005754981 success（L777），未合并（合并与受监督 H5 发布归发布负责人） |
+
+### ② 完成的任务
+
+| 项 | 结论与提交 | 证据和范围 |
+|---|---|---|
+| D-67.0 | 完成 | 背景两段逐字照录进 STATUS「第二十一批开工背景（D-67 第 0 项，逐字照录）」与 L765、L766；照录前 fetch，origin/main = 291f13a7，#396 MERGED，全文没有待填的占位（L765–L767） |
+| D-67.1 | 只读，无操作 | 起草时已核的现状；开工时复核 main、#396 与远端分支（L767） |
+| D-67.2 | 完成（p1 cc14e02c） | plaza/index.vue：页面级 feedSettling 与运行号、reloadPlazaAndSettle、holdFeedForAccountTransition 与转换监听，:1098、:1636 两个调用点，:116、:348 两处模板条件；reloadPlazaForCurrentAccount、resetPlazaAccountState 与所有 composable 一个字节没改；首读 smoke 3 条、包装测试 7 条；单跑全过；首读 smoke 变异 ①–⑤、包装测试变异 Ⓐ–Ⓕ 都按期望（L772） |
+| D-67.3 | 完成（p2 3acebd42） | plaza/index.vue :556、:559、:2285、:1902、:1218、:1980、:1984，post/index.vue :351、:354、:1145 与 :409 的导入改用 hasVisibleText（裁定 3、4）；两个已有夹具各加一行 hasVisibleText，断言不改；可见输入测试 5 条（第 3 项 d 的 ③ 拆成 ③a、③b）；变异 Ⓐ–Ⓗ 都按期望（L773） |
+| D-67.4 | 完成（p3 9c3152bc） | ListingPreview.vue :13、:11 alt、:22 与 hasVisibleText 的导入，:24 不改（裁定 5）；可见输入测试加三条预览用例；变异 Ⓐ–Ⓒ 都按期望；typecheck 过（L774） |
+| D-67.5 | 完成 | FINAL 20 ⑦ 各条的去向见 ⑦ 末尾；远端 R 分支的删除照 supervisor 更正写（L770） |
+| D-67.6 | 完成 | a STATUS_LOG 原文件不动，L765 起追加；b STATUS 与本节同一提交；c ENGINEERING 不改；d 材料 RUNBOOK §3、§12 6b 随第一次推送 390780a1，§3 P 行的 PR 号随本提交；e 本节 |
+| D-67.7 | 归发布负责人 | 合并与之后的受监督 H5 发布写进 ④；小程序不发布 |
+| D-67.8 | 完成（P 推送 1 次、草稿 PR #397） | a P 上 p1 → p2 → p3，没有修 CI 提交；b 开工对账、两个工作树与 install、六份副本、confirm-main 基线：TEST 3185/3184/0/1、smoke 824 过 1 跳过、npmaudit 0、重复步 30 passed、CI 边界 3185 条 361 秒，裁定 12 与第 8 项 d 的单跑都没有用到（L767–L771）；c、d 最终门禁 9c3152bc：全量 TEST 3200/3199/0/1（+15）、smoke 827 过 1 跳过、npmaudit 0、mpci 主包 1,472,893（较基线 +665）；重复步恰好 120 passed；CI 边界 3200 条 364 秒；W 测试在基线与门禁的全量、CI 边界里都没有红；p-checks 冻结、零 diff、范围都符（L775）；e 推送与开 PR：推送前 r14 与 17d 扫描通过，钩子全过、W_HOOK_CLEAN（L776）；f PR CI：run 51005754981（pull_request，head 9c3152bc）第一次就有结论：Type-check、Boundary regressions、Build H5、Build mp-weixin、Smoke (public page sweep) 都是 success，受保护 smoke 与发布就绪照例 skipped；public smoke 真跑，首读 smoke 三条与 viewport :193 都过（L777）；g 软截止之前进了最终门禁，没有砍；h 收尾时做 |
+
+测试名对账（基线 confirm-main 与最终门禁的多重集合差，$EV/gate-final-test-reconcile.txt）：
+
+| 提交 | 文件 | 新增 | 消失 |
+|---|---|---|---|
+| p1 | app/smoke/plaza-feed-settling.test.mjs | 7 | 0 |
+| p1 | app/smoke/plaza-first-read.spec.ts（Playwright） | 3 | 0 |
+| p2 | app/smoke/community-visible-input.test.mjs | 5 | 0 |
+| p3 | app/smoke/community-visible-input.test.mjs | 3 | 0 |
+| — | 其余文件 | 0 | 0 |
+
+合计 TEST +15（3185→3200），Playwright smoke +3（824→827）；两个改过夹具的测试只加了作用域里的一行，用例名不变。
+
+### ③ [OMO自决] 清单
+
+1. 本地开工（2026-12-22T05:43Z）比抬头的 T0 早 17 分钟；截止照抬头从 T0 算，<开工日> 取 T0 的 UTC 日期 20261222（L767）。
+2. run-8b.sh（D66 run-9b.sh 的副本）第 2 行的说明注释仍写着 D66 的 156c5bde（sed 只换了完整 SHA）；脚本实际核对的是第 12 行 291f13a7 的完整值；脚本在跑，不改它（L769）。
+3. 写 STATUS_LOG 之前的公开文字自查：去掉了过宽的单独域名一项（它来自规则原句本身），保留邮箱、家目录路径、人名与生产项目标识各项；这是 OMO 本地的检查，不改任何规则。
+4. 第 3 项 d 的可见输入测试 ③ 拆成两条用例：③a（无可见字符、没有附件）与 ③b（无可见字符加一张图片），变异 Ⓔ 的「③ 第一条」即 ③a、Ⓖ Ⓗ 的「③ 第二条」即 ③b（L773）。
+5. 首读 smoke 的变异 ①–⑤ 照第 2 项 d 的步骤写成脚本执行：持锁、记 sha256 与 status、复制原件、一次改完这一条的全部位置、单跑首读 smoke、`${log%.log}-smoke.log` 复制成 $EV/mut-smoke-<n>.log、还原、再核；每条的锚点都核过恰好一次（L772）。
+6. p1、p2、p3 都先提交、再做单跑与变异，证据挂在提交 SHA 上；变异还原回提交时的文件，sha256 与 status 每次都核（L772–L774）。
+7. 单跑比第 2–4 项写明的多跑了几样：p1 另跑四个读广场源码的已有 node 测试与 typecheck，p2、p3 各跑 typecheck（L772–L774）。
+8. supervisor 的更正（远端 R 分支已删除）占用 L770，基线结论顺延到 L771，材料第一次推送因此到 L771（L770、L771）。
+9. 测试名对账的基线清单：node 取 test 日志里的 `ok` 行（含套件级，3190 行、3182 个不同名字），smoke 取通过的名字（824 个），对账按多重集合差（L771、L775）。
+10. PR-P 正文的回读比本地文件多一个末尾换行，是 gh 输出补的；去掉这一个换行后逐字节相同，判为同一（L776）。
+11. PR CI public-smoke 日志里唯一一行含「Smoke skipped」的是「Detect smoke configuration」这一步回显的脚本原文，不是输出；这一步之后「Smoke (logged-out page sweep only)」completed/success 并列出首读 smoke 三条，判为真跑（L777）。
+12. PR checks 列表里既有的 Supabase Preview 集成一项（skipping）的链接含生产项目标识：没有打开、没有连接或请求任何托管库，照 L506 与 FINAL 20 ③8 的判法记录后继续（L777）。
+13. FINAL 第二十一批与 STATUS 的改动由脚本生成：STATUS 第 0 项新节从 $EV/D-67.md 原样取，四处改动的 hunk 先在副本上演练过（L778）。
+
+### ④ 等发布负责人或 supervisor 的清单
+
+1. PR-P 的合并：草稿 PR #397，PR CI run 51005754981 success（L777），未合并。合并归发布负责人或经他弹窗批准的 supervisor（裁定 14）；OMO 不合并、不转 ready、不改 base。
+2. 合并之后 main push run 的结论（受保护的 smoke 与发布就绪只在 main 上跑，是合并后的证据）。
+3. 受监督的 H5 发布与发布后的回读（docs/SUPERVISED_RELEASE.md，与第二十批第 0 项 ⑥ 同样的核对）：三处都是用户看得到的变化；小程序不发布。
+4. D-28 仍未答复，仍挡 LEGAL.6 与 P5（裁定 15）。
+5. 第一条 3715 导入、E6、E8、回复通知的三账号核对：仍等发布负责人。
+6. 向 chokidar 上游报告轮询基准竞态：发布负责人的后续，OMO 不在仓库以外提交。
+
+FINAL 20 ④ 各条的去向：
+- ④1（PR-R 的合并）：已做。#396 于 2026-12-22T02:03:21Z 由 supervisor squash 进 291f13a7，合并与之后的 main push run 照第 0 项 ②③；它「合并后不需要 H5 发布」的说法仍成立（第 0 项 ⑤）。
+- ④2（D-28）、④3（第一条 3715 导入、E6、E8、回复通知三账号核对）、④4（向 chokidar 上游报告）：仍开着，转入上面第 4、5、6 条与 ⑦。
+
+### ⑤ 【硬】与【暂停推送】事件
+
+本批没有违反任何【硬】条，没有【暂停推送】。
+
+### ⑥ 未测项与风险
+
+1. 没有任何东西在托管库上跑过；本批不碰托管库。
+2. 落地的三处都没有在小程序运行时与真机上实测（mp、mpci 两步只证明能编译、主包在预算内）。
+3. null → B 那段与其余账号转换只由包装测试与读代码覆盖，没有浏览器运行（裁定 8）；退出时 redirect:false 之后的强制 null → null、冷启动的强制 null → null 两种本批不修（⑦、⑧）。
+4. 裁定 3 的 A（无可见字符的动态文字加图片按纯图片帖发出）只在 node 测试与本地门禁上验证，没有在托管库写入路径上实测；评论按钮的变灰没有浏览器运行（已有的评论 spec 只用可见文字）。
+5. 预览的三处只在 node 里对模板表达式求值，没有浏览器渲染。
+6. PR CI 的 public smoke（run 51005754981）对 PR 候选配置真跑了首读 smoke 三条与 viewport :193（都过）；6 条在 CI 环境里照条件跳过（auth-init-timeout-recovery.spec.ts 五条与 pages.smoke.spec.ts 登录后巡检一条），与本地门禁的 1 条跳过不同；受保护 smoke 与发布就绪只在 main 上跑，首读 smoke 在受保护 smoke 里第一次运行是合并后的 main run。
+
+FINAL 20 ⑥ 各条的去向：
+- ⑥1（R 没有在托管库上实测）：作为历史仍成立；本批同样不碰托管库。
+- ⑥2（W 测试的修法没有在开发模式长跑下验证）：部分变化。CI 边界又在 main push run 50950295704 上过一次（第 0 项 ③），本批基线与门禁的全量、CI 边界里 W 测试也都没有红；开发模式长跑仍没有验证。
+- ⑥3（成员活动开关打开后的举报处理没有实测）：仍成立。
+- FINAL 20 ⑥ 转来、仍成立的各条（FINAL 19 ⑥1 的微信运行时与真机部分、⑥2 的只读角色、⑥4、⑥5；FINAL 18 ⑥ 第 2–8 条，照 FINAL.md:2719–2725）：仍成立，本批没有碰。
+
+### ⑦ 下一批
+
+行号 @291f13a7。
+
+1. 旧无标题动态的占位（恰好一个 ASCII 空格）要靠原子发布契约才能补上（D-64 裁定 2）；裁定 3 沿用已有的一个空格占位，不碰契约；触发条件：下一次做原子发布契约。
+2. ci.yml:521–522 的过时注释：不改；本批 `.github/` 零 diff；触发条件：下一次因别的原因动 ci.yml。
+3. 全局 normalize 类、api/auth/wechat-login.js:388、remoteModerate 收原文、本地去重键 dupKey 仍用旧 normalize（位置照 FINAL 19 ⑦3）；触发条件：下一次动全局审核、昵称、去重边界。
+4. rideshare 路线字段（listing_details 的 origin、destination）不在 F 的范围；触发条件：下一次改 listing_details 或 guard_listing_details。
+5. community_events_campus_check_idx：随下一次动 campus 表的迁移一起删，并写接替 VERIFY；本批没有迁移。
+6. `?eventId=` 与路径式的跨来源去重归一：去重函数在生产仍没有调用方；等有调用方那一批再做。
+7. private-chat-media.spec.ts:101：继续观察，再超时再查。本批基线（5.7 s）、门禁全量（3.5 s）、PR-P 的 public smoke（1.0 s）里它都通过，没有超时，第 8 项 d 的单跑没有用到。
+8. 已知限制（D-64 裁定 3）：已有 min/max、UTF-16 与码点的差异；客户端短词用 NFKC、数据库用 folded 的差别；post_content_i18n 每值 2000 与 finisher 8000 的差别。
+9. 客户端翻译补写被 F 拒时只 console.warn；listing 补写一条 UPDATE 同时写 title_i18n 和 description_i18n，任一值被拒两者都不写；触发条件：下一次改翻译补写。
+10. C+D 节 RUNBOOK.md:777–779 的只读请求句和 :852 的 PRECHECK fails 第二格未改（已发布、钉着，RUNBOOK 写明不再跑）；本批根 RUNBOOK 零 diff。
+11. 搜索去抖期间空状态文案先于读取变化：输入时 300 ms 去抖（plaza/index.vue:1160–1163），去抖期间 emptyText（:1169–1175）已跟着新的 searchText 变了，若当前列表本来就空，已显示的空状态会提前换成新查询的文案（裁定 9）；触发条件：下一次改广场搜索。
+12. 后面没有读取的两种账号转换（读代码得出，裁定 7）：① 退出时的强制 null → null：SIGNED_OUT 经 applySession forceAnonymous（useAuth.ts:276–284），两个监听把 latestRequestId、plazaAccountEpoch 各加一，之后没有读；默认的 signOut reLaunch 到首页、页面销毁，redirect:false 的调用方（settings/index.vue:476、:513；account-link/index.vue:200；profile-recovery/index.vue:238、:296、:331）不自己 reLaunch，列表停在空状态；② 冷启动的强制 null → null（没有会话，第一次权威匿名握手，useAuth.ts:174–191）：页面若在握手之前挂载，它的读取拿的是旧 epoch，在 plaza/index.vue:1583 返回、不读；页面能否先挂载没有核。两种都停在今天的空状态，p1 不改变任何读取的开始时机；触发条件：由 supervisor 另定（⑧）。
+13. 仍用 `.trim()` 的几处（理由照 D-67 第 1 项 c、e）：plaza/index.vue:1710（只决定取消时问不问保留草稿，trim 漏过的草稿照样会问，无害）、:1916（在 hasVisibleText 守卫之后，到不了）、:243 与 post/index.vue:57（已存内容的显示判断）、ListingPreview.vue:41、:43–44（地点、价格，不在 ⑦11 范围）；usePlaza.ts:473、:500–501（createPost）与 :899–900（createComment）的 `content.trim()` 与 content_required、utils/publicResource.ts:293 assertI18nWrite 的 `value.trim()`（本批不改 composable 与 utils；trim 后非空的值照旧进 checkContent 的 requireVisible（usePlaza.ts:512–514、:902），p2 之后页面先拦住无可见字符的输入，无可见字符的 i18n 值仍由 F 逐值拒绝（F:231–233））；触发条件：下一次改这一处。
+14. 远端分支 codex/community-release-records-20261218 已于 2026-12-22T06:14:07Z 由 supervisor 经发布负责人放行删除（tip 54e1174a）（L770）；不再是开着的项。
+15. smoke 已知竞态的判法（裁定 12）：基线 291f13a7 照 D-66 第 9 项 b（全量 smoke 只因 viewport-inset-consumers.spec.ts:193 在 :203 的严格模式失败而红时，持锁单跑那个 spec 三次全过即记为通过）；本批基线全量与重复步里它都没有红，没有用到。门禁与 P 上之后的每一次运行里它红就停下，不单跑、不重跑、不推送。门禁全量（6.2 s）、重复步 30 次、PR-P 的 public smoke（5.2 s）里它都过，没有红。
+
+仍开着（归发布负责人，裁定 14、15）：PR-P 的合并；合并之后 main push run 的结论；受监督 H5 发布与发布后的回读；D-28；第一条 3715 导入；E6、E8；回复通知三账号核对；向 chokidar 上游报告。
+
+⑦10 的更正（读代码得出）：FINAL 20 ⑦10 与 ⑧1 的理由「只含 Z_E/W 的输入由 checkContent 以 content_required 文案拒绝，没有新的放行路径」对回复不成立，因为旧的 `.trim()` 守卫也放过只由 U+0085 或 Z_E（可带空白）组成的输入：没有可见字符的回复过了 `.trim()` 守卫（plaza/index.vue:2285、post/index.vue:1145），页面加上 `@<昵称> `（plaza :2294–2299、post :1152–1157）之后过了 createComment 的可见检查（usePlaza.ts:899–903），写进 `'@<昵称> '` 加不可见文字；p2 关闭（D-67 第 3 项 a）。
+
+FINAL 20 ⑦ 各条的去向：
+- 本批做：⑦18（p1）、⑦10（p2）、⑦11（p3）。
+- 已关闭：⑦15（PR-R 的合并）：#396 已由 supervisor squash 进 291f13a7（第 0 项 ②）；⑦17（D-66 第 0 项 ⑪ 是合并前唯一的证据）：#396 合并后 main push run 50950295704（head 291f13a7）第 1 次连同受保护的 smoke 与发布就绪七个 job 全绿（第 0 项 ③），2026-12-21 的定时 run 50871878332 success（第 0 项 ④）。
+- 照旧写触发条件：⑦1–⑦6 转上面第 1–6 条；⑦7 转第 7 条；⑦8、⑦9 转第 8、9 条；⑦12 转第 10 条；⑦13、⑦14、⑦16 转「仍开着」；⑦19（D-66 第 4 项不改的各处）照旧，位置与理由照 FINAL 20 ⑦19。
+
+### ⑧ 代发布负责人定的事
+
+代发布负责人定的（supervisor 代定，PR-P 合并前发布负责人在合并弹窗里再看一次）：
+1. 裁定 3：动态模式「只含不可见字符的文字 + 图片或关联商品」按纯图片或纯关联商品帖发出（选 A）。理由：看起来空的文本框必须和空的文本框表现一样；若在表单处拒绝，加了照片、框里只有一个不可见字符的成员会被告知「Write something first」，而同一张照片配真正空的框却能发出。A 不写出任何新东西：写进库的是今天空框就会写的那种帖（content 是 F 接受的一个空格占位，content_i18n 为 null），createPost 的 requireVisible 检查仍是最后一道。适用范围只是动态模式里没有任何可见字符的选填文字，含可见字符的文字照 FINAL 18 ⑧1 原样存。它把 FINAL 19 ⑧1（g3）的同一原则在客户端用到动态模式的选填文字上，服务端存储不变。撤回：之后的批次改成在表单处拒绝。
+2. 裁定 4：无可见字符的评论让发送按钮变灰（aria-disabled 为 true），提交什么都不做，与空框相同；没有图片或关联商品、无可见字符的动态提示 plaza.needContent，提交按钮状态（:1218）同样按空框处理。理由：看起来空的输入框必须和空的输入框表现一样；今天这类顶层评论到 createComment 才被拒、回复会写进只有 `@<昵称> ` 加不可见文字的内容，改后都什么也不写。撤回：之后的批次改这几处的表现。
+3. 裁定 5：预览的标题、封面 alt、描述块条件用 hasVisibleText，:24 的显示不改。理由：预览照「没有可见标题、没有可见描述」的商品显示，不改表单校验，也不改写库内容。撤回：之后的批次改预览。
+
+supervisor 的裁定（不是代发布负责人定的，单列；撤回方式都是「由 supervisor 另定」）：
+1. 裁定 7：退出时 redirect:false 之后的强制 null → null、冷启动的强制 null → null 这两种本批不修（⑦12）。
+
+FINAL 20 ⑧ 各条的去向：
+- 代发布负责人定的 ⑧1（FINAL 19 ⑦12、⑦13 不在第二十批）：由本批撤回，它写的撤回条件「把 ⑦12、⑦13 排进一批去做」已满足（FINAL 20 ⑦10、⑦11 即它们）；它的理由对回复不成立（⑦ 的更正）。
+- supervisor 单列的 1（D-28 未答复）：仍有效（裁定 15）；2（守卫测试）：仍有效；3、4、5：已做完。
+- FINAL 20 ⑧ 转来的 FINAL 19 ⑧ 各条（FINAL.md:2768–2772）：⑧1（g3）仍有效；⑧2 的状态不变；⑧3（FINAL 18 ⑧1–⑧6）仍有效，其中 ⑧1（存储照原样、只在判断副本里去 Z_E）仍有效，本批不改服务端存储；supervisor 单列的 1（代码分支叫 Fx）仍有效。
+
+十六进制核对照 D-61 第 10 项 g（名单取 291f13a7 的 manifest 第一列，去掉注释共 191 个）：本节与 PR-P 正文里 64 位十六进制 0 个、50–63 位 0 个、名单外 0 个；三步对照（插入一个名单值、截掉两位、恢复）分别为通过、变红、通过。
