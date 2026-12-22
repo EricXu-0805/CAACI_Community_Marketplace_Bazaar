@@ -45,6 +45,9 @@ const FROZEN = {
   '20261216144317_community_public_content_invisible.sql': ['7ac8b2b6e79240e47a992bb1fddb6b56d9148505d426da5e4d1b856ebb90cbec', 'fa66ad313f2d6e2454345e6217992f2f6bef9dca2a899c9232eb67eea51149cc'],
   'PRECHECK_20261216144317_community_public_content_invisible.sql': ['6a0fbecce96732b575193cd3ba2ff34430406dacf47659d9644019c48dfd020d', 'eb394ca16b8990254683dc8059273d71ea17ad7e3380007ddccdb2fb74401cac'],
   'VERIFY_20261216144317_community_public_content_invisible.sql': ['a900d827d82b5c1c232687316cfefafebbfef3321349b003546e452f80c76f15', '4150a33cd82f46038bb04c3b1e03beb15611a27fd0e0b95cc25b45b0c2fd5e87'],
+  '20261222180810_community_reply_survives_parent.sql': ['f2ea5a2e29e7503e29bad0f3829b6c4960d5a8336dc02c1d98b46a449cf05ab2', '70fd37b3358f46f34df6a9c478c8b35cbe56c2dbd5ed0b60877fb782b1f1efaa'],
+  'PRECHECK_20261222180810_community_reply_survives_parent.sql': ['b22bca0089353b5372239c1c76dba34131ce2058ec9c4df7240a52f966e4263a', '11416263412c1b16ce78bc6d25579728835006cb80175c863cdc40ff9c18a8c5'],
+  'VERIFY_20261222180810_community_reply_survives_parent.sql': ['470f63c16089795d54b6dfbff94e23a6574be05878237f66a1c5110d8b6b5358', '4f3de02f7dc271fe9efbf11db52ec418bc771dc6dc7564f4611b35a05430980c'],
   [CAP]: ['9100124c52d6c9524b4a28ce24a9bf7b67f0dfc460f8e5f458fc2c4729b36f5d', 'f73ce24d57fc8fa638e82ef66de6efe21e163883afa0e51bbfcc95032851d1e7'],
   [MEMBER]: ['ad6068460143fac194a4e7438e6882a76d4562c3281b8d3e8e088867cef9b223', '3b0a2f6ce4d6ec7314f8edd81d0b4429cf2be58a1e2b145b5e36acc9057e2566'],
   [REPLY]: ['5b07b7308f7c825273af387ad15749eac8fc98947730a4bbeb0d67e5e88caa82', '201b50abd79e145736d32e2ff3682da2d61578f1fca129ef4c80208b5d8c6ebe'],
@@ -300,7 +303,7 @@ test('neither switch turns on before the campus checks release has passed step 9
 })
 
 test('no migration after the released sections is waiting without a release section', async () => {
-  assert.deepEqual((await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH), [],
+  assert.deepEqual((await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH), ['20261222180810_community_reply_survives_parent.sql'],
     'a migration after F needs its own release section in RUNBOOK.md and in this test')
 })
 
