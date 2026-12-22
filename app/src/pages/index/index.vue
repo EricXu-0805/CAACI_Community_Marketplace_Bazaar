@@ -11,7 +11,7 @@
     <view class="mobile-header u-glass u-glass--hair-b">
       <!--
         v5 brand chrome (kit ui_kits/marketplace Chrome). The serif word-
-        mark gets a terracotta 集-mark + mono ILLINI MARKET eyebrow, and
+        mark gets a terracotta seal mark + mono region eyebrow, and
         the quick theme + 中/EN toggles return to the top-right (Eric's v5
         design re-adds them after the prior Settings-only stint). Compact
         pills, so the header stays calm.
@@ -21,7 +21,7 @@
           <image class="mh-logo" :src="logoSrc" mode="aspectFit" :alt="t('app.name')" />
           <view class="mh-wordmark-stack">
             <text class="mh-wordmark">{{ t('app.name') }}</text>
-            <text class="mh-eyebrow">{{ brandEyebrow }}</text>
+            <text class="mh-eyebrow">{{ regionLabel(lang) }}</text>
           </view>
         </view>
         <view class="mh-actions">
@@ -552,6 +552,7 @@ import type { ItemCategory, ItemCondition, Item } from '../../types'
 
 import { debounce, formatTime, formatPrice, listingPriceLabel, friendlyErrorMessage, haptic, thumbUrl, BROWSE_CATEGORIES } from '../../utils'
 import { dimsToAspectStyle, readNaturalDims } from '../../utils/imgStyle'
+import { regionLabel } from '../../utils/region'
 // #ifndef H5
 import { BASE_URL } from '../../config/runtime'
 // #endif
@@ -590,13 +591,12 @@ const defaultAvatarSrc = computed(() =>
   isDark.value ? '/static/default-avatar-dark.svg' : '/static/default-avatar.svg'
 )
 
-// v5 brand chrome — logo flips with theme, eyebrow shows the opposite-language
-// tagline, theme pill labels the active mode. toggleTheme resolves an explicit
+// v5 brand chrome: logo flips with theme, the eyebrow names the region (regionLabel in the
+// template), theme pill labels the active mode. toggleTheme resolves an explicit
 // light/dark pref off the currently-rendered state (covers the auto+OS-dark case).
 const logoSrc = computed(() =>
   isDark.value ? '/static/logo-mark-dark.svg' : '/static/logo-mark.svg'
 )
-const brandEyebrow = computed(() => (lang.value === 'zh' ? 'ILLINI MARKET' : 'UIUC · CAACI'))
 const themeLabel = computed(() =>
   isDark.value ? (lang.value === 'zh' ? '暗' : 'Dark') : (lang.value === 'zh' ? '亮' : 'Light'),
 )
