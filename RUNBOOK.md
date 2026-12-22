@@ -1185,6 +1185,118 @@ name, not by its action); only the ledger and
 `VERIFY_20261222180810_community_reply_survives_parent.sql` show whether G is applied on a
 database.
 
+### Listing sold-without-buyer release
+
+Run this sequence once for each database, staging first, then production, after the
+Community reply survives parent release above has passed step 8 there. One run applies H
+alone.
+The release owner applies the reviewed files; this
+checklist does not authorize an agent to apply hosted migrations or merge a PR.
+Remove only the lines listed below, apply through the ledger-aware migrations
+endpoint under the full filename stem, and send each PRECHECK and VERIFY as its
+own request through the Management API SQL endpoint as the database owner, not
+through a read-only role: VERIFY_20261222182610_listing_sold_without_buyer.sql
+calls the function this migration adds, whose EXECUTE it grants to `authenticated` and to
+no other role, so step 3 needs the owner. Each file still
+opens its own read-only transaction. Before sending a PRECHECK or VERIFY, check that it contains
+`SET TRANSACTION READ ONLY`, ends in `ROLLBACK;` and contains no `COMMIT;`. Through it,
+a PRECHECK or VERIFY step passes only when the
+response is HTTP 200 or 201 and the body is exactly the empty JSON array `[]`; any
+other status, any other body or no response fails the step. An APPLY passes only
+when the migrations endpoint returns HTTP 200 or 201 and a fresh ledger read then
+holds its full filename stem.
+
+#### Migration bytes
+
+| Migration file | File SHA-256 | BEGIN line | COMMIT line | Sent SQL SHA-256 |
+|---|---|---:|---:|---|
+| `20261222182610_listing_sold_without_buyer.sql` | `bf247cf2e051a61bda7572f7b2ddfa6be6de1eb0118e83f1fb3ac7f1f0d7a547` | 5 | 229 | `31cb8f2943fef52ba66b0953b2629e865a134c438809c9738c4b5949f135c5b0` |
+
+#### SQL client directives
+
+| PRECHECK or VERIFY file | Remove line | File SHA-256 | Sent SQL SHA-256 |
+|---|---:|---|---|
+| `PRECHECK_20261222182610_listing_sold_without_buyer.sql` | 2 | `ae4a27ef8f8e9beab57e415b388f769c7d029cf448d891583681eef14555b6ce` | `78f4ef7ecd433d5c2408ab4c8adb3aa9389cb80482e96b87fab95b8e185d125e` |
+| `VERIFY_20261222182610_listing_sold_without_buyer.sql` | 2 | `c2cd3f6a95749ff84681645dd36a25c45fe29d238bcccb66980e96b84d849e7d` | `194524e7221d907a1d7acb1e78e0755f2b8af01918a0f82b078ff370a1ac86e1` |
+| `VERIFY_20261222180810_community_reply_survives_parent.sql` | 2 | `ff47cd6404973217b5d858dee8d132db42a6df26611bd79b850967d391048b47` | `e33a1e45c4ded6e5729e7fe06dc9e43e7367669269619cdf4b8ab5aad656f5d1` |
+| `VERIFY_20261216144317_community_public_content_invisible.sql` | 2 | `a900d827d82b5c1c232687316cfefafebbfef3321349b003546e452f80c76f15` | `4150a33cd82f46038bb04c3b1e03beb15611a27fd0e0b95cc25b45b0c2fd5e87` |
+| `VERIFY_20261216021530_community_member_invisible.sql` | 5 | `886ff8d4d56356abb40447c7de8fed5b4ede6363e2e8e5ada924bf7771898633` | `8719840ecb52e9e103820b4f109b2d6430090bef51247e5c5a1376d2a95e5834` |
+| `VERIFY_20261207155104_community_campus_manual.sql` | 3 | `2ef9161b8348bda5484bdd48772d119ef9b1ddbe192e038712b7b1c12a3356f8` | `f8c9f71c9fc8a9f93f8f89ee1b75ebe351898d670249641b9a0c4219a736e528` |
+| `VERIFY_20261125004742_community_event_sync_cap.sql` | 3 | `9100124c52d6c9524b4a28ce24a9bf7b67f0dfc460f8e5f458fc2c4729b36f5d` | `f73ce24d57fc8fa638e82ef66de6efe21e163883afa0e51bbfcc95032851d1e7` |
+| `VERIFY_reply_notice_switch.sql` | 19 | `5b07b7308f7c825273af387ad15749eac8fc98947730a4bbeb0d67e5e88caa82` | `201b50abd79e145736d32e2ff3682da2d61578f1fca129ef4c80208b5d8c6ebe` |
+
+#### Before every run
+
+- `COMMUNITY_SYNC_CAMPUS_EVENTS` is not set in any Vercel environment; otherwise stop.
+- A ledger read by name must hold `20261216144317_community_public_content_invisible` and `20261222180810_community_reply_survives_parent`; otherwise stop.
+- `SELECT singleton, enabled FROM private.community_member_event_config;` returns exactly one row with singleton true and enabled true (the member switch was turned on in both databases on 2026-12-18; if it is turned off again, change this line and step 6 before running this section); otherwise stop.
+- `SELECT singleton, enabled FROM private.community_reply_notice_config;` returns exactly one row with singleton true and enabled true (the reply switch was turned on in both databases on 2026-12-12; if it is turned off again, change this line and step 9 before running this section); otherwise stop.
+
+#### Application steps
+
+| Step | Operation | File | Expected NOTICE |
+|---:|---|---|---|
+| 1 | PRECHECK | `PRECHECK_20261222182610_listing_sold_without_buyer.sql` | none |
+| 2 | APPLY | `20261222182610_listing_sold_without_buyer.sql` | none |
+| 3 | VERIFY | `VERIFY_20261222182610_listing_sold_without_buyer.sql` | `listing_sold_without_buyer_verified` |
+| 4 | VERIFY | `VERIFY_20261222180810_community_reply_survives_parent.sql` | `community_reply_survives_parent_verified` |
+| 5 | VERIFY | `VERIFY_20261216144317_community_public_content_invisible.sql` | `community_public_content_invisible_verified` |
+| 6 | VERIFY | `VERIFY_20261216021530_community_member_invisible.sql` | `community_member_events_switch\|enabled=t` |
+| 7 | VERIFY | `VERIFY_20261207155104_community_campus_manual.sql` | `community_campus_manual_verified` |
+| 8 | VERIFY | `VERIFY_20261125004742_community_event_sync_cap.sql` | `community_event_sync_cap_verified` |
+| 9 | VERIFY | `VERIFY_reply_notice_switch.sql` | `community_reply_notice_switch\|enabled=t` |
+
+In this section the Expected NOTICE column is what each file raises, with each switch notice at the state this
+section requires; a fresh psql replay prints both switches at their default, enabled=f, and the hosted endpoint
+returns no NOTICE, so there each step is judged only by the rule at the top of this section.
+The order is `20261222182610` (H). After step 9 run the two switch reads above; each
+must still return one row with enabled true. A run on a database goes from its starting
+step through step 9. Steps 4-9 are part of the release, not an optional extra: a run that
+stops after step 3 has not finished. Never run the two databases at the same time.
+
+#### If a step fails
+
+Stop at the first failure. Record the HTTP status and the first line of the error.
+Do not edit the ledger, do not create, replace or drop a function or a table by hand, and read
+the ledger by name before sending any APPLY again.
+
+| Failure | State of the database | Next |
+|---|---|---|
+| PRECHECK fails | This run changed nothing; `listing_sold_without_buyer_precheck_already_applied` means H was applied before this run | Stop. Fix nothing on the database; the release owner reviews the error. |
+| APPLY: committed | The ledger holds the stem | Continue at the VERIFY step: step 3. |
+| APPLY: absent | The ledger does not hold the stem after repeated reads | Stop. Only with the release owner's approval, rerun from that migration's PRECHECK. |
+| APPLY: unknown | No ledger read succeeded | Send nothing until a ledger read by name succeeds. |
+| VERIFY of H fails | H is applied but not as reviewed | Stop. Follow Migration roll-forward. |
+| Steps 4-9 or a switch read fail | H is applied | Stop. Change no switch. Revise this section and its test first. |
+
+A ledger read by name for `20261222182610_listing_sold_without_buyer` gives the starting step:
+
+| Ledger holds | Start at step |
+|---|---:|
+| `20261222182610_listing_sold_without_buyer` absent | 1 |
+| `20261222182610_listing_sold_without_buyer` | 3 |
+
+Migration H adds one private table that no API role can read or write, its index, and one
+function, `public.mark_item_sold_without_buyer(uuid, uuid)`, that only `authenticated` can
+execute; it redefines `public.guard_item_sale_attribution()` in place without changing its
+signature, owner or grants, adds and drops no trigger and writes no row. The client calls the
+new function, so this change merges only after this sequence has passed step 9 on staging
+and on production: while staging lacks the function, main's CI step `Verify staging has the
+RPCs this client calls` fails, and that holds back every H5 release. The order is: this
+sequence runs on staging, then on production, then the change merges, then a supervised H5
+release carries the client. A client that reaches a database without H is answered PGRST202
+and shows the earlier accept-an-offer-first dialog, so the running app works against either
+server. A listing sold through the new function has a row in `private.item_direct_sales` and
+none in `private.item_deals`: neither side can rate it and no buyer notification is written,
+while the accounts that saved the listing are notified as for any sale. Until this sequence
+has passed step 2 on a database, `scripts/schema-drift-probe.mjs` lists
+`private.item_direct_sales` and `public.mark_item_sold_without_buyer` as missing there; that
+is expected, not drift. It lists the index `item_direct_sales_owner_id_idx` before this
+sequence and after it, as it does the indexes earlier migrations create on private tables:
+an index name carries no schema, so the probe looks for it in `public`. It does not compare
+the redefined body, so only the ledger and
+`VERIFY_20261222182610_listing_sold_without_buyer.sql` show whether H is applied on a database.
+
 ## Reply notice switch
 
 > When: migration `20261120100354_community_watch_save_activity` has been
