@@ -10672,3 +10672,19 @@ REJECTED | anon posts a topic | 42501 | permission denied for table posts
 - ci_run_url: run 51005754981（PR-P 的 PR CI）
 - 未测项: 无新增实测。
 - 下一条: 第 8 项 h 收尾与材料第三次推送
+### L779 · 2026-12-22 02:36 CT · D-67 第 8 项 h：收尾
+- task_id: D-67.8h
+- code_sha: 9c3152bc649e7678da66d17774d1a38a678c51a8（PR-P head）
+- docs_sha: 452c0328d36a8d6e087b5d59c718e61622d524e0（本条写入之前材料 HEAD，即第二次推送）
+- 环境: 本地
+- 命令: 取消唯一的续跑提醒；两个工作树各跑 `git status --porcelain` 后 `git -C ~/work/illini worktree remove ~/work/confirm-main-291f13a7` 与 `git -C ~/work/illini worktree remove ~/work/illini-release-records`（都不带 --force）；`git show-ref --verify refs/heads/codex/community-release-records-20261218`；改材料 RUNBOOK §3 两行；`$EV/mpush3.sh 397 <P head> 779 "148 151"`（推送前照裁定 14 再核一次）；推送之后结束本批目标。
+- 计数:
+  - 提醒：本批唯一的续跑提醒 sch_75f166cdf196 已取消（2026-12-22T08:36Z 前）；之后没有别的提醒。
+  - confirm-main-291f13a7：工作区 0 行，`git worktree remove`（不带 --force）rc 0，目录已不在。
+  - R（~/work/illini-release-records）：工作区 0 行（远端分支已于 06:14:07Z 由 supervisor 删除，L770），`git worktree remove`（不带 --force）rc 0，目录已不在；本地分支 codex/community-release-records-20261218 保留，仍指向 54e1174a。worktree 共 43 → 41 个（2026-12-22T08:36:13Z）。
+  - 材料 RUNBOOK §3：:148 R 行补「已 remove（D-67 收尾，工作区干净，不带 --force；本地分支保留）」；:151 confirm-main 行改「已 remove」；P 行不动（PR-P 在第二次推送前后都未合并）；对第二次推送 452c0328 的 hunk 只在 148、151（第 6 项 d）。FINAL 与 STATUS 不动。
+  - P 工作树 ~/work/illini-plaza-visible 留着（PR-P 草稿、未合并；合并与之后的受监督 H5 发布归发布负责人）。
+  - 预算：P 代码推送 1 次（≤ 3）、草稿 PR 1 个、材料推送 3 次（本次是第三次）。
+- ci_run_url: —
+- 未测项: 无新增实测。
+- 下一条: 无；停下，不从 BACKLOG 往下接，等 supervisor
