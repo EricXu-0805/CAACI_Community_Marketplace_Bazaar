@@ -2209,7 +2209,9 @@ function onSharePost(post: Post) {
   if (typeof window !== 'undefined' && window.location?.origin) origin = window.location.origin
   // #endif
   const url = `${origin}/share-post/${post.id}`
-  const preview = (post.title || post.content).slice(0, 60).replace(/\n/g, ' ')
+  // An update that is only photos or linked items has one space for its text, so there may be
+  // nothing to quote: the line then names the community, as the topic page's does.
+  const preview = (post.title || post.content).trim().slice(0, 60).replace(/\n/g, ' ') || t('share.plaza')
   uni.setClipboardData({
     data: `${preview}…\n${url}`,
     success: () => uni.showToast({ title: t('plaza.contentCopied'), icon: 'success' }),

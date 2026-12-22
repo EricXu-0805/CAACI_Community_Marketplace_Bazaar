@@ -160,6 +160,9 @@ async function responseForRequest(req, boundary) {
       + '&select=id,content,images,user_id,source_lang,title&limit=1',
     )
     post = rows[0] || null
+    // An update that is only photos or linked items is stored with one space where its text would
+    // be. Blank text is no text: trimmed here, the title and the description take their fallbacks.
+    if (typeof post?.content === 'string') post = { ...post, content: post.content.trim() }
     if (post?.user_id && UUID_RE.test(post.user_id)) {
       const profiles = await readPublicRows(
         `profiles?id=eq.${encodeURIComponent(post.user_id)}&select=nickname&limit=1`,
