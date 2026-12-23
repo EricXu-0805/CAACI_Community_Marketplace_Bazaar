@@ -724,7 +724,7 @@ function goBack() {
  * See the commit message for the full Google Cloud Console + Supabase
  * Dashboard steps. Without that config, signInWithOAuth returns an
  * error like 'Unsupported provider: provider is not enabled', which
- * is what the catch+toast below surfaces.
+ * is reported below while the user is shown the dictionary sentence.
  *
  * Mp-weixin / other mp targets fall through to a single toast and
  * exit — there's no Google in those environments.
@@ -765,11 +765,13 @@ async function onSignInWithGoogle() {
      * re-mounts fresh with googleLoading reset to its initial false.
      */
   } catch (err: any) {
+    // As with a refusal above: what was thrown is reported, and the toast is the dictionary
+    // sentence alone.
     console.warn('[auth] Google sign-in request failed')
     captureAuthFailure(err, 'login-oauth-google')
     googleLoading.value = false
     uni.showToast({
-      title: err?.message ? `${t('login.googleFail')}: ${err.message}` : t('login.googleFail'),
+      title: t('login.googleFail'),
       icon: 'none',
       duration: 3000,
     })

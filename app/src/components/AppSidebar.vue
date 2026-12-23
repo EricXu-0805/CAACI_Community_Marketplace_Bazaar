@@ -21,7 +21,7 @@
         <image class="asb-logo" :src="logoSrc" mode="aspectFit" :alt="t('app.name')" />
         <view class="asb-word">
           <text class="asb-name">{{ t('app.name') }}</text>
-          <text class="asb-eyebrow">{{ brandEyebrow }}</text>
+          <text class="asb-eyebrow">{{ regionLabel(lang) }}</text>
         </view>
       </view>
 
@@ -91,6 +91,7 @@ import { useUnread } from '../composables/useUnread'
 import { useNotifications } from '../composables/useNotifications'
 import { useTheme } from '../composables/useTheme'
 import { useAuth } from '../composables/useAuth'
+import { regionLabel } from '../utils/region'
 
 defineProps<{ current: string }>()
 
@@ -101,7 +102,6 @@ const { isDark, setPref } = useTheme()
 const { currentUser } = useAuth()
 
 const logoSrc = computed(() => (isDark.value ? '/static/logo-mark-dark.svg' : '/static/logo-mark.svg'))
-const brandEyebrow = computed(() => (lang.value === 'zh' ? 'ILLINI MARKET' : 'UIUC · CAACI'))
 const themeLabel = computed(() =>
   isDark.value ? (lang.value === 'zh' ? '暗' : 'Dark') : (lang.value === 'zh' ? '亮' : 'Light'),
 )
@@ -179,7 +179,7 @@ function toggleTheme() {
   .asb-eyebrow {
     font-family: var(--font-mono);
     font-size: 9.5px; color: var(--ink-quiet);
-    letter-spacing: 0.18em; margin-top: 2px;
+    letter-spacing: 0.18em; text-transform: uppercase; margin-top: 2px;
   }
 
   .asb-nav { display: flex; flex-direction: column; gap: 2px; }

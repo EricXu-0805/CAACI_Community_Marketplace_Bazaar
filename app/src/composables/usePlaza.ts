@@ -557,16 +557,22 @@ export function usePlaza() {
         res = { error: mutationOutcomeError(writeError, 'unknown') }
       }
       const duplicateId = res.error?.code === '23505'
+      // True once the read below has found that this account has no post with this id.
+      let absent = false
       if (extras.postId && (res.error || !res.data) && (extras.retryCreate || duplicateId
         || res.error?.message?.includes('duplicate_post')
         || !res.data && !isDefinitiveMutationRejection(res.error))) {
         const recovered = await recoverCreatedPost(extras.postId, attachedItemIds, accountToken)
         if (recovered) return recovered
+        absent = true
       }
       if (res.error) {
         throw mutationOutcomeError(
           res.error,
-          extras.retryCreate || duplicateId ? 'unknown'
+          // D-68: a retry stays unknown until that read has found no such post; a definite refusal is
+          // then the answer, and the member is told its reason. 23505 says a row has this id although
+          // the read did not return it.
+          duplicateId || (extras.retryCreate && !absent) ? 'unknown'
             : isDefinitiveMutationRejection(res.error) ? 'not_committed' : 'unknown',
         )
       }

@@ -72,7 +72,6 @@ test('literal translation lookups in application source resolve in both catalogs
  */
 const UNTRANSLATED = new Set([
   'EN',     // the language switch, which names the language it switches to
-  'Illini', // the verification badge; a proper noun in both languages
 ])
 
 test('user-visible words come from the catalogs, not from the template', async () => {

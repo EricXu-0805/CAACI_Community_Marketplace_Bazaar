@@ -414,6 +414,35 @@ const KIND = {
 }
 
 /*
+ * A pending row with a parent is a reschedule, and two RPCs create one.
+ * reschedule_accepted_meetup changes a meetup both sides had confirmed;
+ * respond_to_meetup's reschedule answers a proposal nobody confirmed. Both
+ * mark the parent 'rescheduled' and insert the same pending child, so the
+ * meetup rows cannot say which happened. The in-app notification written in
+ * that transaction can: only reschedule_accepted_meetup titles it
+ * CHANGE_REQUEST_TITLE. That request retires the confirmed meetup at once, and
+ * neither a decline nor an expiry brings it back, which is why the change
+ * request says the original arrangement is no longer valid.
+ */
+const CHANGE_REQUEST_TITLE = '改约请求 · Meetup change requested'
+const RESCHEDULE_KIND = {
+  changeRequested: { titleZh: '改约请求', titleEn: 'Meetup change requested', verb: '想更改你们已经约好的见面，原来的约定已经不再有效', verbEn: 'wants to change the meetup you had agreed on; the original arrangement is no longer valid' },
+  counterOffer: { titleZh: '新的见面提议', titleEn: 'Meetup updated', verb: '提出了新的见面时间或地点', verbEn: 'suggested a different time or place to meet' },
+}
+
+// Any other title, an unreadable one included, gets the counter-offer wording:
+// it never claims that a meetup had been agreed.
+async function rescheduleKind(notificationId) {
+  try {
+    const rows = await sbGet(`notifications?id=eq.${encodeURIComponent(notificationId)}&select=title&limit=1`)
+    if (rows[0]?.title === CHANGE_REQUEST_TITLE) return RESCHEDULE_KIND.changeRequested
+  } catch {
+    console.warn('meetup_notify_reschedule_title_unavailable')
+  }
+  return RESCHEDULE_KIND.counterOffer
+}
+
+/*
  * Copy for one recipient. `lang` is null when the reader has never chosen one,
  * and every entry then uses English first with a Chinese translation.
  * An explicit language preference renders just that language.
@@ -662,10 +691,13 @@ export default async function handler(req) {
       } catch { /* cosmetic only */ }
     }
 
+    const copy = meetup.status === 'pending' && meetup.parent_meetup_id
+      ? await rescheduleKind(eventNotification.id)
+      : kind
     const html = mailHtml({
       actorName: actor?.nickname || (lang === 'zh' ? '对方' : 'Someone'),
-      verb: kind.verb,
-      verbEn: kind.verbEn,
+      verb: copy.verb,
+      verbEn: copy.verbEn,
       spot: meetup.spot,
       whenLabel: fmtWhen(meetup.meet_at, lang),
       note: meetup.note,
@@ -704,7 +736,7 @@ export default async function handler(req) {
       // recipient's inbox, and a phone truncates the subject around 35-40
       // characters — a redundant prefix was cutting the English half of every
       // bilingual title ("...· Meetup proposed") off the end.
-      await resendSend(to, copyFor(lang).subject(kind), html, deliveryClaim.key)
+      await resendSend(to, copyFor(lang).subject(copy), html, deliveryClaim.key)
       const completed = await completeNotificationEmailDelivery(deliveryClaim)
       if (completed !== 1) throw new Error('delivery acknowledgement rejected')
     } catch (error) {

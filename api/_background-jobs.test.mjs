@@ -76,7 +76,7 @@ function mock(options = {}) {
     const body=init.body ? JSON.parse(init.body) : null
     calls.push({url,body,init})
     if(url.pathname.endsWith('/claim_public_content_translation')) return response(null)
-    if(url.pathname.endsWith('/public_content_translation_status')) return response({pending:0,failed:0})
+    if(url.pathname.endsWith('/public_content_translation_status')) return response(options.publicTranslationStatus ?? {pending:0,failed:0})
     if(url.pathname.endsWith('/claim_listing_translation')) return response(options.translationJob ?? null)
     if(url.pathname.endsWith('/finish_listing_translation')) return response(true)
     if(url.pathname.endsWith('/listing_translation_status')) return response(options.translationStatus ?? {pending:0,failed:0})
@@ -290,4 +290,79 @@ test('a busy first queue cannot permanently starve the other translation queue',
   if(minute%2)assert.equal(claims.length,2)
   assert.ok(calls.some(c=>c.url.pathname.endsWith('/claim_chat_media_orphan')))
  }
+})
+
+/* D-68 P7: a translation that failed six times stays failed until an operator
+   resets it, and this route runs every minute, so its alert reached Sentry
+   every minute. Only the run that starts in the first minute of a UTC hour
+   raises it now; every other run logs the count. That run reads both queues
+   even when one of them gets no turn, because the first minute of an hour
+   always puts listing first and a backlog would hide the public count. */
+const NOON = Date.UTC(2026, 11, 22, 12, 0, 0)
+const FAILED_TRANSLATIONS = {
+  translationStatus: { pending: 0, failed: 2 },
+  publicTranslationStatus: { pending: 1, failed: 3 },
+}
+
+async function translationRun(startedAt, options, providerMs = 0) {
+  let now = startedAt
+  Date.now = () => now
+  const logs = [], events = []
+  console.error = (...args) => logs.push(args)
+  const calls = mock(options)
+  const baseFetch = globalThis.fetch
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(String(input))
+    if (url.hostname === 'sentry.example.test') {
+      const { message, level, extra } = JSON.parse(init.body)
+      events.push({ message, level, extra })
+      return response({})
+    }
+    const value = await baseFetch(input, init)
+    // Model a slow provider without sleeping.
+    if (url.hostname === 'api.openai.com') now += providerMs
+    return value
+  }
+  const handler = await loadHandler({
+    OPENAI_API_KEY: 'synthetic-private-key', LISTING_ENGLISH_AUTOTRANSLATE: '1',
+    SENTRY_DSN: 'https://public@sentry.example.test/1',
+  })
+  const result = await handler(request())
+  return { status: result.status, body: await result.json(), calls, logs, events }
+}
+
+test('the run that starts in the first minute of a UTC hour alerts on failed translations', async () => {
+  const { status, events } = await translationRun(NOON + 17_000, FAILED_TRANSLATIONS)
+  assert.equal(status, 200)
+  assert.deepEqual(events, [
+    { message: 'listing translation needs attention', level: 'error', extra: { failedCount: 2 } },
+    { message: 'public translation needs attention', level: 'error', extra: { failedCount: 3 } },
+  ])
+})
+
+test('a run that starts in any other minute logs failed translations and sends no alert', async () => {
+  const { status, body, logs, events } = await translationRun(NOON + 77_000, FAILED_TRANSLATIONS)
+  assert.equal(status, 200)
+  assert.deepEqual(events, [])
+  assert.deepEqual(logs.map(([, detail]) => detail), [
+    { queue: 'public', failedCount: 3 },
+    { queue: 'listing', failedCount: 2 },
+  ])
+  assert.deepEqual([body.translation_failed, body.public_translation_failed], [2, 3])
+})
+
+test('the hourly run still reports the public queue when listing translation used up the time', async () => {
+  const { status, calls, events } = await translationRun(NOON + 17_000, {
+    translationJob: {
+      id: ID, lease: TOKEN, revision: 2, title: '\u4e66\u684c', description: '\u72b6\u51b5\u5f88\u597d',
+      title_needed: true, description_needed: true,
+    },
+    publicTranslationStatus: { pending: 4, failed: 3 },
+  }, 14_000)
+  assert.equal(status, 200)
+  // The public queue got no turn on this run, and its count is reported anyway.
+  assert.equal(calls.some(c => c.url.pathname.endsWith('/claim_public_content_translation')), false)
+  assert.deepEqual(events, [
+    { message: 'public translation needs attention', level: 'error', extra: { failedCount: 3 } },
+  ])
 })

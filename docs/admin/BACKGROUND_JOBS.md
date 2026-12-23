@@ -68,6 +68,28 @@ error first, then resets **only that reviewed job ID** to `state='pending'`,
 case and retry receipt; never reset all jobs or grant clients private-table
 access. Preserve the source/evidence objects while investigating.
 
+Automatic translation, when enabled, keeps its own two queues, and a failed
+translation does not fail the run. A listing, post or comment whose English
+translation fails six times stays queued as failed: the worker does not claim
+it again, and a run that reads that queue counts it in `translation_failed`
+(listings) or `public_translation_failed` (posts and comments) and logs the
+count. Only the run that starts in the first minute of a UTC hour sends the
+Sentry alert, `listing translation needs attention` or
+`public translation needs attention`, and that run reads both queues even when
+it has no time left to translate. If that run does not happen, or stops before
+the translation step, the alert waits for the next hour, so an hour without an
+alert does not prove that nothing has failed. Editing the source text requeues
+its job; hiding or deleting the content removes it. Otherwise an authorized
+database operator reads the exact listing, post or comment and the job's
+`last_failure` first, then resets **only that reviewed row** of
+`translation_private.listing_jobs` (by `item_id`) or
+`translation_private.public_content_jobs` (by `kind` and `content_id`) to
+`attempts=0`, `available_at=clock_timestamp()`, with `lease` and `lease_until`
+cleared and `revision` unchanged. Record the case and the outcome of the next
+runs; never reset every failed row or grant clients private-table access. A
+row that fails six more times needs its text or the provider looked at, not
+another reset.
+
 The digest now stores its user scan cursor before profile/provider processing.
 Opted-out users and mail errors keep their rows unemailed but cannot pin every
 run to the first 200 users. Cursor writes use compare-and-set; notification

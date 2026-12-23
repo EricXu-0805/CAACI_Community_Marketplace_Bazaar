@@ -85,7 +85,6 @@ export async function installMemberEvents(page: Page, scenario: Scenario = {}): 
     }
     state.member = {
       ...member, organizer_user_id: READER, title: body.title_in, discussion_post_id: body.post_id_in,
-      summary: body.content_in,
       starts_at: body.event_in.starts_at, location: body.event_in.location,
       ends_at: typeof body.event_in.ends_at === 'string' ? body.event_in.ends_at : null,
     }
