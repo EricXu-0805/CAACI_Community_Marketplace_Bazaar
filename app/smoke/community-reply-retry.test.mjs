@@ -133,6 +133,8 @@ function page(path) {
     hasVisibleText: text => text.trim() !== '', replyRestricted: Vue.ref(false), inputFocused: Vue.ref(false),
     // Each page's own flag for a reply being sent, and what it keeps of one whose send got no answer.
     commentSubmitting: Vue.ref(false), submitting: Vue.ref(false), replyFailed: Vue.ref(false), failedReply: null,
+    // The reply a draft that came back with a sign-in still waits for (D-70 V4). None did here.
+    returnedReplyTo: null, returnedReplyToId: '',
     // A page shows what friendlyErrorMessage makes of an error. Here that is the error's own message.
     friendlyErrorMessage: error => String(error?.message),
     uni: {

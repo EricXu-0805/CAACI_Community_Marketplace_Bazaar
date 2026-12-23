@@ -619,7 +619,7 @@ const commentsError = ref(false)
 const commentText = ref('')
 const replyTo = ref<PostComment | null>(null)
 // D-70 V4: the reply a returning reader was answering when they went to sign in, by its id,
-// until the replies have been read and it can be looked up in them.
+// until the replies have been read and it can be looked up in them. Send waits for that.
 let returnedReplyToId = ''
 const submitting = ref(false)
 // SPEC 6.4: a reply whose send failed stays in the box, with a line under it to
@@ -1226,6 +1226,10 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
   if (replyRestricted.value) return
   if (!hasVisibleText(commentText.value) || !post.value) return
   if (submitting.value) return
+  // D-70 V4: the box holds a reply that came back with a sign-in, and the reply it answered is
+  // looked up once the replies have been read. They are still on their way: sent now, the text
+  // would go to the topic itself. If they cannot be read, it is sent as it stands.
+  if (returnedReplyToId && loadingComments.value) return
   const commentAccountToken = captureAccountRequest(currentUser.value.id)
   const submittedText = commentText.value
   const submittedReply = replyTo.value

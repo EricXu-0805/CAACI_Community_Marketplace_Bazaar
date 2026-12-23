@@ -133,6 +133,73 @@ test('when the reply that was being answered is gone, the text stays and the rea
   expect(replies.writes).toEqual([])
 })
 
+/*
+ * FA2: the text is back as soon as the topic is, the reply it answered only with the replies. In
+ * between, "send" used to send it to the topic itself. Every read of the replies made after
+ * holdReplies() waits until the test answers it, with the rows or with a failure. Nothing here
+ * waits on a timer.
+ */
+test.describe('while the replies are still on their way', () => {
+  async function holdReplies(page: Page) {
+    let answer!: (how: 'rows' | 'failure') => void
+    const answered = new Promise<'rows' | 'failure'>(resolve => { answer = resolve })
+    await page.route('**/rest/v1/post_comments?**', async route => {
+      if (route.request().method() !== 'GET') return route.fallback()
+      if (await answered === 'rows') return route.fallback()
+      return route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"boom"}' })
+    })
+    return answer
+  }
+  // Back from the sign-in: the topic and the text are there, the replies are not.
+  async function returnBeforeTheReplies(page: Page) {
+    const { replies, signIn } = await openTopicSignedOut(page)
+    await typeAndAsk(page, 'reply')
+    const answer = await holdReplies(page)
+    await SIGN_INS['a password'](page, signIn)
+    await expect(page).toHaveURL(TOPIC_PAGE)
+    await expect(box(page)).toHaveValue(TYPED)
+    await expect(page.locator('.cs-item')).toHaveCount(0)
+    await expect(page.locator('.reply-bar')).toHaveCount(0)
+    return { replies, answer, send: page.locator('.send-btn') }
+  }
+
+  test('"send" sends nothing until the reply being answered is back, and then sends to that reply', async ({ page }) => {
+    const { replies, answer, send } = await returnBeforeTheReplies(page)
+    await send.click()
+    // A reply on its way out keeps the button busy until it is answered and leaves the box empty
+    // after. Neither has happened, and nothing was written.
+    await expect.poll(async () => ({
+      busy: await send.getAttribute('aria-disabled'), typed: await box(page).inputValue(), written: replies.writes.length,
+    })).toEqual({ busy: 'false', typed: TYPED, written: 0 })
+    answer('rows')
+    await expect(page.locator('.reply-bar')).toContainText('Nested Author')
+    await expect(box(page)).toHaveValue(TYPED)
+    expect(replies.writes).toEqual([])
+    await send.click()
+    await expect.poll(() => replies.writes.length).toBe(1)
+    expect(replies.writes[0]).toMatchObject({
+      post_id: TOPIC.id, user_id: READER, parent_comment_id: replies.top.id, reply_to_comment_id: replies.nested.id,
+    })
+    expect(String(replies.writes[0].content)).toContain(TYPED)
+    // The reply was answered, and it is the only one that was ever sent.
+    await expect(box(page)).toHaveValue('')
+    expect(replies.writes).toHaveLength(1)
+  })
+
+  test('when the replies cannot be read, "send" sends the text as it stands', async ({ page }) => {
+    const { replies, answer, send } = await returnBeforeTheReplies(page)
+    answer('failure')
+    await expect(page.locator('.cs-error')).toBeVisible()
+    await expect(box(page)).toHaveValue(TYPED)
+    await expect(page.locator('.reply-bar')).toHaveCount(0)
+    await send.click()
+    await expect.poll(() => replies.writes.length).toBe(1)
+    expect(replies.writes[0]).toMatchObject({
+      post_id: TOPIC.id, user_id: READER, content: TYPED, parent_comment_id: null, reply_to_comment_id: null,
+    })
+  })
+})
+
 test.describe('the reply sheet of an update in the community list', () => {
   // The list as the server has it now, and every time the page asked for one update by its id.
   async function openSheetSignedOut(page: Page) {

@@ -142,6 +142,8 @@ function reply(path, text, replyTo) {
     post: ref({ id: 'post-1', comment_count: 0 }), commentingPost: ref({ id: 'post-1' }),
     comments: ref([]), commentSubmitting: ref(false), submitting: ref(false), replyFailed: ref(false),
     inputFocused: ref(false), commentSheetEpoch: 1, isPendingComment: () => false,
+    // The reply a draft that came back with a sign-in still waits for (D-70 V4). None did here.
+    returnedReplyTo: null, returnedReplyToId: '',
     captureAccountRequest: () => token, isAccountRequestCurrent: candidate => candidate === token,
     uni: { showToast() {} }, t, friendlyErrorMessage,
     createComment: async (...args) => { writes.push(args); return { id: 'reply-1', content: args[1] } },

@@ -2274,10 +2274,18 @@ function onSharePost(post: Post) {
   })
 }
 
+// D-70 V4: the reply a returning reader was answering, from the opening of their sheet until its
+// replies have been read and the reply can be looked up in them. Send waits for that.
+// `sheet` is the opening of the sheet it belongs to: closing the sheet, opening another one or
+// changing the account moves on from it, and nothing has to reset this.
+let returnedReplyTo: { id: string; sheet: number } | null = null
+
 // `draft` is text to open the box with: a reply that came back with a sign-in (D-70 V4). It is
 // in the box before the replies are asked for, so nothing typed while they load is replaced.
+// `replyToId` is the reply that draft answered. It is noted for this opening of the sheet before
+// the replies are asked for, so that Send does not go out without it while they load.
 // Answers with the opening of the sheet it made, or with nothing when it closed one instead.
-async function openComments(post: Post, draft = '') {
+async function openComments(post: Post, draft = '', replyToId: string | null = null) {
   // D1+D4 accordion: same-post tap toggles close; different-post tap auto-collapses
   // current then opens new (closeComments resets all state, including expandedReplies).
   if (commentingPost.value?.id === post.id) {
@@ -2288,6 +2296,7 @@ async function openComments(post: Post, draft = '') {
   const sheet = ++commentSheetEpoch
   commentText.value = draft
   replyTo.value = null
+  returnedReplyTo = replyToId ? { id: replyToId, sheet } : null
   replyFailed.value = false
   failedReply = null
   commentSubmitting.value = false
@@ -2346,10 +2355,7 @@ function retryComments() {
   void loadCommentSheet(post).then(restoreReplyTarget)
 }
 
-// D-70 V4: the reply a returning reader was answering, until the sheet's replies have been read.
-// `sheet` is the opening of the sheet it belongs to: closing the sheet, opening another one or
-// changing the account moves on from it, and nothing has to reset this.
-let returnedReplyTo: { id: string; sheet: number } | null = null
+// The sheet's replies have been read: the reply a returned draft answered is looked up in them, once.
 function restoreReplyTarget() {
   const returned = returnedReplyTo
   if (!returned || loadingComments.value || commentsError.value) return
@@ -2398,11 +2404,13 @@ async function reopenReplySheet(draft: Extract<LoginReturnAction, { kind: 'reply
     return
   }
   // openComments closes a sheet that is already open on the same update, so that one is filled as
-  // it stands. Otherwise the sheet opens with the text in its box, and only the reply that was
-  // being answered waits for the replies to be read.
+  // it stands. Otherwise the sheet opens with the text in its box and the reply that was being
+  // answered noted for it: only that reply waits for the replies to be read.
   let sheet: number | undefined = commentSheetEpoch
-  if (commentingPost.value?.id === update.id) commentText.value = draft.text
-  else sheet = await openComments(update, draft.text)
+  if (commentingPost.value?.id === update.id) {
+    commentText.value = draft.text
+    returnedReplyTo = draft.replyToId ? { id: draft.replyToId, sheet } : null
+  } else sheet = await openComments(update, draft.text, draft.replyToId)
   // Closed, opened again or on another account meanwhile: that sheet is not this draft's.
   if (
     sheet !== commentSheetEpoch
@@ -2410,7 +2418,6 @@ async function reopenReplySheet(draft: Extract<LoginReturnAction, { kind: 'reply
     || !isAccountRequestCurrent(accountToken)
     || commentingPost.value?.id !== update.id
   ) return
-  returnedReplyTo = draft.replyToId ? { id: draft.replyToId, sheet } : null
   restoreReplyTarget()
 }
 
@@ -2451,6 +2458,10 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
   if (replyRestricted.value) return
   if (!hasVisibleText(commentText.value) || !commentingPost.value) return
   if (commentSubmitting.value) return
+  // D-70 V4: the box holds a reply that came back with a sign-in, and the reply it answered is
+  // looked up once this sheet's replies have been read. They are still on their way: sent now, the
+  // text would go to the update itself. If they cannot be read, it is sent as it stands.
+  if (returnedReplyTo?.sheet === commentSheetEpoch && loadingComments.value) return
   commentSubmitting.value = true
   replyFailed.value = false
 

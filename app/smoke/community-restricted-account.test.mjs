@@ -113,6 +113,8 @@ function replyFixture(path, user, lang) {
     comments: Vue.ref([]), commentSubmitting: Vue.ref(false), submitting: Vue.ref(false),
     replyFailed: Vue.ref(false),
     inputFocused: Vue.ref(false), commentSheetEpoch: 1, commentListEpoch: 0,
+    // The reply a draft that came back with a sign-in still waits for (D-70 V4). None did here.
+    returnedReplyTo: null, returnedReplyToId: '',
     captureAccountRequest: () => token, isAccountRequestCurrent: candidate => candidate === token,
     uni: { showToast: toast => state.toasts.push(toast) },
     createComment: async (...args) => {

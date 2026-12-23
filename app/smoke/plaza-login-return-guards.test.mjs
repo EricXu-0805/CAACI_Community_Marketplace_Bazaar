@@ -145,3 +145,120 @@ test('a reply target that disappeared keeps the restored text and announces why'
   assert.equal(h.replyTo.value, null)
   assert.equal(h.toasts[0]?.title, 'plaza.replyTargetGone')
 })
+
+/*
+ * FA2: the text is in the box before the replies are read, and the reply it answered is known only
+ * once they are. Send in between used to send it to the update itself. NESTED answers the reply at
+ * the head of its thread, so a reply to it goes under that head and names NESTED as the one answered.
+ */
+const NESTED = { ...ANSWERED, parent_comment_id: 'thread-head' }
+const toUpdate = (text, postId = UPDATE.id) => ({ postId, text, parentId: null, replyToId: null })
+const toNested = text => ({ postId: UPDATE.id, text: `@Author ${text}`, parentId: 'thread-head', replyToId: NESTED.id })
+const unreadable = async () => { throw new Error('the replies cannot be read') }
+// One turn of the event loop: everything the page chained on an answer has run by then.
+const turn = () => new Promise(resolve => setImmediate(resolve))
+
+test('Send does not send while the answered reply is still being looked up, and then sends to it', bounded, async () => {
+  const h = fixture()
+  const replies = held()
+  h.replies = replies.read
+  const restored = h.restore(DRAFT)
+  await replies.asked
+  // The text is in the box, the replies are on their way, and the reader taps Send.
+  await h.send()
+  assert.deepEqual(h.created, [], 'nothing is sent before the answered reply has been looked up')
+  assert.deepEqual(
+    [h.commentText.value, h.commentSubmitting.value, h.commentingPost.value?.id],
+    [DRAFT.text, false, UPDATE.id],
+  )
+  replies.release([NESTED])
+  await restored
+  assert.equal(h.replyTo.value?.id, NESTED.id)
+  assert.equal(h.commentText.value, DRAFT.text)
+  await h.send()
+  assert.deepEqual(h.created, [toNested(DRAFT.text)])
+  assert.deepEqual([h.commentText.value, h.replyTo.value], ['', null])
+})
+
+test('when the answered reply turns out to be gone the reader is told, and Send then sends to the update', bounded, async () => {
+  const h = fixture()
+  const replies = held()
+  h.replies = replies.read
+  const restored = h.restore(DRAFT)
+  await replies.asked
+  await h.send()
+  replies.release([])
+  await restored
+  assert.deepEqual(h.created, [])
+  assert.deepEqual(h.toasts.map(toast => toast.title), ['plaza.replyTargetGone'])
+  assert.deepEqual([h.commentText.value, h.replyTo.value], [DRAFT.text, null])
+  await h.send()
+  assert.deepEqual(h.created, [toUpdate(DRAFT.text)])
+})
+
+test('when the replies cannot be read the returned draft is sent as it stands', async () => {
+  const h = fixture()
+  h.replies = unreadable
+  await h.restore(DRAFT)
+  assert.deepEqual([h.commentsError.value, h.commentText.value, h.replyTo.value], [true, DRAFT.text, null])
+  await h.send()
+  assert.deepEqual(h.created, [toUpdate(DRAFT.text)])
+})
+
+test('reading the replies again holds Send again, and the draft then goes to the answered reply', bounded, async () => {
+  const h = fixture()
+  h.replies = unreadable
+  await h.restore(DRAFT)
+  const replies = held()
+  h.replies = replies.read
+  h.readAgain()
+  await replies.asked
+  await h.send()
+  assert.deepEqual(h.created, [])
+  assert.equal(h.commentText.value, DRAFT.text)
+  replies.release([NESTED])
+  await turn()
+  assert.equal(h.replyTo.value?.id, NESTED.id)
+  await h.send()
+  assert.deepEqual(h.created, [toNested(DRAFT.text)])
+})
+
+// Only a returned draft that answered a reply waits. Every other send goes out while the replies load.
+for (const [what, open] of [
+  ['a returned draft that answered the update itself', h => h.restore({ ...DRAFT, replyToId: null })],
+  ['a sheet the reader opened by a tap', h => h.open(UPDATE)],
+]) {
+  test(`${what} is sent while its replies are still loading`, bounded, async () => {
+    const h = fixture()
+    const replies = held()
+    h.replies = replies.read
+    const opened = open(h)
+    await replies.asked
+    h.commentText.value = 'Sent while the replies load'
+    await h.send()
+    assert.deepEqual(h.created, [toUpdate('Sent while the replies load')])
+    replies.release([NESTED])
+    await opened
+    assert.equal(h.replyTo.value, null)
+  })
+}
+
+test('a later sheet is not held by the reply an earlier sheet was waiting for', bounded, async () => {
+  const h = fixture()
+  const first = held()
+  h.replies = first.read
+  const restored = h.restore(DRAFT)
+  await first.asked
+  h.close()
+  const second = held()
+  h.replies = second.read
+  const opened = h.open({ ...UPDATE, id: 'another-update' })
+  await second.asked
+  h.commentText.value = 'A reply in the later sheet'
+  await h.send()
+  assert.deepEqual(h.created, [toUpdate('A reply in the later sheet', 'another-update')])
+  first.release([NESTED])
+  second.release([])
+  await Promise.all([restored, opened])
+  assert.equal(h.replyTo.value, null)
+})
