@@ -276,6 +276,21 @@ test('an answer that arrives after the page moved on is not painted on it', { ti
   assert.equal(page.scope.ratingTargetId.value, '')
 })
 
+test('a sale recorded without a buyer asks the server and shows no entry when it says no', async () => {
+  const page = listingPage({ candidates: [], reread: 'active', eligibility: async () => NOT_ELIGIBLE })
+  const withoutBuyer = []
+  page.scope.markItemSoldWithoutBuyer = async (id, options) => { withoutBuyer.push({ id, accountToken: options?.accountToken }) }
+  await page.confirmSale()
+  await settled()
+
+  assert.deepEqual(withoutBuyer, [{ id: 'item-1', accountToken: TOKEN }])
+  assert.deepEqual(page.writes, [])
+  assert.equal(page.scope.item.value.status, 'sold')
+  assert.deepEqual(page.eligibilityReads, [{ itemId: 'item-1', accountToken: TOKEN }])
+  assert.doesNotMatch(page.shown().classes, /chat-btn-rate/)
+  assert.deepEqual(page.toasts.map(toast => toast.icon), ['success'])
+})
+
 test('late seller details do not remove the rating entry after a sale', { timeout: 3000 }, async () => {
   const reviewsStarted = deferred()
   const reviews = deferred()
