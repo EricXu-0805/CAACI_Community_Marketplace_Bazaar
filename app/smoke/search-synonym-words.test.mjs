@@ -11,6 +11,9 @@ import { postgrestDouble } from './postgrest-double.mjs'
  * novels and "bedroom" for mattresses. A key that begins or ends with a Latin letter or a digit now
  * has to stand as a word of its own; Chinese has no spaces, so a Chinese key still matches
  * anywhere, but not where it is only part of a longer key that matched ("\u4e66" in "\u4e66\u684c").
+ * A plural s or es, and after a key that ends with a letter a model number, still leave the key a
+ * word of its own ("desks", "iphone13"); a key that ends with a digit takes no further digits
+ * ("ps5" is not "ps50").
  *
  * Both search boxes hand their words to an RPC as a parameter. They used to drop . , ( ) from them,
  * which belonged to a time when the words were spliced into a filter string.
@@ -74,6 +77,8 @@ async function communitySearch(words) {
 test('a Latin key is set off by a word of its own, not by part of a longer word', () => {
   assert.deepEqual(expandSearch('macbook'), ['macbook'])
   assert.deepEqual(expandSearch('bedroom'), ['bedroom'])
+  // A key that ends with a digit takes no further digits.
+  assert.deepEqual(expandSearch('ps50'), ['ps50'])
   // "headphones" and "textbook" are keys themselves; "phone" and "book" inside them are not asked for.
   assert.deepEqual(expandSearch('headphones'), ['headphones', '\u8033\u673a', 'airpods', 'earbuds'])
   assert.deepEqual(expandSearch('textbook'), ['textbook', '\u6559\u6750', '\u4e66', 'book', 'course book', '\u8bfe\u672c'])
@@ -81,6 +86,27 @@ test('a Latin key is set off by a word of its own, not by part of a longer word'
   const used = expandSearch('\u4e8c\u624biphone')
   assert.ok(used.includes('\u82f9\u679c') && used.includes('used'), `iphone and \u4e8c\u624b are both keys: ${used}`)
   assert.ok(!used.includes('pixel'), `phone is not a word of this query: ${used}`)
+})
+
+// A plural or a model number written onto a Latin key: the query as typed, and every synonym the key
+// brings on its own. ("iphone" is itself listed as a synonym of an iphone key, so "iphone13" also asks
+// for it; typed alone it is the query.)
+for (const [query, key] of [['textbooks', 'textbook'], ['desks', 'desk'], ['bikes', 'bike'], ['phones', 'phone'],
+  ['beds', 'bed'], ['iphone13', 'iphone']]) {
+  test(`"${query}" asks for what "${key}" asks for`, () => {
+    const terms = expandSearch(query)
+    assert.equal(terms[0], query)
+    for (const synonym of expandSearch(key).slice(1)) assert.ok(terms.includes(synonym), `${query} asks for ${synonym}: ${terms}`)
+  })
+}
+
+test('a plural key in a query of several words still sets that key off', () => {
+  const used = expandSearch('used laptops')
+  for (const synonym of expandSearch('laptop').slice(1)) assert.ok(used.includes(synonym), `used laptops asks for ${synonym}: ${used}`)
+})
+
+test('"book" inside "textbooks" is still not a word of its own', () => {
+  assert.ok(!expandSearch('textbooks').includes('novel'), `textbooks does not ask for novels: ${expandSearch('textbooks')}`)
 })
 
 test('a Chinese key matches anywhere, except inside a longer key that matched', () => {

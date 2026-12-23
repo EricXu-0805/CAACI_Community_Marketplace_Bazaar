@@ -876,20 +876,30 @@ const SEARCH_SYNONYMS: [string, string[]][] = [
 ]
 
 const WORD_CHARACTER = /[a-z0-9]/
+// What may be written right onto the end of a key that is still the same word:
+// a plural, and after a key that ends with a letter, a model number.
+const SUFFIX_AFTER_LETTER = /^(?:e?s)?[0-9]*/
+const SUFFIX_AFTER_DIGIT = /^(?:e?s)?/
 
 /*
  * Where a key stands in the query as a term of its own, as [start, end) spans.
  * A key that begins or ends with a Latin letter or a digit is part of a longer
  * word when another one touches that end ("book" in "macbook"), and that is
- * not a match. Chinese is written without spaces, so a Chinese key has no such
- * edge and matches wherever it is written.
+ * not a match. At the right end a plural s or es may come first ("desks"), and
+ * after a key that ends with a letter a model number ("iphone13"); a key that
+ * ends with a digit takes no more digits ("ps5" is not "ps50"). The span is the
+ * key's own text, so a longer key that matched still covers a shorter one.
+ * Chinese is written without spaces, so a Chinese key has no such edge and
+ * matches wherever it is written.
  */
 function keyMatches(q: string, key: string): Array<[number, number]> {
   const found: Array<[number, number]> = []
+  const last = key.charAt(key.length - 1)
+  const suffix = /[a-z]/.test(last) ? SUFFIX_AFTER_LETTER : SUFFIX_AFTER_DIGIT
   for (let at = q.indexOf(key); at !== -1; at = q.indexOf(key, at + 1)) {
     const end = at + key.length
     if (WORD_CHARACTER.test(key.charAt(0)) && WORD_CHARACTER.test(q.charAt(at - 1))) continue
-    if (WORD_CHARACTER.test(key.charAt(key.length - 1)) && WORD_CHARACTER.test(q.charAt(end))) continue
+    if (WORD_CHARACTER.test(last) && WORD_CHARACTER.test(q.charAt(end + suffix.exec(q.slice(end))![0].length))) continue
     found.push([at, end])
   }
   return found
