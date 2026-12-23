@@ -498,6 +498,9 @@ function goBack() { navigateBackOr(() => uni.switchTab({ url: '/pages/profile/in
 }
 .form-sheet {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 1001;
+  /* Save lives in the header. In a window shorter than the form the sheet stops
+     here and only the fields scroll, so the header never leaves the screen. */
+  display: flex; flex-direction: column; max-height: 70vh;
   background: var(--bg-elev-1); border-radius: 18px 18px 0 0;
   transform: translateY(100%); transition: transform 0.26s ease;
   padding-bottom: env(safe-area-inset-bottom);
@@ -510,7 +513,7 @@ function goBack() { navigateBackOr(() => uni.switchTab({ url: '/pages/profile/in
 .fs-cancel, .fs-save { font-size: 14px; cursor: pointer; color: var(--text-secondary, var(--ink-quiet)); }
 .fs-save { color: var(--brand); font-weight: 600; &.disabled { color: var(--text-faint); pointer-events: none; } }
 .fs-title { font-size: 15px; font-weight: 600; }
-.fs-body { padding: 12px 16px 20px; }
+.fs-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px 16px 20px; }
 .fs-row { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
 .fs-label { font-size: 12px; color: var(--text-secondary, var(--ink-quiet)); }
 .fs-input {
