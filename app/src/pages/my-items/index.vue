@@ -91,6 +91,7 @@
             <text v-else-if="item.status === 'reserved'" class="card-status reserved">{{ t('status.reserved') }}</text>
             <text v-else-if="tab === 'saved' && item.profile" class="card-seller">{{ item.profile.nickname }}</text>
           </view>
+          <text v-if="listingPastNote(item)" class="u-listing-past">{{ t(listingPastNote(item)) }}</text>
         </view>
       </view>
     </view>
@@ -130,6 +131,7 @@ import { useItems } from '../../composables/useItems'
 import { useFavorites } from '../../composables/useFavorites'
 import { createAccountPageScope } from '../../composables/accountPageScope'
 import { listingPriceLabel, navigateBackOr, thumbUrl } from '../../utils'
+import { listingPastNote } from '../../utils/listingDetails'
 import type { Item } from '../../types'
 
 type TabKey = 'listed' | 'sold' | 'saved'

@@ -127,7 +127,9 @@ for (const engine of [chromium, webkit]) {
           const id = url.searchParams.get('id')?.replace(/^eq\./, '')
           return route.fulfill({ contentType: 'application/json', body: JSON.stringify(rows.find(item => item.id === id)) })
         }
-        const firstPage = !url.searchParams.get('or') && Number(url.searchParams.get('offset') || 0) === 0
+        // A later page names the row it continues after; a plain list also sends its two date conditions.
+        const continued = url.searchParams.getAll('or').some(filter => filter.includes('created_at'))
+        const firstPage = !continued && Number(url.searchParams.get('offset') || 0) === 0
         await route.fulfill({ contentType: 'application/json', body: JSON.stringify(firstPage ? rows : []) })
       })
       await page.goto('/#/pages/index/index')

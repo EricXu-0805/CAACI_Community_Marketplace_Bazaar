@@ -241,6 +241,7 @@
                   <text v-if="item.listing_type === 'wanted'" class="u-wanted-tag">{{ t('item.wanted') }}</text>
                   <text :class="['horz-price', { free: item.listing_type !== 'wanted' && (!item.price || item.price === 0) }]">{{ listingPriceLabel(item, t) }}</text>
                 </view>
+                <text v-if="listingPastNote(item)" class="u-listing-past">{{ t(listingPastNote(item)) }}</text>
                 <text v-if="item.status !== 'active'" :class="['horz-status', item.status]">
                   {{ t('status.' + item.status) }}
                 </text>
@@ -321,6 +322,7 @@
                 <text v-else-if="item.status === 'reserved'" class="fav-status reserved">{{ t('status.reserved') }}</text>
                 <text v-else-if="item.profile" class="fav-seller">{{ item.profile.nickname }}</text>
               </view>
+              <text v-if="listingPastNote(item)" class="u-listing-past">{{ t(listingPastNote(item)) }}</text>
             </view>
           </view>
         </view>
@@ -397,6 +399,7 @@ import { useNotifications } from '../../composables/useNotifications'
 import { useLongPress } from '../../composables/useLongPress'
 import type { Item } from '../../types'
 import { formatPrice, friendlyErrorMessage, listingPriceLabel, thumbUrl } from '../../utils'
+import { listingPastNote } from '../../utils/listingDetails'
 import { captureException } from '../../utils/sentry'
 import { safeAvatarThumbUrl } from '../../utils/publicResource'
 import {

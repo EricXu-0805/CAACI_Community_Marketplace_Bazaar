@@ -147,6 +147,7 @@
               <text v-if="item.listing_type === 'wanted'" class="u-wanted-tag">{{ t('item.wanted') }}</text>
               <text class="gi-price">{{ listingPriceLabel(item, t) }}</text>
             </view>
+            <text v-if="listingPastNote(item)" class="u-listing-past">{{ t(listingPastNote(item)) }}</text>
           </view>
         </view>
       </view>
@@ -232,6 +233,7 @@ import { usePlaza } from '../../composables/usePlaza'
 import { localizeLocation, pickupTier } from '../../composables/useCampusSpots'
 import type { Profile, Item, Post } from '../../types'
 import { listingPriceLabel, formatTime, thumbUrl, friendlyErrorMessage, navigateBackOr } from '../../utils'
+import { listingPastNote } from '../../utils/listingDetails'
 import { safeAvatarThumbUrl, sanitizeItemResources, sanitizeProfileResource } from '../../utils/publicResource'
 import UAvatar from '../../components/UAvatar.vue'
 import UBadge from '../../components/UBadge.vue'

@@ -31,7 +31,7 @@
       </view>
       <view class="category-row">
         <text class="category-row-label">{{ t('listingDetails.departureDate') }}</text>
-        <picker :aria-label="t('listingDetails.departureDate')" mode="date" :value="modelValue.departure_date" :disabled="disabled" start="2000-01-01" end="2099-12-31" @change="set('departure_date', $event.detail.value)">
+        <picker :aria-label="t('listingDetails.departureDate')" mode="date" :value="modelValue.departure_date" :disabled="disabled" :start="firstDepartureDate()" end="2099-12-31" @change="set('departure_date', $event.detail.value)">
           <view class="category-control" role="button" :aria-disabled="disabled ? 'true' : 'false'" :aria-label="t('listingDetails.departureDate')">{{ modelValue.departure_date || t('listingDetails.chooseDate') }}</view>
         </picker>
       </view>
@@ -52,9 +52,12 @@
 <script setup lang="ts">
 import { useI18n } from '../composables/useI18n'
 import { hasCategoryDetails, type ListingDetailForm } from '../utils/listingDetails'
+import { campusDateStringNoIntl } from '../utils/campusTime'
 const props = defineProps<{ modelValue: ListingDetailForm; category: string; listingType: string; disabled?: boolean; legacyOptional?: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [ListingDetailForm]; focus: []; blur: [] }>()
 const { t } = useI18n()
+// A ride's date can be chosen from today on campus. The time of day is checked when the form is sent.
+const firstDepartureDate = () => campusDateStringNoIntl(new Date())
 function setInput(field: keyof ListingDetailForm, event: Event) {
   set(field, (event as CustomEvent<{ value: string }>).detail?.value ?? (event.target as HTMLInputElement | null)?.value ?? '')
 }

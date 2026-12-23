@@ -232,7 +232,7 @@ import PermissionDeniedModal from '../../components/PermissionDeniedModal.vue'
 import UIcon from '../../components/UIcon.vue'
 import ListingPreview from '../../components/ListingPreview.vue'
 import ListingCategoryFields from '../../components/ListingCategoryFields.vue'
-import { emptyListingDetailForm, hasCategoryDetails, listingDetailsFromForm, listingDetailsError, listingDetailFormFromValue } from '../../utils/listingDetails'
+import { emptyListingDetailForm, hasCategoryDetails, listingDetailsFromForm, listingDetailsError, listingDetailFormFromValue, departureError } from '../../utils/listingDetails'
 import PickupLocationField from '../../components/PickupLocationField.vue'
 import {
   captureAccountRequest,
@@ -941,7 +941,10 @@ async function onSubmit() {
   if (!Number.isFinite(price) || price < 0) { uni.showToast({ title: t('publish.needPrice'), icon: 'none' }); return }
   if (!form.category) { uni.showToast({ title: t('publish.needCategory'), icon: 'none' }); return }
   if (form.listingType !== 'wanted' && !hasCategoryDetails(form.category) && !form.condition) { uni.showToast({ title: t('publish.needCondition'), icon: 'none' }); return }
-  const detailError = listingDetailsError(form.category, currentListingDetails())
+  const details = currentListingDetails()
+  // Against what the page loaded: only a departure this edit moves is checked.
+  const detailError = listingDetailsError(form.category, details)
+    || departureError(details, JSON.parse(loadedEditableSnapshot.value).listing_details)
   if (detailError) { uni.showToast({ title: t(detailError), icon: 'none' }); return }
   if (price > 100000) {
     const confirmed = await new Promise<boolean>((resolve) => {
