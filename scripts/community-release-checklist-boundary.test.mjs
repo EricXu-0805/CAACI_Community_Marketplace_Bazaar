@@ -48,6 +48,9 @@ const FROZEN = {
   '20261222180810_community_reply_survives_parent.sql': ['f2ea5a2e29e7503e29bad0f3829b6c4960d5a8336dc02c1d98b46a449cf05ab2', '70fd37b3358f46f34df6a9c478c8b35cbe56c2dbd5ed0b60877fb782b1f1efaa'],
   'PRECHECK_20261222180810_community_reply_survives_parent.sql': ['9455e0b17accda299c8c868ad197831caac528f62679f26aa6b50642ab18c930', 'da9768cf97855faad8f150c53e33aa6fdb2679ca58292a348778c337949dbdf8'],
   'VERIFY_20261222180810_community_reply_survives_parent.sql': ['ff47cd6404973217b5d858dee8d132db42a6df26611bd79b850967d391048b47', 'e33a1e45c4ded6e5729e7fe06dc9e43e7367669269619cdf4b8ab5aad656f5d1'],
+  '20261222182610_listing_sold_without_buyer.sql': ['bf247cf2e051a61bda7572f7b2ddfa6be6de1eb0118e83f1fb3ac7f1f0d7a547', '31cb8f2943fef52ba66b0953b2629e865a134c438809c9738c4b5949f135c5b0'],
+  'PRECHECK_20261222182610_listing_sold_without_buyer.sql': ['ae4a27ef8f8e9beab57e415b388f769c7d029cf448d891583681eef14555b6ce', '78f4ef7ecd433d5c2408ab4c8adb3aa9389cb80482e96b87fab95b8e185d125e'],
+  'VERIFY_20261222182610_listing_sold_without_buyer.sql': ['c2cd3f6a95749ff84681645dd36a25c45fe29d238bcccb66980e96b84d849e7d', '194524e7221d907a1d7acb1e78e0755f2b8af01918a0f82b078ff370a1ac86e1'],
   [CAP]: ['9100124c52d6c9524b4a28ce24a9bf7b67f0dfc460f8e5f458fc2c4729b36f5d', 'f73ce24d57fc8fa638e82ef66de6efe21e163883afa0e51bbfcc95032851d1e7'],
   [MEMBER]: ['ad6068460143fac194a4e7438e6882a76d4562c3281b8d3e8e088867cef9b223', '3b0a2f6ce4d6ec7314f8edd81d0b4429cf2be58a1e2b145b5e36acc9057e2566'],
   [REPLY]: ['5b07b7308f7c825273af387ad15749eac8fc98947730a4bbeb0d67e5e88caa82', '201b50abd79e145736d32e2ff3682da2d61578f1fca129ef4c80208b5d8c6ebe'],
@@ -332,6 +335,54 @@ test('G is in the reply survives parent release', async () => {
   assert.deepEqual(tables[4].split('\n').slice(2).map(cells), [['`' + stem + '` absent', '1'], [stem, String(verified)]])
 })
 
+test('H is in the listing sold-without-buyer release', async () => {
+  const pending = (await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH)
+  const migration = pending.find(file => file.endsWith('_listing_sold_without_buyer.sql'))
+  assert.ok(migration, 'migration H is waiting for its release section')
+  const verifyG = 'VERIFY_20261222180810_community_reply_survives_parent.sql'
+  const verifyE = 'VERIFY_20261216021530_community_member_invisible.sql'
+  const source = await readFile(new URL('RUNBOOK.md', root), 'utf8')
+  // G is applied before H, so VERIFY_G is the first recheck. Both switches are on in both databases, so the two
+  // switch notices read enabled=t.
+  const { section, tables, steps } = await checkRelease(source, {
+    heading: '### Listing sold-without-buyer release', files: [migration],
+    rechecks: [verifyG, 'VERIFY_20261216144317_community_public_content_invisible.sql', verifyE, VERIFY_D, CAP, REPLY], suffix: ' (H).',
+    hashed: true, firstErrors: [], switches: { [verifyE]: 't', [REPLY]: 't' },
+  })
+  const before = section.indexOf('#### Before every run\n')
+  const application = section.indexOf('#### Application steps\n')
+  assert.ok(before >= 0 && before < application, 'the checks before every run come before the steps')
+  const preflight = section.slice(before, application).split('\n').filter(line => line.startsWith('- '))
+  const checks = [
+    '- `COMMUNITY_SYNC_CAMPUS_EVENTS` is not set',
+    '- A ledger read by name must hold `20261216144317_community_public_content_invisible` and `20261222180810_community_reply_survives_parent`',
+    '- `SELECT singleton, enabled FROM private.community_member_event_config;` returns exactly one row with singleton true and enabled true',
+    '- `SELECT singleton, enabled FROM private.community_reply_notice_config;` returns exactly one row with singleton true and enabled true',
+  ]
+  assert.equal(preflight.length, checks.length, 'before every run: one line per check')
+  for (const [index, start] of checks.entries()) {
+    assert.ok(preflight[index].startsWith(start), 'before every run: ' + start)
+    assert.ok(preflight[index].endsWith('; otherwise stop.'), 'before every run ends in otherwise stop: ' + start)
+  }
+  const verified = steps.findIndex(row => row[2] === 'VERIFY_' + migration) + 1
+  const prose = section.replace(/\s+/g, ' ')
+  for (const sentence of [
+    'through step ' + steps.length,
+    'a run that stops after step ' + verified + ' has not finished',
+  ]) assert.ok(prose.includes(sentence), sentence)
+  const failures = tables[3].split('\n')
+  assert.deepEqual(cells(failures[0]), ['Failure', 'State of the database', 'Next'])
+  assert.deepEqual(failures.slice(2).map(line => cells(line)[0]), ['PRECHECK fails', 'APPLY: committed', 'APPLY: absent',
+    'APPLY: unknown', 'VERIFY of H fails', 'Steps ' + (verified + 1) + '-' + steps.length + ' or a switch read fail'])
+  assert.ok(failures.find(line => line.includes('APPLY: committed')).includes('step ' + verified + '.'), 'a committed APPLY continues at VERIFY of H')
+  const applied = 'listing_sold_without_buyer_precheck_already_applied'
+  assert.ok(cells(failures.find(line => line.startsWith('| PRECHECK fails ')))[1].includes('`' + applied + '`'), 'H: PRECHECK fails after H was applied')
+  assert.ok((await readFile(new URL('supabase/_ops/PRECHECK_' + migration, root), 'utf8')).includes("RAISE EXCEPTION '" + applied + "'"),
+    'PRECHECK of H raises what the failure table names')
+  const stem = migration.replace(/\.sql$/, '')
+  assert.deepEqual(tables[4].split('\n').slice(2).map(cells), [['`' + stem + '` absent', '1'], [stem, String(verified)]])
+})
+
 test('neither switch turns on before the campus checks release has passed step 9 on both databases', async () => {
   const source = await readFile(new URL('RUNBOOK.md', root), 'utf8')
   for (const heading of ['## Reply notice switch', '## Member events switch']) {
@@ -349,7 +400,7 @@ test('neither switch turns on before the campus checks release has passed step 9
 })
 
 test('no migration after the released sections is waiting without a release section', async () => {
-  assert.deepEqual((await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH), ['20261222180810_community_reply_survives_parent.sql'],
+  assert.deepEqual((await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH), ['20261222180810_community_reply_survives_parent.sql', '20261222182610_listing_sold_without_buyer.sql'],
     'a migration after F needs its own release section in RUNBOOK.md and in this test')
 })
 
