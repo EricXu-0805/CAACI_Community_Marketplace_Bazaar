@@ -836,52 +836,6 @@ export function useNotifications() {
     }
   }
 
-  async function markRead(id: string) {
-    const token = captureActiveAccountRequest()
-    if (!token) return
-    const releaseMutationBarrier = beginNotificationMutationBarrier(token.userId)
-    try {
-      const { error } = await supabase
-        .from('notifications')
-        .update({ is_read: true })
-        .eq('id', id)
-        .eq('user_id', token.userId)
-      if (!isAccountRequestCurrent(token)) return
-      if (error) throw error
-      notificationStateGeneration += 1
-      rememberNotificationId(locallyReadNotificationIds, id)
-      const n = notifications.value.find(x => x.id === id)
-      if (n && !n.is_read) {
-        n.is_read = true
-      }
-      requestNotificationReconcile?.(token.userId)
-    } finally {
-      releaseMutationBarrier()
-    }
-  }
-
-  async function deleteNotification(id: string) {
-    const token = captureActiveAccountRequest()
-    if (!token) return
-    const releaseMutationBarrier = beginNotificationMutationBarrier(token.userId)
-    try {
-      const { error } = await supabase
-        .from('notifications')
-        .delete()
-        .eq('id', id)
-        .eq('user_id', token.userId)
-      if (!isAccountRequestCurrent(token)) return
-      if (error) throw error
-      notificationStateGeneration += 1
-      rememberNotificationId(deletedNotificationIds, id)
-      locallyReadNotificationIds.delete(id)
-      notifications.value = notifications.value.filter(n => n.id !== id)
-      requestNotificationReconcile?.(token.userId)
-    } finally {
-      releaseMutationBarrier()
-    }
-  }
-
   async function mutateNotificationRows(ids: readonly string[], action: 'read' | 'delete') {
     const token = captureActiveAccountRequest()
     if (!token || !ids.length) return
@@ -958,8 +912,6 @@ export function useNotifications() {
     unreadNotifCount,
     fetchNotifications,
     markAllRead,
-    markRead,
-    deleteNotification,
     markReadMany: (ids: readonly string[]) => mutateNotificationRows(ids, 'read'),
     deleteNotifications: (ids: readonly string[]) => mutateNotificationRows(ids, 'delete'),
     clearNotifications,

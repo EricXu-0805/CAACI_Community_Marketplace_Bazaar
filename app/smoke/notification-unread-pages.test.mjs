@@ -497,6 +497,57 @@ for (const action of ['read', 'delete']) {
   })
 }
 
+test('a toast single-row read during paging keeps the cursor and the listener reconcile succeeds', async () => {
+  const table = notificationTable()
+  table.seed(601)
+  const app = loadApp(table)
+  await app.start()
+  const row = table.rows.find(row => row.id === id(300))
+  // Deliver the real toast and use its callback, rather than the unused list API.
+  await app.transport.onNew({ ...row })
+  assert.equal(app.toasts.length, 1)
+  assert.equal(typeof app.toasts[0].onTap, 'function')
+  table.rows.find(row => row.id === id(1)).is_read = true
+
+  const page = heldResponse(), write = heldResponse()
+  table.during('unread-page', table.count('unread-page') + 2, page.respond)
+  table.during('update', 1, write.respond)
+  const from = table.log.length
+  const flight = app.transport.onReady()
+  const outcome = flight.then(() => null, error => error)
+  await page.requested
+  // The delivery's queued check joins this read; the toast write then asks for
+  // one later check of its own.
+  app.runTimers()
+  assert.equal(app.transport.onReady(), flight)
+  app.toasts[0].onTap()
+  await write.requested
+  write.release()
+  // Dispatch the released write reply while the older page remains held.
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(app.notifications.value.find(notice => notice.id === row.id).is_read, true)
+  page.release()
+  assert.ifError(await outcome)
+
+  assert.equal(table.count('update'), 1)
+  const mutation = table.log.find(entry => entry.kind === 'update')
+  assert.deepEqual(mutation.filters, [['id', row.id], ['user_id', ME]])
+  assert.deepEqual(app.ids(), table.expectedList())
+  assert.equal(app.unreadNotifCount.value, 599)
+  assert.equal(app.ids().includes(row.id), false)
+  const older = table.log.slice(from).filter(entry => entry.kind === 'unread-page')
+  assert.equal(older.length, 3)
+  assert.equal(new Set(older.map(entry => entry.or)).size, 3, 'the toast made an older page be read twice')
+  assert.equal(table.log.slice(from).filter(entry => entry.kind === 'first-page').length, 2)
+  assert.equal(table.log.slice(from).filter(entry => entry.kind === 'count').length, 2)
+  assert.deepEqual(app.pendingTimers(), [0])
+  const after = table.log.length
+  app.runTimers()
+  await table.idle()
+  assert.deepEqual(reads(table, after), ['newest'])
+  assert.deepEqual(app.pendingTimers(), [], 'the single-row read left a reconcile retry')
+})
+
 test('51 unread replies in one watched topic are one line that opens at the earliest, and reading it clears the badge for good', async () => {
   const table = notificationTable()
   table.seed(51)

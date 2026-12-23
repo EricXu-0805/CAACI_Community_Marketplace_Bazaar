@@ -2493,6 +2493,11 @@ test('a delayed notification INSERT always heals a torn list/count snapshot', as
           return query
         },
         eq() { return query },
+        in(column, ids) {
+          assert.equal(column, 'id')
+          assert.equal(ids.length, 1, 'this race exercises one row through the production batch API')
+          return query
+        },
         order() { return query },
         limit() { return query },
         then(resolvePromise, rejectPromise) {
@@ -2750,7 +2755,7 @@ type Notification = any`,
     () => listReadCalls === 1 && countReadCalls === 1,
     'notification snapshot did not start',
   )
-  await notificationApi.markRead(unreadRow.id)
+  await notificationModule.markReadById(unreadRow.id)
   assert.equal(notificationModule.notifications.value[0].is_read, true)
   assert.equal(
     notificationModule.unreadNotifCount.value,
@@ -2768,6 +2773,20 @@ type Notification = any`,
   assert.equal(await readSnapshot, true)
   assert.equal(notificationModule.notifications.value[0].is_read, true)
   assert.equal(notificationModule.unreadNotifCount.value, 0)
+
+  // Exercise the toast's remembered-read path before a batch enables the
+  // persistent server-verification fence. Remove the local row so deduplication
+  // cannot make this assertion pass without preserving the read fact.
+  notificationModule.startNotificationsListener(userId)
+  const toastCountBeforeDelayedMutations = toastCount
+  notificationModule.notifications.value = []
+  liveCallback({ ...unreadRow, is_read: false })
+  assert.equal(
+    notificationModule.notifications.value.find(row => row.id === unreadRow.id)?.is_read,
+    true,
+    'a delayed pre-read INSERT must not roll a successfully read row back to unread',
+  )
+  assert.equal(toastCount, toastCountBeforeDelayedMutations)
 
   const deletedRow = {
     ...firstRow,
@@ -2788,7 +2807,7 @@ type Notification = any`,
     () => listReadCalls === 3 && countReadCalls === 3,
     'delete-overlap notification snapshot did not start',
   )
-  await notificationApi.deleteNotification(deletedRow.id)
+  await notificationApi.deleteNotifications([deletedRow.id])
   assert.deepEqual(notificationModule.notifications.value, [])
   assert.equal(
     notificationModule.unreadNotifCount.value,
@@ -2807,26 +2826,28 @@ type Notification = any`,
   assert.deepEqual(notificationModule.notifications.value, [])
   assert.equal(notificationModule.unreadNotifCount.value, 0)
 
-  notificationModule.startNotificationsListener(userId)
-  const toastCountBeforeDelayedMutations = toastCount
-  liveCallback({ ...deletedRow })
+  // Batch deletes verify a delayed replay against the server, including after
+  // its id falls out of bounded local memory.
+  verificationReadQueue.push({ promise: Promise.resolve({ data: [], error: null }) })
+  await liveCallback({ ...deletedRow })
   assert.deepEqual(
     notificationModule.notifications.value,
     [],
     'a delayed pre-delete INSERT must not resurrect a successfully deleted row',
   )
   assert.equal(notificationModule.unreadNotifCount.value, 0)
-  liveCallback({ ...unreadRow, is_read: false })
-  assert.equal(
-    notificationModule.notifications.value.find(row => row.id === unreadRow.id)?.is_read,
-    true,
-    'a delayed pre-read INSERT must not roll a successfully read row back to unread',
-  )
   assert.equal(
     toastCount,
     toastCountBeforeDelayedMutations,
     'rows already handled by the user must not produce a delayed first-live toast',
   )
+  assert.equal(verificationReadCalls, 1)
+
+  // A fresh account generation lets the next toast check exercise a pending
+  // single-row write before any persistent batch/mark-all verification fence.
+  generation += 1
+  transitionListener()
+  verificationReadCalls = 0
 
   let mutationReconcileAttempts = 0
   notificationModule.startNotificationsListener(userId, async () => {
@@ -2885,7 +2906,7 @@ type Notification = any`,
   notificationModule.unreadNotifCount.value = 1
   const preFenceDeleteMutation = deferred()
   mutationQueue.push(preFenceDeleteMutation)
-  const preFenceDeletePromise = notificationApi.deleteNotification(preFenceDeleteRow.id)
+  const preFenceDeletePromise = notificationApi.deleteNotifications([preFenceDeleteRow.id])
   await waitUntil(() => mutationCalls === 4, 'pre-fence delete did not start')
   const preFenceDeleteDelivery = liveCallback(preFenceDeleteRow)
   await new Promise(resolve => setTimeout(resolve, 0))
@@ -3169,7 +3190,7 @@ type Notification = any`,
   )
   const readDuringPointMutation = deferred()
   mutationQueue.push(readDuringPointMutation)
-  const readDuringPointPromise = notificationApi.markRead(readDuringPointRow.id)
+  const readDuringPointPromise = notificationModule.markReadById(readDuringPointRow.id)
   await waitUntil(() => mutationCalls === 6, 'overlapping mark-read did not start')
   stalePointBeforeRead.resolve({
     data: [{ id: readDuringPointRow.id, user_id: userId, is_read: false }],
@@ -3213,9 +3234,9 @@ type Notification = any`,
   )
   const deleteDuringPointMutation = deferred()
   mutationQueue.push(deleteDuringPointMutation)
-  const deleteDuringPointPromise = notificationApi.deleteNotification(
+  const deleteDuringPointPromise = notificationApi.deleteNotifications([
     deleteDuringPointRow.id,
-  )
+  ])
   await waitUntil(() => mutationCalls === 7, 'overlapping delete did not start')
   stalePointBeforeDelete.resolve({
     data: [{ id: deleteDuringPointRow.id, user_id: userId, is_read: false }],
@@ -3318,7 +3339,7 @@ type Notification = any`,
   )
   const failedMutation = deferred()
   mutationQueue.push(failedMutation)
-  const failedMutationPromise = notificationApi.markRead(failedMutationRow.id)
+  const failedMutationPromise = notificationApi.markReadMany([failedMutationRow.id])
   await waitUntil(() => mutationCalls === 9, 'failing mark-read did not start')
   stalePointBeforeFailedMutation.resolve({
     data: [{ id: failedMutationRow.id, user_id: userId, is_read: false }],
@@ -5671,8 +5692,7 @@ test('consumer readiness requires both inbox and notification snapshots to apply
   assert.match(notificationListenerBlock, /handleIncoming\(row\)[\s\S]*?listenerLiveVersion \+= 1[\s\S]*?queueLiveReconcile\(\)/)
   for (const [startMarker, endMarker] of [
     ['async function markReadById(', '\nfunction handleIncoming('],
-    ['async function markRead(id: string)', '\n  async function deleteNotification('],
-    ['async function deleteNotification(', '\n  function clearNotifications('],
+    ['async function mutateNotificationRows(', '\n  function clearNotifications('],
   ]) {
     const start = notifications.indexOf(startMarker)
     const end = notifications.indexOf(endMarker, start)
