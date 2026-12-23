@@ -1300,6 +1300,250 @@ an index name carries no schema, so the probe looks for it in `public`. It does 
 the redefined body, so only the ledger and
 `VERIFY_20261222182610_listing_sold_without_buyer.sql` show whether H is applied on a database.
 
+### Moderation Latin word-start release
+
+Run this sequence once for each database, staging first, then production, after the
+Listing sold-without-buyer release above has passed step 9 there. One run applies I
+alone.
+The release owner applies the reviewed files; this
+checklist does not authorize an agent to apply hosted migrations or merge a PR.
+Remove only the lines listed below, apply through the ledger-aware migrations
+endpoint under the full filename stem, and send each PRECHECK and VERIFY as its
+own request through the Management API SQL endpoint as the database owner, not
+through a read-only role: VERIFY_20261223014705_moderation_latin_word_start.sql
+calls `public.content_moderation_fold_han(text)`, which no other role may execute, so
+step 3 needs the owner. Each file still
+opens its own read-only transaction. Before sending a PRECHECK or VERIFY, check that it contains
+`SET TRANSACTION READ ONLY`, ends in `ROLLBACK;` and contains no `COMMIT;`. Through it,
+a PRECHECK or VERIFY step passes only when the
+response is HTTP 200 or 201 and the body is exactly the empty JSON array `[]`; any
+other status, any other body or no response fails the step. An APPLY passes only
+when the migrations endpoint returns HTTP 200 or 201 and a fresh ledger read then
+holds its full filename stem.
+
+#### Migration bytes
+
+| Migration file | File SHA-256 | BEGIN line | COMMIT line | Sent SQL SHA-256 |
+|---|---|---:|---:|---|
+| `20261223014705_moderation_latin_word_start.sql` | `83171d4a1e435df048c462ff5e9d702638a2585764aca70873e6fcacb3065ce9` | 14 | 133 | `395c70dc2a4618c257079ddc330f3b9d1b64c52d3173b2cedef9c12cfb4112dd` |
+
+#### SQL client directives
+
+| PRECHECK or VERIFY file | Remove line | File SHA-256 | Sent SQL SHA-256 |
+|---|---:|---|---|
+| `PRECHECK_20261223014705_moderation_latin_word_start.sql` | 2 | `2499e23d6e611722c4e92da9beaa1fff367446a39282f6daf71a8dede10ded7d` | `18a06e067e75e59c6e245a97560eba05bdfa0ce94d6290477a621482a6b35012` |
+| `VERIFY_20261223014705_moderation_latin_word_start.sql` | 2 | `c7b5fdd7aed39023edf24c6c52215e0b36b20886dbb71ee0835a8eeca1ffbf5a` | `53187b830d84d58c319b4d6b82cf8bcca8ba57776da3b1757054cf33c105f585` |
+| `VERIFY_20261222182610_listing_sold_without_buyer.sql` | 2 | `c2cd3f6a95749ff84681645dd36a25c45fe29d238bcccb66980e96b84d849e7d` | `194524e7221d907a1d7acb1e78e0755f2b8af01918a0f82b078ff370a1ac86e1` |
+| `VERIFY_20261222180810_community_reply_survives_parent.sql` | 2 | `ff47cd6404973217b5d858dee8d132db42a6df26611bd79b850967d391048b47` | `e33a1e45c4ded6e5729e7fe06dc9e43e7367669269619cdf4b8ab5aad656f5d1` |
+| `VERIFY_20261216144317_community_public_content_invisible.sql` | 2 | `a900d827d82b5c1c232687316cfefafebbfef3321349b003546e452f80c76f15` | `4150a33cd82f46038bb04c3b1e03beb15611a27fd0e0b95cc25b45b0c2fd5e87` |
+| `VERIFY_20261216021530_community_member_invisible.sql` | 5 | `886ff8d4d56356abb40447c7de8fed5b4ede6363e2e8e5ada924bf7771898633` | `8719840ecb52e9e103820b4f109b2d6430090bef51247e5c5a1376d2a95e5834` |
+| `VERIFY_20261207155104_community_campus_manual.sql` | 3 | `2ef9161b8348bda5484bdd48772d119ef9b1ddbe192e038712b7b1c12a3356f8` | `f8c9f71c9fc8a9f93f8f89ee1b75ebe351898d670249641b9a0c4219a736e528` |
+| `VERIFY_20261125004742_community_event_sync_cap.sql` | 3 | `9100124c52d6c9524b4a28ce24a9bf7b67f0dfc460f8e5f458fc2c4729b36f5d` | `f73ce24d57fc8fa638e82ef66de6efe21e163883afa0e51bbfcc95032851d1e7` |
+| `VERIFY_reply_notice_switch.sql` | 19 | `5b07b7308f7c825273af387ad15749eac8fc98947730a4bbeb0d67e5e88caa82` | `201b50abd79e145736d32e2ff3682da2d61578f1fca129ef4c80208b5d8c6ebe` |
+
+#### Before every run
+
+- `COMMUNITY_SYNC_CAMPUS_EVENTS` is not set in any Vercel environment; otherwise stop.
+- A ledger read by name must hold `20261222182610_listing_sold_without_buyer`, and the release owner must hold the written result that the Listing sold-without-buyer release passed step 9 on this database; otherwise stop.
+- `SELECT singleton, enabled FROM private.community_member_event_config;` returns exactly one row with singleton true and enabled true (the member switch was turned on in both databases on 2026-12-18; if it is turned off again, change this line and step 7 before running this section); otherwise stop.
+- `SELECT singleton, enabled FROM private.community_reply_notice_config;` returns exactly one row with singleton true and enabled true (the reply switch was turned on in both databases on 2026-12-12; if it is turned off again, change this line and step 10 before running this section); otherwise stop.
+
+#### Application steps
+
+| Step | Operation | File | Expected NOTICE |
+|---:|---|---|---|
+| 1 | PRECHECK | `PRECHECK_20261223014705_moderation_latin_word_start.sql` | none |
+| 2 | APPLY | `20261223014705_moderation_latin_word_start.sql` | none |
+| 3 | VERIFY | `VERIFY_20261223014705_moderation_latin_word_start.sql` | `moderation_latin_word_start_verified` |
+| 4 | VERIFY | `VERIFY_20261222182610_listing_sold_without_buyer.sql` | `listing_sold_without_buyer_verified` |
+| 5 | VERIFY | `VERIFY_20261222180810_community_reply_survives_parent.sql` | `community_reply_survives_parent_verified` |
+| 6 | VERIFY | `VERIFY_20261216144317_community_public_content_invisible.sql` | `community_public_content_invisible_verified` |
+| 7 | VERIFY | `VERIFY_20261216021530_community_member_invisible.sql` | `community_member_events_switch\|enabled=t` |
+| 8 | VERIFY | `VERIFY_20261207155104_community_campus_manual.sql` | `community_campus_manual_verified` |
+| 9 | VERIFY | `VERIFY_20261125004742_community_event_sync_cap.sql` | `community_event_sync_cap_verified` |
+| 10 | VERIFY | `VERIFY_reply_notice_switch.sql` | `community_reply_notice_switch\|enabled=t` |
+
+In this section the Expected NOTICE column is what each file raises, with each switch notice at the state this
+section requires; a fresh psql replay prints both switches at their default, enabled=f, and the hosted endpoint
+returns no NOTICE, so there each step is judged only by the rule at the top of this section.
+The order is `20261223014705` (I). After step 10 run the two switch reads above; each
+must still return one row with enabled true. A run on a database goes from its starting
+step through step 10. Steps 4-10 are part of the release, not an optional extra: a run that
+stops after step 3 has not finished. Never run the two databases at the same time.
+Step 2 adds a stored generated column, which rewrites `public.moderation_keywords` under an
+ACCESS EXCLUSIVE lock. Every write the keyword filter judges waits while step 2 waits for
+that lock (at most 5 seconds) and while it holds it (the table is small; at most the 60
+seconds of the migration's `statement_timeout`). If it does not get the lock, the database
+is unchanged and the step shows as `APPLY: absent` below.
+
+#### If a step fails
+
+Stop at the first failure. Record the HTTP status and the first line of the error.
+Do not edit the ledger, do not create, replace or drop a function or a column by hand, and read
+the ledger by name before sending any APPLY again.
+
+| Failure | State of the database | Next |
+|---|---|---|
+| PRECHECK fails | This run changed nothing; `moderation_latin_word_start_precheck_already_applied` means I was applied before this run | Stop. Fix nothing on the database; the release owner reviews the error. |
+| APPLY: committed | The ledger holds the stem | Continue at the VERIFY step: step 3. |
+| APPLY: absent | The ledger does not hold the stem after repeated reads | Stop. Only with the release owner's approval, rerun from that migration's PRECHECK. |
+| APPLY: unknown | No ledger read succeeded | Send nothing until a ledger read by name succeeds. |
+| VERIFY of I fails | I is applied but not as reviewed | Stop. Follow Migration roll-forward. |
+| Steps 4-10 or a switch read fail | I is applied | Stop. Change no switch. Revise this section and its test first. |
+
+A ledger read by name for `20261223014705_moderation_latin_word_start` gives the starting step:
+
+| Ledger holds | Start at step |
+|---|---:|
+| `20261223014705_moderation_latin_word_start` absent | 1 |
+| `20261223014705_moderation_latin_word_start` | 3 |
+
+Migration I adds one generated column, `latin_confirm_pattern`, to
+`public.moderation_keywords` and redefines `public.content_moderation_check(text)` in place
+without changing its signature, attributes, owner or grants. It adds, removes, switches off
+and edits no keyword row, adds and drops no trigger, and no client calls anything new, so the
+change may merge before this sequence runs. Steps 1 and 3 read no `active` flag: a keyword an
+operator has switched off does not fail them and stays switched off. After step 2 a keyword
+of five or more Latin letters and digits is refused only where it starts the text or follows
+a character that is not a Latin letter or a digit, so two ordinary words no longer close up
+into one ("Please come by", "The hero in this movie", "For example"); until then such
+sentences are still refused on that database. Chinese keywords, keywords of one to four
+characters and the intent rules read as before. The order on each database is: the Listing
+sold-without-buyer release (H), then this sequence (I), then the release of the migration
+that follows I (J), which starts only after this sequence has passed step 10 there; staging
+first, then production. `REGRESSION_20261223014705_moderation_latin_word_start.sql` is not a step
+of this sequence; it is read-only as well and judges the filter on fixed sentences and on
+every active long keyword. `scripts/schema-drift-probe.mjs` reads the same with or without I
+(it compares no column and no function body), so only the ledger and
+`VERIFY_20261223014705_moderation_latin_word_start.sql` show whether I is applied on a database.
+
+### Block boundary allows closing release
+
+Run this sequence once for each database, staging first, then production, after the
+Moderation Latin word-start release above has passed step 10 there. One run applies J
+alone. Migration I (`20261223014705_moderation_latin_word_start`) is released before J, and migration H
+(`20261222182610_listing_sold_without_buyer`) before both: on each database the order is H, then I, then
+this sequence.
+The release owner applies the reviewed files; this
+checklist does not authorize an agent to apply hosted migrations or merge a PR.
+Remove only the lines listed below, apply through the ledger-aware migrations
+endpoint under the full filename stem, and send each PRECHECK and VERIFY as its
+own request through the Management API SQL endpoint as the database owner, not
+through a read-only role: steps 5 and 7 call functions that no read-only role may
+execute, so they need the owner. Each file still
+opens its own read-only transaction. Before sending a PRECHECK or VERIFY, check that it contains
+`SET TRANSACTION READ ONLY`, ends in `ROLLBACK;` and contains no `COMMIT;`. Through it,
+a PRECHECK or VERIFY step passes only when the
+response is HTTP 200 or 201 and the body is exactly the empty JSON array `[]`; any
+other status, any other body or no response fails the step. An APPLY passes only
+when the migrations endpoint returns HTTP 200 or 201 and a fresh ledger read then
+holds its full filename stem.
+
+#### Migration bytes
+
+| Migration file | File SHA-256 | BEGIN line | COMMIT line | Sent SQL SHA-256 |
+|---|---|---:|---:|---|
+| `20261223014707_block_boundary_allows_closing.sql` | `86d167fe477009f09c0bbf01b62c699811c5b52e80b64f53ddbba379c3fef824` | 5 | 179 | `5b282745bef00bad421a382a450e7aceeb64250b3114abe8c24f44e4a5657ce6` |
+
+#### SQL client directives
+
+| PRECHECK or VERIFY file | Remove line | File SHA-256 | Sent SQL SHA-256 |
+|---|---:|---|---|
+| `PRECHECK_20261223014707_block_boundary_allows_closing.sql` | 2 | `4977627cdcf37467b551c4f64df8b00b811c9c84750d01693b06a513e0d90f1e` | `2b823d6a3efc5856e364ed2c247bfef2f66ddb74f4eb05a31ca49752f05051e5` |
+| `VERIFY_20261223014707_block_boundary_allows_closing.sql` | 2 | `b0c980fa1e439c6ccb04d090264e55ec45dd06efc193e369f23025446d33cab3` | `9c46d0517f4fc7763b0be3c54c09c2b006b6522441e84b48cc9b68a59806aba5` |
+| `VERIFY_20261223014705_moderation_latin_word_start.sql` | 2 | `c7b5fdd7aed39023edf24c6c52215e0b36b20886dbb71ee0835a8eeca1ffbf5a` | `53187b830d84d58c319b4d6b82cf8bcca8ba57776da3b1757054cf33c105f585` |
+| `VERIFY_20261222182610_listing_sold_without_buyer.sql` | 2 | `c2cd3f6a95749ff84681645dd36a25c45fe29d238bcccb66980e96b84d849e7d` | `194524e7221d907a1d7acb1e78e0755f2b8af01918a0f82b078ff370a1ac86e1` |
+| `VERIFY_20261222180810_community_reply_survives_parent.sql` | 2 | `ff47cd6404973217b5d858dee8d132db42a6df26611bd79b850967d391048b47` | `e33a1e45c4ded6e5729e7fe06dc9e43e7367669269619cdf4b8ab5aad656f5d1` |
+| `VERIFY_20261216144317_community_public_content_invisible.sql` | 2 | `a900d827d82b5c1c232687316cfefafebbfef3321349b003546e452f80c76f15` | `4150a33cd82f46038bb04c3b1e03beb15611a27fd0e0b95cc25b45b0c2fd5e87` |
+| `VERIFY_20261216021530_community_member_invisible.sql` | 5 | `886ff8d4d56356abb40447c7de8fed5b4ede6363e2e8e5ada924bf7771898633` | `8719840ecb52e9e103820b4f109b2d6430090bef51247e5c5a1376d2a95e5834` |
+| `VERIFY_20261207155104_community_campus_manual.sql` | 3 | `2ef9161b8348bda5484bdd48772d119ef9b1ddbe192e038712b7b1c12a3356f8` | `f8c9f71c9fc8a9f93f8f89ee1b75ebe351898d670249641b9a0c4219a736e528` |
+| `VERIFY_20261125004742_community_event_sync_cap.sql` | 3 | `9100124c52d6c9524b4a28ce24a9bf7b67f0dfc460f8e5f458fc2c4729b36f5d` | `f73ce24d57fc8fa638e82ef66de6efe21e163883afa0e51bbfcc95032851d1e7` |
+| `VERIFY_reply_notice_switch.sql` | 19 | `5b07b7308f7c825273af387ad15749eac8fc98947730a4bbeb0d67e5e88caa82` | `201b50abd79e145736d32e2ff3682da2d61578f1fca129ef4c80208b5d8c6ebe` |
+
+#### Before every run
+
+- `COMMUNITY_SYNC_CAMPUS_EVENTS` is not set in any Vercel environment; otherwise stop.
+- A ledger read by name must hold `20261216144317_community_public_content_invisible`, `20261222180810_community_reply_survives_parent`, `20261222182610_listing_sold_without_buyer` and `20261223014705_moderation_latin_word_start`; otherwise stop.
+- `SELECT singleton, enabled FROM private.community_member_event_config;` returns exactly one row with singleton true and enabled true (the member switch was turned on in both databases on 2026-12-18; if it is turned off again, change this line and step 8 before running this section); otherwise stop.
+- `SELECT singleton, enabled FROM private.community_reply_notice_config;` returns exactly one row with singleton true and enabled true (the reply switch was turned on in both databases on 2026-12-12; if it is turned off again, change this line and step 11 before running this section); otherwise stop.
+
+#### Application steps
+
+| Step | Operation | File | Expected NOTICE |
+|---:|---|---|---|
+| 1 | PRECHECK | `PRECHECK_20261223014707_block_boundary_allows_closing.sql` | none |
+| 2 | APPLY | `20261223014707_block_boundary_allows_closing.sql` | none |
+| 3 | VERIFY | `VERIFY_20261223014707_block_boundary_allows_closing.sql` | `block_boundary_allows_closing_verified` |
+| 4 | VERIFY | `VERIFY_20261223014705_moderation_latin_word_start.sql` | `moderation_latin_word_start_verified` |
+| 5 | VERIFY | `VERIFY_20261222182610_listing_sold_without_buyer.sql` | `listing_sold_without_buyer_verified` |
+| 6 | VERIFY | `VERIFY_20261222180810_community_reply_survives_parent.sql` | `community_reply_survives_parent_verified` |
+| 7 | VERIFY | `VERIFY_20261216144317_community_public_content_invisible.sql` | `community_public_content_invisible_verified` |
+| 8 | VERIFY | `VERIFY_20261216021530_community_member_invisible.sql` | `community_member_events_switch\|enabled=t` |
+| 9 | VERIFY | `VERIFY_20261207155104_community_campus_manual.sql` | `community_campus_manual_verified` |
+| 10 | VERIFY | `VERIFY_20261125004742_community_event_sync_cap.sql` | `community_event_sync_cap_verified` |
+| 11 | VERIFY | `VERIFY_reply_notice_switch.sql` | `community_reply_notice_switch\|enabled=t` |
+
+In this section the Expected NOTICE column is what each file raises, with each switch notice at the state this
+section requires; a fresh psql replay prints both switches at their default, enabled=f, and the hosted endpoint
+returns no NOTICE, so there each step is judged only by the rule at the top of this section.
+The order is `20261223014707` (J). After step 11 run the two switch reads above; each
+must still return one row with enabled true. A run on a database goes from its starting
+step through step 11. Steps 4-11 are part of the release, not an optional extra: a run that
+stops after step 3 has not finished. Never run the two databases at the same time.
+Step 2 replaces one function body and locks no table; reads and writes of conversations,
+messages, offers and meetups go on while it runs.
+
+From step 2 on, `VERIFY_20261223014707_block_boundary_allows_closing.sql` is the file that checks
+`public.enforce_chat_block_boundary()`. `VERIFY_20261114015420_restricted_account_writes.sql` pins the
+body J replaced, so it stops there by design and is not a step of this or any later release.
+This is the exact first error from deliberately running it, an expected diagnostic result, not a
+release success gate:
+
+- After `20261223014707`, VERIFY_20261114015420:
+  `restricted_account_writes_function_body:public.enforce_chat_block_boundary():bf02004e65ba5a25a37fec7d0db4e6e1`.
+
+#### If a step fails
+
+Stop at the first failure. Record the HTTP status and the first line of the error.
+Do not edit the ledger, do not create, replace or drop a function or a trigger by hand, and read
+the ledger by name before sending any APPLY again.
+
+| Failure | State of the database | Next |
+|---|---|---|
+| PRECHECK fails | This run changed nothing; `block_boundary_allows_closing_precheck_already_applied` means J was applied before this run, and `block_boundary_allows_closing_precheck_missing_h` means H was not | Stop. Fix nothing on the database; the release owner reviews the error. |
+| APPLY: committed | The ledger holds the stem | Continue at the VERIFY step: step 3. |
+| APPLY: absent | The ledger does not hold the stem after repeated reads | Stop. Only with the release owner's approval, rerun from that migration's PRECHECK. |
+| APPLY: unknown | No ledger read succeeded | Send nothing until a ledger read by name succeeds. |
+| VERIFY of J fails | J is applied but not as reviewed | Stop. Follow Migration roll-forward. |
+| Steps 4-11 or a switch read fail | J is applied | Stop. Change no switch. Revise this section and its test first. |
+
+A ledger read by name for `20261223014707_block_boundary_allows_closing` gives the starting step:
+
+| Ledger holds | Start at step |
+|---|---:|
+| `20261223014707_block_boundary_allows_closing` absent | 1 |
+| `20261223014707_block_boundary_allows_closing` | 3 |
+
+Migration J redefines `public.enforce_chat_block_boundary()` in place without changing its
+signature, owner, attributes or grants; it adds, drops and changes no trigger, writes no row, and
+no client calls anything new, so the change may merge before this sequence runs. The order is:
+the change merges, then this sequence runs on staging, then on production. Until this sequence
+has passed step 2 on a database, a seller there cannot delete a listing once either side of a
+conversation about it has blocked the other, and cannot mark a listing sold while an offer from
+such a conversation is pending on it: both are answered `conversation_unavailable`. After it both
+work. The delete clears `item_id` on the conversation, its offers and its meetups and leaves them
+otherwise as they were, archives included; the sale cancels the pending offers, and a cancelled
+offer takes its conversation out of both members' archives, as it does when nobody is blocked.
+Whatever starts or continues a dealing between the two stays refused while the block exists:
+messages, new offers, answers to offers, meetups and new conversations. The two writes pass by
+their shape, before the function looks up who the caller is; no client role holds UPDATE on
+`item_id` of conversations, offers or meetups or on `status` of offers, so they are reached only
+through the delete action of a listing and through `mark_item_sold` and
+`mark_item_sold_without_buyer`, which act only for the listing's owner.
+`scripts/schema-drift-probe.mjs` reads the same with or without J
+(it matches names, not bodies); only the ledger and
+`VERIFY_20261223014707_block_boundary_allows_closing.sql` show whether J is applied on a database.
+
 ## Reply notice switch
 
 > When: migration `20261120100354_community_watch_save_activity` has been
