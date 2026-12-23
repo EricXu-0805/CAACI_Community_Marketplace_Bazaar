@@ -52,6 +52,8 @@ async function fixture({ writeError, readError, commitBeforeError = false, local
     vue: 'export const ref=value=>({value})',
     './useSupabase': 'export const useSupabase=()=>({supabase:globalThis.__postIdempotency.supabase})',
     './useAuth': 'export const useAuth=()=>({currentUser:globalThis.__postIdempotency.user})',
+    // D-69: deletePost removes a post's photos through useItems(); nothing here deletes a post.
+    './useItems': 'export const useItems=()=>({})',
     './useModeration': 'export const useModeration=()=>({blockedIds:{value:new Set()},ensureLoaded:async()=>({ok:true})})',
     // D-49 write backstop; these tests exercise unrestricted accounts.
     './useRestriction': 'export const assertWritesAllowed=()=>{}',

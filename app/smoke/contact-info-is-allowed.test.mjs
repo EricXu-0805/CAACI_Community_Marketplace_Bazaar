@@ -92,6 +92,27 @@ const MUST_PUBLISH = [
   ['asking about a receipt', '有发票吗？'],
   ['pet food, the classic collision', 'Rabbit chow, 5 lb bag'],
   ['garden supplies', 'Weed killer, half bottle'],
+  /*
+   * D-69 U2: text the database publishes and the client still refused. The
+   * first four held a word only the client carried. The fifth holds `forex`
+   * across two ordinary words, which the space-stripped text cannot tell from
+   * the word itself.
+   */
+  ['a visa question', '\u529e\u7b7e\u8bc1\u5927\u6982\u8981\u591a\u4e45'],
+  ['a parent who will not agree', '\u6211\u5988\u6b7b\u6d3b\u4e0d\u540c\u610f'],
+  ['choosing gymnastics', '\u4f53\u64cd\u4f60\u4f1a\u9009\u5417'],
+  ['a pharmacy run', 'CVS drugstore run'],
+  ['an example', 'For example, a desk'],
+  ['a keyword inside another word', 'cryptocasino'],
+  ['a spaced keyword followed by another letter', 'ghost writers'],
+  // D-69 item 1 d: the everyday sentences content_moderation_check is to stop
+  // refusing. Three of them hold `forex` across two words, which the client carries.
+  ...[
+    'Sublease for ex-roommate', 'Good for exercise', 'Please come by after 5pm', 'These computers still work',
+    'The house comes with a parking spot', 'For example, the desk is 120cm', 'Available since start of semester',
+    'The hero in this movie', 'Jack assembled the desk', 'Tables and rosters', 'Cheaper than any competitor',
+    'Thanks to everyone who replied', 'Looking for someone who rents near Green St',
+  ].map(text => ['an everyday sentence', text]),
 ]
 
 const MUST_REFUSE = [
@@ -100,6 +121,18 @@ const MUST_REFUSE = [
   ['blocklisted term, obfuscated', '代­写论文', 'sensitive_word'],
   ['URL shortener', 'details at bit.ly/abc123', 'suspicious_link'],
   ['bare URL', 'see https://example.com/listing', 'suspicious_link'],
+  ['a joined word with a suffix', 'casinos', 'sensitive_word'],
+  ['a separated word with a suffix', 'c.a.s.i.n.os', 'sensitive_word'],
+  // D-69 item 1 d: what confirming a long Latin word must go on refusing, for
+  // the words the client carries: split by spaces, hidden characters, full
+  // width, a doubled space inside a phrase, glued behind a separator.
+  ...[
+    'only fans', 'hire a ghost writer for essay', 'cas\u200Bino', '\uff43\uff41\uff53\uff49\uff4e\uff4f', 'FAKE  ID', 'fakeid',
+    'buy-cocaine now', 'online_casino tonight', 'cheap,cocaine', 'go_kill yourself',
+    '\uff22\uff55\uff59\uff0d\uff43\uff4f\uff43\uff41\uff49\uff4e\uff45',
+    // The database refuses these two through a shorter word, so the client keeps them.
+    'fuck you', 'fuck off',
+  ].map(text => ['a word the client carries', text, 'sensitive_word']),
 ]
 
 test('contact details publish on every surface that checks content', async () => {
@@ -124,6 +157,33 @@ test('the lexicon and the link rules still refuse', async () => {
     const result = checkContent(text, { kind: 'post' })
     if (result.ok || result.category !== category) {
       leaked.push(`${label}: expected ${category}, got ${result.category} — ${JSON.stringify(text)}`)
+    }
+  }
+  assert.deepEqual(leaked, [], `the checker stopped refusing:\n${leaked.join('\n')}`)
+})
+
+/** The Latin words of five or more letters or digits in the shipped list: a hit on one has to be confirmed. */
+async function loadLongLatinWords() {
+  const list = /const SENSITIVE_WORDS_EN = (\[[\s\S]*?\n\])/.exec(await readFile(SOURCE_URL, 'utf8'))
+  assert.ok(list, 'contentSafety.ts no longer declares SENSITIVE_WORDS_EN')
+  return new Function(`return ${list[1]}`)()
+    .filter(word => /^[a-z0-9 ]+$/.test(word) && word.replace(/ /g, '').length >= 5)
+}
+
+test('a long Latin word is refused wherever it starts a word, however its letters are spaced', async () => {
+  const checkContent = await loadCheckContent()
+  const words = await loadLongLatinWords()
+  assert.ok(words.length >= 20, `${words.length} long Latin words: the list was not read whole`)
+  const leaked = []
+  for (const word of words) {
+    const letters = word.replace(/ /g, '')
+    for (const text of [
+      word, `${word} is what this says`, `this says ${word} here`, `\u627e${word}`,
+      // Split by spaces, these two read as everyday words (the hero in, for
+      // ex-roommate), so the database does not ask for that form of them either.
+      ...(['heroin', 'forex'].includes(letters) ? [] : [[...letters].join(' ')]),
+    ]) {
+      if (checkContent(text, { kind: 'post' }).category !== 'sensitive_word') leaked.push(JSON.stringify(text))
     }
   }
   assert.deepEqual(leaked, [], `the checker stopped refusing:\n${leaked.join('\n')}`)

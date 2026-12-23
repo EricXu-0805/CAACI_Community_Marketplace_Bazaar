@@ -20,6 +20,11 @@ const PUBLIC_SITE_RAW = process.env.DEPLOYMENT_APP_ORIGIN
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MAX_PUBLIC_RESPONSE_BYTES = 64 * 1024
 
+// The card for a well-formed id whose read answers with no row. A deleted post, a hidden one and
+// a mistyped address look the same from here, so the wording claims none of the three.
+const UNAVAILABLE_TITLE = '\u8fd9\u6761\u52a8\u6001\u770b\u4e0d\u5230\u4e86 \u00b7 \u7389\u7c73\u5730'
+const UNAVAILABLE_DESCRIPTION = 'This post is not available. \u8fd9\u6761\u52a8\u6001\u73b0\u5728\u770b\u4e0d\u5230\u4e86\u3002'
+
 function supabaseHeaders(key, authorization = '', extra = {}) {
   const headers = { apikey: key, ...extra }
   if (authorization) headers.Authorization = authorization
@@ -73,6 +78,8 @@ function safeImageUrl(value, fallback, siteOrigin) {
   }
 }
 
+// The rows of one public read, or null when the read itself failed: an answer with no rows and
+// no usable answer are different things to the card.
 async function readPublicRows(path) {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 5000)
@@ -86,14 +93,14 @@ async function readPublicRows(path) {
     })
     if (!response.ok || response.redirected) {
       await response.body?.cancel().catch(() => {})
-      return []
+      return null
     }
     const declared = response.headers.get('content-length')
     if (declared != null && (!/^\d+$/.test(declared) || Number(declared) > MAX_PUBLIC_RESPONSE_BYTES)) {
       await response.body?.cancel().catch(() => {})
-      return []
+      return null
     }
-    if (!response.body) return []
+    if (!response.body) return null
     const reader = response.body.getReader()
     const decoder = new TextDecoder()
     let total = 0
@@ -104,16 +111,16 @@ async function readPublicRows(path) {
       total += value.byteLength
       if (total > MAX_PUBLIC_RESPONSE_BYTES) {
         await reader.cancel().catch(() => {})
-        return []
+        return null
       }
       raw += decoder.decode(value, { stream: true })
     }
     raw += decoder.decode()
     let rows
-    try { rows = JSON.parse(raw) } catch { return [] }
-    return Array.isArray(rows) ? rows : []
+    try { rows = JSON.parse(raw) } catch { return null }
+    return Array.isArray(rows) ? rows : null
   } catch {
-    return []
+    return null
   } finally {
     clearTimeout(timer)
   }
@@ -154,12 +161,14 @@ async function responseForRequest(req, boundary) {
 
   let post = null
   let authorName = ''
+  let unavailable = false
   if (id && SUPABASE_URL && SUPABASE_ANON_KEY) {
     const rows = await readPublicRows(
       `posts_visible?id=eq.${encodeURIComponent(id)}`
       + '&select=id,content,images,user_id,source_lang,title&limit=1',
     )
-    post = rows[0] || null
+    post = rows?.[0] || null
+    unavailable = rows !== null && rows.length === 0
     // An update that is only photos or linked items is stored with one space where its text would
     // be. Blank text is no text: trimmed here, the title and the description take their fallbacks.
     if (typeof post?.content === 'string') post = { ...post, content: post.content.trim() }
@@ -167,7 +176,7 @@ async function responseForRequest(req, boundary) {
       const profiles = await readPublicRows(
         `profiles?id=eq.${encodeURIComponent(post.user_id)}&select=nickname&limit=1`,
       )
-      authorName = typeof profiles[0]?.nickname === 'string' ? profiles[0].nickname : ''
+      authorName = typeof profiles?.[0]?.nickname === 'string' ? profiles[0].nickname : ''
     }
   }
 
@@ -178,6 +187,10 @@ async function responseForRequest(req, boundary) {
   const desc = post ? (truncate(post.content || '', 160) || 'A post on Cornfield') : 'Chinese community in Illinois, now open in Champaign-Urbana. 伊利诺伊华人论坛，现开放香槟地区。'
   const fallbackImage = `${site}/static/app-icon-512.png`
   const image = safeImageUrl(post?.images?.[0], fallbackImage, site)
+  // The read answered and there is no such post: the card says so, carries no picture, takes the
+  // small preview and asks not to be indexed. A read that failed keeps the generic card.
+  const cardTitle = unavailable ? UNAVAILABLE_TITLE : title
+  const cardDesc = unavailable ? UNAVAILABLE_DESCRIPTION : desc
   const destination = id ? `${site}/#/pages/post/index?id=${id}` : site
   const canonical = id ? `${site}/share-post/${id}` : site
   const escapedCanonical = escapeHtml(canonical)
@@ -190,20 +203,20 @@ async function responseForRequest(req, boundary) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/png" href="${site}/static/app-icon-192.png">
 <link rel="apple-touch-icon" href="${site}/static/app-icon-512.png">
-<title>${escapeHtml(title)}</title>
-<meta name="description" content="${escapeHtml(desc)}">
+<title>${escapeHtml(cardTitle)}</title>
+<meta name="description" content="${escapeHtml(cardDesc)}">
 <link rel="canonical" href="${escapedCanonical}">
 <meta property="og:type" content="article">
-<meta property="og:title" content="${escapeHtml(title)}">
-<meta property="og:description" content="${escapeHtml(desc)}">
+<meta property="og:title" content="${escapeHtml(cardTitle)}">
+<meta property="og:description" content="${escapeHtml(cardDesc)}">${unavailable ? '' : `
 <meta property="og:image" content="${escapeHtml(image)}">
-<meta property="og:image:alt" content="${escapeHtml(title)}">
+<meta property="og:image:alt" content="${escapeHtml(cardTitle)}">`}
 <meta property="og:url" content="${escapedCanonical}">
 <meta property="og:site_name" content="玉米地 Cornfield">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="${escapeHtml(title)}">
-<meta name="twitter:description" content="${escapeHtml(desc)}">
-<meta name="twitter:image" content="${escapeHtml(image)}">
+<meta name="twitter:card" content="${unavailable ? 'summary' : 'summary_large_image'}">
+<meta name="twitter:title" content="${escapeHtml(cardTitle)}">
+<meta name="twitter:description" content="${escapeHtml(cardDesc)}">
+${unavailable ? '<meta name="robots" content="noindex">' : `<meta name="twitter:image" content="${escapeHtml(image)}">`}
 <meta http-equiv="refresh" content="0; url=${escapeHtml(destination)}">
 <style>body{margin:0;font-family:-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;background:#f2f2f7;color:#636366}</style>
 </head>

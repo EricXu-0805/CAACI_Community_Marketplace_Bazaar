@@ -116,7 +116,7 @@ function page(path, replies = [OWN, ...UNDER, OTHER]) {
     loadingComments: Vue.ref(false), expandedReplies: Vue.ref(new Set()),
     commentText: Vue.ref(''), hasVisibleText: text => text.trim() !== '',
     // Each page's own flag for a reply being sent, and the counter both pages keep for the list.
-    commentSubmitting: Vue.ref(false), submitting: Vue.ref(false), replyFailed: Vue.ref(false),
+    commentSubmitting: Vue.ref(false), submitting: Vue.ref(false), replyFailed: Vue.ref(false), failedReply: null,
     commentListEpoch: 0,
     replyRestricted: Vue.ref(false), replyTo: Vue.ref(null), inputFocused: Vue.ref(false),
     isPendingComment: () => false, promptReport() {}, promptReportUser() {},

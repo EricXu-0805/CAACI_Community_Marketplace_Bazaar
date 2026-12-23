@@ -344,7 +344,7 @@
           confirm-type="send"
           :adjust-position="false"
           :cursor-spacing="8"
-          @confirm="onSubmitComment"
+          @confirm="onSubmitComment()"
           maxlength="1000"
         />
         <view
@@ -352,7 +352,7 @@
           role="button"
           :aria-label="replyTo ? t('plaza.reply') : t('plaza.comment')"
           :aria-disabled="!hasVisibleText(commentText) || submitting ? 'true' : 'false'"
-          @click="onSubmitComment"
+          @click="onSubmitComment()"
         >
           <text class="send-btn-label">{{ replyTo ? t('plaza.reply') : t('plaza.comment') }}</text>
         </view>
@@ -381,7 +381,7 @@ import { onLoad, onUnload, onShareAppMessage, onShareTimeline } from '@dcloudio/
 import { useI18n } from '../../composables/useI18n'
 import { useAuth } from '../../composables/useAuth'
 import { useTheme } from '../../composables/useTheme'
-import { usePlaza, groupCommentsByParent, readPendingPostItems, rememberPendingPostItems } from '../../composables/usePlaza'
+import { usePlaza, groupCommentsByParent, findFailedReply, readPendingPostItems, rememberPendingPostItems, type FailedReply } from '../../composables/usePlaza'
 import { useSupabase } from '../../composables/useSupabase'
 import { useModeration } from '../../composables/useModeration'
 import { useHistory } from '../../composables/useHistory'
@@ -395,10 +395,8 @@ import {
   captureAccountRequest,
   isAccountRequestCurrent,
   onAccountTransition,
-  type AccountRequestToken,
 } from '../../composables/accountScope'
 import { mutationCommitState } from '../../api/mutationCommit'
-import { clearLocalDuplicate } from '../../utils/contentSafety'
 import { formatTime, friendlyErrorMessage, navigateBackOr, quickTranslate, thumbUrl, listingPriceLabel } from '../../utils'
 import { DIALOG_DANGER, DIALOG_INK } from '../../utils/dialogColors'
 import { isSuspensionActive } from '../../utils/suspension'
@@ -622,7 +620,7 @@ const submitting = ref(false)
 // send it again. failedReply is what that send carried, so the retry can tell
 // whether it was written after all.
 const replyFailed = ref(false)
-let failedReply: { text: string; typed: string; token: AccountRequestToken } | null = null
+let failedReply: FailedReply | null = null
 watch(commentText, typed => {
   // The line belongs to the text that failed, not to whatever is typed next.
   if (replyFailed.value && typed !== failedReply?.typed) replyFailed.value = false
@@ -1168,8 +1166,10 @@ function promptReport(targetType: 'post' | 'user' | 'item' | 'comment', targetId
   })
 }
 
-async function onSubmitComment() {
+async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
   await awaitAuthReady()
+  if (retry && (failedReply !== retry || !isAccountRequestCurrent(retry.token)
+    || commentText.value !== retry.typed || (replyTo.value?.id ?? null) !== retry.replyToId)) return
   if (!requireAuth() || !currentUser.value) return
   if (replyRestricted.value) return
   if (!hasVisibleText(commentText.value) || !post.value) return
@@ -1177,6 +1177,7 @@ async function onSubmitComment() {
   const commentAccountToken = captureAccountRequest(currentUser.value.id)
   const submittedText = commentText.value
   const submittedReply = replyTo.value
+  const knownIds = comments.value.map(comment => comment.id)
   submitting.value = true
   replyFailed.value = false
   let text = submittedText
@@ -1214,7 +1215,12 @@ async function onSubmitComment() {
       // The request went out and no answer says what became of it: a dropped
       // connection, a 5xx, a lost response. A refusal with a reason (a rule the
       // text broke, a rejected write) is not this, and keeps its own message.
-      failedReply = { text: text.trim(), typed: submittedText, token: commentAccountToken }
+      failedReply = {
+        text: text.trim(), typed: submittedText, token: commentAccountToken,
+        replyToId: submittedReply?.id ?? null,
+        parentId: submittedReply ? (submittedReply.parent_comment_id ?? submittedReply.id) : null,
+        knownIds,
+      }
       replyFailed.value = true
     } else {
       uni.showToast({
@@ -1234,35 +1240,28 @@ async function retryReply() {
   const failed = failedReply
   const target = post.value
   if (!failed || !target || submitting.value || !isAccountRequestCurrent(failed.token)) return
+  const listEpoch = commentListEpoch
   submitting.value = true
   try {
     // The failed send may have been written after all, its answer lost on the
     // way back. The thread says which: a reply that is there is shown, and only
     // one that is not is sent again.
-    const rows = await fetchComments(target.id)
-    if (!isAccountRequestCurrent(failed.token) || post.value?.id !== target.id) return
-    comments.value = rows
-    commentsError.value = false
-    if (rows.some(row => row.user_id === failed.token.userId && row.content === failed.text)) {
+    const found = await findFailedReply(failed, target, { comments, commentsError, commentText, replyTo }, fetchComments,
+      () => isAccountRequestCurrent(failed.token) && post.value?.id === target.id && listEpoch === commentListEpoch)
+    if (found === null) return
+    if (found) {
       failedReply = null
       replyFailed.value = false
-      if (commentText.value === failed.typed) {
-        commentText.value = ''
-        replyTo.value = null
-      }
-      target.comment_count = Math.max(target.comment_count || 0, rows.length)
       uni.showToast({ title: t('plaza.commented'), icon: 'success' })
       return
     }
-    // Not there. createComment still holds this text as just sent; release it so the retry is not refused as a duplicate.
-    clearLocalDuplicate(failed.token, `comment:${target.id}`, failed.text)
   } catch {
     // The thread cannot be read either. The line stays, to be tapped again.
     return
   } finally {
     if (isAccountRequestCurrent(failed.token)) submitting.value = false
   }
-  await onSubmitComment()
+  await onSubmitComment(undefined, failed)
 }
 </script>
 

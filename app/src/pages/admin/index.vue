@@ -554,7 +554,7 @@
           </view>
           <text class="card-meta">{{ s.reason }}</text>
           <text class="card-time">
-            {{ t('admin.startedEnds', { start: fmtTime(s.started_at), end: s.ends_at ? fmtTime(s.ends_at) : t('admin.permanent') }) }}
+            {{ t('admin.startedEnds', { start: fmtTime(s.started_at), end: fmtSuspensionEnd(s.ends_at) }) }}
           </text>
           <text class="card-audit">
             {{ t('admin.issuedByName', { name: s.issued_by_nickname || t('admin.system') }) }}<text v-if="s.lifted_by_nickname"> · {{ t('admin.liftedByInline', { name: s.lifted_by_nickname }) }}</text>
@@ -591,7 +591,7 @@
             <text>{{ t('admin.appealManualContact') }}</text>
           </view>
           <text class="card-time">
-            {{ t('admin.filedEnds', { filed: a.appeal_submitted_at ? fmtTime(a.appeal_submitted_at) : t('admin.appealFiledTimeUnknown'), end: a.ends_at ? fmtTime(a.ends_at) : t('admin.permanent') }) }}
+            {{ t('admin.filedEnds', { filed: a.appeal_submitted_at ? fmtTime(a.appeal_submitted_at) : t('admin.appealFiledTimeUnknown'), end: fmtSuspensionEnd(a.ends_at) }) }}
           </text>
           <view class="card-actions">
             <view
@@ -893,7 +893,7 @@
           <text class="d-row"><text class="d-key">{{ t('admin.dReason') }}</text>{{ detailRow.reason }}</text>
           <text class="d-row"><text class="d-key">{{ t('admin.dIssuedBy') }}</text>{{ detailRow.issued_by_nickname || t('admin.system') }}</text>
           <text class="d-row"><text class="d-key">{{ t('admin.dStarted') }}</text>{{ fmtTime(detailRow.started_at) }}</text>
-          <text class="d-row"><text class="d-key">{{ t('admin.dEnds') }}</text>{{ detailRow.ends_at ? fmtTime(detailRow.ends_at) : t('admin.permanent') }}</text>
+          <text class="d-row"><text class="d-key">{{ t('admin.dEnds') }}</text>{{ fmtSuspensionEnd(detailRow.ends_at) }}</text>
           <text class="d-row"><text class="d-key">{{ t('admin.dTrust') }}</text>{{ detailRow.profile_trust_score }}</text>
           <text class="d-row"><text class="d-key">{{ t('admin.dWarnings') }}</text>{{ detailRow.profile_warning_count }}</text>
           <text v-if="detailRow.appeal_note" class="d-row d-appeal">{{ t('admin.dAppeal') }}“{{ detailRow.appeal_note }}”</text>
@@ -1601,6 +1601,17 @@ function isNullableAdminTimestamp(value: unknown): value is string | null {
   return value === null || isAdminIsoTimestamp(value)
 }
 
+// A permanent (L5) suspension ends at PostgreSQL's `infinity`, matched as
+// utils/suspension.ts matches it. Only a suspension's end may carry it: every
+// other timestamp is an instant, and one that is not still rejects its payload.
+function isPermanentSuspensionEnd(value: unknown): boolean {
+  return typeof value === 'string' && /^infinity$/i.test(value)
+}
+
+function isAdminSuspensionEnd(value: unknown): value is string | null {
+  return isNullableAdminTimestamp(value) || isPermanentSuspensionEnd(value)
+}
+
 function isStrictAdminTokenRow(value: unknown): value is AdminTokenRow {
   if (!hasExactAdminKeys(value, [
     'id', 'admin_id', 'admin_name', 'admin_email', 'role',
@@ -1737,7 +1748,7 @@ function isStrictSuspensionRow(value: unknown): value is SuspensionRow {
     && typeof value.reason === 'string'
     && typeof value.category === 'string'
     && isAdminIsoTimestamp(value.started_at)
-    && isNullableAdminTimestamp(value.ends_at)
+    && isAdminSuspensionEnd(value.ends_at)
     && isNullableAdminTimestamp(value.lifted_at)
     && isNullableAdminString(value.appeal_note)
     && typeof value.has_appeal === 'boolean'
@@ -1766,7 +1777,7 @@ function isStrictAppealRow(value: unknown): value is AppealRow {
     && isNullableAdminString(value.profile_avatar_url)
     && isAdminSafeInteger(value.level, 1, 5)
     && typeof value.reason === 'string'
-    && isNullableAdminTimestamp(value.ends_at)
+    && isAdminSuspensionEnd(value.ends_at)
     && typeof value.appeal_note === 'string'
     && isNullableAdminTimestamp(value.appeal_submitted_at)
     && isAdminIsoTimestamp(value.created_at)
@@ -1790,7 +1801,7 @@ function isStrictWarningRow(value: unknown): value is WarningRow {
     && isAdminSafeInteger(value.warning_count)
     && typeof value.shadow_banned === 'boolean'
     && isAdminSafeInteger(value.suspension_level, 0, 5)
-    && isNullableAdminTimestamp(value.suspended_until)
+    && isAdminSuspensionEnd(value.suspended_until)
 }
 
 function isStrictAuditRow(value: unknown): value is AuditRow {
@@ -1856,7 +1867,7 @@ function isStrictUserRow(value: unknown): value is UserRow {
     && isAdminSafeInteger(value.trust_score, 0, 100)
     && isAdminSafeInteger(value.warning_count)
     && isAdminSafeInteger(value.suspension_level, 0, 5)
-    && isNullableAdminTimestamp(value.suspended_until)
+    && isAdminSuspensionEnd(value.suspended_until)
     && typeof value.shadow_banned === 'boolean'
     && isAdminIsoTimestamp(value.created_at)
 }
@@ -5062,6 +5073,10 @@ function fmtTime(iso: string | null | undefined): string {
   const d = new Date(iso)
   if (isNaN(d.getTime())) return iso
   return d.toLocaleString()
+}
+
+function fmtSuspensionEnd(endsAt: string | null | undefined): string {
+  return !endsAt || isPermanentSuspensionEnd(endsAt) ? t('admin.permanent') : fmtTime(endsAt)
 }
 
 function isExpired(endsAt: string | null): boolean {

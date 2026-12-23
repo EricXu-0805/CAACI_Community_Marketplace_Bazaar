@@ -50,7 +50,7 @@ test('useItems asks for both checks on the title, the judgment copy on the descr
     './useWechatSecCheck': 'export const mpTextGate=async()=>{}, mpImageCheck=async()=>{}',
     '../api/searchItems': 'export const searchItemsWithCompatibility=async()=>({data:[],error:null,hasMore:false})',
     '../api/mutationCommit': 'export const isDefinitiveMutationRejection=()=>false, mutationCommitState=()=>\"not_committed\", mutationOutcomeError=e=>e, shouldCompensateMutationFailure=()=>false',
-    '../utils/itemStorage': 'export const ownedItemImagePaths=()=>[]',
+    '../utils/itemStorage': 'export const ownedItemImagePaths=()=>[], uploadLimitRefusal=()=>null',
     '../utils/publicResource': 'export const assertI18nWrite=()=>{}, assertPublicMediaWrite=()=>{}, sanitizeItemResources=x=>x',
     '../utils/sentry': 'export const captureException=()=>{}',
     // D-49 write backstop and refusal parser; this test reads as an unrestricted account.
