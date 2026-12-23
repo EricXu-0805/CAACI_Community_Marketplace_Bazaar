@@ -2827,9 +2827,8 @@ type Notification = any`,
   assert.deepEqual(notificationModule.notifications.value, [])
   assert.equal(notificationModule.unreadNotifCount.value, 0)
 
-  // Batch deletes verify a delayed replay against the server, including after
-  // its id falls out of bounded local memory.
-  verificationReadQueue.push({ promise: Promise.resolve({ data: [], error: null }) })
+  // A delayed replay of a row a batch deleted is dropped by the ids that batch
+  // remembered, without a point read on the server.
   await liveCallback({ ...deletedRow })
   assert.deepEqual(
     notificationModule.notifications.value,
@@ -2842,7 +2841,7 @@ type Notification = any`,
     toastCountBeforeDelayedMutations,
     'rows already handled by the user must not produce a delayed first-live toast',
   )
-  assert.equal(verificationReadCalls, 1)
+  assert.equal(verificationReadCalls, 0)
 
   // A fresh account generation lets the next toast check exercise a pending
   // single-row write before any persistent batch/mark-all verification fence.

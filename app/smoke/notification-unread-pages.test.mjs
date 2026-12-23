@@ -1092,6 +1092,55 @@ test('"mark all read" during a read two callers share leaves every notice read a
 })
 
 /*
+ * D-70 item 13: reading or deleting notices the list already knows tells the app nothing about the
+ * notices that arrive afterwards, so those are shown as they come. Only "mark all read" covers rows
+ * the app has not seen, and only after it does a live notice need a point read first.
+ */
+for (const action of ['read', 'delete']) {
+  test(`after one known notice is ${action === 'read' ? 'read' : 'deleted'} from the list, the next live notice is shown without a point read`, async () => {
+    const table = notificationTable()
+    table.seed(10, { type: 'price_drop', body: '$25.00' })
+    const app = loadApp(table)
+    await app.start()
+    const page = notificationPage(app)
+    const [line] = app.lines.notificationLines(app.notifications.value)
+    assert.equal(line.rows.length, 1)
+    await (action === 'read' ? page.tap(line) : page.remove(line))
+    await table.idle()
+    app.runTimers()
+    await table.idle()
+
+    const from = table.log.length
+    const toasts = app.toasts.length
+    await app.live(11, { type: 'price_drop', body: '$25.00' })
+    await table.idle()
+    assert.deepEqual(table.kinds(from).filter(kind => kind === 'point-read'), [],
+      'a notice the list knew made every later live notice wait for a point read')
+    assert.equal(app.toasts.length, toasts + 1)
+    assert.equal(app.ids()[0], id(11))
+    assert.equal(app.unreadNotifCount.value, 10)
+  })
+}
+
+test('after "mark all read" a live notice is still checked with a point read before it is shown', async () => {
+  const table = notificationTable()
+  table.seed(10, { type: 'price_drop', body: '$25.00' })
+  const app = loadApp(table)
+  await app.start()
+  await app.markAllRead()
+  await table.idle()
+
+  const from = table.log.length
+  const toasts = app.toasts.length
+  await app.live(11, { type: 'price_drop', body: '$25.00' })
+  await table.idle()
+  assert.deepEqual(table.kinds(from).filter(kind => kind === 'point-read'), ['point-read'])
+  assert.equal(app.toasts.length, toasts + 1)
+  assert.equal(app.ids()[0], id(11))
+  assert.equal(app.unreadNotifCount.value, 1)
+})
+
+/*
  * D-70 item 13: the notifications page looks up titles and names for the whole list when it is
  * entered or retried, and after that only for the topics and replies it has not looked up yet.
  */

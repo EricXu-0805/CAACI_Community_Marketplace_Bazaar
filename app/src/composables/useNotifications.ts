@@ -855,7 +855,6 @@ export function useNotifications() {
     const releaseMutationBarrier = beginNotificationMutationBarrier(token.userId, true)
     // In-flight reads retain their older pages, wait for this barrier and
     // filter the acknowledged ids before refreshing only the head/count.
-    verifyLiveNotificationsForUserId = token.userId
     try {
       for (let offset = 0; offset < uniqueIds.length; offset += 50) {
         if (!isAccountRequestCurrent(token)) return
