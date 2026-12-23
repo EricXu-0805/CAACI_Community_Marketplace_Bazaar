@@ -366,6 +366,21 @@ const PAGES = [['pages/post/index.vue', topicPage], ['pages/plaza/index.vue', re
 // The requests a page makes to show a topic's replies for the first time, by table.
 const firstScreen = h => h.server.requests.map(made => made.table)
 
+test('pages/post/index.vue: a reply named by time can be reached between retained pages', bounded, async () => {
+  const h = topicPage(replyServer(thread(250)))
+  await h.open()
+  await h.earlier()
+  await h.earlier()
+  h.server.rows.push(...range(251, 450).map(n => reply(n)))
+  h.scope.showNewestComments(h.scope, await h.scope.fetchComments(TOPIC), true)
+
+  h.scope.anchorQuery.at = writtenAt(300)
+  await h.page.findNamedReplies()
+
+  assert.equal(h.landedOn(), id(300))
+  assert.deepEqual(h.told(), [])
+})
+
 for (const [path, open] of PAGES) {
   test(`${path}: 250 replies are read in three pages, in order and once each, with the reader's likes of them`, bounded, async () => {
     // Replies 200 and 160 each hang under a reply that is on an earlier page than they are.
@@ -525,8 +540,29 @@ for (const [path, open] of PAGES) {
     assert.equal(h.state(), 'end')
   })
 
-  for (const removesThreads of [false, true]) {
-    test(`${path}: after three pages, removing a reply keeps the earlier pages, and the replies under it are ${removesThreads ? 'removed' : 'kept'} as the server says`, bounded, async () => {
+  test(`${path}: an earlier child can still be answered after its parent is removed during the read`, bounded, async () => {
+    const h = open(replyServer(thread(500, {
+      450: { user_id: READER }, 150: { parent_comment_id: id(450) },
+    })))
+    await h.open()
+    await h.earlier()
+    await h.earlier()
+    const earlier = h.server.hold('before 201')
+    const reading = h.earlier()
+    await within(earlier.asked, 'the read of the earlier child')
+    await h.remove(450)
+    earlier.release()
+    await reading
+    await h.earlier()
+
+    await h.send('To the remaining reply', h.row(150))
+
+    assert.deepEqual(h.server.writes.map(written => [written.parent_comment_id, written.reply_to_comment_id]),
+      [[id(150), id(150)]])
+  })
+
+  for (const [removesThreads, newer] of [[false, 0], [true, 0], [false, 200], [true, 200]]) {
+    test(`${path}: after three pages and ${newer} new replies, removing a reply keeps earlier pages and its children are ${removesThreads ? 'removed' : 'kept'} as the server says`, bounded, async () => {
       // The reader's fifth reply has one reply under it on its own page and one on the newest page.
       const server = replyServer(thread(250, {
         5: { user_id: READER }, 40: { parent_comment_id: id(5) }, 220: { parent_comment_id: id(5) },
@@ -537,18 +573,26 @@ for (const [path, open] of PAGES) {
       await h.earlier()
       await h.earlier()
       assert.deepEqual(h.drawn().find(([parent]) => parent === 5), [5, [40, 220]])
+      if (newer) h.server.rows.push(...range(251, 250 + newer).map(n => reply(n)))
       await h.remove(5)
-      const left = range(1, 250).filter(n => n !== 5 && !(removesThreads && [40, 220].includes(n)))
+      const remains = n => n !== 5 && !(removesThreads && [40, 220].includes(n))
+      const left = [...range(1, 250), ...(newer ? range(151 + newer, 250 + newer) : [])].filter(remains)
       assert.deepEqual(h.numbers(), left)
-      assert.equal(h.state(), 'end')
+      assert.equal(h.state(), newer ? 'more' : 'end')
       if (!removesThreads) {
         // Both are replies to the topic now, as the server has them: an answer to either names no removed reply.
         assert.deepEqual([h.row(40).parent_comment_id, h.row(220).parent_comment_id], [null, null])
         assert.deepEqual(h.drawn().filter(([parent]) => [40, 220].includes(parent)), [[40, []], [220, []]])
       }
-      // The newest page was read again, and the one reply under the removed one that it did not reach.
-      assert.deepEqual(h.server.reads.slice(3), ['newest', 'ids 40'])
+      // The children outside the newest page are read again by their ids.
+      assert.deepEqual(h.server.reads.slice(3), ['newest', newer ? 'ids 40 220' : 'ids 40'])
       assert.deepEqual(h.told(), [])
+      if (newer) {
+        await h.earlier()
+        await h.earlier()
+        assert.deepEqual(h.numbers(), range(1, 250 + newer).filter(remains))
+        assert.equal(h.state(), 'end')
+      }
     })
   }
 
@@ -564,18 +608,66 @@ for (const [path, open] of PAGES) {
     assert.equal(h.state(), 'end')
   })
 
-  test(`${path}: after three pages, a reply whose send got no answer is found again, and the earlier pages stay`, bounded, async () => {
+  for (const newer of [0, 200]) {
+    test(`${path}: after three pages and ${newer} new replies, a send with no answer is recovered and earlier pages stay`, bounded, async () => {
+      const h = open(replyServer(thread(250)))
+      await h.open()
+      await h.earlier()
+      await h.earlier()
+      if (newer) h.server.rows.push(...range(251, 250 + newer).map(n => reply(n)))
+      h.server.loseNextWrite = true
+      await h.send('On my way')
+      assert.equal(h.scope.replyFailed.value, true)
+      await h.retry()
+      assert.deepEqual(h.told(), ['plaza.commented'])
+      assert.deepEqual(h.numbers(), newer ? [...range(1, 250), ...range(152 + newer, 251 + newer)] : range(1, 251))
+      assert.deepEqual([h.server.writes.length, h.state()], [1, newer ? 'more' : 'end'])
+      if (newer) {
+        await h.earlier()
+        await h.earlier()
+        assert.deepEqual(h.numbers(), range(1, 251 + newer))
+        assert.equal(h.state(), 'end')
+      }
+    })
+  }
+
+  test(`${path}: successive newest reads keep every loaded interval reachable`, bounded, async () => {
     const h = open(replyServer(thread(250)))
     await h.open()
     await h.earlier()
     await h.earlier()
-    h.server.loseNextWrite = true
-    await h.send('On my way')
-    assert.equal(h.scope.replyFailed.value, true)
-    await h.retry()
-    assert.deepEqual(h.told(), ['plaza.commented'])
-    assert.deepEqual(h.numbers(), range(1, 251))
-    assert.deepEqual([h.server.writes.length, h.state()], [1, 'end'])
+    h.server.rows.push(...range(251, 450).map(n => reply(n)))
+    h.scope.showNewestComments(h.scope, await h.scope.fetchComments(TOPIC), true)
+    await h.earlier()
+    h.server.rows.push(...range(451, 750).map(n => reply(n)))
+    h.scope.showNewestComments(h.scope, await h.scope.fetchComments(TOPIC), true)
+
+    for (let reads = 0; reads < 10 && h.offersEarlier(); reads += 1) await h.earlier()
+
+    assert.deepEqual(h.numbers(), range(1, 750))
+    assert.equal(h.state(), 'end')
+  })
+
+  test(`${path}: an unread interval and its pending read do not carry over to another account`, bounded, async () => {
+    const h = open(replyServer(thread(250), { liked: [7, 170] }))
+    await h.open()
+    await h.earlier()
+    await h.earlier()
+    h.server.rows.push(...range(251, 450).map(n => reply(n)))
+    h.scope.showNewestComments(h.scope, await h.scope.fetchComments(TOPIC), true)
+    const earlier = h.server.hold('before 351')
+    const reading = h.earlier()
+    await within(earlier.asked, 'the read of the unread interval')
+    h.server.liked.clear()
+
+    await h.changeAccount()
+    earlier.release()
+    await reading
+    for (let reads = 0; reads < 10 && h.offersEarlier(); reads += 1) await h.earlier()
+
+    assert.deepEqual(h.numbers(), range(1, 450))
+    assert.deepEqual(h.liked(), [])
+    assert.equal(h.state(), 'end')
   })
 
   test(`${path}: the reply a returning reader was answering is read back to; "send" waits for it and then answers it`, bounded, async () => {

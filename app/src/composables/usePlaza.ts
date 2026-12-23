@@ -251,11 +251,20 @@ export interface CommentList {
   earlierComments: Ref<EarlierComments>
 }
 
+type CommentCursor = Readonly<Pick<PostComment, 'created_at' | 'id'>>
+interface CommentGap {
+  readonly before: CommentCursor
+  readonly joins: CommentCursor
+  readonly reachedStart: boolean
+}
+// A newest-page reread can leave an unread interval before it. Each read belongs to one window.
+const commentWindows = new WeakMap<Ref<PostComment[]>, { readonly gap: CommentGap | null }>()
+
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 // What a timestamp carries after its seconds, to the microsecond the server keeps.
 const fractionOf = (at: string) => (/\.(\d+)/.exec(at)?.[1] ?? '').padEnd(6, '0')
 // The order the server pages in: by the time written, then by id.
-function compareComments(a: PostComment, b: PostComment): number {
+function compareComments(a: CommentCursor, b: CommentCursor): number {
   return Date.parse(a.created_at) - Date.parse(b.created_at)
     || byText(fractionOf(a.created_at), fractionOf(b.created_at))
     || byText(a.id, b.id)
@@ -281,19 +290,35 @@ function mergeComments(shown: PostComment[], read: PostComment[]): PostComment[]
 /**
  * The newest replies have been read. A page's first read shows them as its whole list. A later read
  * (after a reply was removed, or to look for one whose send got no answer) takes the place of what
- * it read only: the earlier replies the page has read back to stay, as long as the two still meet.
+ * it read only: earlier replies stay, and any interval between them and this read is paged next.
  */
 export function showNewestComments(list: CommentList, rows: PostComment[], reread = false) {
   const shown = list.comments.value
   const full = rows.length >= COMMENT_PAGE
-  const meets = reread && full ? shown.findIndex(comment => comment.id === rows[0].id) : -1
-  if (meets >= 0) {
-    list.comments.value = mergeComments(shown.slice(0, meets), rows)
-    return
+  const older = reread && full ? shown.filter(comment => compareComments(comment, rows[0]) < 0) : []
+  let gap: CommentGap | null = null
+  let earlier: EarlierComments = full ? 'more' : 'end'
+  if (reread && full && shown.length) {
+    const before = rows[0]
+    const previous = commentWindows.get(list.comments)?.gap
+    const newest = shown[shown.length - 1]
+    const separate = compareComments(before, newest) > 0
+    if (previous || separate) {
+      const joins = previous?.joins ?? { id: newest.id, created_at: newest.created_at }
+      const reachedStart = previous?.reachedStart ?? list.earlierComments.value === 'end'
+      if (compareComments(before, joins) > 0) {
+        const cursor = previous && !separate && compareComments(previous.before, before) < 0 ? previous.before : before
+        gap = { before: { id: cursor.id, created_at: cursor.created_at }, joins, reachedStart }
+      } else if (compareComments(before, shown[0]) >= 0) {
+        earlier = reachedStart ? 'end' : 'more'
+      }
+    } else if (compareComments(before, shown[0]) >= 0) {
+      earlier = list.earlierComments.value === 'loading' ? 'more' : list.earlierComments.value
+    }
   }
-  list.comments.value = rows
-  // A read of earlier replies that is still out finds the list changed under it, and settles this itself.
-  if (!reread || list.earlierComments.value !== 'loading') list.earlierComments.value = full ? 'more' : 'end'
+  list.comments.value = older.length ? mergeComments(older, rows) : rows
+  commentWindows.set(list.comments, { gap })
+  list.earlierComments.value = earlier
 }
 
 /** What a reply carried when its send got no answer: the text sent, the text typed, the account. */
@@ -1063,31 +1088,47 @@ export function usePlaza() {
   }
 
   /*
-   * Reads the replies just before the oldest one a page shows and puts them in front of it. `shown`
+   * Reads an unread interval first, then replies before the oldest one a page shows. `shown`
    * is the page's test that the answer still belongs to the account and the thread that asked.
    * Answers true when they were read and false when they could not be; null when there was nothing
    * to read, a read was already out, or the answer no longer fits what the page shows.
    */
   async function loadEarlierComments(list: CommentList, postId: string, shown: () => boolean): Promise<boolean | null> {
-    const oldest = list.comments.value[0]
+    const window = { gap: commentWindows.get(list.comments)?.gap ?? null }
+    const oldest = window.gap?.before ?? list.comments.value[0]
     if (!oldest || list.earlierComments.value === 'end' || list.earlierComments.value === 'loading') return null
+    commentWindows.set(list.comments, window)
     list.earlierComments.value = 'loading'
     let rows: PostComment[]
     try {
       rows = await fetchComments(postId, oldest)
     } catch {
       // The page says so where it offers them, and offers the read again.
-      if (shown()) list.earlierComments.value = 'failed'
+      if (!shown() || commentWindows.get(list.comments) !== window) return null
+      list.earlierComments.value = 'failed'
       return false
     }
-    if (!shown()) return null
-    if (list.comments.value[0]?.id !== oldest.id) {
+    if (!shown() || commentWindows.get(list.comments) !== window) return null
+    if (!window.gap && list.comments.value[0]?.id !== oldest.id) {
       // The list was put together anew while this was out: these are not the replies just before it.
       list.earlierComments.value = 'more'
       return null
     }
-    list.comments.value = mergeComments(list.comments.value, rows)
-    list.earlierComments.value = rows.length < COMMENT_PAGE ? 'end' : 'more'
+    const full = rows.length >= COMMENT_PAGE
+    if (window.gap) {
+      const first = rows[0]
+      const joined = !full || compareComments(first, window.gap.joins) <= 0
+      const kept = list.comments.value.filter(comment => compareComments(comment, oldest) >= 0
+        || (full && compareComments(comment, first) < 0))
+      list.comments.value = mergeComments(kept, rows)
+      commentWindows.set(list.comments, {
+        gap: joined ? null : { ...window.gap, before: { id: first.id, created_at: first.created_at } },
+      })
+      list.earlierComments.value = !full || (joined && window.gap.reachedStart) ? 'end' : 'more'
+    } else {
+      list.comments.value = mergeComments(list.comments.value, rows)
+      list.earlierComments.value = full ? 'more' : 'end'
+    }
     return true
   }
 
@@ -1120,7 +1161,7 @@ export function usePlaza() {
       if (!byId) return null
     }
     for (let pages = 0; pages < COMMENT_SEEK_PAGES; pages += 1) {
-      const oldest = list.comments.value[0]
+      const oldest = commentWindows.get(list.comments)?.gap?.before ?? list.comments.value[0]
       // Named by its instant alone: once the replies reach further back than that, it is not there.
       if (!named.id && (!oldest || Date.parse(oldest.created_at) < named.at!)) return null
       const read = await loadEarlierComments(list, postId, shown)
