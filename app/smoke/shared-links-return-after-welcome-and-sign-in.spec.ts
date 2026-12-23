@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, devices, type Page } from '@playwright/test'
 import en from '../src/composables/i18n/messages/en'
 import zh from '../src/composables/i18n/messages/zh'
 import { notificationDestination } from '../src/api/notifications'
@@ -25,11 +25,12 @@ const REPLY = {
   content_i18n: null, parent_comment_id: null, like_count: 0, created_at: '2026-11-02T00:00:09.123456+00:00',
   profile: { id: AUTHOR, nickname: 'Bob', avatar_url: null, is_illini_verified: true, uid: 'bob' },
 }
-// The address a reply notice opens, as the notification list builds it.
-const replyNotice = notificationDestination({
+const REPLY_NOTICE = {
   id: '77777777-7777-4777-8777-000000000009', user_id: READER, type: 'post_comment', title: '',
   body: `comment_reply:${TOPIC.id}`, item_id: null, is_read: false, created_at: REPLY.created_at,
-}).url
+} as const
+// The address a reply notice opens, as the notification list builds it.
+const replyNotice = notificationDestination(REPLY_NOTICE).url
 
 const replyIsMarked = (page: Page) => expect(page.locator(`[id="reply-${REPLY.id}"]`)).toHaveClass(/cs-item--anchor/)
 const likeTheTopic = (page: Page) => page.locator('.stats-row .stat-btn').first().click()
@@ -82,27 +83,63 @@ async function install(page: Page, link: SharedLink, lang: Lang) {
   }))
 }
 
-// The address bar names the same page with the same parameters, however the router wrote them:
-// it writes a percent sign inside a value as %25, so a value is read until it stops changing.
-const plain = (value: string) => {
-  let seen = value
-  for (let round = 0; round < 3; round += 1) {
-    let next = seen
-    try { next = decodeURIComponent(seen) } catch { break }
-    if (next === seen) break
-    seen = next
-  }
-  return seen
-}
+// Read query values once, just as the return parser does. A twice-encoded address is wrong.
 const address = (target: string) => {
   const [path, query = ''] = target.split('?')
-  return [path, Object.fromEntries([...new URLSearchParams(query)].map(([key, value]) => [key, plain(value)]))]
+  return [path, Object.fromEntries(new URLSearchParams(query))]
 }
 const expectAddress = (page: Page, link: SharedLink) => expect
   .poll(() => address(new URL(page.url()).hash.slice(1)))
   .toEqual(address(link.path))
 
 for (const lang of ['zh', 'en'] as const) {
+  test(`a copied notification address returns a new visitor to its reply (${lang})`, async ({ page, browser, baseURL }, testInfo) => {
+    await installTopicFixture(page, { lang })
+    let read = false
+    await page.route('**/rest/v1/notifications?**', route => {
+      if (route.request().method() === 'PATCH') {
+        read = true
+        return route.fulfill({ status: 204 })
+      }
+      const params = new URL(route.request().url()).searchParams
+      const rows = read && params.get('is_read') === 'eq.false' ? [] : [{ ...REPLY_NOTICE, is_read: read }]
+      return route.fulfill({
+        status: 200, contentType: 'application/json',
+        headers: { 'content-range': `0-0/${read ? 0 : 1}`, 'access-control-expose-headers': 'content-range' },
+        body: JSON.stringify(rows),
+      })
+    })
+    await page.route('**/rest/v1/post_comments?**', route => route.fulfill({
+      status: 200, contentType: 'application/json', body: JSON.stringify([REPLY]),
+    }))
+    await page.goto('/#/pages/notifications/index')
+    await page.locator('.notif-item').click()
+    await replyIsMarked(page)
+    // Copy what a member actually sees after the notification's navigateTo, not its input URL.
+    const copied = page.url()
+    const context = await browser.newContext({ ...devices['iPhone 13'], baseURL })
+    try {
+      const visitor = await context.newPage()
+      await installTopicFixture(visitor, { user: null, lang })
+      await visitor.addInitScript(() => localStorage.removeItem('welcomed'))
+      await visitor.route('**/rest/v1/post_comments?**', route => route.fulfill({
+        status: 200, contentType: 'application/json', body: JSON.stringify([REPLY]),
+      }))
+      await visitor.goto(copied)
+      await expect(visitor).toHaveURL(/pages\/welcome\/index/)
+      await visitor.getByRole('button', { name: say(lang, 'welcome.skip'), exact: true }).click()
+      await expect.poll(() => address(new URL(visitor.url()).hash.slice(1))).toEqual(address(replyNotice))
+      await replyIsMarked(visitor)
+      await expect(visitor.locator(`[id="reply-${REPLY.id}"]`)).toBeVisible()
+      // The return itself must also leave a usable address for the next person who copies it.
+      expect(new URL(copied).hash).toBe(`#${replyNotice}`)
+      expect(new URL(visitor.url()).hash).toBe(`#${replyNotice}`)
+      await visitor.screenshot({ path: testInfo.outputPath(`copied-reply-${lang}.png`) })
+    } finally {
+      await context.close()
+    }
+  })
+
   for (const link of LINKS) {
     test(`a first visit to ${link.name} lands there once the welcome pages are done (${lang})`, async ({ page }) => {
       await install(page, link, lang)

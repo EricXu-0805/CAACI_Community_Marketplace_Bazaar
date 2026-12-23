@@ -391,7 +391,7 @@ import { useKeyboardHeight } from '../../composables/useKeyboardHeight'
 import { useVisualViewportBounds } from '../../composables/useVisualViewportInset'
 import { createOwnedLoading } from '../../composables/ownedLoading'
 import { openCommunityBoard } from '../../api/communityNavigation'
-import { consumeLoginReturnAction } from '../../api/navigationIntent'
+import { canonicalReturnRoute, consumeLoginReturnAction, parseReturnRoute } from '../../api/navigationIntent'
 import {
   captureAccountIdentityGeneration,
   captureAccountRequest,
@@ -809,6 +809,22 @@ onLoad((options) => {
     anchorQuery.at = ''
   }
   anchorQuery.id = options?.comment ? String(options.comment) : ''
+  // #ifdef H5
+  // uni-h5 encodes an already-encoded notification query again. Keep the address a reader
+  // copies usable on a first visit, without relaxing the return parser's encoding rules.
+  if (anchorQuery.at && typeof window !== 'undefined' && window.location.hash.startsWith('#/pages/post/index?')) {
+    const query = new URLSearchParams(window.location.hash.slice(window.location.hash.indexOf('?') + 1))
+    // Do not turn repeated or otherwise invalid parameters into an accepted address.
+    if (query.getAll('reply_at').length === 1) {
+      query.set('reply_at', anchorQuery.at)
+      const route = parseReturnRoute(`/pages/post/index?${query.toString()}`, 'welcome')
+      const target = route?.params.id === postId.value.toLowerCase() ? canonicalReturnRoute(route) : null
+      if (target && window.location.hash !== `#${target}`) {
+        window.history.replaceState(window.history.state, '', `#${target}`)
+      }
+    }
+  }
+  // #endif
   // D-70 V4: what a signed-out reader had in the box when they went to sign in is put back, for
   // the account that signed in and under the topic it was written for. Nothing is sent.
   const draft = consumeLoginReturnAction('/pages/post/index', {
