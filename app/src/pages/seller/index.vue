@@ -82,6 +82,11 @@
       </view>
     </view>
 
+    <view v-else-if="notFound" class="load-error seller-unavailable" role="status">
+      <view class="le-icon"></view>
+      <text class="le-title">{{ t('seller.notFound') }}</text>
+    </view>
+
     <view v-else-if="loadError" class="load-error" role="alert" aria-live="assertive" aria-atomic="true">
       <view class="le-icon"></view>
       <text class="le-title">{{ t('error.loadFailed') }}</text>
@@ -92,7 +97,7 @@
 
     <!-- 商品 (default) / 动态 dual tabs — 2026-06 meeting decision: the
          seller page leads with listings, plaza activity one tap away. -->
-    <template v-if="!blocked && !loadError">
+    <template v-if="!blocked && !loadError && !notFound">
     <view class="seller-tabs" role="tablist" :aria-label="seller?.nickname || t('app.user')">
       <view
         v-for="tab in sellerTabs"
@@ -267,6 +272,7 @@ const soldCount = ref(0)
 const loading = ref(true)
 const blocked = ref(false)
 const loadError = ref(false)
+const notFound = ref(false)
 let sellerLoadEpoch = 0
 let sellerPageMounted = true
 const followingActionActive = ref(false)
@@ -448,6 +454,7 @@ async function loadSellerData(accountToken: AccountRequestToken | null, requestE
   }
   loading.value = true
   loadError.value = false
+  notFound.value = false
 
   const fetchSellerProfile = async () => {
     const full = 'id, nickname, avatar_url, bio, location, is_illini_verified, created_at, avg_rating, rating_count, status_text, status_emoji'
@@ -468,8 +475,11 @@ async function loadSellerData(accountToken: AccountRequestToken | null, requestE
     ])
     if (!sellerRequestIsCurrent(accountToken, requestEpoch)) return
 
-    // The page is unusable without the seller profile — surface a retryable
-    // error instead of silently falling through to a "no items" empty state.
+    if (!profileRes.data && (!profileRes.error || profileRes.error.code === 'PGRST116')) {
+      notFound.value = true
+      return
+    }
+    // Other profile read failures keep the retry action.
     if (profileRes.error && !profileRes.data) {
       loadError.value = true
       return
@@ -488,7 +498,7 @@ async function loadSellerData(accountToken: AccountRequestToken | null, requestE
     if (sellerRequestIsCurrent(accountToken, requestEpoch)) loading.value = false
   }
 
-  if (!loadError.value && accountToken && sellerRequestIsCurrent(accountToken, requestEpoch)) {
+  if (!loadError.value && !notFound.value && accountToken && sellerRequestIsCurrent(accountToken, requestEpoch)) {
     await loadMyFollowing()
   }
 }
@@ -497,6 +507,7 @@ async function loadSellerWithModerationGate() {
   const requestEpoch = ++sellerLoadEpoch
   loading.value = true
   loadError.value = false
+  notFound.value = false
   blocked.value = false
   seller.value = null
   sellerItems.value = []
@@ -527,7 +538,7 @@ async function loadSellerWithModerationGate() {
   }
   await loadSellerData(accountToken, requestEpoch)
   if (!sellerRequestIsCurrent(accountToken, requestEpoch)) return
-  if (!loadError.value && !blocked.value && activeTab.value === 'posts') await loadPosts()
+  if (!loadError.value && !notFound.value && !blocked.value && activeTab.value === 'posts') await loadPosts()
 }
 
 const stopAccountTransitionListener = onAccountTransition(() => {
@@ -538,6 +549,7 @@ const stopAccountTransitionListener = onAccountTransition(() => {
   followingActionActive.value = false
   loading.value = true
   loadError.value = false
+  notFound.value = false
   blocked.value = false
   seller.value = null
   sellerItems.value = []

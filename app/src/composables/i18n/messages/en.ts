@@ -863,6 +863,7 @@ const en: Record<string, string> = {
   'welcome.d3': 'Trade within the UIUC community. Meet at campus safe zones for peace of mind.',
 
   'seller.noItems': 'No items from this seller',
+  'seller.notFound': 'This account has been deleted or does not exist.',
   'seller.noPosts': 'No posts yet',
   'seller.tabItems': 'Items',
   'seller.tabPosts': 'Posts',

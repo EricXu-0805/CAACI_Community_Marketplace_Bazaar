@@ -857,6 +857,7 @@ const zh: Record<string, string> = {
   'welcome.d3': 'UIUC 社区内部交易，在校园安全区域当面交易更放心。',
 
   'seller.noItems': '该卖家暂无商品',
+  'seller.notFound': '这个账号已注销或不存在',
   'seller.noPosts': '还没有发过动态',
   'seller.tabItems': '商品',
   'seller.tabPosts': '动态',
