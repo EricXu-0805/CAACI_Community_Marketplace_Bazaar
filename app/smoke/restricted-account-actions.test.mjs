@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import ts from 'typescript'
+import { checkContent } from './proposal-content-test-runtime.mjs'
 
 /*
  * D-49 client: active L2-L4 accounts browse, but every write they are refused
@@ -61,6 +62,7 @@ function loadModule(path, { h5 = true, mocks = {}, env = {} } = {}) {
 
 /* Composables destructure these at creation; give them inert shapes. */
 const commonMocks = () => ({
+  '../utils/contentSafety': () => ({ checkContent }),
   './useI18n': () => ({ useI18n: () => ({ t: key => key, lang: Vue.ref('en') }) }),
   './useModeration': () => ({ useModeration: () => ({ ensureLoaded: async () => ({ ok: true }), blockedIds: Vue.ref(new Set()) }) }),
   './useDiscovery': () => ({ useDiscovery: () => ({ hiddenIds: Vue.ref(new Set()), loadHiddenItems: async () => {} }) }),

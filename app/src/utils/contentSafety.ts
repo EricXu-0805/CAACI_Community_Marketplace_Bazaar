@@ -218,6 +218,7 @@ function hasSuspiciousLink(raw: string): { hit: boolean; matched: string[] } {
 export interface CheckOptions {
   kind: 'post' | 'comment' | 'message' | 'item_title' | 'item_desc'
   allowLinks?: boolean
+  checkLength?: boolean
   /** Moderate and link-check a copy without EVENT_INVISIBLE's code points (D-64); the length is still the raw text's. */
   judgeCopy?: boolean
   /** Refuse text with nothing visible once EVENT_INVISIBLE and EVENT_SPACE are removed (D-64). */
@@ -236,8 +237,8 @@ export function checkContent(text: string, opts: CheckOptions): SafetyResult {
     : opts.kind === 'message'    ? MAX_MESSAGE
     : MAX_POST_LEN
 
-  if (len < min) return { ok: false, category: 'too_short', action: 'block', reason: 'too short' }
-  if (len > max) return { ok: false, category: 'too_long', action: 'block', reason: `too long (>${max})` }
+  if (opts.checkLength !== false && len < min) return { ok: false, category: 'too_short', action: 'block', reason: 'too short' }
+  if (opts.checkLength !== false && len > max) return { ok: false, category: 'too_long', action: 'block', reason: `too long (>${max})` }
   if (opts.requireVisible && !hasVisibleText(s)) return { ok: false, category: 'invisible_only', action: 'block', reason: 'no visible text' }
 
   const judged = opts.judgeCopy ? s.replace(EVENT_INVISIBLE, '') : s

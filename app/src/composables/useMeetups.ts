@@ -10,6 +10,7 @@ import type { Meetup } from '../types'
 import { readBoundedText } from '../api/responseBody'
 import { subscribeToSnapshotChanges } from './useRealtimeFallback'
 import { assertWritesAllowed } from './useRestriction'
+import { checkContent } from '../utils/contentSafety'
 
 /*
  * Structured meetup scheduling (migration 052). Mirrors useOffers: all writes
@@ -125,6 +126,11 @@ export function useMeetups() {
     assertWritesAllowed()
     const accountToken = captureActiveAccountRequest()
     if (!accountToken) throw new Error('Not authenticated')
+    for (const text of [spot, note]) {
+      if (!text?.trim()) continue
+      const safety = checkContent(text, { kind: 'message', allowLinks: true, checkLength: false })
+      if (!safety.ok) throw new Error(`moderation_block:${safety.category}`)
+    }
     const { data, error } = await supabase.rpc('propose_meetup', {
       p_conversation_id: conversationId,
       p_spot: spot,
@@ -148,6 +154,13 @@ export function useMeetups() {
     assertWritesAllowed()
     const accountToken = captureActiveAccountRequest()
     if (!accountToken) throw new Error('Not authenticated')
+    if (action === 'reschedule') {
+      for (const text of [newSpot, newNote]) {
+        if (!text?.trim()) continue
+        const safety = checkContent(text, { kind: 'message', allowLinks: true, checkLength: false })
+        if (!safety.ok) throw new Error(`moderation_block:${safety.category}`)
+      }
+    }
     const { data, error } = await supabase.rpc('respond_to_meetup', {
       p_meetup_id: meetupId,
       p_action: action,
@@ -178,6 +191,11 @@ export function useMeetups() {
     assertWritesAllowed()
     const accountToken = captureActiveAccountRequest()
     if (!accountToken) throw new Error('Not authenticated')
+    for (const text of [spot, note]) {
+      if (!text?.trim()) continue
+      const safety = checkContent(text, { kind: 'message', allowLinks: true, checkLength: false })
+      if (!safety.ok) throw new Error(`moderation_block:${safety.category}`)
+    }
     const { data, error } = await supabase.rpc('reschedule_accepted_meetup', {
       p_meetup_id: meetupId,
       p_new_spot: spot,
