@@ -1286,7 +1286,7 @@ const en: Record<string, string> = {
   'follow.signInHint': 'Sign in to see the people you follow.',
 
   'savedSearch.title': 'Saved Searches',
-  'savedSearch.hint': "We'll notify you when a new listing matches your saved search.",
+  'savedSearch.hint': "We'll notify you when a new listing has every word of your keyword in its title or description.",
   'savedSearch.empty': 'No saved searches yet. Tap + to add one.',
   'savedSearch.new': 'New Saved Search',
   'savedSearch.keyword': 'Keyword',
