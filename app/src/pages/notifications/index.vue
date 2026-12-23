@@ -248,24 +248,25 @@ async function onTap(line: NotificationLine) {
   // SPEC 6.8: the line stays, but a topic that was hidden or deleted is not opened. When the list
   // has no answer for this topic it is asked now; if that fails too the topic's page says what it is.
   openingLine = true
-  try {
-    await markReadMany(line.rows.filter(row => !row.is_read).map(row => row.id))
-    if (!pageVisible || tapEpoch !== pageLoadEpoch || !isAccountRequestCurrent(accountToken)) return
-    const gone = await noticeTargetGone(line, replyContext.value)
-    if (!pageVisible || tapEpoch !== pageLoadEpoch || !isAccountRequestCurrent(accountToken)) return
-    if (gone) {
-      uni.showToast({ title: t('notif.targetGone'), icon: 'none' })
-      return
-    }
-    if (destination.url === '/pages/notifications/index') return
-    if (destination.switchTab) uni.switchTab({ url: destination.url })
-    else uni.navigateTo({ url: destination.url })
-  } catch (err: any) {
+  // Opening never waits on the read writes: a refused write is told only while this page is showing.
+  markReadMany(line.rows.filter(row => !row.is_read).map(row => row.id)).catch((err: any) => {
     if (!pageVisible || tapEpoch !== pageLoadEpoch || !isAccountRequestCurrent(accountToken)) return
     uni.showToast({ title: friendlyErrorMessage(err, lang.value as 'en' | 'zh'), icon: 'none' })
+  })
+  let gone: boolean | null
+  try {
+    gone = await noticeTargetGone(line, replyContext.value)
   } finally {
     openingLine = false
   }
+  if (!pageVisible || tapEpoch !== pageLoadEpoch || !isAccountRequestCurrent(accountToken)) return
+  if (gone) {
+    uni.showToast({ title: t('notif.targetGone'), icon: 'none' })
+    return
+  }
+  if (destination.url === '/pages/notifications/index') return
+  if (destination.switchTab) uni.switchTab({ url: destination.url })
+  else uni.navigateTo({ url: destination.url })
 }
 
 async function onMarkAll() {

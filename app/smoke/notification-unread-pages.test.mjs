@@ -245,7 +245,7 @@ function notificationPage(app) {
   }).join('\n')
   const errors = [], destinations = []
   const runtime = {
-    ...app, ...app.scope, ...app.lines, errors,
+    ...app, ...app.scope, ...app.lines, errors, destinations,
     replyContext: { value: null }, lang: { value: 'en' }, t: key => key,
     friendlyErrorMessage: () => 'mutation_failed',
     noticeTargetGone: async () => false,
@@ -260,9 +260,23 @@ function notificationPage(app) {
     const {${Object.keys(runtime).join(',')}} = runtime
     let openingLine = false, pageVisible = true, pageLoadEpoch = 1
     ${compile(functions)}
-    return { errors, tap: onTap, remove: onLongPress }
+    return { errors, destinations, tap: onTap, remove: onLongPress }
   `)(runtime)
 }
+
+test('a refused merged read still opens the notice it was tapped for', async () => {
+  const table = notificationTable()
+  table.seed(120)
+  const app = loadApp(table)
+  await app.start()
+  const page = notificationPage(app)
+  const [line] = app.lines.notificationLines(app.notifications.value)
+  table.refusals.set('update:1', { code: '42501', message: 'request refused' })
+  await page.tap(line)
+  await table.idle()
+  assert.equal(table.count('update'), 1)
+  assert.deepEqual(page.destinations, [app.lines.notificationLineDestination(line).url])
+})
 
 for (const action of ['read', 'delete']) {
   const kind = action === 'read' ? 'update' : 'delete'
