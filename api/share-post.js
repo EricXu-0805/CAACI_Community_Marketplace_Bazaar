@@ -168,7 +168,7 @@ async function responseForRequest(req, boundary) {
       + '&select=id,content,images,user_id,source_lang,title&limit=1',
     )
     post = rows?.[0] || null
-    unavailable = rows !== null && !post
+    unavailable = rows !== null && rows.length === 0
     // An update that is only photos or linked items is stored with one space where its text would
     // be. Blank text is no text: trimmed here, the title and the description take their fallbacks.
     if (typeof post?.content === 'string') post = { ...post, content: post.content.trim() }

@@ -543,6 +543,9 @@ test('post share keeps the generic card when the read itself fails', async () =>
     ['a refused read', () => json({ message: 'refused' }, 500)],
     ['a body that is not JSON', () => new Response('{not-json', { status: 200 })],
     ['a body that is not a list of rows', () => json({ message: 'not rows' })],
+    ['a null row', () => json([null])],
+    ['a numeric row', () => json([0])],
+    ['an empty string row', () => json([''])],
     ['a body over the size bound', () => new Response(null, { status: 200, headers: { 'Content-Length': String(64 * 1024 + 1) } })],
     ['no answer at all', () => { throw new Error('network down') }],
   ]) {
