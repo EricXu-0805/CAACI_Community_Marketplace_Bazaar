@@ -10802,3 +10802,23 @@ REJECTED | anon posts a topic | 42501 | permission denied for table posts
 - 材料第 2 次推送（预算 4）：STATUS 的 next_task_id、本批摘要与分支表、主包表四行；STATUS_LOG L785–L803；FINAL 第二十二批；材料 RUNBOOK §3 的 P、Q、R 与 wip 行。第 0 项新节随第一次推送 1d192c0b。
 - 临时工作树 d68-pb、d68-pc、d68-h、d68-hui、d68-r 已用不带 --force 的 git worktree remove 移除（工作区都干净）；本地 wip 分支保留，都没推过。P、Q、R 三个交付工作树留着，等 supervisor 的审阅。
 - 续跑提醒已取消，只留过一个；本批的目标随本提交结束。
+
+### L804 · 2026-12-22 19:50 CT · D-69 第 0 项（逐字照录）
+- task_id: D-69.0；code_sha: 3622ebdffe4e840f0b30c03dcdf83865824b3176（main，#401 的 squash）；docs_sha: b14cbee1（追加前材料 HEAD）；环境: 本地，现场事实由 supervisor 核实
+- 计数: D-68 的三个 PR 由 supervisor 在号池上按六个方向复审：#398、#399 没有发现；#400 有一条次要发现——商品有一个待处理的报价、双方事后拉黑过，卖家就标不了已售，因为取消报价那一步会触发 `enforce_chat_block_boundary`。基线上这个卖家本来也标不了，所以 H 不改，由本批的 J 从根上修。#398 已合并为 6e07f4b3，#399 已合并为 9ccd071f；之后 12-22 新公布的 GHSA-67xj-gfww-g738 让 main 的依赖审计变红，#401 把 postcss-selector-parser 升到 7.1.8，main = 3622ebdf。#400 的分支由 supervisor 并入了 main，迁移 H 与它的 _ops 一个字节没变，仍是草稿，等 G、H 上了 staging 再合并。supervisor 核这条时又查出两件线上现有的缺陷：① 双方拉黑过之后，卖家删不掉聊过的商品：删商品时外键把 conversations.item_id 置空，这次 UPDATE 同样被挡下；已在一次性的本地 PostgreSQL 里用和生产 md5 相同的函数体复现。② 英文关键词是在去掉空格的文本上按子串比的，`Please come`、`The house comes with`、`For example`、`since start`、`everyone who replied` 都会被拒，已用生产函数只读核过。发布负责人的授权范围照 D-68 第 0 项第二段：生产库迁移仍逐次问他。
+- 核对: 2026-12-23T01:4xZ fetch：origin/main = 3622ebdf；#398 MERGED 为 6e07f4b3、#399 MERGED 为 9ccd071f、#401 MERGED 为 3622ebdf；#400 OPEN 草稿、base main、head bc8f0461（并入 main 的合并提交）。与第 0 项一致。
+- 未测项: 第 0 项里的两件线上缺陷由本批 I、J 复现与修复，见后续各条；下一条: 开工对账
+### L805 · 2026-12-22 19:50 CT · 【supervisor 指示】D-69 第二十三批开工；开工对账
+- task_id: D-69.13、D-69.14；code_sha: 3622ebdffe4e840f0b30c03dcdf83865824b3176；docs_sha: b14cbee1；环境: 本地
+- 指示要点：材料 b14cbee1 写入正式 D-69；fetch 后核 diff 只涉及 DECISIONS.md 再 ff；全文逐字存 $EV/D-69.md、按项重读；两条分支 S、U 与两个草稿 PR，S 从 #400 的 head bc8f0461 建、放 I、J，U 从 main 建、只改客户端与接口；顺序 I、J、U；推送前两审一驳；不碰托管库和凭据，不 merge、不转 ready、不改 base、不 rebase、不 force、不用 --no-verify；子任务带 category；续跑提醒只留一个 3600 秒；两个 PR 有 CI 结论后照第 14 项收尾停下。
+- 对账：材料 7f7db609 → b14cbee1 只改 DECISIONS.md（+70 行），ff 完成；$EV/D-69.md 70 行，与新增行逐字节相同；origin/main = 3622ebdf，origin 上 R = bc8f0461；远端没有 S、U；容器 0、锁空闲；可用磁盘约 199 GB；§2 工具链核对相符（主 clone 仍停在旧分支、工作区干净，本批不用它）。T0 = 2026-12-23T02:00Z，软截止 2026-12-25T02:00Z，硬截止 2026-12-26T02:00Z。
+- 本会话原本没有续跑提醒，新建唯一的一个（每 3600 秒）；本批目标已建。下一条: 工作树与子任务
+### L806 · 2026-12-22 19:50 CT · D-69：五个工作树、install 与子任务
+- task_id: D-69.1–D-69.13；环境: 本地容器（$RC 持 $LOCK，umask 022）
+- 工作树（HEAD 用完整 SHA 核过，目录 755，各跑一次 install，rc 都是 0）：S ~/work/illini-moderation-block（bc8f0461）、U ~/work/illini-audit-fixes-2（3622ebdf）；本地 wip（不推送）~/work/d69-j（bc8f0461）、~/work/d69-ub、~/work/d69-uc（3622ebdf）。
+- 子任务（category deep-low，各带本批口令，照 §12 第 17 条）：I 在 S 上做迁移 I；J 在 wip 上做迁移 J，之后由主会话叠到 I 之后并在 S 上重做登记；U-A 在 U 上做 U1、U2、U9；U-B 做 U3、U5、U7，U-C 做 U4、U6、U8（wip，之后 cherry-pick 到 U）。
+- 材料 RUNBOOK §3：#398、#399 两行改成已 squash，#400 那行写明 supervisor 并入 main 后的 head bc8f0461；加 S、U 与三个 wip 工作树行；§12 6b 加 S、U 两个分支名（D-69 具名）。下一条: [OMO自决] 时间戳
+### L807 · 2026-12-22 19:50 CT · [OMO自决] D-69 记号：I、J 的时间戳
+- task_id: D-69 记号；规则：D-69「时间戳各在写文件时按 UTC 生成一次，I 晚于 20261222182610，J 晚于 I」
+- 选择：I、J 由两个子任务并行写，为保证 J 晚于 I，主会话在派出时各生成一次：I = 20261223014705，J = 20261223014707（隔约 1 秒），子任务照给定的文件名建文件，不另生成。理由：并行时各自生成无法保证先后。
+- 证据：$EV/I/Its.txt、$EV/J/Jts.txt。撤回：supervisor 不认这个做法时，两个文件在 S 第一次推送之前按写文件的时刻重生成并改名，manifest 一并改。
