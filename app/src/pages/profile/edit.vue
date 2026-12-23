@@ -384,7 +384,7 @@ async function onSave() {
         if (!operationStillCurrent()) throw uploadErr
         console.error('[profile-edit] avatar upload failed')
         avatarFailure = uploadErr?.heic === true ? t('heic.unsupported')
-          : (uploadErr?.message || t('editProfile.avatarFailed'))
+          : (friendlyErrorMessage(uploadErr, lang.value as 'en' | 'zh') || t('editProfile.avatarFailed'))
         finalAvatar = currentUser.value?.avatar_url || ''
       }
     }

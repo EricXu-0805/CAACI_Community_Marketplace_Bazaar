@@ -121,6 +121,12 @@ const RATE_LIMIT_MESSAGES: Record<string, { en: string; zh: string }> = {
   rate_limit_follows_hour:  { en: 'Following too fast. Try again later.',              zh: '关注太快,稍后再试' },
   rate_limit_follows_day:   { en: 'Daily follow limit reached.',                       zh: '今日关注已达上限' },
   saved_searches_limit:     { en: 'Max 20 saved searches. Delete one first.',          zh: '订阅搜索最多 20 条,请先删除一条' },
+  /* D-69: Storage refused an upload limit (utils/itemStorage.ts). Which limit it was is not
+     known to the client, so the hourly one and the storage ones are both named. */
+  storage_upload_limit: {
+    en: 'Photo upload limit reached. If you uploaded a lot this hour, try again in an hour. If your photo storage is full, delete listings or posts you no longer need.',
+    zh: '\u7167\u7247\u4e0a\u4f20\u5df2\u8fbe\u4e0a\u9650\uff1a\u8fd9\u4e00\u5c0f\u65f6\u4f20\u592a\u591a\u8bf7\u8fc7\u4e00\u5c0f\u65f6\u518d\u8bd5\uff0c\u5b58\u50a8\u5df2\u6ee1\u8bf7\u5220\u6389\u4e0d\u7528\u7684\u5546\u54c1\u6216\u52a8\u6001',
+  },
 }
 
 /* Exact-match table for the offer/meetup RPC errors (migrations 051/052

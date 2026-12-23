@@ -102,6 +102,8 @@ function uploadFixture({ failedFile, heicFile } = {}) {
     // D-49: an unrestricted account; a recognized refusal stops the batch.
     assertWritesAllowed: () => {},
     parseSuspensionRefusal: load('utils/suspension.ts').parseSuspensionRefusal,
+    // D-69: an upload limit stops the batch as well; none of these batches meets one.
+    uploadLimitRefusal: load('utils/itemStorage.ts').uploadLimitRefusal,
     captureAccountRequest: () => token,
     isAccountRequestCurrent: candidate => candidate === token,
     assertAccountCurrent: candidate => assert.equal(candidate, token),
