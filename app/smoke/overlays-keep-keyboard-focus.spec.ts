@@ -98,16 +98,18 @@ const PANELS: readonly Panel[] = [
 /*
  * Errors from here on: console errors, uncaught exceptions, and what reaches the app's error hook.
  * The hook is where the exception of a template listener ends up: uni catches it and hands it to
- * uni.onError, so it shows neither on the console nor as an uncaught exception.
+ * uni.onError, so it shows neither on the console nor as an uncaught exception. Compiled builds do
+ * not expose window.uni; there only the console and uncaught exceptions are watched, which is where
+ * a DOM keydown listener's exception lands.
  */
 async function watchErrors(page: Page): Promise<() => Promise<string[]>> {
   const seen: string[] = []
   page.on('console', message => { if (message.type() === 'error') seen.push(message.text()) })
   page.on('pageerror', error => seen.push(`uncaught: ${error.message}`))
   await page.evaluate(() => {
-    const host = window as unknown as { uni: { onError: (hook: (error: unknown) => void) => void }; __hooked: string[] }
+    const host = window as unknown as { uni?: { onError?: (hook: (error: unknown) => void) => void }; __hooked: string[] }
     host.__hooked = []
-    host.uni.onError(error => { host.__hooked.push(String((error as Error | null)?.message ?? error)) })
+    host.uni?.onError?.(error => { host.__hooked.push(String((error as Error | null)?.message ?? error)) })
   })
   return async () => [...seen, ...await page.evaluate(() => (window as unknown as { __hooked: string[] }).__hooked)]
 }
