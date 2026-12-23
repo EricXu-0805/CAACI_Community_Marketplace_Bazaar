@@ -10822,3 +10822,76 @@ REJECTED | anon posts a topic | 42501 | permission denied for table posts
 - task_id: D-69 记号；规则：D-69「时间戳各在写文件时按 UTC 生成一次，I 晚于 20261222182610，J 晚于 I」
 - 选择：I、J 由两个子任务并行写，为保证 J 晚于 I，主会话在派出时各生成一次：I = 20261223014705，J = 20261223014707（隔约 1 秒），子任务照给定的文件名建文件，不另生成。理由：并行时各自生成无法保证先后。
 - 证据：$EV/I/Its.txt、$EV/J/Jts.txt。撤回：supervisor 不认这个做法时，两个文件在 S 第一次推送之前按写文件的时刻重生成并改名，manifest 一并改。
+
+### L808 · 2026-12-23 01:28 CT · D-69 第 1 项：迁移 I
+- S 的 I 为 20261223014705；保留原 normalize/LIKE 前提，只给长拉丁关键词追加预计算确认；词表、短词、中文、意图规则与 normalize 不改。十三句日常英文前拒后过，整链启用长词与冻结语料逐项覆盖；连续应用两次和恢复旧函数/删列均有证明。
+- 新测试修前 23 条中 16 条红，修后 23/23；十五个相关文件 164/164。整链 I 回放 194/194，70 份其他 VERIFY 前后结果相同。2000 字文本各 200 次中位数比值：英文 1.198，中文 1.069。
+- I sha256：83171d4a1e435df048c462ff5e9d702638a2585764aca70873e6fcacb3065ce9。证据：$EV/I/red.log、green.log、REPORT.md；PRECHECK 不依赖 active 数量。没有托管库操作。
+### L809 · 2026-12-23 01:28 CT · D-69 第 2、3 项：迁移 J 与 I/J 登记
+- J 为 20261223014707；仅给 enforce_chat_block_boundary 函数体追加两种 UPDATE 放行，原有正文不删改，触发器及四个具名 RPC 不变。直接改列的负例分别用表主人带 claims 和 authenticated，避免把权限不足当成触发器证明。
+- 修前删除商品与两种标已售均报 conversation_unavailable；两种拉黑方向和互相拉黑修后 35/35。间接 UPDATE 清单覆盖三种商品外键置空与两个用户会话不可达的 parent 外键，没有第三种放行。
+- S 59a11aca 与已回放的联合树逐字节相同：195/195 迁移，62 项检查，I 12/12、J 35/35、D-49 3390/3390。待发布恰为 G、H、I、J，count 195，H→I→J；旧 VERIFY 的接替诊断由 J 节与 firstErrors 钉住。
+- J sha256：86d167fe477009f09c0bbf01b62c699811c5b52e80b64f53ddbba379c3fef824。证据：$EV/J/red.log、green.log、2d-paths.txt、lsql/s-sim-1/summary.txt。原 G、H、各 _ops、manifest 前缀与已有 FROZEN 均未改。
+### L810 · 2026-12-23 01:28 CT · D-69 第 4 项：U1 永久限制
+- 单独检查限制结束时间并接受大小写不敏感的 infinity；四处列表读取和详情显示永久，不把它算作过期，解除仍可用。其他日期字段和 Infinity-ish 仍拒绝。
+- 基线浏览器五处红、坏值控制绿；修改后浏览器 9/9、相关 node 163/163、type-check 通过。证据：$EV/U1/red-guards.log、red-browser.log、green-guards.log、green-browser.log。
+### L811 · 2026-12-23 01:28 CT · D-69 第 5 项：U2 客户端词表与长词确认
+- 精确删除十六个服务端放行的词，保留两条 fuck 短语；长词确认与 I 对齐。真实 PostgreSQL 漂移测试从迁移语句种表，基线恰好指出那十六个词；初次绿 250/250。
+- 复审补强：未支持的词表写法必须失败，覆盖无 schema、ONLY、WITH、DO 与动态 SQL 原文；既有 ALTER FUNCTION 纳入回放；补 cryptocasino、ghost writers、casinos 与分隔符后缀用例。
+- 证据：$EV/U2/red.log、green.log；$EV/U-review-fix/red.stdout、green-2.stdout。联合词表结果见 L825。
+### L812 · 2026-12-23 01:28 CT · D-69 第 6 项：U3 首页滚动位置
+- 先实测两引擎在停用恢复代码后自行保留 800px，再删除恢复和专用状态。修前 Chromium/WebKit 均偏移 800px；修后商品返回、标签返回与重复回顶通过；相关 node 405/405。
+- 原页面行号相符；生命周期测试实际在 18–22 行，只有获准的恢复/定时器断言改变。证据：$EV/U3/measure.md、red.log、green.log。小程序真机滚动保留未测。
+### L813 · 2026-12-23 01:28 CT · D-69 第 7 项：U4 删动态并清照片
+- 按 id 与 user_id 删除并返回图片；零行报错且列表不变；调用已有图片清理，清理失败只上报。删除前后账号均核对。版主路径不变。
+- 基线六例中五例红，修改后 6/6；相关文件 476/476，type-check 通过。证据：$EV/U4/red.log、green.log、related-green.log；真实 DELETE RETURNING 权限只读迁移核过，未连托管库。
+### L814 · 2026-12-23 01:28 CT · D-69 第 8 项：U5 评论框的不确定发送
+- 两页共用恢复读取；保留失败文字与回复目标，读到本次新增评论才采用，未找到才重发。明确拒绝保留原因，关框/换账号清状态；已有三份具名切片测试断言未改。
+- 基线四例红；初次 685/685 与浏览器六例、另六个截图情形通过。复审发现重试可能发送新草稿、误认旧同文评论及恢复读覆盖后续删除。
+- 主会话反证八例红；修后保留目标、父级和已知 ID，鉴权等待后再核草稿归属，恢复读带 commentListEpoch，忙状态单独释放。169/169 与 type-check 通过；证据：$EV/U5/review-fix/red.stdout、green.stdout。
+- 全量门禁发现原生 confirm 的第二个参数被误当重试对象，运行时记录确认后将四处模板事件改为无参数调用；原 IME 用例不改，169/169、13/13 和 type-check 转绿。证据：$EV/gate-U-debug.md、gate-U-fix-green.stdout。
+### L815 · 2026-12-23 01:28 CT · D-69 第 9 项：U6 编辑页丢失保存响应
+- 用已发出且结果不明的内容识别自己的版本变化，复用已上传 URL，保留真正冲突。初次十二例全过；复审发现隐藏后的响应跳过图片账目、旧请求跨重载回填状态，以及真正冲突时残留未引用图片。
+- 主会话补延迟响应反证，五例红；改为表单/账号归属独立于可见性，重载代数拦住旧回调，冲突只清当前行未引用的历史上传对象。也覆盖隐藏后的成功响应。47/47 与 type-check 通过。
+- 证据：$EV/U6/review-fix/red.stdout、green.stdout；提交 a7c1722d。无托管数据库写入。
+### L816 · 2026-12-23 01:28 CT · D-69 第 10 项：U7 搜索词与标点
+- 拉丁键按整词匹配，中文以实际命中区间抑制被更长键包含的短键，独立出现的短键仍有效；原有去重与十二词上限保留。两个搜索入口只通过 RPC 参数传词，保留标点并继续转义百分号和下划线。
+- 四处反证失败，修后 637/637，八个 smoke 文件 210/210，type-check 通过。证据：$EV/U7/red.log、green.log、green-smoke.log。
+### L817 · 2026-12-23 01:28 CT · [OMO自决] D-69 第 11 项：U8 上传上限说明
+- 54000 的 500 响应与三种配额原文使整批停止、清理已传对象并显示中英文原因，五个上传入口均经 friendlyErrorMessage。头像页改掉直接显示机器错误。
+- 原触发器的 storage_boundary 前缀还用于四种单文件 22023 校验；只把 object_quota、hourly_rate、byte_quota 当作配额，避免把文件过大误称为小时/总量上限。依据 D-43 和 D-69 指定的 1002–1016 行，复审和反驳认可；撤回可单独改识别范围。
+- H5/小程序路径与头像桩十二例先红；修改后 20/20，相关 488/488，最终相关 589/589、三份浏览器 spec 87/87。证据：$EV/U8/red.log、green.log；线上返回及真机提示截断未测。
+### L818 · 2026-12-23 01:28 CT · D-69 第 12 项：U9 无法读取的动态分享卡片
+- 读取成功且实际为空数组时使用不可用卡片、无图、summary、noindex；失败或畸形响应保留通用卡片。空行反证红，初次 47 过/0 失败/1 既有跳过。
+- 复审补 [null]、[0]、空字符串元素三种控制；修前误判，修后分享与词表三文件合计 39/39。转义、CSP 与缓存头未改。api/share.js 的同类问题按要求只记录，转 FINAL ⑦。
+### L819 · 2026-12-23 01:28 CT · D-69 第 13 项：S 的两审与反驳
+- I：行为审稿无发现，规则审稿 SIB1 minor；J/整合：两个独立审稿均无发现。第三方反驳认定 SIB1 不成立：重复应用自己的输出与手改列后重发不是同一契约，VERIFY 与手册已承担后者检查。
+- 结论：没有未解决 blocker/major；四份审稿和反驳见 $EV/reviews/review-S-*.md、refute-S.md。联合回放与最终 S 的树相同。
+### L820 · 2026-12-23 01:28 CT · D-69 第 13 项：U 的两审、反驳与修复
+- U-A/U-B/U-C 各由互不相干的行为与规则子任务审 diff，第三个独立子任务按同一角色逐条反驳。UCA1/2、UBA1/2 四条 major 成立，均已先红后绿修复；UCB1、UBA3 和词表/分享边界 minor 一并修复。
+- UAB2/3 被反驳；UAA4 与 UAB4 是按本批范围只记录的旧限制。最终事件接线和编译夹具修复另经两份独立审查，均无发现；所有结论与重复项去重见 $EV/reviews/；复审前 U 末次修复 d7bf54ae，supervisor 复审 #403 的两处见 L822。
+### L821 · 2026-12-23 01:28 CT · [OMO自决] D-69 执行与证据偏差
+- I/J 的 UTC 名称由主会话在派出时各生成一次，先 I 后 J，沿用 L807；未重生成。U 分三份独立起草并逐提交接回；S 整合采用已验证的最终 SQL 与登记，整树相等后绑定既有回放证据。
+- U-B 报告曾把开工说明和其中的内部转向凭据回显到一次工具结果；没有进入仓库或提交。该子任务已结束，不续派、不复用该凭据；此记录不抄凭据。
+- 开工曾按旧 §2 在宿主机查询 node/npm 版本，未遵守本批“宿主机 node 只给 pre-push”的更窄要求；这些版本查询不算测试证据，之后的测试与构建均由容器门禁执行。
+- 本地门禁脚本修正失败退出码传递；LSP 缺失没有安装依赖，用已有编译器与测试给诊断。无账号/模型操作，无托管库操作。
+### L822 · 2026-12-23 01:28 CT · 【supervisor 指示】U（#403）复审的两处
+- 指示要点：五个方向复审 d7bf54ae，提出 3 条、核实成立 2 条。U7（major）：整词匹配把复数和带型号数字的词也挡掉了（textbooks、desks、iphone13 等只剩原词），D-69 第 10 项原文写得过死；右边界再允许 s/es 和（仅以字母结尾的键）一段数字。U6（minor）：保存没收到答复后商品在别处标已售或删除，再保存时那次上传的照片没人删。改完推一次，新 head 的 CI 出结论后再收尾。
+- 先红后绿：在 d7bf54ae 代码上 9 例红（六个复数/型号查询、used laptops、已售、已删除），ps50、macbook、bedroom、headphones 与 textbooks 不带 novel 五项对照绿；iphone13 的断言改成「首项是原词、键的同义词都在」（一条 iphone 键把 iphone 本身列为同义词），撤下代码复核仍红。修后 33/33、type-check 0；提交 718fc865（U7）、3e62f3ec（U6），各只改各自的函数与用例。
+- 门禁：3e62f3ec，check-20261223T062951Z：type-check、h5、mpci（主包 1,478,854 字节）、两个测试文件 33/33 全部 rc 0；CI 边界 3337 条，3336 过、0 失败、1 跳过；按指示不在本机跑全量公开 smoke，由 PR CI 跑。 独立审查：st_01a2a198 无 blocker/major，两条 minor：已删除一支在现有后端走不到（卖家删除为硬删除、deleted 行被 SELECT 策略隐藏，重读即报错，照片照旧留下，同 d7bf54ae），switches 复数随单数带出任天堂词；均转 FINAL ⑦，PR 正文照片一句只写已售。 证据：$EV/U-sup-fix/red-2.stdout、red-3.stdout、green-2.stdout，$EV/gate-U-sup/。
+### L823 · 2026-12-23 01:28 CT · D-69 最终门禁
+- S：59a11aca，check-20261223T034239Z：install、typecheck、h5、h5accept、mp、mpci 全部 rc 0；CI 边界 3293 条，3292 通过、0 失败、1 既有跳过；主包 1,474,890 字节。联合 L-SQL 195/195，I 12/12、J 35/35，证据树与最终 head 相同；按 D-69 不跑本地全量公开 smoke。
+- U：d7bf54ae，check-20261223T050834Z：install、typecheck、h5、h5accept（52 过）、mp、mpci、全量公开 smoke（849 条中 848 过、1 既有跳过）全部 rc 0；CI 边界 3327 条，3326 过、0 失败、1 跳过；主包 1,478,694 字节。
+- U 最终 head：3e62f3ec，check-20261223T062951Z：type-check、h5、mpci（主包 1,478,854 字节）、两个测试文件 33/33 全部 rc 0；CI 边界 3337 条，3336 过、0 失败、1 跳过；按指示不在本机跑全量公开 smoke，由 PR CI 跑。
+- 首次 U 全量门禁失败已保留：原生 confirm 参数问题见 L814；编译产物合法的 `$` 标识符被夹具的 `\w+` 拒绝，改为 `[$\w]+`，恢复场景及全部十处断言不改。证据：$EV/gate-U-final/full.stdout、gate-U-debug.md。
+- 不在基线另跑全量；冻结检查、manifest 与公共文字检查随各次推送留档。
+### L824 · 2026-12-23 01:28 CT · D-69 推送、草稿 PR 与 CI
+- S：2026-12-23T04:09:06Z 首推 59a11aca，pre-push 通过；17d 代码扫描第 189 行、标题/正文扫描第 190 行均 exit 0；草稿 PR #402，base main，正文回读除末尾换行外相同；推送预算 1/4。
+- U：首推 2026-12-23T06:03:05Z d7bf54ae（17d 代码扫描第 191 行、标题/正文第 192 行 exit 0，草稿 PR #403 开出）；supervisor 复审后第二次推送 06:49:34Z d7bf54ae..3e62f3ec（17d 第 193 行 exit 0，冻结检查通过，pre-push 通过），正文改两句、扫描第 195 行 exit 0，经 REST 接口更新并回读一致（gh pr edit 因经典 Projects 字段停用报错，未改动正文）。U 推送预算 2/4，PR 仍为草稿，base main。
+- S CI：run 51244227629，第 1 次 success；Build H5、Build mp-weixin、Type-check、Smoke (public page sweep)、Boundary regressions 均 success；Smoke (protected staging account) 与 Production release readiness 为 skipped。主公开 smoke 849 条中 843 通过、6 跳过；边界 3293/3292/0/1。plaza-first-read 三条及 viewport :193 均通过。
+- U CI：run 51269654066（head 3e62f3ec，supervisor 复审后的最终 head），第 1 次 success；Build H5、Build mp-weixin、Type-check、Smoke (public page sweep)、Boundary regressions 均 success；Smoke (protected staging account) 与 Production release readiness 为 skipped。公开 smoke 849 条中 843 过、6 跳过；边界 3337/3336/0/1。复审前 head d7bf54ae 的 run 51261921075 同样 success（五个 job success、两个 skipped），已被本次取代。
+### L825 · 2026-12-23 01:28 CT · D-69 联合兼容、未测项与收尾
+- 联合词表：S 迁移链配合 U 客户端词表的真实 PostgreSQL 检查 14/14；评论框在 390/1440、浅色英文/深色中文、首发已写入/未写入组合共 8/8。已写入时只发一次，未写入时两次尝试恰好留一条。截图与运行证据来自 check-20261223T040940Z；之后的事件接线修复由原 IME 浏览器用例单独验证。
+- 本批不碰托管库、不执行合并或发布；I/J 哈希与两条分支、两个 PR、各 job 结论写入 FINAL 第二十三批。小程序运行时、Storage 真实返回与旧镜像被拒 EXECUTE 的限制如实保留。
+- 临时工作树 ~/work/d69-j（07137b72）、~/work/d69-ub（3a4afd68）、~/work/d69-uc（61ff7199）与联合检查树 ~/work/d69-compat（986b9525）工作区均干净，已用不带 --force 的 git worktree remove 移除；三个 wip 本地分支保留，不推送。S、U 两个工作树保留。
+- 两个 PR 都有 CI 结论之后照第 14 项收尾：STATUS、STATUS_LOG L804–L825、FINAL 第二十三批与材料 RUNBOOK 分支表同一提交（材料第二次推送，预算 2/4）；续跑提醒 sch_0f7fd191276e 已取消；本批停下，等 supervisor 复审 #402、#403，不从 BACKLOG 往下接。

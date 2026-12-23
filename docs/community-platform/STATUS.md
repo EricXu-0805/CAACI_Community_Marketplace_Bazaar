@@ -2,16 +2,15 @@
 
 写于 2026-11-27 16:00 CT · 作者：OMO（tony-ws）。OMO 每完成一个任务改写本文件，并在 [STATUS_LOG.md](STATUS_LOG.md) 末尾追加一条。证据标签定义见 [README.md](README.md#证据标签)。
 
-`next_task_id: D-69（进行中：分支 S、U 与两个草稿 PR；本批不接 BACKLOG）`
+`next_task_id: D-70（待 supervisor 写入 DECISIONS；D-69 已完成，本批不接 BACKLOG）`
 `latest_batch: appendix/batch/FINAL.md`
 
-D-68 第二十二批：第 0–12 项完成（第 12 项收尾见 STATUS_LOG L803），没有【跳过】，软截止之前进了最终门禁，没有砍。三条分支各推送 1 次、各一个草稿 PR（base main）：P 是 P1–P8 八组修复，不加迁移；Q 是迁移 G（20261222180810，回复的父外键改 ON DELETE SET NULL，删回复不再连带删掉别人的回复）与三份 _ops、根 RUNBOOK G 节；R 从 Q 第一次推送的 head 建，是迁移 H（20261222182610，没有报价的商品也能标为已售：私有账本表、新函数、guard 原地替换）与商品页、我的商品两处确认框。G、H 都没有应用到任何托管库。门禁、两审一驳与 sha256 见 STATUS_LOG L785–L802 与 FINAL 第二十二批。材料：第一次推送 1d192c0b，FINAL 第二十二批与本文件同一提交。
+D-69 第二十三批：第 0–14 项完成（第 14 项收尾见 STATUS_LOG L825），没有【跳过】，软截止之前进了最终门禁，没有砍。S 推送 1 次、U 推送 2 次（第二次是 supervisor 复审 #403 成立的两处，L822），各一个草稿 PR（base main）：S 从 #400 的 head bc8f0461 建，是迁移 I（20261223014705，5 个以上字母数字的拉丁关键词命中之后再核一次词的边界，只会减少命中，词表不变）与迁移 J（20261223014707，enforce_chat_block_boundary 对商品删除的级联置空与待定报价取消两种 UPDATE 放行，拉黑之后仍能删商品、标已售），各三份 _ops、根 RUNBOOK I、J 两节与登记；U 从 main 3622ebdf 建，是 U1–U9 九条客户端与接口修复，不加迁移。I、J 都没有应用到任何托管库。门禁、两审一驳与 sha256 见 STATUS_LOG L808–L825 与 FINAL 第二十三批。材料：第一次推送 b24a21bc，FINAL 第二十三批与本文件同一提交。
 
 | 分支 | 起点 | head | PR | PR CI | 合并顺序与之后的发布 |
 |---|---|---|---|---|---|
-| P codex/community-audit-fixes-20261222 | 053fc54a | 6437e8fd | #398 草稿 | run 51175022020：success | 不依赖 Q、R；合并后受监督的 H5 |
-| Q codex/community-reply-delete-20261222 | 053fc54a | f449e5d0 | #399 草稿 | run 51175841033：success | 合并后 G 上两库（staging 先、生产后） |
-| R codex/listing-sold-no-buyer-20261222 | f449e5d0（Q 第一次推送的 head） | eb4f5992 | #400 草稿，叠在 #399 上 | run 51197014429：success | 合并之前 G、H 必须已在 staging；之后 G、H 上生产，在 Q 之后合并，再受监督的 H5 |
+| S codex/community-moderation-block-20261223 | bc8f0461（#400 的 head） | 59a11aca | #402 草稿，叠在 #400 上 | run 51244227629：success | 在 #400 之后合并；之后 I、J 按 H→I→J 上两库（staging 先、生产后） |
+| U codex/community-audit-fixes-2-20261223 | 3622ebdf | 3e62f3ec | #403 草稿 | run 51269654066：success | 不依赖 S；合并后受监督的 H5 |
 
 第十五批交付时的记录（现况以本批开工背景为准）：D-61第十五批已完成：P3/P4已由supervisor squash进main（e46606b1、a60aa563）并发布到生产H5，五条迁移两库已应用并VERIFY（见「第十五批开工背景」）。三个代码分支都从a60aa563起、保持草稿：#385（1a5dd986）跟上main并补四条活动路由的STUB_READS，PR run 46059363614 success；campus（fac3b935，草稿PR #388）带迁移C、三份运维文件和默认关的学校刷新worker，C按L584冻结、未应用到任何托管库；followups（8d0e308c，草稿PR #387）只改第十四批的测试尾巴。FINAL第十五批与本版同一提交；收尾的STATUS_LOG是第三次材料推送。
 
@@ -270,6 +269,8 @@ PR #369 · run [44647478789](https://github.com/EricXu-0805/CAACI_Community_Mark
 | P 6437e8fd（第二十二批，草稿 PR #398） | 1,473,478（较基线增加 585） | 99,386 | D-68 最终门禁 check-20261222T203617Z 的 mpci 段，L800；P1–P8 |
 | Q f449e5d0（第二十二批，草稿 PR #399） | 1,472,893（与基线相同） | 99,971 | D-68 最终门禁 check-20261222T201354Z 的 mpci 段，L800；只动 SQL、脚本、文档与测试 |
 | R eb4f5992（第二十二批，草稿 PR #400） | 1,474,305（较基线增加 1,412） | 98,559 | D-68 最终门禁 check-20261222T223127Z 的 mpci 段，L800；两页的确认框与 useItems 新方法 |
+| S 59a11aca（第二十三批，草稿 PR #402） | 1,474,890（S 不改 app、api，客户端与 bc8f0461 相同） | 97,974 | D-69 最终门禁 check-20261223T034239Z 的 mpci 段，L823；只动 SQL、脚本、文档与测试 |
+| U 3e62f3ec（第二十三批，草稿 PR #403） | 1,478,854（基线 3622ebdf 照 D-68 第 11 项 b 不另量） | 94,010 | D-69 复审修复门禁 check-20261223T062951Z 的 mpci 段，L823；U1–U9 与复审的两处 |
 
 main · 定时 run [42684660097](https://github.com/EricXu-0805/CAACI_Community_Marketplace_Bazaar/actions/runs/42684660097) · 2026-11-09 · runner ubuntu-26.04 [CI run#42684660097]
 
