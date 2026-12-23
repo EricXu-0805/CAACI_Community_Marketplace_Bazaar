@@ -432,7 +432,7 @@ const en: Record<string, string> = {
   'publish.cancelLocation': 'Cancel',
   'publish.locationPermissionHint': "Your browser will ask to use your location if you haven’t already chosen. Select Allow to find your street.",
   'publish.locationManualPlaceholder': "Or type a street or pickup area",
-  'publish.pickupPrivacy': "Only the approximate street is shown. Share door or apartment details privately in chat.",
+  'publish.pickupPrivacy': "What you enter here is shown publicly, exactly as written. Enter only a street or a general area, and share unit and room numbers in chat.",
   'publish.campusSpotHeading': "Or choose a campus pickup spot",
   'publish.titleLabel': "Title",
   'publish.titleExample': "e.g. A desk lamp with warm light",

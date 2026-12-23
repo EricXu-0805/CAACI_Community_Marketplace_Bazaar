@@ -432,7 +432,7 @@ const zh: Record<string, string> = {
   'publish.cancelLocation': '取消定位',
   'publish.locationPermissionHint': "如果你还没选择过，浏览器会询问是否允许使用位置。选择“允许”后即可查找街道。",
   'publish.locationManualPlaceholder': "也可以填写街道或大致取货区域",
-  'publish.pickupPrivacy': "公开展示大致街道即可，门牌或房间号请在聊天中私下沟通。",
+  'publish.pickupPrivacy': "这里填写的内容会原样公开。只写街道或大致位置，门牌号和房间号请在聊天里说。",
   'publish.campusSpotHeading': "或选择校园取货点",
   'publish.titleLabel': "标题",
   'publish.titleExample': "例如：暖光可调台灯",
