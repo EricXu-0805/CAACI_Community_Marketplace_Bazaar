@@ -4874,6 +4874,76 @@ Eric 答复待定项：在 PR #369 或 V5 草稿 PR 留言「D-xx：选 A（补�
      - c. 推送之前，每条分支用两个互不相干的子任务审自己的 diff：一个只找错误（行为、竞态、权限、回归），一个对照本文与 D-64、D-67 的规则。各条先由第三个子任务反驳，留下的 major 改完再推。结论写进 STATUS_LOG，每条一行。
      - d. PR 正文写：改了什么、用户看到什么不同、怎么测的、合并顺序、合并后要做的发布（P：受监督的 H5；Q：G 上两库；R：**合并之前** G、H 必须已经在 staging，否则 main 的「Verify staging has the RPCs this client calls」会红，连带挡住所有 H5 发布，这句写在 PR 正文第一行；之后 G、H 上生产，再合并，再 H5）。
   12. **材料与收尾**：STATUS（第 0 项新节、主包表、分支表）、STATUS_LOG（每项一段，不超过八行，只写结论、数字和文件名）、FINAL 第二十二批（①–⑧，⑦ 收进本批没做的和 FINAL 21 ⑦ 仍开着的，按编号写去向，不重抄全文）、材料 RUNBOOK 的分支表。DECISIONS 由 supervisor 写。三个 PR 都有 CI 结论之后停下，报告三个 head、三次 CI 的 run id 与每个 job 的结论、G 与 H 的 sha256、没做完的和拿不准的。supervisor 会在号池上再审一遍这三个 PR，要改的会发消息来；停下之前移除本批自己建的、已经干净的临时工作树（不带 --force），分支留着。
+- **D-69 第二十三批：英文日常句子不再被跨词拼接误拦（迁移 I），拉黑之后仍能删商品、标已售（迁移 J），管理台认得永久限制，以及 9 条客户端与接口修复**（2026-12-22 CT，supervisor 按 D-43 定并写入）
+  - **性质**：分支 S 加两个前向迁移，分支 U 只改客户端与接口、不加迁移。合并、托管库和 H5 发布都不归 OMO。写法、验收方式和不放开的规则照 D-68 抬头与第 11 项；下面写明不同的，以本条为准。
+  - **基准**：代码 main = `3622ebdffe4e840f0b30c03dcdf83865824b3176`（#398、#399、#401 都已合并）。R = `codex/listing-sold-no-buyer-20261222`，head `bc8f0461f4e785f02c9d781e7f62e01f53d47d94`（supervisor 已把 main 并入）。材料 codex/community-plan-v5 = `7f7db609`。行号指 `6e07f4b3`，开工先自己核；和正文不符时以代码为准，差异记进 STATUS_LOG。
+  - **T0** = `2026-12-23T02:00Z`；软截止 = T0 + 48 小时；硬截止 = T0 + 72 小时。
+  - **记号**：S = `codex/community-moderation-block-20261223`；U = `codex/community-audit-fixes-2-20261223`；I = `<Its>_moderation_latin_word_start.sql`；J = `<Jts>_block_boundary_allows_closing.sql`（时间戳各在写文件时按 UTC 生成一次，I 晚于 20261222182610，J 晚于 I）；`$EV` = ~/work/evidence/D69；`$RC`、`$LOCK` 同 D-65。
+  - **裁定**
+    1. 两条分支、两个草稿 PR，base 都是 main。S 从 R 的 head 新建（manifest、README 计数、清单测试与 H 叠着写），标题写明叠在 #400 上、在它之后合并；U 从 main 新建，与 S 没有共同文件，contentSafety.ts 只在 U 上改。顺序：先 S 的 I，再 J，再 U；等 CI 时做下一条。
+    2. 根因只修一处。I 只改匹配方式，不增删、不停用任何关键词：哪些日常词该放开（菠菜、大麻、汇率、贷款、adult、BT 等）由发布负责人定，另一批做。J 只改 `enforce_chat_block_boundary` 的函数体，不改触发器、不改 mark_item_sold、mark_item_sold_without_buyer、respond_to_offer、make_offer。
+    3. J 会让 VERIFY_20261114015420:30 钉的 md5 过期，本条准许由 VERIFY_J 接替它对这个函数的核对。那个文件本身不改（冻结）；J 节照 RUNBOOK.md:727–731、:941 已有的写法加一行「After `<Jts>`, VERIFY_20261114015420」，前缀是 `restricted_account_writes_function_body`，对象是 enforce_chat_block_boundary，md5 是 VERIFY_J 钉的那个；清单测试里 J 节的 checkRelease 用对应的 firstErrors 钉住它。restricted-account-writes.test.mjs 只单独应用 20261114015420，不会因 J 变红，不改。别的冻结 VERIFY 因 I 或 J 变红就停下报告。
+    4. 冻结：D-68 裁定 8 的全部照旧，另加 G 与 H 的迁移和各自三份 _ops。唯一放开照 D-68 裁定 8（待发布节、FROZEN 项、manifest 追加、计数）。S 上待发布的清单恰好是写文件当时还没有放行的迁移加 I、J：G、H 是否已放行以 S 的基上的清单为准，不猜。
+    5. 预算：每条分支 ≤ 4 次代码推送，草稿 PR 各 1 个；材料 ≤ 4 次。软截止砍 U9、U8、U7；I、J、U1、U2 不砍。
+    6. main 或 R 因 supervisor 的合并与发布前进时，照 D-68 裁定 11 处理：已推的分支不 rebase，冲突记下，由 supervisor 并入。S 对 R 的关系等同 D-68 里 R 对 Q：#400 没合并时，S 总是从 R 当时的 head 建；S 已建、没推而 R 有新提交时，用 `git merge --no-ff` 并入 R 的新 head，并核 G、H、它们的 _ops、manifest 行和 FROZEN 项与 R 逐字节相同；#400 已合并而 S 还没推过时，才改从新 main 建。
+
+  0. **背景**（逐字照录进 STATUS 新节「第二十三批开工背景（D-69 第 0 项，逐字照录）」和 STATUS_LOG）
+
+     D-68 的三个 PR 由 supervisor 在号池上按六个方向复审：#398、#399 没有发现；#400 有一条次要发现——商品有一个待处理的报价、双方事后拉黑过，卖家就标不了已售，因为取消报价那一步会触发 `enforce_chat_block_boundary`。基线上这个卖家本来也标不了，所以 H 不改，由本批的 J 从根上修。#398 已合并为 6e07f4b3，#399 已合并为 9ccd071f；之后 12-22 新公布的 GHSA-67xj-gfww-g738 让 main 的依赖审计变红，#401 把 postcss-selector-parser 升到 7.1.8，main = 3622ebdf。#400 的分支由 supervisor 并入了 main，迁移 H 与它的 _ops 一个字节没变，仍是草稿，等 G、H 上了 staging 再合并。supervisor 核这条时又查出两件线上现有的缺陷：① 双方拉黑过之后，卖家删不掉聊过的商品：删商品时外键把 conversations.item_id 置空，这次 UPDATE 同样被挡下；已在一次性的本地 PostgreSQL 里用和生产 md5 相同的函数体复现。② 英文关键词是在去掉空格的文本上按子串比的，`Please come`、`The house comes with`、`For example`、`since start`、`everyone who replied` 都会被拒，已用生产函数只读核过。发布负责人的授权范围照 D-68 第 0 项第二段：生产库迁移仍逐次问他。
+
+  1. **I：英文关键词命中之后再核一次词的边界（分支 S）。**
+     - a. 现状：content_moderation_check 的最后一版在 20260916222000。1 到 4 个拉丁字符的词按词边界比原文；更长的拉丁词和中文词一起，用 LIKE 比 content_moderation_normalize 的结果，而它去掉了全部空白。于是 secom、forex、incest、heroin、jackass、androst、titor、whore 会被相邻两个普通词拼出来，或落在 competitor 这样的词中间。
+     - b. 改法：现在的判断（normalize 之后按 LIKE 比）原样留作前提；只有由 5 个以上字母数字组成的关键词（含带空格的词组，如 fake id）命中之后，再加一道确认，确认不过就不算命中。所以 I 只会减少命中，不会新增。中文词、1 到 4 字符的词、意图规则和 normalize 函数都不变。
+       - 确认用的文本：NFKC、小写、fold_han、去掉不可见字符（与 content_moderation_normalize 同一组），空白和分隔符 `-._,。，、` 都留着。
+       - 左边必须是文本开头，或一个不是 [a-z0-9] 的字符；分隔符也算边界。不能用 `\y`：PostgreSQL 把汉字算作词字符，`找daigou` 会漏掉。
+       - 然后满足其一：① 相邻字母数字之间只隔任意个分隔符、没有空白（词组内部的空格处允许空白或分隔符），右边不设边界，`casinos`、`fakeid` 仍命中；② 字母数字之间隔着任意个空白或分隔符，而且右边是文本结尾或一个不是 [a-z0-9] 的字符，`dai xie`、`only fans`、`w h o r e` 仍命中。
+       - heroin 和 forex 只用 ①：拆开正好是日常词（`The hero in this movie`、`for ex-roommate`）。这个例外写死在模式的表达式里，注释写明原因，不改关键词的行。
+       - 模式照 20260916222000 那样预先算好存在生成列里，不在每次写入时现算。supervisor 已拿生产的函数和 67 个启用的长词只读试过这个写法，d 的例句结果都符合。
+     - c. 函数的签名、属性、权限、错误码不变；关键词的行一条不改。
+     - d. 必须证明的行为（真 PostgreSQL，关键词用迁移链自己种出来的全部词表）：
+       - 改后通过、改前被拒，逐句断言两边：`Sublease for ex-roommate`、`Good for exercise`、`Please come by after 5pm`、`These computers still work`、`The house comes with a parking spot`、`For example, the desk is 120cm`、`Available since start of semester`、`The hero in this movie`、`Jack assembled the desk`、`Tables and rosters`、`Cheaper than any competitor`、`Thanks to everyone who replied`、`Looking for someone who rents near Green St`。
+       - 改后仍被拒：每一个启用的 5 字符以上拉丁关键词单独成句、放在英文句首、句中、紧贴汉字之后各一次，再在每个字母间隙各插一个空格单独成句一次（只有 heroin、forex 的这一种写法允许放行）；`dai xie lun wen`、`dai kao`、`only fans`、`hire a ghost writer for essay`、`w h o r e`；`w.h.o.r.e`、`w-h-o-r-e`、`w_h_o_r_e`、`cas​ino`（中间是 U+200B）、全角的 casino、`FAKE  ID`、`fakeid`；以及粘在前一个词后面的 `buy-cocaine now`、`online_casino tonight`、`get.heroin here`、`cheap,cocaine`、`u.r.a.whore`、`go_kill yourself`、全角的 `Ｂｕｙ－ｃｏｃａｉｎｅ`。
+       - 中文和短词不变：scripts/moderation-contact-and-ad-policy.test.mjs 的两份语料，改前改后逐句结果相同，差异只允许来自拉丁长词，并逐条列出。translate-output-screen-boundary.test.mjs:28–46 钉着「最后一次定义这个函数的是 20260916222000」，它自己的报错写了先重跑这两份语料再改：照做，改指 I。moderation-contact-and-ad-policy.test.mjs 从 D-64 起冻结，一个字节不改；对 I 的用例写进新文件 scripts/moderation-latin-word-boundary.test.mjs，语料从那个文件的源码里切出来读：在同一份合成库上连续 apply I 两次，结果相同；差异恰好是逐条列出的句子；在测试里恢复 20260916222000 的函数体、删掉 I 加的列之后，结果回到改前。不新增 _ops 的 ROLLBACK 文件。staging-write-path-contract.test.mjs:132–139 的注释改成和 I 一致，它用的 `cannabis for sale` 在 I 下仍被拒。
+       - 接受的损失写进迁移的注释和 FINAL ⑦：紧接在别的字母或数字后面的词（如 cryptocasino、100casino）；用空格拆开、右边又紧跟字母或数字的写法（如 ghost writers、dai xie2024）；以及用空格拆开的 heroin、forex。仍会误拦的也写进去：hero-in、heroine、fake ideas、who re-sells，和今天一样。
+     - e. 性能：在 d 的词表上对一段 2000 字的英文和一段 2000 字的中文各测 200 次，改后的中位数不超过改前的 2 倍；超过就停下报告数字。
+     - f. 参考：tony-ws 的 ~/omo-ctl/ref-d69/ 里有审稿子任务按 b 写的候选 latin-confirm.sql 和按第 2 项写的候选 block-closing.sql，都在回放出来的迁移链上跑过 d 或 2c 的行为，但不是成品（没有前后自检、没有权限声明，也没有按仓库的迁移写法组织）。可以用，也可以不用，用了照样按 c、d、e 和 2c 证明；它们不进仓库。
+  2. **J：拉黑挡新的往来，不挡收尾（分支 S）。**
+     - a. `enforce_chat_block_boundary` 现在对 conversations、offers 的任何 UPDATE 都查拉黑，meetups 只排除 reminded_at。加两种放行，都在查参与者和拉黑之前判断，都只对 UPDATE：
+       - 除 item_id 外整行不变，item_id 从有值变成空，而且原来那件商品已经不存在（conversations、offers、meetups 三张表；判断写法照 20260903013000 对同一个级联的写法）。
+       - offers 从 pending 变成 cancelled，除 status 和 updated_at 外整行不变。
+     - b. 整行比较用 to_jsonb 减去列名，照 20260718260000 的写法，这样以后加列自动算进去。其余函数体逐字不变。
+     - c. 必须证明的行为（最终定义的全部触发器、authenticated 角色、真实 RLS，拉黑的方向两种都跑）：
+       - 有会话、待处理报价、约见的商品，双方拉黑后，卖家能删；会话、报价和约见留着，item_id 为空；删商品不改变归档状态。
+       - 双方拉黑后，mark_item_sold_without_buyer 成功，报价变成 cancelled；另有一个买家的已接受报价时，mark_item_sold 成功，被拉黑的那个报价变成 cancelled。
+       - 仍被挡下：拉黑之后发消息、改消息、新报价、接受或拒绝或还价、提约见、改约见、新建会话；直接把 item_id 改成别的商品，或在商品还在时改成空；借 cancelled 顺带改价格、备注或对方。
+       - 「直接改 item_id」和「借 cancelled 改别的列」这两组，authenticated 本来就没有这些列的 UPDATE 权限，用它跑只会得到 permission denied，证明不了触发器。两种都跑：表主人会话里设 request.jwt.claims（sub 是参与者）直接 UPDATE，断言 conversation_unavailable；authenticated 再跑一次，断言 permission denied。
+       - 第三个人不能取消别人的报价（RLS 与函数权限照旧）。
+       - 标已售取消报价时，那条会话的归档会被现有触发器 trg_clear_archives_offer_update 清掉，和没拉黑时一样：断言这一点，不改触发器，记进 FINAL ⑦。
+       - 在没有 J 的库上，删商品和两个标已售必须失败（反证）。
+     - d. 找一遍同类：列出仓库里所有会在用户会话中由外键动作或触发器间接 UPDATE 到这四张表的路径，每条写一句「放行 / 应该挡 / 走不到」。发现第三种需要放行的就停下报告，不自己加。
+  3. **I、J 的发布材料**：各自的 PRECHECK、VERIFY、REGRESSION、RUNBOOK 发布节、manifest 行、README 计数，照 D-68 第 9 项 c、d 与 H 节的样子。PRECHECK_I 不许因为某些关键词的 active 是 false 就失败：supervisor 可能先在生产停用个别词止血；I 只核结构和函数 md5，不核词表的启用数。两节都写明：先 I 后 J，H 在它们之前。
+  4. **U1：管理台认得永久限制。** admin/index.vue 的 isNullableAdminTimestamp 不接受 `infinity`，而 L5 限制的 ends_at、suspended_until 就是它。只要有一条 L5，申诉、限制、警告三个页签和用户搜索都报错，写操作也停住。让限制结束时间单独用一个检查，多认 `infinity`（大小写不分，和 utils/suspension.ts 一致），用在 :1740、:1769、:1793、:1859 和限制详情；别的时间字段照旧拒绝它。显示为 t('admin.permanent')，不算过期，「解除」按钮照常出现。查一遍这个页面里还有哪些读法会把 `infinity` 当成日期。
+     - 验收：限制、申诉两个页签和限制详情各放一行 ends_at 为 `infinity`，正常显示「永久」、不算过期、能提交一次解除；警告页签和用户搜索各放一行 suspended_until 为 `infinity`，列表正常载入（这两处本来就不显示结束时间、没有解除按钮，不加）。五处在基线上都必须红，详情在基线上显示的是原文 infinity。放一行 `Infinity-ish` 之类的坏值，仍然整体拒绝。
+  5. **U2：去掉只有客户端在拦的词。** contentSafety.ts 开头写着「这里的每条规则服务端都必须也有」。supervisor 拿两份词表对生产函数核过，下面 16 个服务端都放行：去死、私彩、假婚、办签、操你、毒品、垃圾货、妈死、杀马特、操妈、狗东西、sb货、drugs、cash advance、ammo、betting。全部删掉。`fuck you`、`fuck off` 服务端按 fuck 拦，保留。
+     - 验收：加一个测试，用迁移链种出来的词表核对：客户端每个词单独成句时，服务端函数也拒绝。这个测试以后能自动发现漂移。客户端匹配英文长词的方式同时改成和 I 同样的确认规则（第 1 项 b），两边用同一组例句断言。`办签证大概要多久`、`我妈死活不同意`、`体操你会选吗`、`CVS drugstore run`、`For example, a desk` 客户端通过。
+     - 说明：U 可能先于 I 上线。那时客户端放行、服务端仍拒的句子会显示服务端的理由，和今天别的服务端拒绝一样，可以接受。
+  6. **U3：回到首页时停在原来的位置。** index/index.vue onShow :1389–1399 在 50 ms 后写回位置，再过 100 ms 写 0，页面就跳到顶。删掉这段恢复，连同只给它用的状态和定时器；onScroll 记录的位置若没有别的用处也删。前提是 H5 的滚动容器自己会保留位置：先实测，不成立就改成只写回、不再写 0，并记下理由。
+     - 验收：Chromium 与 webkit 各一次：滚到中段、打开商品、返回，300 ms 后位置和离开时相差不超过 2 px；从底部标签切走再切回同样；「回到顶部」按钮仍能用，连按两次也能。app/smoke/home-scroll-lifecycle-boundary.test.mjs:19–23 钉着这段恢复的两个定时器和 setTimeout 的个数，只有这几条改成钉新的行为，onShow、onHide、onUnload 的其余断言不改。
+  7. **U4：删掉自己的动态，照片也删。** usePlaza.ts:752 deletePost 照 useItems.ts deleteItem 的写法：按 id 和 user_id 删，同一条语句取回 images；没删到就报错；然后用 removeOwnedItemImages 清理，清理失败只上报，不让删除显示为失败。删除前后都要核账号没有切换。版主下架走的是另一条路，不改。
+     - 验收：桩返回两张图，断言两个对象都被请求删除；清理失败时 deletePost 仍成功；一行都没删到时报错且列表不变。
+  8. **U5：广场评论框也说得清「不确定有没有发出去」。** plaza/index.vue onSubmitComment :2373 起的 catch 不分「没发出去」和「不知道」，再点发送又会被 30 秒重复检查挡下。照话题页 post/index.vue :1213–1290 的做法：结果不明时保留文字和回复对象、显示 plaza.replyFailed，点它先重读，已经在列表里就采用，没有才重发。能抽出两页共用的函数就抽，不要第二份拷贝；community-restricted-account、community-visible-input、community-reply-delete-reread 三个测试从页面源码里切出 onSubmitComment 或 retryReply 来跑，抽了函数就把它加进它们的作用域，已有断言不改。
+     - 验收：服务端写入成功但响应丢失 → 点重试后恰好一条、没有「你刚刚说过」；服务端没写入 → 重试后恰好一条；明确拒绝仍显示原因；关掉评论框或换账号后不残留。
+  9. **U6：编辑商品时，不再把自己存成功的内容当成别人的修改。** publish/edit.vue :376：响应丢失后再点保存，版本号已变，和载入时的快照不同，就报「在别处被改过」。记下这一页上次发出、结果不明的那份内容；冲突时服务端内容若等于它，就采用新的版本号继续，不报冲突。成功、重新载入、换账号时清掉。第一次已经传上去的照片，第二次保存要复用那些 URL，不重新上传：否则第一次那批既没人引用、也没人清理，还永久占着每人 250 个的名额。
+     - 验收：第一次保存写入成功但响应丢失 → 第二次保存成功；真的在别处改过 → 仍报冲突，不覆盖；照片有增减的情形各跑一次，已经在用的照片不许被清理掉，结束后这个人名下也没有既不被引用、又没请求删除的新对象。
+  10. **U7：搜索同义词按整词比，并且不再删标点。** utils/index.ts:868 expandSearch：拉丁键按整词匹配（macbook 不触发 book，headphones 不触发 phone，bedroom 不触发 bed；textbook 自己有键），中文键仍按子串，但有更长的键同时命中时不再触发被它包含的短键。useItems.ts:322 与 usePlaza.ts:293 不再删 `.,()`，保留对 % 和 _ 的转义。两处搜索都走 RPC 参数，删标点原本防的是拼接过滤串；先确认没有别处把这个结果拼进 PostgREST 过滤串，有就只在那一处处理。
+     - 验收：用真的 expandSearch 断言上面几例和 `书桌`、`desk`、`book`、`mac mini`；`3.5mm jack` 原样传给 RPC；现有 smoke 照跑。
+  11. **U8：照片传不上去时说出原因。** 每人每小时 60 张、总数 250 张、总量 250 MB 由触发器拦（20260718230000:1002–1016，SQLSTATE 54000）。uploadImagesWithDims 现在把它当普通失败，悄悄跳过这张照片。按 Storage 服务的公开源码，触发器的原文不会透给客户端，拿到的是 HTTP 500 和 `database error, code: 54000`，所以能认出「到了上限」，分不清是哪一种。认这个码，也认 `storage_boundary:` 开头的原文；认出来就和限制拒绝一样：停下整批、清理已传的、抛出带原因的错误，friendlyErrorMessage 给一句中英文说明，把两种可能都说到（这一小时传得太多，过一小时再试；或照片存储已满，删掉不用的商品或动态可以腾出空间）。这一条不用在本机起 Storage，也不碰 S-1；线上的真实返回没有实测过，写进 FINAL ⑦。
+     - 上传方有五处：publish/index.vue、publish/edit.vue、plaza/index.vue、profile/edit.vue、onboarding/index.vue。都要让这个错误经 friendlyErrorMessage 显示；profile/edit.vue:386 现在直接显示 err.message，要改。
+     - 验收：桩分别返回 54000 的 500 和原文，H5 与小程序两条上传路径各一例，提示的是说明，不是机器串；头像上传一例；认不出的 500 照旧只跳过那一张；一张没丢时不受影响。
+  12. **U9：看不到的动态，分享卡片不再像一条正常动态。** api/share-post.js：id 合法、读取成功但没有行时，标题用「这条动态看不到了 · 玉米地」，描述用一句同义的话，不带图片，twitter:card 用 summary，加 noindex。读取失败时保持今天的通用卡片，所以 readPublicRows 要能分清「没有行」和「没读到」。文案不说「被隐藏」：删除、隐藏、地址写错在这里分不清。商品的分享页若有同样问题，只记下，不改。
+     - 验收：_share-boundary.test.mjs 加两例：空结果、读取失败；转义、CSP 与缓存头不变。
+  13. **门禁**：照 D-68 第 11 项 a–c。S 只动 SQL、脚本和文档，不跑全量公开 smoke，但跑本地全迁移回放和 L-SQL；U 跑全量公开 smoke。每条分支第一次推送之前由两个互不相干的子任务审 diff、第三个反驳。PR 正文照 D-68 第 11 项 d；S 写明「先合并，再 I、J 上两库」和「叠在 #400 上」，U 写明「合并后受监督的 H5」。
+  14. **材料与收尾**：照 D-68 第 12 项。FINAL 第二十三批 ⑦ 收进本批没做的：举报组只显示最新一条、搜索订阅按整串匹配、报价没有幂等键、置顶不要求理由（四条都要迁移，下一批），以及四条等发布负责人定的：哪些日常关键词放开、L3 以上账号的回复要不要一起隐藏、拉黑后对方的回复还显不显示、每人最多同时存 250 张照片的上限。两个 PR 都有 CI 结论之后停下，报告两个 head、两次 CI 的 run id 与每个 job 的结论、I 与 J 的 sha256、没做完的和拿不准的。
 
 ## 待定
 
