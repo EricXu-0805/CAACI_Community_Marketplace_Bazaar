@@ -693,11 +693,10 @@ const currentPage = ref(0)
 const isRefreshing = ref(false)
 const columnCount = ref(2)
 const showBackTop = ref(false)
+// Written only to go back to the top. The feed's scroll container keeps its own position while
+// this page is away and puts it back when the page returns, so onShow writes nothing here.
 const scrollTopVal = ref(0)
-const lastScrollTop = ref(0)
 let scrollResetTimer: ReturnType<typeof setTimeout> | undefined
-let scrollRestoreTimer: ReturnType<typeof setTimeout> | undefined
-let scrollRestoreResetTimer: ReturnType<typeof setTimeout> | undefined
 let homeShowEpoch = 0
 let homeVisible = false
 
@@ -1024,11 +1023,7 @@ let windowResizeRegistered = false
 
 function clearScrollTimers() {
   if (scrollResetTimer !== undefined) clearTimeout(scrollResetTimer)
-  if (scrollRestoreTimer !== undefined) clearTimeout(scrollRestoreTimer)
-  if (scrollRestoreResetTimer !== undefined) clearTimeout(scrollRestoreResetTimer)
   scrollResetTimer = undefined
-  scrollRestoreTimer = undefined
-  scrollRestoreResetTimer = undefined
 }
 
 function applyFilters() {
@@ -1361,7 +1356,6 @@ function onClearSearch() {
 
 function onScroll(e: any) {
   showBackTop.value = e.detail.scrollTop > 600
-  lastScrollTop.value = e.detail.scrollTop
 }
 
 function scrollToTop() {
@@ -1386,17 +1380,6 @@ onShow(async () => {
   // Refresh explicit feedback from other devices, retaining the existing feed
   // and scroll position. Failed sync does not reset a known hidden set.
   void loadHiddenItems(true).catch(() => {})
-  if (lastScrollTop.value > 0) {
-    const saved = lastScrollTop.value
-    scrollRestoreTimer = setTimeout(() => {
-      scrollRestoreTimer = undefined
-      scrollTopVal.value = saved
-      scrollRestoreResetTimer = setTimeout(() => {
-        scrollRestoreResetTimer = undefined
-        scrollTopVal.value = 0
-      }, 100)
-    }, 50)
-  }
 })
 
 onHide(() => {

@@ -548,7 +548,7 @@
           :adjust-position="false"
           @focus="inputFocused = true"
           @blur="inputFocused = false"
-          @confirm="onSubmitComment"
+          @confirm="onSubmitComment()"
           @keydown="onCommentKeydown"
           maxlength="1000"
         />
@@ -557,10 +557,15 @@
           role="button"
           :aria-label="t('a11y.sendMessage')"
           :aria-disabled="!hasVisibleText(commentText) || commentSubmitting ? 'true' : 'false'"
-          @click.stop="onSubmitComment"
+          @click.stop="onSubmitComment()"
         >
           <text class="ci-send-label">{{ replyTo ? t('plaza.reply') : t('plaza.comment') }}</text>
         </view>
+      </view>
+      <!-- SPEC 6.4, as on the topic page: a reply whose send got no answer is back in the box, and this line tries again.
+           Not while the account is restricted or the update is closed: the notice above replaces the box. -->
+      <view v-if="replyFailed && !replyRestricted && !commentingPost.locked_at" class="reply-failed" role="button" @click.stop="retryReply">
+        <text class="reply-failed-t">{{ t('plaza.replyFailed') }}</text>
       </view>
     </view>
 
@@ -758,7 +763,7 @@ import { useI18n } from '../../composables/useI18n'
 import { authoredLang } from '../../composables/i18n/format'
 import { useAuth } from '../../composables/useAuth'
 import { useTheme } from '../../composables/useTheme'
-import { usePlaza, groupCommentsByParent, type CreatePostResult, type PlazaSort } from '../../composables/usePlaza'
+import { usePlaza, groupCommentsByParent, findFailedReply, type CreatePostResult, type FailedReply, type PlazaSort } from '../../composables/usePlaza'
 import { useFollow } from '../../composables/useFollow'
 import { useModeration } from '../../composables/useModeration'
 import { useItems, type UploadAccountToken, type UploadBatchResult } from '../../composables/useItems'
@@ -1490,6 +1495,15 @@ const commentsError = ref(false)
 const commentText = ref('')
 const replyTo = ref<PostComment | null>(null)
 const commentSubmitting = ref(false)
+// SPEC 6.4, as on the topic page: a reply whose send got no answer goes back into the box, with a
+// line under it to try again. failedReply is what that send carried, so the retry can tell whether
+// it was written after all.
+const replyFailed = ref(false)
+let failedReply: FailedReply | null = null
+watch(commentText, typed => {
+  // The line belongs to the text that failed, not to whatever is typed next.
+  if (replyFailed.value && typed !== failedReply?.typed) replyFailed.value = false
+})
 let commentSheetEpoch = 0
 // After a reply is removed the list and the count are read again. This moves when such a read
 // starts and when a reply that was being sent is answered, so a read that was out while either
@@ -2233,6 +2247,8 @@ async function openComments(post: Post) {
   commentSheetEpoch += 1
   commentText.value = ''
   replyTo.value = null
+  replyFailed.value = false
+  failedReply = null
   commentSubmitting.value = false
   expandedReplies.value = new Set()
   commentDialogOpener = activeElement()
@@ -2297,6 +2313,8 @@ function closeComments() {
   commentsError.value = false
   commentText.value = ''
   replyTo.value = null
+  replyFailed.value = false
+  failedReply = null
   inputFocused.value = false
   expandedReplies.value = new Set()
 }
@@ -2313,19 +2331,23 @@ function onCommentKeydown(e: KeyboardEvent) {
   onSubmitComment()
 }
 
-async function onSubmitComment() {
+async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
   await awaitAuthReady()
+  if (retry && (failedReply !== retry || !isAccountRequestCurrent(retry.token)
+    || commentText.value !== retry.typed || (replyTo.value?.id ?? null) !== retry.replyToId)) return
   if (!requireAuth() || !currentUser.value) return
   if (replyRestricted.value) return
   if (!hasVisibleText(commentText.value) || !commentingPost.value) return
   if (commentSubmitting.value) return
   commentSubmitting.value = true
+  replyFailed.value = false
 
   const me = currentUser.value
   const commentAccountToken = captureAccountRequest(me.id)
   const postId = commentingPost.value.id
   const sheetEpoch = commentSheetEpoch
   const reply = replyTo.value
+  const knownIds = comments.value.map(comment => comment.id)
   const rawText = commentText.value
   let text = rawText
   if (reply) {
@@ -2385,19 +2407,63 @@ async function onSubmitComment() {
     }
     // Restore only an untouched composer. A newer draft/reply belongs to the
     // user and must never be replaced by a failed earlier submission.
-    if (!commentText.value && !replyTo.value) {
+    const restored = !commentText.value && !replyTo.value
+    if (restored) {
       commentText.value = rawText
       replyTo.value = reply
     }
-    uni.showToast({
-      title: friendlyErrorMessage(err, lang.value as 'en' | 'zh'),
-      icon: 'none',
-      duration: 2500,
-    })
+    if (restored && mutationCommitState(err) === 'unknown') {
+      // The request went out and no answer says what became of it: a dropped
+      // connection, a 5xx, a lost response. The reply is back in the box with
+      // the line that tries again. A refusal with a reason is not this, and
+      // keeps its own message; so does a reply whose place a newer draft took.
+      failedReply = {
+        text: text.trim(), typed: rawText, token: commentAccountToken,
+        replyToId: replyToId ?? null, parentId: parentId ?? null, knownIds,
+      }
+      replyFailed.value = true
+    } else {
+      uni.showToast({
+        title: friendlyErrorMessage(err, lang.value as 'en' | 'zh'),
+        icon: 'none',
+        duration: 2500,
+      })
+    }
   } finally {
     commentListEpoch += 1
     if (isAccountRequestCurrent(commentAccountToken) && sheetEpoch === commentSheetEpoch) commentSubmitting.value = false
   }
+}
+
+async function retryReply() {
+  if (replyRestricted.value) return
+  const failed = failedReply
+  const target = commentingPost.value
+  if (!failed || !target || commentSubmitting.value || !isAccountRequestCurrent(failed.token)) return
+  const sheetEpoch = commentSheetEpoch
+  const shown = () => isAccountRequestCurrent(failed.token) && sheetEpoch === commentSheetEpoch
+  const listEpoch = commentListEpoch
+  commentSubmitting.value = true
+  try {
+    // The failed send may have been written after all, its answer lost on the
+    // way back. The thread says which: a reply that is there is shown, and only
+    // one that is not is sent again.
+    const found = await findFailedReply(failed, target, { comments, commentsError, commentText, replyTo }, fetchComments,
+      () => shown() && listEpoch === commentListEpoch)
+    if (found === null) return
+    if (found) {
+      failedReply = null
+      replyFailed.value = false
+      uni.showToast({ title: t('plaza.commented'), icon: 'success' })
+      return
+    }
+  } catch {
+    // The thread cannot be read either. The line stays, to be tapped again.
+    return
+  } finally {
+    if (shown()) commentSubmitting.value = false
+  }
+  await onSubmitComment(undefined, failed)
 }
 
 // Reply is an explicit action instead of overloading the avatar/body click.
@@ -3285,6 +3351,9 @@ function promptReport(targetType: 'post' | 'user' | 'item' | 'comment', targetId
   min-height: 44px; box-sizing: border-box; align-items: center;
   font-size: 14px; line-height: 20px; color: var(--ink-soft);
 }
+/* The line under the box for a reply that did not go out; the sheet keeps the bottom inset. */
+.reply-failed { padding: 0 16px 8px; background: var(--bg-elev-1); cursor: pointer; }
+.reply-failed-t { font-size: var(--t-caption); line-height: var(--lh-caption); color: var(--danger); }
 .ci-input {
   flex: 1; min-height: 36px;
   /* Grow up to 4 lines (20px × 4 + 16px padding) then scroll internally.

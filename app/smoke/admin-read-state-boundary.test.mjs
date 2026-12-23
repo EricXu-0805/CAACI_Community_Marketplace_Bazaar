@@ -237,6 +237,33 @@ test('admin success-envelope and resource guards reject malformed runtime payloa
   assert.equal(guards.isStrictReportGroup({ ...validReportGroup, reporter_count: 0 }), false)
   assert.equal(guards.isStrictPlazaPostRow({ ...validPlazaPost, author_nickname: null }), false)
   assert.equal(guards.isStrictLinkedRow({ ...validLinkedRow, last_seen: null }), false)
+
+  // D-69 U1: a permanent (L5) restriction ends at PostgreSQL's `infinity`, in any
+  // letter case. Only a restriction's end may carry it: anything that merely
+  // resembles it, and `infinity` in any other timestamp, still rejects the row.
+  const fixtureOf = guard => fixtures.find(([candidate]) => candidate === guard)[1]
+  for (const [guard, end, otherTimestamps] of [
+    [guards.isStrictSuspensionRow, 'ends_at', ['started_at', 'lifted_at', 'created_at']],
+    [guards.isStrictAppealRow, 'ends_at', ['appeal_submitted_at', 'created_at', 'lifted_at']],
+    [guards.isStrictWarningRow, 'suspended_until', []],
+    [guards.isStrictUserRow, 'suspended_until', ['created_at']],
+  ]) {
+    const fixture = fixtureOf(guard)
+    for (const permanent of ['infinity', 'Infinity', 'INFINITY']) {
+      assert.equal(guard({ ...fixture, [end]: permanent }), true, `${end}: ${permanent}`)
+    }
+    for (const lookalike of ['Infinity-ish', '-infinity', ' infinity', 'infinity\n', '']) {
+      assert.equal(guard({ ...fixture, [end]: lookalike }), false, `${end}: ${JSON.stringify(lookalike)}`)
+    }
+    for (const other of otherTimestamps) {
+      assert.equal(guard({ ...fixture, [other]: 'infinity' }), false, `${other}: infinity`)
+    }
+  }
+  assert.equal(guards.isStrictBannerRow({ ...fixtureOf(guards.isStrictBannerRow), end_at: 'infinity' }), false)
+  assert.equal(guards.isStrictAdminTokenInventory({
+    ...validInventory,
+    tokens: [{ ...validInventory.tokens[0], expires_at: 'infinity' }],
+  }), false)
 })
 
 test('long admin collections expose deterministic pagination instead of silent caps', async () => {
