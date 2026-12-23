@@ -189,7 +189,7 @@
       </view>
     </view>
 
-    <!-- Seller reviews — social proof -->
+    <!-- Received reviews -->
     <view class="section reviews-section" v-if="sellerReviews.length > 0">
       <view class="reviews-head">
         <text class="section-label">{{ t('detail.sellerReviews') }}</text>
@@ -209,14 +209,18 @@
           </view>
         </view>
       </view>
+      <text v-if="reviewsError" class="reviews-error" role="alert">{{ t('error.loadFailed') }}</text>
       <view
-        v-if="reviewCount > displayedReviews.length"
+        v-if="(!reviewsExpanded && sellerReviews.length > REVIEW_PREVIEW) || (reviewsExpanded && reviewsHasMore)"
         class="reviews-more"
         role="button"
-        :aria-label="t('detail.seeAllReviews').replace('{n}', String(reviewCount))"
-        @click="goSeller(item.user_id)"
+        :tabindex="reviewsLoading ? -1 : 0"
+        :aria-label="reviewsActionLabel"
+        :aria-expanded="reviewsExpanded ? 'true' : 'false'"
+        :aria-disabled="reviewsLoading ? 'true' : 'false'"
+        @click="showMoreReviews"
       >
-        <text>{{ t('detail.seeAllReviews').replace('{n}', String(reviewCount)) }}</text>
+        <text>{{ reviewsActionLabel }}</text>
       </view>
     </view>
 
@@ -690,8 +694,8 @@ function applyRatingEligibility(ratingEligibility: TransactionRatingEligibility)
 /*
  * Seller social proof (v5 detail). Reviews + sold-count are read straight
  * from public data (ratings are public; sold items are listed), so they're
- * RLS-safe to fetch for any seller. avgRating/reviewCount are derived from
- * the fetched batch (capped at REVIEW_FETCH) — fine for a campus-scale app.
+ * RLS-safe to fetch for any seller. Review summaries use the profile's
+ * aggregates, matching the seller page. Received reviews expand in place.
  *
  * Seller reply-rate (the kit's "95% 回复") IS shown now: computing it needs
  * another user's conversation/message rows (RLS blocks that client-side), so
@@ -701,19 +705,54 @@ function applyRatingEligibility(ratingEligibility: TransactionRatingEligibility)
 const REVIEW_FETCH = 50
 const REVIEW_PREVIEW = 6
 const sellerReviews = ref<Rating[]>([])
+const reviewsExpanded = ref(false)
+const reviewsLoading = ref(false)
+const reviewsError = ref(false)
+const reviewsHasMore = ref(false)
 const soldCount = ref(0)
 // Seller reply-rate — denormalized onto profiles by migration 053 (RLS blocks
 // reading others' messages client-side). Hidden below a small sample so a
 // "100% off 1 chat" can't masquerade as a strong signal.
 const sellerResponse = ref<{ rate: number; sample: number }>({ rate: 0, sample: 0 })
 const showReplyRate = computed(() => sellerResponse.value.sample >= 5)
-const reviewCount = computed(() => sellerReviews.value.length)
-const avgRating = computed(() => {
-  if (!sellerReviews.value.length) return 0
-  const sum = sellerReviews.value.reduce((acc, r) => acc + (r.stars || 0), 0)
-  return Math.round((sum / sellerReviews.value.length) * 10) / 10
-})
-const displayedReviews = computed(() => sellerReviews.value.slice(0, REVIEW_PREVIEW))
+const reviewCount = computed(() => item.value?.profile?.rating_count ?? 0)
+const avgRating = computed(() => (item.value?.profile?.avg_rating ?? 0).toFixed(1))
+const displayedReviews = computed(() => reviewsExpanded.value
+  ? sellerReviews.value
+  : sellerReviews.value.slice(0, REVIEW_PREVIEW))
+const reviewsActionLabel = computed(() => reviewsLoading.value
+  ? t('home.loading')
+  : reviewsError.value ? t('home.retry')
+    : reviewsExpanded.value ? t('detail.moreReviews')
+      : t('detail.seeAllReviews').replace('{n}', String(reviewCount.value)))
+
+async function showMoreReviews() {
+  if (!item.value || reviewsLoading.value) return
+  if (!reviewsExpanded.value) {
+    reviewsExpanded.value = true
+    return
+  }
+  if (!reviewsHasMore.value) return
+  const requestEpoch = detailLoadEpoch
+  const accountToken = currentUser.value ? captureAccountRequest(currentUser.value.id) : null
+  const sellerId = item.value.user_id
+  const before = sellerReviews.value[sellerReviews.value.length - 1]
+  reviewsLoading.value = true
+  reviewsError.value = false
+  try {
+    const rows = await fetchForUser(sellerId, REVIEW_FETCH, before)
+    if (!detailRequestIsCurrent(accountToken, requestEpoch)) return
+    const loadedIds = new Set(sellerReviews.value.map(review => review.id))
+    sellerReviews.value = [...sellerReviews.value, ...rows.filter(review => !loadedIds.has(review.id))]
+    reviewsHasMore.value = rows.length === REVIEW_FETCH
+  } catch (readError) {
+    if (!detailRequestIsCurrent(accountToken, requestEpoch)) return
+    reviewsError.value = true
+    reportSellerProofFailure('detail.seller_reviews', readError)
+  } finally {
+    if (detailRequestIsCurrent(accountToken, requestEpoch)) reviewsLoading.value = false
+  }
+}
 
 async function openRating() {
   await awaitAuthReady()
@@ -945,6 +984,11 @@ async function loadDetailForCurrentAccount() {
   }
   const requestEpoch = ++detailLoadEpoch
   item.value = null
+  sellerReviews.value = []
+  reviewsExpanded.value = false
+  reviewsLoading.value = false
+  reviewsError.value = false
+  reviewsHasMore.value = false
   notFound.value = false
   loadError.value = false
   try {
@@ -1014,6 +1058,7 @@ async function loadDetailForCurrentAccount() {
       applyRatingEligibility(ratingEligibility)
     }
     sellerReviews.value = reviewsRes || []
+    reviewsHasMore.value = sellerReviews.value.length === REVIEW_FETCH
     soldCount.value = soldCountRes?.count || 0
     if (soldCountRes?.error) reportSellerProofFailure('detail.seller_sold_count', soldCountRes.error)
     if (respRes.error) reportSellerProofFailure('detail.seller_response_rate', respRes.error)
@@ -1686,6 +1731,7 @@ async function contactSeller() {
   font-size: 13px; color: var(--brand); font-weight: 500; cursor: pointer;
   &:active { opacity: 0.7; }
 }
+.reviews-error { display: block; margin-top: 14px; color: var(--text-secondary); font-size: 13px; }
 
 /* ========== Bottom Action Bar ========== */
 .action-bar {

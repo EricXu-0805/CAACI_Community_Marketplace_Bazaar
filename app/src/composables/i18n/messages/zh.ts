@@ -349,9 +349,10 @@ const zh: Record<string, string> = {
   'detail.similar': '类似商品',
   'detail.soldCount': '已售',
   'detail.replyRate': '回复率',
-  'detail.sellerReviews': '卖家评价',
+  'detail.sellerReviews': '评价',
   'detail.reviewsUnit': '条',
   'detail.seeAllReviews': '查看全部 {n} 条评价',
+  'detail.moreReviews': '查看更多评价',
 
   'publish.preview': '预览商品展示',
   'publish.previewHint': '发布前核对封面、标题、价格和取货地点。此预览仅自己可见。',

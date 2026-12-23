@@ -349,9 +349,10 @@ const en: Record<string, string> = {
   'detail.similar': 'Similar Items',
   'detail.soldCount': 'sold',
   'detail.replyRate': 'reply rate',
-  'detail.sellerReviews': 'Seller reviews',
+  'detail.sellerReviews': 'Reviews',
   'detail.reviewsUnit': 'review|reviews',
   'detail.seeAllReviews': 'See all {n} reviews',
+  'detail.moreReviews': 'Load more reviews',
 
   'publish.preview': 'Preview listing',
   'publish.previewHint': 'Check your cover, title, price and pickup area before posting. This preview is only visible to you.',
