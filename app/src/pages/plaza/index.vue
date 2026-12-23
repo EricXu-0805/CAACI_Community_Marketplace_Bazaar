@@ -819,7 +819,7 @@ const { isDark } = useTheme()
 const defaultAvatarSrc = computed(() =>
   isDark.value ? '/static/default-avatar-dark.svg' : '/static/default-avatar.svg'
 )
-const { currentUser, isLoggedIn, requireAuth, awaitAuthReady } = useAuth()
+const { currentUser, isLoggedIn, requireAuth: requireSignIn, awaitAuthReady } = useAuth()
 const replyRestricted = computed(() => isSuspensionActive(currentUser.value))
 const { posts, loading, hasMore, fetchError, fetchPosts, invalidatePosts, fetchPost, createPost, recoverCreatedPost, updatePostI18n, deletePost, toggleLike, toggleCommentLike, fetchComments, createComment, deleteComment, fetchMyActiveItems, clearPosts } = usePlaza()
 const { following, followingLoaded, loadMyFollowing } = useFollow()
@@ -975,14 +975,26 @@ onLoad((query) => {
   selectedCategory.value = route.board
 })
 
+// The address of the view being shown (SPEC 4.4).
+function viewAddress() {
+  const query = view.value === 'board' ? `?board=${selectedCategory.value}` : view.value === 'all' ? '?view=all' : ''
+  return `/pages/plaza/index${query}`
+}
 // Keeps the address on the view being shown, so a reload or a shared link opens the same one.
 function syncAddress() {
   // #ifdef H5
   if (typeof window === 'undefined' || !window.location.hash.startsWith('#/pages/plaza/index')) return
-  const query = view.value === 'board' ? `?board=${selectedCategory.value}` : view.value === 'all' ? '?view=all' : ''
-  const hash = `#/pages/plaza/index${query}`
+  const hash = `#${viewAddress()}`
   if (window.location.hash !== hash) window.history.replaceState(window.history.state, '', hash)
   // #endif
+}
+/*
+ * This tab is kept alive and rewrites its own address, so the page the router remembers is the
+ * view it was first opened on, and the mini program has no address at all. A sign-in that starts
+ * here names the view being shown, and comes back to it (D-70 V3).
+ */
+function requireAuth() {
+  return requireSignIn(viewAddress())
 }
 /*
  * This tab page is kept alive, so an address that names a view can arrive
@@ -1400,7 +1412,7 @@ function goToAttachedItem(id: string) {
 }
 
 function goToLogin() {
-  requireAuth('/pages/plaza/index')
+  requireAuth()
 }
 
 /* Post author avatar/name → seller page. Always lands on the default

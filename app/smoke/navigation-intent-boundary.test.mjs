@@ -321,13 +321,15 @@ test('event login returns accept only the three event routes and canonical detai
   const detailPath = '/pages/event/detail/index'
   const detailTarget = `${detailPath}?id=${upperId}`
   const canonicalDetail = `${detailPath}?id=${lowerId}`
-  for (const [target, route] of [
-    ['/pages/events/index', { path: '/pages/events/index', params: {} }],
-    ['/pages/event/create/index', { path: '/pages/event/create/index', params: {} }],
-    [detailTarget, { path: detailPath, params: { id: lowerId } }],
+  // The list and an event are read without an account, so a first visit returns to them (D-70 V3).
+  // Starting an event needs a sign-in and stays out of the first-visit return.
+  for (const [target, route, firstVisit] of [
+    ['/pages/events/index', { path: '/pages/events/index', params: {} }, true],
+    ['/pages/event/create/index', { path: '/pages/event/create/index', params: {} }, false],
+    [detailTarget, { path: detailPath, params: { id: lowerId } }, true],
   ]) {
     assert.deepEqual(intent.parseReturnRoute(target, 'login'), route)
-    assert.equal(intent.parseReturnRoute(target, 'welcome'), null)
+    assert.deepEqual(intent.parseReturnRoute(target, 'welcome'), firstVisit ? route : null)
   }
   for (const target of [
     detailPath, `${detailPath}?id=bad`, `${detailTarget}&extra=1`,
@@ -348,4 +350,130 @@ test('event login returns accept only the three event routes and canonical detai
   } finally {
     intent.clearLoginReturnIntent()
   }
+})
+
+/*
+ * D-70 V3. SPEC 4.4 gives each view of the community an address, and a topic's address may name
+ * one reply. A reply notice opens its topic at the instant of the reply instead. A first visit
+ * and a sign-in both come back to those addresses, each parameter checked on its own.
+ */
+const compiledModule = async path => {
+  const source = await readFile(new URL(path, import.meta.url), 'utf8')
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
+  }).outputText
+  return import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+}
+const { POST_CATEGORIES } = await compiledModule('../src/utils/communityPost.ts')
+const { notificationDestination } = await compiledModule('../src/api/notifications.ts')
+const PLAZA = '/pages/plaza/index'
+const TOPIC_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+const REPLY_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
+const REPLY_AT = '2026-11-02T00:00:09.123456+00:00'
+const TOPIC = `/pages/post/index?id=${TOPIC_ID}`
+// The address a reply notice opens, as the notification list builds it.
+const replyNoticeTarget = notificationDestination({
+  id: 'notice-1', user_id: accountAOwner.userId, type: 'post_comment', title: '',
+  body: `comment_reply:${TOPIC_ID}`, item_id: null, is_read: false, created_at: REPLY_AT,
+}).url
+const sharedLinks = [
+  ...POST_CATEGORIES.map(board => [`${PLAZA}?board=${board}`, { path: PLAZA, params: { board } }]),
+  [`${PLAZA}?view=all`, { path: PLAZA, params: { view: 'all' } }],
+  [`${TOPIC}&comment=${REPLY_ID.toUpperCase()}`, { path: '/pages/post/index', params: { id: TOPIC_ID, comment: REPLY_ID } }],
+  [replyNoticeTarget, { path: '/pages/post/index', params: { id: TOPIC_ID, reply_at: REPLY_AT } }],
+]
+
+test('a first visit and a sign-in both return to a board, to all discussions and to a reply in a topic', () => {
+  assert.ok(POST_CATEGORIES.length > 0, 'the boards the page knows were read')
+  assert.match(replyNoticeTarget, /&reply_at=/)
+  for (const [target, route] of sharedLinks) {
+    for (const purpose of ['welcome', 'login']) {
+      assert.deepEqual(intent.parseReturnRoute(target, purpose), route, `${purpose}: ${target}`)
+      // What is kept names the same place again: nothing is lost between staging and the return.
+      assert.deepEqual(intent.parseReturnRoute(intent.canonicalReturnRoute(route), purpose), route)
+    }
+    assert.deepEqual(
+      intent.welcomeRouteFromLaunch({ path: 'pages/index/index', query: {} }, `#${target}`),
+      route,
+      `first visit: ${target}`,
+    )
+    assert.equal(
+      intent.loginReturnRouteFromPage({ $page: { fullPath: target } }),
+      intent.canonicalReturnRoute(route),
+      `sign-in: ${target}`,
+    )
+  }
+  // The mini program has no address bar: a path that carries the view arrives as page options.
+  assert.equal(
+    intent.loginReturnRouteFromPage({ route: 'pages/plaza/index', options: { board: 'campus-life' } }),
+    `${PLAZA}?board=campus-life`,
+  )
+})
+
+test('a sign-in from a board or from a reply link comes back there once', () => {
+  for (const [target, route] of sharedLinks) {
+    intent.clearLoginReturnIntent()
+    const nonce = intent.stageLoginReturnIntent(target, anonymousOwner, { nonce: 'nonce-shared-link1', now: 100 })
+    assert.equal(nonce, 'nonce-shared-link1', target)
+    assert.equal(intent.authorizeLoginReturnIntent(nonce, accountAOwner, { now: 200 }), true)
+    const destination = intent.canonicalReturnRoute(route)
+    assert.equal(intent.consumeActiveAuthorizedLoginReturnIntent(accountAOwner, { now: 300 }), destination)
+    assert.equal(intent.consumeActiveAuthorizedLoginReturnIntent(accountAOwner, { now: 301 }), null)
+  }
+  intent.clearLoginReturnIntent()
+})
+
+// SPEC 4.4: an unknown board or view is not an error. The page opens the community home.
+test('an unknown board or view returns to the community home, as the page itself opens it', () => {
+  const home = { path: PLAZA, params: {} }
+  for (const query of ['board=unknown', 'board=', 'view=unknown', 'view=', 'view=ALL', 'board=unknown&view=unknown']) {
+    for (const purpose of ['welcome', 'login']) {
+      assert.deepEqual(intent.parseReturnRoute(`${PLAZA}?${query}`, purpose), home, `${purpose}: ${query}`)
+    }
+  }
+  // The page reads an unknown board beside a known view as that view.
+  assert.deepEqual(
+    intent.parseReturnRoute(`${PLAZA}?board=unknown&view=all`, 'welcome'),
+    { path: PLAZA, params: { view: 'all' } },
+  )
+})
+
+test('board, view, comment and reply_at are refused when malformed, repeated or on another page', () => {
+  const instant = encodeURIComponent('2026-11-02T00:00:09Z')
+  for (const target of [
+    // A reply is named by its id.
+    `${TOPIC}&comment=bad`, `${TOPIC}&comment=`, `${TOPIC}&comment=${REPLY_ID}&comment=${REPLY_ID}`,
+    // A reply instant is an ISO time that parses, of bounded length.
+    `${TOPIC}&reply_at=yesterday`, `${TOPIC}&reply_at=`, `${TOPIC}&reply_at=2026-11-02`,
+    `${TOPIC}&reply_at=${encodeURIComponent('2026-13-45T00:00:09Z')}`,
+    `${TOPIC}&reply_at=${encodeURIComponent(`2026-11-02T00:00:09.${'1'.repeat(40)}Z`)}`,
+    `${TOPIC}&reply_at=${instant}&reply_at=${instant}`,
+    `${TOPIC}&reply_at=${encodeURIComponent(encodeURIComponent(REPLY_AT))}`,
+    // Each parameter belongs to one page.
+    `${PLAZA}?comment=${REPLY_ID}`, `${PLAZA}?reply_at=${instant}`, `${PLAZA}?id=${TOPIC_ID}`,
+    `/pages/detail/index?id=${TOPIC_ID}&comment=${REPLY_ID}`,
+    `/pages/event/detail/index?id=${TOPIC_ID}&reply_at=${instant}`,
+    `${TOPIC}&board=campus-life`, `${TOPIC}&view=all`, '/pages/events/index?view=all',
+    // Repeated or unknown parameters beside a known one.
+    `${PLAZA}?board=campus-life&board=local-deals`, `${PLAZA}?view=all&view=all`,
+    `${PLAZA}?board=campus-life&next=https://evil.test`, `${TOPIC}&comment=${REPLY_ID}&extra=1`,
+    `${PLAZA}?constructor=1`, `${PLAZA}?__proto__=1`, `${PLAZA}?toString=1`,
+    // Encoded separators stay refused wherever they appear.
+    `${PLAZA}?board=%2e%2e`, `${PLAZA}?board=campus-life%2f`, `${PLAZA}?view=all%5c`,
+    // A topic is still named by its own id.
+    `/pages/post/index?comment=${REPLY_ID}`, `/pages/post/index?reply_at=${instant}`,
+  ]) {
+    assert.equal(intent.parseReturnRoute(target, 'welcome'), null, `welcome: ${target}`)
+    assert.equal(intent.parseReturnRoute(target, 'login'), null, `login: ${target}`)
+  }
+})
+
+test('pages that need an account stay out of the first-visit return', () => {
+  for (const target of [
+    '/pages/event/create/index', '/pages/publish/index', '/pages/publish/index?listingType=sell',
+    `/pages/publish/edit?id=${TOPIC_ID}`, '/pages/messages/index', '/pages/profile/edit',
+    '/pages/notifications/index', '/pages/my-topics/index', '/pages/my-items/index',
+    '/pages/following/index', '/pages/saved-searches/index', '/pages/blocked/index',
+    '/pages/illini-verify/index', '/pages/admin/index',
+  ]) assert.equal(intent.parseReturnRoute(target, 'welcome'), null, target)
 })

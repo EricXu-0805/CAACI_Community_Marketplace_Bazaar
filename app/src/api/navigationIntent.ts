@@ -115,10 +115,43 @@ const WELCOME_UUID_ROUTES = new Set([
   '/pages/post/index',
   '/pages/seller/index',
   '/pages/chat/index',
+  '/pages/event/detail/index',
 ])
 
 const WELCOME_NO_PARAM_ROUTES = new Set([
   '/pages/plaza/index',
+  '/pages/events/index',
+])
+
+// The boards the community page knows (POST_CATEGORIES). This module imports nothing, so the
+// list is repeated here and navigation-intent-boundary.test.mjs holds it to that one.
+const COMMUNITY_BOARDS = new Set([
+  'campus-life', 'settling-market', 'alumni-career', 'events-social', 'local-deals',
+])
+const ISO_INSTANT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/
+const MAX_INSTANT_LENGTH = 40
+
+/*
+ * What a route may carry besides its id (SPEC 4.4). A rule answers with the value to keep, with
+ * null when the whole target is refused, or with undefined when only the parameter is dropped.
+ */
+type OptionalParamRule = (value: string) => string | null | undefined
+
+const OPTIONAL_ROUTE_PARAMS = new Map<string, ReadonlyMap<string, OptionalParamRule>>([
+  // An unknown board or view is not an error: the page opens the community home.
+  ['/pages/plaza/index', new Map<string, OptionalParamRule>([
+    ['board', value => (COMMUNITY_BOARDS.has(value) ? value : undefined)],
+    ['view', value => (value === 'all' ? value : undefined)],
+  ])],
+  // A link to one reply names it by id. A reply notice names the instant it was written.
+  ['/pages/post/index', new Map<string, OptionalParamRule>([
+    ['comment', value => (UUID_RE.test(value) ? value.toLowerCase() : null)],
+    ['reply_at', value => (
+      value.length <= MAX_INSTANT_LENGTH && ISO_INSTANT_RE.test(value) && Number.isFinite(Date.parse(value))
+        ? value
+        : null
+    )],
+  ])],
 ])
 
 const LOGIN_NO_PARAM_ROUTES = new Set([
@@ -143,7 +176,6 @@ const LOGIN_NO_PARAM_ROUTES = new Set([
 const LOGIN_UUID_ROUTES = new Set([
   ...WELCOME_UUID_ROUTES,
   '/pages/publish/edit',
-  '/pages/event/detail/index',
 ])
 
 let pendingHomeNavigationIntent: OwnedHomeNavigationIntent | null = null
@@ -254,11 +286,12 @@ export function parseReturnRoute(
     return { path: rawPath, params: { listingType: intent.listingType, ...(intent.category ? { category: intent.category } : {}) } }
   }
   const allowed = new Set(policy.required)
+  const optional = OPTIONAL_ROUTE_PARAMS.get(rawPath)
   const seen = new Set<string>()
   const params: Record<string, string> = {}
   let invalidParam = false
   search.forEach((value, key) => {
-    if (!allowed.has(key) || seen.has(key) || value.length > 120) {
+    if ((!allowed.has(key) && !optional?.has(key)) || seen.has(key) || value.length > 120) {
       invalidParam = true
       return
     }
@@ -266,11 +299,17 @@ export function parseReturnRoute(
     params[key] = value
   })
   if (invalidParam) return null
-  if (seen.size !== policy.required.length) return null
   for (const key of policy.required) {
     const value = params[key]
     if (!value || !UUID_RE.test(value)) return null
     params[key] = value.toLowerCase()
+  }
+  for (const [key, rule] of optional ?? []) {
+    if (!seen.has(key)) continue
+    const kept = rule(params[key])
+    if (kept === null) return null
+    if (kept === undefined) delete params[key]
+    else params[key] = kept
   }
   return { path: rawPath, params }
 }
