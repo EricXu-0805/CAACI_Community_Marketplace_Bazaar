@@ -344,7 +344,7 @@
           confirm-type="send"
           :adjust-position="false"
           :cursor-spacing="8"
-          @confirm="onSubmitComment"
+          @confirm="onSubmitComment()"
           maxlength="1000"
         />
         <view
@@ -352,7 +352,7 @@
           role="button"
           :aria-label="replyTo ? t('plaza.reply') : t('plaza.comment')"
           :aria-disabled="!hasVisibleText(commentText) || submitting ? 'true' : 'false'"
-          @click="onSubmitComment"
+          @click="onSubmitComment()"
         >
           <text class="send-btn-label">{{ replyTo ? t('plaza.reply') : t('plaza.comment') }}</text>
         </view>

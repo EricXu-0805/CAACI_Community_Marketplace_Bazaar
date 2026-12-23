@@ -31,7 +31,7 @@ test('a missing compiled route reloads once and restores the requested journey',
     const source = await response.text()
     expect(source).toMatch(/pages-publish-index\.[\w-]+\.js/)
     servedOldEntry = true
-    const loaderPattern = /(import\("\.\/pages-publish-index\.[^"]+"\).*?\.then\()(\w+)=>(\w+\(\2\.default\|\|\2\))/
+    const loaderPattern = /(import\("\.\/pages-publish-index\.[^"]+"\).*?\.then\()([$\w]+)=>([$\w]+\(\2\.default\|\|\2\))/
     expect(source).toMatch(loaderPattern)
     const instrumented = source.replace(loaderPattern, (_match, prefix, arg, body) =>
       `${prefix}${arg}=>{if(!${arg})console.error('chunk-fixture:undefined-route-module');return ${body}}`)

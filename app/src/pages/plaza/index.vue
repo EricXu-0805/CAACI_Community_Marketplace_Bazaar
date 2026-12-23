@@ -548,7 +548,7 @@
           :adjust-position="false"
           @focus="inputFocused = true"
           @blur="inputFocused = false"
-          @confirm="onSubmitComment"
+          @confirm="onSubmitComment()"
           @keydown="onCommentKeydown"
           maxlength="1000"
         />
@@ -557,7 +557,7 @@
           role="button"
           :aria-label="t('a11y.sendMessage')"
           :aria-disabled="!hasVisibleText(commentText) || commentSubmitting ? 'true' : 'false'"
-          @click.stop="onSubmitComment"
+          @click.stop="onSubmitComment()"
         >
           <text class="ci-send-label">{{ replyTo ? t('plaza.reply') : t('plaza.comment') }}</text>
         </view>
