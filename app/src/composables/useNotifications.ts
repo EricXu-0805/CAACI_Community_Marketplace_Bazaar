@@ -13,6 +13,7 @@ import {
   getActiveAccountId,
   isAccountRequestCurrent,
   onAccountTransition,
+  type AccountRequestToken,
 } from './accountScope'
 import {
   fetchNotificationRowsWithCompatibility,
@@ -119,7 +120,14 @@ export function notificationBodyText(
  */
 let notifUnsub: (() => void) | null = null
 let bootstrapped = false
-let latestNotificationFetchId = 0
+// One read of the list at a time for an account; see fetchNotifications.
+type NotificationRead = {
+  readonly token: AccountRequestToken
+  // A caller joined after this read last asked for the first page.
+  recheck: boolean
+  applied: Promise<boolean>
+}
+let notificationRead: NotificationRead | null = null
 // Any local mutation that an older list/count snapshot could roll back bumps
 // this revision. A snapshot only applies after one quiet revision.
 let notificationStateGeneration = 0
@@ -544,7 +552,7 @@ function clearNotificationsState() {
 // Clear private singleton state at the authoritative session transition, not
 // later when Vue happens to flush its currentUser watcher.
 onAccountTransition(() => {
-  latestNotificationFetchId += 1
+  notificationRead = null
   notificationStateGeneration += 1
   stopNotificationsListener()
   clearNotificationsState()
@@ -562,215 +570,219 @@ onAccountTransition(() => {
 export function useNotifications() {
   const { supabase } = useSupabase()
 
+  /*
+   * One read at a time for an account (D-70 item 13). A call made while one is in flight does not
+   * start another or void it: it waits for that read, and asks it to read the newest page and the
+   * count once more before its list goes in, so the answer covers everything up to the call. The
+   * read belongs to the account, not to whoever started it; each caller judges the answer by its
+   * own ownerIsCurrent.
+   */
   async function fetchNotifications(
     ownerIsCurrent: () => boolean = () => true,
   ): Promise<boolean> {
-    // A merged-line operation may span several writes. A snapshot requested
-    // meanwhile waits for the whole operation rather than counting each prefix.
-    const waitingAccount = captureActiveAccountRequest()
-    while (waitingAccount) {
-      const pending = [...notificationMutationBarriers]
-        .filter(barrier => barrier.userId === waitingAccount.userId && barrier.blocksSnapshots)
-      if (!pending.length) break
-      await Promise.all(pending.map(barrier => barrier.promise))
-      if (!ownerIsCurrent() || !isAccountRequestCurrent(waitingAccount)) return false
-    }
-    const requestId = ++latestNotificationFetchId
-    let session: Awaited<ReturnType<typeof supabase.auth.getSession>>['data']['session'] = null
+    const account = captureActiveAccountRequest()
+    if (!account) return false
+    let read = notificationRead
+    if (read && isAccountRequestCurrent(read.token)) read.recheck = true
+    else read = startNotificationRead(account)
     try {
-      const result = await supabase.auth.getSession()
-      session = result.data.session
+      const applied = await read.applied
+      return applied && ownerIsCurrent() && isAccountRequestCurrent(account)
     } catch (error) {
-      if (!ownerIsCurrent() || requestId !== latestNotificationFetchId) return false
+      if (!ownerIsCurrent() || !isAccountRequestCurrent(account)) return false
       throw error
     }
-    if (!ownerIsCurrent()) return false
-    if (!session?.user) return false
-    const token = captureAccountRequest(session.user.id)
-    if (!isAccountRequestCurrent(token)) return false
-    const waitForBatches = async () => {
-      while (
-        ownerIsCurrent()
-        && isAccountRequestCurrent(token)
-        && requestId === latestNotificationFetchId
-      ) {
-        const pending = [...notificationMutationBarriers]
-          .filter(barrier => barrier.userId === token.userId && barrier.blocksSnapshots)
-        if (!pending.length) return true
-        await Promise.all(pending.map(barrier => barrier.promise))
-      }
-      return false
-    }
-    let snapshotRestarts = 0
-    /*
-     * Every unread notice, newest first, once this call has had to read them. They are read one
-     * time: when a notice arrives or is read meanwhile, only the first page and the count are read
-     * again, and these rows are checked against what the app itself did in between.
-     */
-    let unreadRows: Map<string, Notification> | null = null
-    let unreadCursor: Notification | undefined
-    let unreadExhausted = false
+  }
 
-    while (
-      ownerIsCurrent()
-      && isAccountRequestCurrent(token)
-      && requestId === latestNotificationFetchId
-    ) {
-      if (!await waitForBatches()) return false
-      const stateGenerationAtStart = notificationStateGeneration
-      const mutationEpochAtStart = notificationMutationEpoch
-      const results = await Promise.all([
-        fetchNotificationRowsWithCompatibility<Notification>((fields) => (
+  function startNotificationRead(token: AccountRequestToken): NotificationRead {
+    const read: NotificationRead = { token, recheck: false, applied: Promise.resolve(false) }
+    notificationRead = read
+    read.applied = readNotifications(read)
+    return read
+  }
+
+  async function readNotifications(read: NotificationRead): Promise<boolean> {
+    const { token } = read
+    try {
+      let session: Awaited<ReturnType<typeof supabase.auth.getSession>>['data']['session'] = null
+      try {
+        const result = await supabase.auth.getSession()
+        session = result.data.session
+      } catch (error) {
+        if (!isAccountRequestCurrent(token)) return false
+        throw error
+      }
+      if (!isAccountRequestCurrent(token) || session?.user.id !== token.userId) return false
+      // A merged-line operation may span several writes. The read waits for the whole
+      // operation rather than counting each prefix.
+      const waitForBatches = async () => {
+        while (isAccountRequestCurrent(token)) {
+          const pending = [...notificationMutationBarriers]
+            .filter(barrier => barrier.userId === token.userId && barrier.blocksSnapshots)
+          if (!pending.length) return true
+          await Promise.all(pending.map(barrier => barrier.promise))
+        }
+        return false
+      }
+      let snapshotRestarts = 0
+      /*
+       * Every unread notice, newest first, once this read has had to read them. They are read one
+       * time: when a notice arrives or is read meanwhile, or another caller joins, only the first
+       * page and the count are read again, and these rows are checked against what the app itself
+       * did in between.
+       */
+      let unreadRows: Map<string, Notification> | null = null
+      let unreadCursor: Notification | undefined
+      let unreadExhausted = false
+
+      while (isAccountRequestCurrent(token)) {
+        if (!await waitForBatches()) return false
+        // A caller that joined before this point is answered by the first page asked for now.
+        read.recheck = false
+        const stateGenerationAtStart = notificationStateGeneration
+        const mutationEpochAtStart = notificationMutationEpoch
+        const results = await Promise.all([
+          fetchNotificationRowsWithCompatibility<Notification>((fields) => (
+            supabase
+              .from('notifications')
+              .select(fields)
+              .eq('user_id', token.userId)
+              .order('created_at', { ascending: false })
+              .order('id', { ascending: false })
+              .limit(50)
+          )),
           supabase
             .from('notifications')
-            .select(fields)
+            .select('id', { count: 'exact', head: true })
             .eq('user_id', token.userId)
-            .order('created_at', { ascending: false })
-            .order('id', { ascending: false })
-            .limit(50)
-        )),
-        supabase
-          .from('notifications')
-          .select('id', { count: 'exact', head: true })
-          .eq('user_id', token.userId)
-          .eq('is_read', false),
-      ]).catch(error => {
-        // A request that belonged to A may reject after B has already loaded.
-        // Treat that rejection as stale control flow; surfacing it would let A's
-        // late failure overwrite B's page error/toast state.
-        if (
-          !ownerIsCurrent()
-          || !isAccountRequestCurrent(token)
-          || requestId !== latestNotificationFetchId
-        ) return null
-        throw error
-      })
-
-      if (!results) return false
-      const listRows: Notification[] = results[0]
-      const countResult = results[1]
-      if (
-        !ownerIsCurrent()
-        || !isAccountRequestCurrent(token)
-        || requestId !== latestNotificationFetchId
-      ) return false
-      if (countResult.error) throw countResult.error
-      if (!await waitForBatches()) return false
-      if (
-        stateGenerationAtStart !== notificationStateGeneration
-        || mutationEpochAtStart !== notificationMutationEpoch
-      ) {
-        // Keep the newer live row/toast or successful read/delete mutation and
-        // retry this same readiness barrier. A detached recursive fetch would
-        // compete with the transport retry and make both requests stale.
-        // A completed batch changes the head once; its acknowledged chunks
-        // must not spend the retry budget for continuously arriving live rows.
-        if (mutationEpochAtStart === notificationMutationEpoch) {
-          snapshotRestarts += 1
-          if (snapshotRestarts >= MAX_NOTIFICATION_SNAPSHOT_RESTARTS) return false
-        }
-        continue
-      }
-
-      /*
-       * SPEC 6.8 counts on every unread notice being in the list: a line stands for all the unread
-       * replies in its topic, and opens at the earliest of them. So when the first page does not
-       * hold them all, the older unread ones go below it. Those already in the list are kept for as
-       * long as they still add up to the exact count; when they do not, every unread notice is
-       * read again, a page at a time.
-       */
-      const firstPageIds = new Set(listRows.map(row => row.id))
-      const missing = Math.max(0, (countResult.count || 0) - listRows.filter(row => !row.is_read).length)
-      const room = MAX_NOTIFICATION_ROWS - listRows.length
-      const olderUnread = () => {
-        if (!missing) return []
-        // From this call's own read once it has started; until then, what the list already holds
-        // below the oldest row of the first page.
-        const oldestOnPage = notifications.value.findIndex(row => row.id === listRows[listRows.length - 1]?.id)
-        const rows = unreadRows
-          ? [...unreadRows.values()]
-          : oldestOnPage < 0 ? [] : notifications.value.slice(oldestOnPage + 1)
-        return rows.filter(row => (
-          !row.is_read
-          && !firstPageIds.has(row.id)
-          // A page read before the app read or deleted one of its rows still shows it unread.
-          && !locallyReadNotificationIds.has(row.id)
-          && !deletedNotificationIds.has(row.id)
-        ))
-      }
-      let older = olderUnread()
-      if (
-        !unreadRows
-        && (
-          older.length + unreadBeyondList !== missing
-          // Nothing unread stays outside a list that has room for it.
-          || (unreadBeyondList > 0 && older.length < room)
-        )
-      ) {
-        unreadRows = new Map()
-        older = []
-      }
-      while (unreadRows && !unreadExhausted && older.length < Math.min(missing, room)) {
-        if (!await waitForBatches()) return false
-        if (mutationEpochAtStart !== notificationMutationEpoch) break
-        const after = unreadCursor
-        const page = await fetchNotificationRowsWithCompatibility<Notification>((fields) => {
-          const unread = supabase
-            .from('notifications')
-            .select(fields)
-            .eq('user_id', token.userId)
-            .eq('is_read', false)
-          return (after
-            ? unread.or(`created_at.lt.${after.created_at},and(created_at.eq.${after.created_at},id.lt.${after.id})`)
-            : unread)
-            .order('created_at', { ascending: false })
-            .order('id', { ascending: false })
-            .limit(OLDER_UNREAD_PAGE_ROWS)
-        }).catch(error => {
-          if (
-            !ownerIsCurrent()
-            || !isAccountRequestCurrent(token)
-            || requestId !== latestNotificationFetchId
-          ) return null
+            .eq('is_read', false),
+        ]).catch(error => {
+          // A request that belonged to A may reject after B has already loaded.
+          // Treat that rejection as stale control flow; surfacing it would let A's
+          // late failure overwrite B's page error/toast state.
+          if (!isAccountRequestCurrent(token)) return null
           throw error
         })
-        if (
-          !page
-          || !ownerIsCurrent()
-          || !isAccountRequestCurrent(token)
-          || requestId !== latestNotificationFetchId
-        ) return false
-        if (!await waitForBatches()) return false
-        const rowsBefore = unreadRows.size
-        for (const row of page) unreadRows.set(row.id, row)
-        unreadCursor = page[page.length - 1]
-        // Hosted max_rows may shorten a page, so only a page that adds nothing ends the read.
-        unreadExhausted = unreadRows.size === rowsBefore
-        older = olderUnread()
-        // Preserve the page and its cursor, then refresh the head/count before
-        // deciding how many more older rows are needed after the mutation.
-        if (mutationEpochAtStart !== notificationMutationEpoch) break
-      }
-      // A notice arrived, or one was read or deleted, while the older pages were in flight. The
-      // first page and the count are from before that: they are read again, the older pages are not.
-      if (
-        stateGenerationAtStart !== notificationStateGeneration
-        || mutationEpochAtStart !== notificationMutationEpoch
-      ) continue
 
-      older = older.slice(0, room)
-      unreadBeyondList = Math.max(0, missing - older.length)
-      notificationStateGeneration += 1
-      notifications.value = listRows.concat(older)
-      // This also reconciles the direct-poll bootstrap window: MP seeds its
-      // server cursor first, then onReady triggers another list fetch. A row that
-      // landed during seeding is reflected here even though it is not replayed
-      // as a fresh toast.
-      for (const row of listRows) restoreInboxForStructuredActivity(row)
-      unreadNotifCount.value = countResult.count || 0
-      return true
+        if (!results) return false
+        const listRows: Notification[] = results[0]
+        const countResult = results[1]
+        if (!isAccountRequestCurrent(token)) return false
+        if (countResult.error) throw countResult.error
+        if (!await waitForBatches()) return false
+        if (
+          stateGenerationAtStart !== notificationStateGeneration
+          || mutationEpochAtStart !== notificationMutationEpoch
+        ) {
+          // Keep the newer live row/toast or successful read/delete mutation and
+          // retry this same readiness barrier. A detached recursive fetch would
+          // compete with the transport retry and make both requests stale.
+          // A completed batch changes the head once; its acknowledged chunks
+          // must not spend the retry budget for continuously arriving live rows.
+          if (mutationEpochAtStart === notificationMutationEpoch) {
+            snapshotRestarts += 1
+            if (snapshotRestarts >= MAX_NOTIFICATION_SNAPSHOT_RESTARTS) return false
+          }
+          continue
+        }
+
+        /*
+         * SPEC 6.8 counts on every unread notice being in the list: a line stands for all the unread
+         * replies in its topic, and opens at the earliest of them. So when the first page does not
+         * hold them all, the older unread ones go below it. Those already in the list are kept for as
+         * long as they still add up to the exact count; when they do not, every unread notice is
+         * read again, a page at a time.
+         */
+        const firstPageIds = new Set(listRows.map(row => row.id))
+        const missing = Math.max(0, (countResult.count || 0) - listRows.filter(row => !row.is_read).length)
+        const room = MAX_NOTIFICATION_ROWS - listRows.length
+        const olderUnread = () => {
+          if (!missing) return []
+          // From this read's own pages once it has started; until then, what the list already holds
+          // below the oldest row of the first page.
+          const oldestOnPage = notifications.value.findIndex(row => row.id === listRows[listRows.length - 1]?.id)
+          const rows = unreadRows
+            ? [...unreadRows.values()]
+            : oldestOnPage < 0 ? [] : notifications.value.slice(oldestOnPage + 1)
+          return rows.filter(row => (
+            !row.is_read
+            && !firstPageIds.has(row.id)
+            // A page read before the app read or deleted one of its rows still shows it unread.
+            && !locallyReadNotificationIds.has(row.id)
+            && !deletedNotificationIds.has(row.id)
+          ))
+        }
+        let older = olderUnread()
+        if (
+          !unreadRows
+          && (
+            older.length + unreadBeyondList !== missing
+            // Nothing unread stays outside a list that has room for it.
+            || (unreadBeyondList > 0 && older.length < room)
+          )
+        ) {
+          unreadRows = new Map()
+          older = []
+        }
+        while (unreadRows && !unreadExhausted && older.length < Math.min(missing, room)) {
+          if (!await waitForBatches()) return false
+          if (mutationEpochAtStart !== notificationMutationEpoch) break
+          const after = unreadCursor
+          const page = await fetchNotificationRowsWithCompatibility<Notification>((fields) => {
+            const unread = supabase
+              .from('notifications')
+              .select(fields)
+              .eq('user_id', token.userId)
+              .eq('is_read', false)
+            return (after
+              ? unread.or(`created_at.lt.${after.created_at},and(created_at.eq.${after.created_at},id.lt.${after.id})`)
+              : unread)
+              .order('created_at', { ascending: false })
+              .order('id', { ascending: false })
+              .limit(OLDER_UNREAD_PAGE_ROWS)
+          }).catch(error => {
+            if (!isAccountRequestCurrent(token)) return null
+            throw error
+          })
+          if (!page || !isAccountRequestCurrent(token)) return false
+          if (!await waitForBatches()) return false
+          const rowsBefore = unreadRows.size
+          for (const row of page) unreadRows.set(row.id, row)
+          unreadCursor = page[page.length - 1]
+          // Hosted max_rows may shorten a page, so only a page that adds nothing ends the read.
+          unreadExhausted = unreadRows.size === rowsBefore
+          older = olderUnread()
+          // Preserve the page and its cursor, then refresh the head/count before
+          // deciding how many more older rows are needed after the mutation.
+          if (mutationEpochAtStart !== notificationMutationEpoch) break
+        }
+        // A notice arrived, or one was read or deleted, while the older pages were in flight. The
+        // first page and the count are from before that: they are read again, the older pages are not.
+        if (
+          stateGenerationAtStart !== notificationStateGeneration
+          || mutationEpochAtStart !== notificationMutationEpoch
+        ) continue
+        // A caller joined after this pass asked for the first page: that page and the count are read
+        // again and the older pages are kept. This does not count against the restart limit.
+        if (read.recheck) continue
+
+        older = older.slice(0, room)
+        unreadBeyondList = Math.max(0, missing - older.length)
+        notificationStateGeneration += 1
+        notifications.value = listRows.concat(older)
+        // This also reconciles the direct-poll bootstrap window: MP seeds its
+        // server cursor first, then onReady triggers another list fetch. A row that
+        // landed during seeding is reflected here even though it is not replayed
+        // as a fresh toast.
+        for (const row of listRows) restoreInboxForStructuredActivity(row)
+        unreadNotifCount.value = countResult.count || 0
+        return true
+      }
+      return false
+    } finally {
+      // In the same turn as the list goes in or the read gives up: a later call starts its own.
+      if (notificationRead === read) notificationRead = null
     }
-    return false
   }
 
   async function markAllRead() {

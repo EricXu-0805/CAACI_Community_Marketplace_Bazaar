@@ -48,7 +48,7 @@ const newestFirst = (a, b) => (
 /** The notifications table. Every request is logged; `during` can act while one is in flight. */
 function notificationTable() {
   const table = { rows: [], log: [], maxRows: Infinity, inFlight: 0, interceptors: [],
-    refusals: new Map(), activeWrites: 0, peakWrites: 0 }
+    refusals: new Map(), activeWrites: 0, peakWrites: 0, slow: false }
   const kindOf = (q) => {
     if (q.action !== 'select') return q.action
     if (q.head) return 'count'
@@ -96,6 +96,8 @@ function notificationTable() {
         }).slice(0, Math.min(q.limit ?? Infinity, table.maxRows))
         result = { data: found.map(row => ({ ...row })), error: null }
       }
+      // A slow table answers a turn of the event loop later, the way a network round trip does.
+      if (table.slow) await new Promise(resolvePromise => setImmediate(resolvePromise))
       for (const interceptor of [...table.interceptors]) {
         const replaced = await interceptor(entry, result)
         if (replaced) result = replaced
@@ -154,12 +156,35 @@ function loadApp(table) {
   let timerId = 0
   const watchers = []
   const currentUser = { value: null }
-  const app = { toasts: [], transport: null }
+  const app = { toasts: [], transport: null, lookups: [] }
   const cache = new Map()
+  /** The two tables the notifications page reads titles and names from. Every request is logged. */
+  const lookupTable = (name) => {
+    assert.ok(name === 'posts' || name === 'post_comments', name)
+    const q = { table: name, in: {} }
+    const builder = {
+      select() { return builder },
+      in(column, values) { q.in[column] = [...values]; return builder },
+      then(onFulfilled, onRejected) {
+        app.lookups.push(q)
+        const replies = table.rows.flatMap(row => {
+          const [key, post] = (row.body || '').split(':')
+          return key === 'comment_reply' ? [{ post, row }] : []
+        })
+        const data = name === 'posts'
+          ? q.in.id.map(post => ({ id: post, title: `Topic ${post}`, content: '' }))
+          : replies
+            .filter(({ post, row }) => q.in.post_id.includes(post) && q.in.created_at.includes(row.created_at))
+            .map(({ post, row }) => ({ post_id: post, created_at: row.created_at, profile: { nickname: `Reader ${row.id}` } }))
+        return Promise.resolve({ data, error: null }).then(onFulfilled, onRejected)
+      },
+    }
+    return builder
+  }
   const supabase = {
     auth: { getSession: async () => ({ data: { session: app.scope.getActiveAccountId()
       ? { user: { id: app.scope.getActiveAccountId() } } : null } }) },
-    from: table.from,
+    from: name => (name === 'notifications' ? table.from(name) : lookupTable(name)),
   }
   function load(path) {
     path = resolve(SRC, path)
@@ -214,6 +239,69 @@ function loadApp(table) {
     return row
   }
   app.ids = () => app.notifications.value.map(row => row.id)
+  /**
+   * The notifications page as shipped, on this app. While it is showing, its refs record what it
+   * shows each time one is set, and `flush` stands in for Vue's scheduler: each watcher whose source
+   * moved runs once.
+   */
+  app.openNotificationsPage = () => {
+    const pagePath = resolve(SRC, 'pages/notifications/index.vue')
+    const script = source('pages/notifications/index.vue').match(/<script setup[^>]*>([\s\S]*?)<\/script>/)[1]
+    const hooks = {}, watchers = [], views = []
+    let refs = null
+    let showing = false
+    const box = (initial) => {
+      let current = initial
+      return {
+        get value() { return current },
+        set value(next) {
+          current = next
+          if (showing) views.push({ loading: refs.loading.value, loadError: refs.loadError.value, rows: app.notifications.value.length })
+        },
+      }
+    }
+    const vue = {
+      ref: box,
+      shallowRef: box,
+      computed: getter => ({ get value() { return getter() } }),
+      watch(getter, callback, options) {
+        const watcher = { getter, callback, last: getter() }
+        watchers.push(watcher)
+        if (options?.immediate) callback(watcher.last, undefined)
+      },
+      onUnmounted(callback) { hooks.unmounted = callback },
+    }
+    const requirePage = (name) => {
+      if (name === 'vue') return vue
+      if (name === '@dcloudio/uni-app') return { onShow: callback => { hooks.show = callback }, onHide: callback => { hooks.hide = callback } }
+      if (name.endsWith('.vue')) return { default: {} }
+      if (name.endsWith('/useMpChrome')) return { mpChromeVars: () => ({}), mpThemeClass: '' }
+      if (name.endsWith('/useAuth')) return { useAuth: () => ({ awaitAuthReady: async () => 'authenticated', requireAuth() {} }) }
+      if (name.endsWith('/useI18n')) return { useI18n: () => ({ t: key => key, tc: key => key, lang: { value: 'en' } }) }
+      if (name === '../../utils') return { formatTime: () => '', friendlyErrorMessage: () => 'load_failed', navigateBackOr() {} }
+      return load(resolve(dirname(pagePath), `${name}.ts`))
+    }
+    const module = { exports: {} }
+    new Function('module', 'exports', 'require', 'uni', compile(`${script}\nmodule.exports = { loading, loadError, replyContext }`))(
+      module, module.exports, requirePage, { showToast() {}, pageScrollTo() {}, navigateTo() {}, switchTab() {} },
+    )
+    refs = module.exports
+    return {
+      ...refs,
+      views,
+      show() { showing = true; hooks.show() },
+      hide() { showing = false; hooks.hide() },
+      flush() {
+        for (const watcher of watchers) {
+          const next = watcher.getter()
+          if (next === watcher.last) continue
+          const previous = watcher.last
+          watcher.last = next
+          watcher.callback(next, previous)
+        }
+      },
+    }
+  }
   return app
 }
 
@@ -882,3 +970,124 @@ test('a full list stays exact through an arrival, a read made elsewhere, and rea
   assert.deepEqual(app.ids(), table.expectedList())
   assert.equal(app.unreadNotifCount.value, 1170)
 })
+
+/*
+ * D-70 item 13: one read at a time for an account. A call made while a read is in flight waits for
+ * that read, which reads the newest page and the count once more before its list goes in; the older
+ * pages it already has are kept.
+ */
+const tick = () => new Promise(resolvePromise => setImmediate(resolvePromise))
+const outcome = promise => Promise.resolve(promise).then(value => ({ value }), error => ({ error }))
+
+for (const [where, kind, n, order] of [
+  ['the first page', 'first-page', 1, ['page', 'subscription']],
+  ['the second older page', 'unread-page', 2, ['subscription', 'page']],
+]) {
+  test(`cold start with 600 unread: the start, the page and the subscription overlapping on ${where} read each older page once and never show an empty list`, async () => {
+    const table = notificationTable()
+    table.seed(600)
+    table.slow = true
+    const app = loadApp(table)
+    let page, ready
+    table.during(kind, n, async () => {
+      for (const caller of order) {
+        if (caller === 'page') page.show()
+        else ready = outcome(app.transport.onReady())
+        await tick()
+      }
+    })
+    const started = app.start()
+    page = app.openNotificationsPage()
+    await started
+
+    assert.deepEqual(await ready, { value: undefined }, 'the subscription reconcile failed')
+    assert.deepEqual(page.views.filter(view => !view.loading && !view.loadError && view.rows === 0), [],
+      'the page said there were no notifications while they were still being read')
+    assert.equal(page.loading.value, false)
+    assert.equal(page.loadError.value, false)
+    assert.deepEqual(app.ids(), table.expectedList())
+    assert.equal(app.unreadNotifCount.value, 600)
+    assert.equal(unreadPages(table).length, 3, 'an older page was read more than once')
+    assert.equal(new Set(unreadPages(table).map(entry => entry.or)).size, 3)
+  })
+}
+
+test('a read goes on for the callers waiting on it when the one that started it is no longer current', async () => {
+  const table = notificationTable()
+  table.seed(600)
+  const app = loadApp(table)
+  app.signIn()
+  let firstCurrent = true
+  let second
+  table.during('unread-page', 1, async () => { second = outcome(app.fetchNotifications()); await tick() })
+  table.during('unread-page', 2, () => { firstCurrent = false })
+
+  assert.deepEqual(await outcome(app.fetchNotifications(() => firstCurrent)), { value: false })
+  assert.deepEqual(await second, { value: true })
+  assert.deepEqual(app.ids(), table.expectedList())
+  assert.equal(app.unreadNotifCount.value, 600)
+  assert.equal(unreadPages(table).length, 3, 'the read started over for the second caller')
+})
+
+test('a failed read fails every caller waiting on it, and the next call reads again', async () => {
+  const table = notificationTable()
+  table.seed(600)
+  const app = loadApp(table)
+  app.signIn()
+  let second
+  table.during('first-page', 1, async () => { second = outcome(app.fetchNotifications()); await tick() })
+  table.during('unread-page', 1, () => ({
+    data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' },
+  }))
+
+  const first = await outcome(app.fetchNotifications())
+  assert.equal(first.error?.code, '57014', 'the caller that started the read was not told it failed')
+  assert.equal((await second).error?.code, '57014', 'a caller waiting on the read was not told it failed')
+  assert.deepEqual(app.ids(), [])
+  assert.equal(await app.fetchNotifications(), true)
+  assert.deepEqual(app.ids(), table.expectedList())
+  assert.equal(app.unreadNotifCount.value, 600)
+})
+
+test('switching account during a read applies nothing of the old account, and the new account reads without waiting for it', async () => {
+  const table = notificationTable()
+  table.seed(451)
+  for (let n = 1; n <= 3; n += 1) table.rows.push(notice(900 + n, { user_id: OTHER }))
+  const app = loadApp(table)
+  app.signIn()
+  const held = heldResponse()
+  let joined
+  table.during('unread-page', 1, async () => { joined = outcome(app.fetchNotifications()); await tick() })
+  table.during('unread-page', 2, held.respond)
+  const first = outcome(app.fetchNotifications())
+  await held.requested
+
+  app.signIn(OTHER)
+  assert.equal(await app.fetchNotifications(), true, 'the new account waited for the old account\'s read')
+  assert.deepEqual(app.ids(), table.expectedList(OTHER))
+  held.release()
+  assert.deepEqual(await first, { value: false })
+  assert.deepEqual(await joined, { value: false })
+  assert.deepEqual(app.ids(), table.expectedList(OTHER), 'the old account\'s read was put in place')
+  assert.equal(app.unreadNotifCount.value, 3)
+})
+
+test('"mark all read" during a read two callers share leaves every notice read and the badge at zero', async () => {
+  const table = notificationTable()
+  table.seed(451)
+  const app = loadApp(table)
+  app.signIn()
+  let second, marking
+  table.during('first-page', 1, async () => { second = outcome(app.fetchNotifications()); await tick() })
+  table.during('unread-page', 2, () => { marking = app.markAllRead() })
+
+  assert.deepEqual(await outcome(app.fetchNotifications()), { value: true })
+  assert.deepEqual(await second, { value: true })
+  await marking
+  await table.idle()
+  assert.equal(table.rows.some(row => !row.is_read), false)
+  assert.equal(app.unreadNotifCount.value, 0)
+  assert.deepEqual(app.ids(), table.expectedList())
+  assert.equal(app.notifications.value.some(row => !row.is_read), false)
+})
+
