@@ -398,6 +398,23 @@ test('a page that could not be read leaves the thread as it was and can be asked
   assertInOrderOnce(api, table.rows.slice(50))
 })
 
+for (const [what, count, readBack] of [['with earlier pages still unread', 450, 0], ['after every earlier page was read', 250, 1]]) {
+  test(`more than a page that arrives unseen ${what} can still be read back, every message once`, async () => {
+    const { api, table } = await thread(count)
+    assert.equal(await api.fetchMessages(CONV), true)
+    for (let reads = 0; reads < readBack; reads += 1) assert.equal(await api.fetchEarlierMessages(CONV), true)
+    // 250 more are written while the thread is not listening; then it reads its latest page again.
+    for (let n = count + 1; n <= count + 250; n += 1) table.rows.push(row(CONV, n))
+    assert.equal(await api.fetchMessages(CONV), true)
+    assert.equal(api.hasEarlierMessages.value, true)
+    for (let reads = 0; reads < 10 && api.hasEarlierMessages.value; reads += 1) {
+      assert.equal(await api.fetchEarlierMessages(CONV), true)
+    }
+    assertInOrderOnce(api, table.rows)
+    assert.equal(api.hasEarlierMessages.value, false)
+  })
+}
+
 test('an earlier page is counted from the oldest message the server has confirmed', async () => {
   const { api, table } = await thread(450)
   await api.fetchMessages(CONV)

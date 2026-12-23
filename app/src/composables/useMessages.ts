@@ -113,6 +113,8 @@ let latestMessagesRequestId = 0
 let latestEarlierMessagesRequestId = 0
 // Whether the open thread has found out yet if anything older than its page exists.
 let earlierMessagesKnown = false
+// The newest row of the last read of the latest page: the pages read so far reach up to it unbroken.
+let latestPageNewest: Message | null = null
 let latestConversationsRequestId = 0
 let latestMessageLiveVersion = 0
 let latestConversationLiveVersion = 0
@@ -128,6 +130,7 @@ function activateMessagesConversation(conversationId: string) {
   messages.value = []
   hasEarlierMessages.value = false
   earlierMessagesKnown = false
+  latestPageNewest = null
   messageLiveVersionById.clear()
 }
 // True when the last conversation-list fetch failed AND we have no list to
@@ -162,6 +165,7 @@ function resetMessageState() {
   messages.value = []
   hasEarlierMessages.value = false
   earlierMessagesKnown = false
+  latestPageNewest = null
   loading.value = false
   activeMessagesConversationId = null
   latestMessagesRequestId++
@@ -523,7 +527,22 @@ export function useMessages() {
        subscription may push a new row mid-await — a plain reset-then-assign
        would drop that row until the next heal. Keep only same-conversation
        rows so navigating to a different thread still clears the old one. */
+    /* A full latest page that starts after the newest row the earlier reads reached leaves rows
+       between them that no read has covered. The confirmed rows before this page are let go and the
+       way back starts again from it, so every message can still be read. */
+    if (
+      fetched.length >= MESSAGE_PAGE
+      && latestPageNewest
+      && compareMessagesChronologically(fetched[0], latestPageNewest) > 0
+    ) {
+      const first = fetched[0]
+      messages.value = messages.value.filter(m => (
+        m._pending || m._failed || compareMessagesChronologically(m, first) >= 0
+      ))
+      hasEarlierMessages.value = true
+    }
     mergeMessagePage(conversationId, fetched, liveVersionAtStart)
+    if (fetched.length) latestPageNewest = fetched[fetched.length - 1]
     if (counted && !earlierMessagesKnown) {
       earlierMessagesKnown = true
       hasEarlierMessages.value = olderRowsLeft(count, fetched.length)
