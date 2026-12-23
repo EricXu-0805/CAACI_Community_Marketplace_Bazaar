@@ -368,8 +368,6 @@ test('polling, offer, moderation and view-count continuations retain their entry
   const plazaPrivateReads = source('src/composables/usePlaza.ts')
   const activeItems = functionBlock(plazaPrivateReads, 'async function fetchMyActiveItems', 'async function fetchUserPosts')
   assert.match(activeItems, /const accountToken = captureAccountRequest\(userId\)[^]*?if \(!isAccountRequestCurrent\(accountToken\)\) return \[\][^]*?if \(error\) throw error/)
-  const postI18n = functionBlock(plazaPrivateReads, 'async function updatePostI18n', 'async function fetchMyActiveItems')
-  assert.match(postI18n, /expectedAccountToken[^]*?isAccountRequestCurrent\(accountToken\)[^]*?await supabase[^]*?if \(!isAccountRequestCurrent\(accountToken\)\) return/)
 
   const itemUploads = source('src/composables/useItems.ts')
   for (const [startMarker, endMarker] of [

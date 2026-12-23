@@ -487,8 +487,7 @@ export function usePlaza() {
    * fallback was retired.
    *
    * content_i18n is seeded with the author's text in `sourceLang` only;
-   * the caller is expected to kick off an async translator after this
-   * returns and upsert the other locale(s) via updatePostI18n.
+   * the translations are written by the server.
    *
    * N7-redux (mig 041): attached items move from a single posts.attached_item_id
    * column to the post_items join table. The write is now two-step — insert
@@ -744,30 +743,6 @@ export function usePlaza() {
     } catch (error) {
       throw mutationOutcomeError(error, 'unknown')
     }
-  }
-
-  /*
-   * Patch a post's content_i18n after an async translation call. Thin
-   * helper so the publish flow doesn't have to reach into supabase
-   * directly, and it stays within the RLS boundary of the row owner.
-   */
-  async function updatePostI18n(
-    postId: string,
-    content_i18n: Record<string, string>,
-    expectedAccountToken?: AccountRequestToken,
-  ) {
-    assertI18nWrite(content_i18n, 2000, 8000, 65_536)
-    const userId = currentUser.value?.id
-    if (!userId) return
-    const accountToken = expectedAccountToken || captureAccountRequest(userId)
-    if (accountToken.userId !== userId || !isAccountRequestCurrent(accountToken)) return
-    const { error } = await supabase
-      .from('posts')
-      .update({ content_i18n })
-      .eq('id', postId)
-      .eq('user_id', accountToken.userId)
-    if (!isAccountRequestCurrent(accountToken)) return
-    if (error) console.warn('[plaza] update post translation failed')
   }
 
   async function fetchMyActiveItems(): Promise<Array<Pick<import('../types').Item, 'id' | 'title' | 'title_i18n' | 'price' | 'images' | 'image_dimensions' | 'status' | 'listing_type'>>> {
@@ -1155,7 +1130,6 @@ export function usePlaza() {
     createPost,
     recoverCreatedPost,
     retryAttachPostItems,
-    updatePostI18n,
     deletePost,
     toggleLike,
     toggleCommentLike,

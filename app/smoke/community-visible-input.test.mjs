@@ -88,7 +88,7 @@ test('a send button stays disabled until the comment has a visible character', (
 
 function composer({ text, images = [] }) {
   const token = { userId: 'user-a', generation: 1 }
-  const calls = { toasts: [], uploads: [], posts: [], translations: [] }
+  const calls = { toasts: [], uploads: [], posts: [] }
   const ref = value => ({ value })
   const scope = {
     ...mutation, hasVisibleText,
@@ -101,7 +101,6 @@ function composer({ text, images = [] }) {
     safeItemMediaUrls: () => [], removeOwnedItemImages: async () => {},
     authoredLang: () => 'en', createClientMessageId: () => 'post-2', confirmSuspectedAd: () => true,
     friendlyErrorMessage, t, uni: { showToast: toast => calls.toasts.push(toast.title) },
-    translateContentToAll: (...args) => { calls.translations.push(args) },
     uploadImagesWithDims: async files => {
       calls.uploads.push(files)
       return { urls: files.map((_, i) => `https://example.invalid/${i}.jpg`), dims: files.map(() => ({ w: 1, h: 1 })),
@@ -129,7 +128,6 @@ test('an update with no visible character and a photo is sent as a photo post', 
   const [content, , , extras] = photo.calls.posts[0]
   assert.equal(content, '')
   assert.equal(extras.content_i18n, null)
-  assert.deepEqual(photo.calls.translations, [])
 })
 
 function reply(path, text, replyTo) {
