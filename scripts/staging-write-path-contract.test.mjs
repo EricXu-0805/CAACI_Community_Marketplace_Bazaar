@@ -129,10 +129,12 @@ test('the refused title is a term the lexicon migration actually seeds', async (
   // publishable and that title started sailing through — which would have left
   // the control green against a database with no moderation trigger at all.
   //
-  // Verbatim containment, not a JS copy of the matcher: content_moderation_check
-  // matches a long keyword as a substring of text whose separators have been
-  // stripped, which is strictly more permissive than this, so a keyword found
-  // here is one the trigger finds too.
+  // Verbatim containment, not a JS copy of the matcher. content_moderation_check
+  // finds a long keyword as a substring of the text with its separators stripped
+  // and, since 20261223014705, confirms a Latin one at a word start. The probe
+  // carries its keyword as a whole word after a space, which both tests accept;
+  // scripts/moderation-latin-word-boundary.test.mjs sends both titles of this
+  // check to the real function, before and after that migration.
   const lexicon = await readFile(
     new URL('../supabase/migrations/025_content_moderation_lexicon.sql', import.meta.url), 'utf8')
   const seeded = [...lexicon.matchAll(/^ {2}\('([^']+)', 'lexicon'/gm)].map(m => m[1])

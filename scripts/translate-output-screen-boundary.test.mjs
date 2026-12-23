@@ -38,10 +38,11 @@ test('the corpora were generated against the latest definition of the function',
 
   assert.equal(
     definitions.at(-1),
-    // The September 16 real-PostgreSQL suite reruns every original corpus
-    // against the generated-pattern implementation and its rollback/reinstall.
-    '20260916222000_precompute_moderation_patterns.sql',
-    'content_moderation_check was redefined after 20260916222000 — regenerate the corpora in '
+    // scripts/moderation-latin-word-boundary.test.mjs cuts both corpora out of that test and reruns them on
+    // real PostgreSQL before and after this definition, on every keyword the migration chain seeds: no
+    // verdict differs, and they still read as that test pins them.
+    '20261223014705_moderation_latin_word_start.sql',
+    'content_moderation_check was redefined after 20261223014705: regenerate the corpora in '
       + 'scripts/moderation-contact-and-ad-policy.test.mjs against the new definition before '
       + 'changing this assertion',
   )
