@@ -785,6 +785,7 @@ const en: Record<string, string> = {
   'login.signIn': 'Sign In',
   'login.signUp': 'Sign Up',
   'login.nickname': 'Nickname',
+  'error.nickname_reserved': 'This name is reserved for site staff. Please choose another.',
   'login.email': 'Email',
   'login.emailDomainSuggestion': 'Did you mean {email}? Tap to use it.',
   'login.illiniEmail': 'Sign up with your @illinois.edu email to get the "Campus email verified" badge',

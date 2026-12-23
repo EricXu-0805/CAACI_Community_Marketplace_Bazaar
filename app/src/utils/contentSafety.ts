@@ -86,6 +86,39 @@ function fold(s: string): string {
   return s.normalize('NFKC').replace(invisible, '').toLowerCase()
 }
 
+export function isReservedNickname(raw: string): boolean {
+  const containsNames = [
+    '\u7ad9\u52a1', '\u7ad9\u52d9', '\u5b98\u65b9', '\u7ba1\u7406\u5458',
+    '\u7ba1\u7406\u54e1', '\u5ba2\u670d', 'caaci', 'cornfieldteam',
+    'cornfieldofficial', 'illinimarket',
+  ]
+  const wholeNames = [
+    '\u7389\u7c73\u5730', 'cornfield', 'admin', 'administrator',
+    'moderator', 'official', 'support', 'staff',
+  ]
+  function nicknameKey(value: string): string {
+    let key = normalize(value)
+      .replace(/(?<=[\u3400-\u4dbf\u4e00-\u9fff])[^0-9a-zA-Z\u3400-\u4dbf\u4e00-\u9fff]+(?=[\u3400-\u4dbf\u4e00-\u9fffa-zA-Z])/g, '')
+      .replace(/(?<=[a-zA-Z])[^0-9a-zA-Z\u3400-\u4dbf\u4e00-\u9fff]+(?=[\u3400-\u4dbf\u4e00-\u9fff])/g, '')
+      .normalize('NFD').replace(/\p{M}/gu, '')
+      .replace(/[^\p{L}\p{Nd}\p{Script=Han}]/gu, '')
+    if (/[a-z\u00c0-\u02af\u1d00-\u1dbf\u1e00-\u1eff\u2c60-\u2c7f\ua720-\ua7ff\uab30-\uab6f]/.test(key)
+      && /[\u0370-\u03ff\u0400-\u052f]/.test(key)) {
+      const lookalikes = '\u0430\u0432\u0441\u0501\u0435\u04bb\u0456\u0458\u043a\u04cf\u043c\u043d\u043e\u0440\u0455\u0442\u0443\u0445'
+        + '\u03b1\u03b2\u03f2\u03b5\u03b7\u03b9\u03f3\u03ba\u03bc\u03bd\u03bf\u03c1\u03c4\u03c5\u03c7\u03f5\u03c2\u03c3\u03b4'
+      const latin = 'abcdehijklmhopstyx' + 'abcenijkmvoptuxeccd'
+      key = [...key].map(letter => {
+        const index = lookalikes.indexOf(letter)
+        return index < 0 ? letter : latin.charAt(index)
+      }).join('')
+    }
+    return key.replace(/0/g, 'o').replace(/[1l]/g, 'i')
+  }
+  const key = nicknameKey(raw)
+  return containsNames.some(name => key.includes(nicknameKey(name)))
+    || wholeNames.some(name => key === nicknameKey(name))
+}
+
 /* ---------- 3. Sensitive-word seed list ----------
    Compact baseline — political buckets intentionally small; extend via
    Supabase `moderation_keywords` table in Security-B. All entries

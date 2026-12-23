@@ -334,6 +334,10 @@ export function friendlyErrorMessage(err: any, lang: 'en' | 'zh' = 'en'): string
     return CONTENT_MESSAGES.content_required[lang]
   }
 
+  if (raw === 'nickname_reserved') {
+    return (messages[lang] || {})['error.nickname_reserved']
+  }
+
   if (raw.startsWith('moderation_block:')) {
     // Three shapes arrive here and the category is not always in the same place:
     //   moderation_block:sensitive_word                    the client mirror

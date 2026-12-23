@@ -42,7 +42,7 @@ async function loadCheckContent() {
     .replace(/^export /gm, '')
     .replace(/\(text: string, opts: CheckOptions\): SafetyResult \{/, '(text, opts) {')
     .replace(/const OK: SafetyResult =/, 'const OK =')
-    .replace(/\((\w+): string\): string \{/g, '($1) {')
+    .replace(/\((\w+): string\): (?:string|boolean) \{/g, '($1) {')
     .replace(/\((\w+): string\): \{ hit: boolean; matched: string\[\] \} \{/g, '($1) {')
     .replace(/const matched: string\[\] = \[\]/g, 'const matched = []')
 

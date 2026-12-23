@@ -62,6 +62,8 @@ explicit pre-conditions, an "if it goes wrong" exit.
 
 ## Admin token mint
 
+To set an official staff nickname, the database owner updates `public.profiles.nickname` by profile id in a direct SQL session with no request JWT claims.
+
 > When: a new admin needs dashboard access, or an existing admin lost their token.
 > Who can run: an approved operator who already holds an **owner** token for
 > the exact target deployment. The regular CLI never accepts a Supabase secret

@@ -12,7 +12,7 @@ import {
   isExpectedFingerprintDeferral,
 } from '../utils/fingerprint'
 import { passwordValid } from '../utils'
-import { checkContent, remoteModerate } from '../utils/contentSafety'
+import { checkContent, isReservedNickname, remoteModerate } from '../utils/contentSafety'
 import { addBreadcrumb, captureAuthFailure, captureException } from '../utils/sentry'
 import { safeAvatarUrl, sanitizeProfileResource } from '../utils/publicResource'
 import type { Profile } from '../types'
@@ -794,6 +794,10 @@ export function useAuth() {
         const c = checkContent(trimmed, { kind: 'item_title' })
         if (!c.ok && c.category !== 'too_short' && c.category !== 'too_long') {
           throw new Error(`moderation_block:${c.category}`)
+        }
+        if ((currentUser.value?.id !== userId || currentUser.value.nickname !== trimmed)
+          && isReservedNickname(trimmed)) {
+          throw new Error('nickname_reserved')
         }
         const ai = await remoteModerate(trimmed, accountToken)
         if (ai.flagged) throw new Error('moderation_block:sensitive_word')

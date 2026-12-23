@@ -779,6 +779,7 @@ const zh: Record<string, string> = {
   'login.signIn': '登录',
   'login.signUp': '注册',
   'login.nickname': '昵称',
+  'error.nickname_reserved': '这个名字留给站务使用，请换一个',
   'login.email': '邮箱',
   'login.emailDomainSuggestion': '是否想输入 {email}？点此使用。',
   'login.illiniEmail': '用校园邮箱（@illinois.edu）注册，可获得「校园邮箱已验证」徽章',
