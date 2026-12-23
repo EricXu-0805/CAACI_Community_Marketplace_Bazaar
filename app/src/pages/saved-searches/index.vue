@@ -42,8 +42,9 @@
             <view class="ss-meta">
               <text v-if="s.listing_type && s.listing_type !== 'both'" class="ss-chip">{{ t('savedSearch.type_' + s.listing_type) }}</text>
               <text v-if="s.category" class="ss-chip">{{ t('cat.' + s.category) }}</text>
-              <text v-if="s.price_min || s.price_max" class="ss-chip">
-                ${{ s.price_min || 0 }}–${{ s.price_max || '∞' }}
+              <!-- An end left empty is null, and only that is "no limit": 0 is a price. -->
+              <text v-if="s.price_min != null || s.price_max != null" class="ss-chip">
+                {{ '$' + (s.price_min ?? 0) + '\u2013$' + (s.price_max ?? '\u221e') }}
               </text>
             </view>
           </view>
