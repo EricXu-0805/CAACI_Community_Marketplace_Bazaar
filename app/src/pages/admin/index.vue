@@ -2580,7 +2580,11 @@ async function togglePin(p: PlazaPostRow) {
           },
         )
       } catch (err: any) {
-        showAdminRequestError(err, t('admin.toastLoadFailed'))
+        // Only a refusal made before anything was written reaches the fallback: an unknown
+        // outcome, and a reload that fails after the write, lock the console with their own
+        // sentence. So the pin did not change, and that is what it says, not that a list
+        // failed to load.
+        showAdminRequestError(err, t('admin.toastUpdateFailed'))
         if (isAdminSessionOwnerCurrent(owner)) {
           try { await loadPlaza(owner) } catch {}
         }
