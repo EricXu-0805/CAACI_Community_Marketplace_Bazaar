@@ -10895,3 +10895,22 @@ REJECTED | anon posts a topic | 42501 | permission denied for table posts
 - 本批不碰托管库、不执行合并或发布；I/J 哈希与两条分支、两个 PR、各 job 结论写入 FINAL 第二十三批。小程序运行时、Storage 真实返回与旧镜像被拒 EXECUTE 的限制如实保留。
 - 临时工作树 ~/work/d69-j（07137b72）、~/work/d69-ub（3a4afd68）、~/work/d69-uc（61ff7199）与联合检查树 ~/work/d69-compat（986b9525）工作区均干净，已用不带 --force 的 git worktree remove 移除；三个 wip 本地分支保留，不推送。S、U 两个工作树保留。
 - 两个 PR 都有 CI 结论之后照第 14 项收尾：STATUS、STATUS_LOG L804–L825、FINAL 第二十三批与材料 RUNBOOK 分支表同一提交（材料第二次推送，预算 2/4）；续跑提醒 sch_0f7fd191276e 已取消；本批停下，等 supervisor 复审 #402、#403，不从 BACKLOG 往下接。
+### L826 · 2026-12-23 01:42 CT · D-70 第 0 项（逐字照录）
+- task_id: D-70.0；code_sha: 3a45256a7bee9d8a6d36073c337bd5664170c3f9（main，#403 的 squash）；docs_sha: 1f10a7b0（追加前材料 HEAD）；环境: 本地，现场事实由 supervisor 核实
+- 计数: D-69 的两个 PR 都已由 supervisor 在号池上复审：#402（I、J）五个方向没有发现，U 是 #403，五个方向提出 3 条、成立 2 条，都已修好（3e62f3ec），已合并。本批的服务端补漏来自前两轮排查和 12-23 的第三轮，都已逐条复核过；第 1、3、5、6 项的现状由 supervisor 在回放了整条迁移链的 PostgreSQL 17 上跑出来过。它们是补漏，不是止血，本批不修存量数据。第三轮排查按七个方向（一笔交易、商品类型、新人、通知、隐私承诺、桌面、无障碍）提出 17 条，全部经第二个子任务复核成立，supervisor 又逐条对过代码；本批把 17 条都收进来，要动数据库的两条在 T，其余在 V。相关函数在 staging 与生产上的 md5 一致：rl_posts_before_insert 9a9c58f8ae22fc7785f85cead870e834、process_listing_notification_job bee8499dcd3ffc8633865737cb26a3d3、make_offer(uuid,numeric,uuid,text) 1bbf7069e0ed4019eea3ee95019abb44、respond_to_offer(uuid,text,uuid,numeric,text) b762965ef122f0458af8f5c51f378dd2、admin_get_report_detail acaae3fedb31e79a867e7a685ad326b5、respond_to_meetup(uuid,text,uuid,text,timestamptz,text) 353c3c3191ed8b96aeb5e3daedfe52da、seed_digest_reminders(integer,integer,integer) 00fd09e3bee950f43b7d85aadb5efb44。发布负责人的授权范围照 D-68 第 0 项第二段：生产库迁移仍逐次问他。
+- 核对: 2026-12-23T07:4xZ fetch：origin/main = 3a45256a，#403 MERGED 为 3a45256a（审过的 head 3e62f3ec）；#402 OPEN 草稿、base main、head 59a11aca；#400 OPEN 草稿、head bc8f0461。与第 0 项一致。
+- 未测项: 第 0 项列的七个函数的 md5 由 K 的 PRECHECK 与回放核对；下一条: 开工对账
+### L827 · 2026-12-23 01:42 CT · 【supervisor 指示】D-70 第二十四批开工；开工对账
+- task_id: D-70.16、D-70.17；code_sha: 3a45256a7bee9d8a6d36073c337bd5664170c3f9；docs_sha: 1f10a7b0；环境: 本地
+- 指示要点：材料 1f10a7b0 写入正式 D-70；fetch 后核 diff 只涉及 DECISIONS.md 再 ff；全文逐字存 $EV/D-70.md、按项重读；两条分支 V、T 与两个草稿 PR，base 都是 main：V 从 main 建、只改客户端与接口、先推，T 从 S 的 head 建并并入 main、放迁移 K 与它要用的接口和页面，等 CI 时做 T；V3–V5 共用一套登录返回机制，V4 的草稿在 App.vue 取走返回记录之前交给目标页面、只给这次登录的账号、不自动发送；V6 的分页放在 fetchNotifications 里；K 一个迁移六节，只换函数体、加一个只读函数，第 3 项锁的次序照原文，死锁用卡点在容器里的 PostgreSQL 17 上逼出来；RUNBOOK 两个开关章节各加一句；每条分支首推前两审一驳；node、npm、Playwright 只在容器里（$RC 持 $LOCK）；不碰托管库和凭据，不 merge、不转 ready、不改 base、不 rebase、不 force、不用 --no-verify；子任务带 category；续跑提醒只留一个 3600 秒；两个 PR 有 CI 结论后照第 17 项收尾停下。
+- 对账：材料 e7f32965 → 1f10a7b0 只改 DECISIONS.md（+86 行），ff 完成；$EV/D-70.md 86 行，与新增行逐字节相同；origin/main = 3a45256a，origin 上 S = 59a11aca；远端没有 V、T；容器 0、锁空闲；可用磁盘约 196 GB；§2 核对相符（宿主机的 node、npm 只给 pre-push 钩子用，本批不查）。T0 = 2026-12-23T07:40Z，软截止 2026-12-25T07:40Z，硬截止 2026-12-26T07:40Z。
+- 本会话原本没有续跑提醒，新建唯一的一个（每 3600 秒）；本批目标已建。下一条: 工作树与子任务
+### L828 · 2026-12-23 01:42 CT · D-70：七个工作树、install 与子任务
+- task_id: D-70.1–D-70.16；环境: 本地容器（$RC 持 $LOCK，umask 022）
+- 工作树（HEAD 用完整 SHA 核过，目录 755，各跑一次 install，rc 都是 0）：V ~/work/illini-audit-fixes-3（3a45256a）；T ~/work/illini-write-retries（59a11aca，照裁定 1 用 `git merge --no-ff` 并入 main 3a45256a，合并提交 a8fee8fe，无冲突）；本地 wip（不推送）~/work/d70-vb、~/work/d70-vc、~/work/d70-vd（3a45256a）与 ~/work/d70-kb、~/work/d70-kc（a8fee8fe）。
+- 子任务（category deep-low，各带本批口令，照 §12 第 17 条）：V-A 在 V 上做 V3、V4、V5；V-B 做 V2、V6，V-C 做 V1、V7，V-D 做 V8（wip，之后 cherry-pick 到 V）；K-A 在 T 上做 K 第 1、2、5、6 节和它们的页面与文案，迁移文件只由它写；K-B 做第 3 节，K-C 做第 4 节与接口、页面（wip，SQL 以片段交 K-A 合成一个迁移）。
+- 材料 RUNBOOK §3：#403 那行改成已 squash（3a45256a）；#402 那行写明 D-70 起 OMO 不再推送；加 V、T 与五个 wip 工作树行；§12 6b 加 V、T 两个分支名（D-70 具名）。下一条: [OMO自决] 记号
+### L829 · 2026-12-23 01:42 CT · [OMO自决] D-70 记号：K 的时间戳、拆分与 T 的 smoke 组
+- task_id: D-70 记号与第 16 项；规则：D-70「时间戳写文件时按 UTC 生成一次，晚于 J」，第 16 项「T 跑……管理台、会话、搜索订阅三组 smoke」
+- 选择：K 由三个子任务分节起草、一个子任务合成，主会话在派出时生成一次：K = 20261223073549（晚于 J 20261223014707），合成时照这个文件名建文件，不另生成。T 的三组 smoke：管理台（admin-* 四个与 community-report-queue）、会话（chat-item-snapshot-repaints、moderation-chat-gate、private-chat-media、inbox-actions、viewport-inset-consumers）、搜索订阅（community-watch-save、product-publishing-discovery、search-items-compat、search-timeout-recovery），T 新增的 spec 合成时补进。理由：并行起草时各自生成无法保证只生成一次；三组按 spec 名与引用的页面挑。
+- 证据：$EV/K/Kts.txt、$EV/t-smoke-specs.txt。撤回：supervisor 不认时，T 第一次推送之前按写文件的时刻重生成并改名，manifest 一并改；smoke 清单按指示增减。

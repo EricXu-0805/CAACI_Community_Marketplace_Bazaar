@@ -2,7 +2,7 @@
 
 写于 2026-11-27 16:00 CT · 作者：OMO（tony-ws）。OMO 每完成一个任务改写本文件，并在 [STATUS_LOG.md](STATUS_LOG.md) 末尾追加一条。证据标签定义见 [README.md](README.md#证据标签)。
 
-`next_task_id: D-70（待 supervisor 写入 DECISIONS；D-69 已完成，本批不接 BACKLOG）`
+`next_task_id: D-70（进行中：分支 V、T 与两个草稿 PR；本批不接 BACKLOG）`
 `latest_batch: appendix/batch/FINAL.md`
 
 D-69 第二十三批：第 0–14 项完成（第 14 项收尾见 STATUS_LOG L825），没有【跳过】，软截止之前进了最终门禁，没有砍。S 推送 1 次、U 推送 2 次（第二次是 supervisor 复审 #403 成立的两处，L822），各一个草稿 PR（base main）：S 从 #400 的 head bc8f0461 建，是迁移 I（20261223014705，5 个以上字母数字的拉丁关键词命中之后再核一次词的边界，只会减少命中，词表不变）与迁移 J（20261223014707，enforce_chat_block_boundary 对商品删除的级联置空与待定报价取消两种 UPDATE 放行，拉黑之后仍能删商品、标已售），各三份 _ops、根 RUNBOOK I、J 两节与登记；U 从 main 3622ebdf 建，是 U1–U9 九条客户端与接口修复，不加迁移。I、J 都没有应用到任何托管库。门禁、两审一驳与 sha256 见 STATUS_LOG L808–L825 与 FINAL 第二十三批。材料：第一次推送 b24a21bc，FINAL 第二十三批与本文件同一提交。
@@ -17,6 +17,10 @@ D-69 第二十三批：第 0–14 项完成（第 14 项收尾见 STATUS_LOG L82
 D-60已完成：FINAL第十四批与STATUS同提交6fa22a3，L551收尾9720953；目标已结束、提醒已取消。FINAL第十四批不改，更正追加在STATUS_LOG L556–L558，并写进FINAL第十五批②。
 
 D-58已完成：FINAL与STATUS同提交baa2695，L369收尾7ecac74；目标已结束、提醒已取消。第十二批FINAL不改，第十三批另写更正。第十二批P4基线fe80882c的门禁、SQL与终审结果仍见L358–L369。
+
+## 第二十四批开工背景（D-70 第 0 项，逐字照录）
+
+D-69 的两个 PR 都已由 supervisor 在号池上复审：#402（I、J）五个方向没有发现，U 是 #403，五个方向提出 3 条、成立 2 条，都已修好（3e62f3ec），已合并。本批的服务端补漏来自前两轮排查和 12-23 的第三轮，都已逐条复核过；第 1、3、5、6 项的现状由 supervisor 在回放了整条迁移链的 PostgreSQL 17 上跑出来过。它们是补漏，不是止血，本批不修存量数据。第三轮排查按七个方向（一笔交易、商品类型、新人、通知、隐私承诺、桌面、无障碍）提出 17 条，全部经第二个子任务复核成立，supervisor 又逐条对过代码；本批把 17 条都收进来，要动数据库的两条在 T，其余在 V。相关函数在 staging 与生产上的 md5 一致：rl_posts_before_insert 9a9c58f8ae22fc7785f85cead870e834、process_listing_notification_job bee8499dcd3ffc8633865737cb26a3d3、make_offer(uuid,numeric,uuid,text) 1bbf7069e0ed4019eea3ee95019abb44、respond_to_offer(uuid,text,uuid,numeric,text) b762965ef122f0458af8f5c51f378dd2、admin_get_report_detail acaae3fedb31e79a867e7a685ad326b5、respond_to_meetup(uuid,text,uuid,text,timestamptz,text) 353c3c3191ed8b96aeb5e3daedfe52da、seed_digest_reminders(integer,integer,integer) 00fd09e3bee950f43b7d85aadb5efb44。发布负责人的授权范围照 D-68 第 0 项第二段：生产库迁移仍逐次问他。
 
 ## 第二十三批开工背景（D-69 第 0 项，逐字照录）
 
