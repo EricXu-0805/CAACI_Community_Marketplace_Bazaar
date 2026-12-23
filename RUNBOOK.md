@@ -2711,6 +2711,12 @@ event if the original worker subsequently fails.
     - `20260718260000` atomic meetup + unread reminder seeding;
     - `20260718270000` shared immediate/digest claim, lease and provider key.
 
+     The daily digest handles meetup notifications with no provider attempt
+     and those returned after every send was explicitly refused (4xx except
+     408 and 409). A timeout, broken connection, or 5xx keeps the notification
+     on the immediate path, even if a later retry is explicitly refused.
+     Final immediate-delivery failures report one Sentry alert.
+
     A second narrowly reviewed partial-ledger exception exists for a production
     database that has recorded and verified `18250000`, but whose `18260000`
     PRECHECK stops only because historical table ACLs still make

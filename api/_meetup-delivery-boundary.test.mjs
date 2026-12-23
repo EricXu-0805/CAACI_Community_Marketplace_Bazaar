@@ -411,7 +411,7 @@ test('provider failure leaves the exact event unstamped; retry reuses one key an
     [MEETUP_A, meetup({ id: MEETUP_A, conversationId: CONVERSATION_A, fromUser: BUYER_A, toUser: SELLER })],
   ])
   const notifications = new Map([[`meetup:${MEETUP_A}:pending`, NOTIFICATION_A]])
-  const harness = makeHarness({ meetups, notifications, resendStatuses: [500, 200] })
+  const harness = makeHarness({ meetups, notifications, resendStatuses: [500, 500, 200] })
   globalThis.fetch = harness.fetch
   const logged = []
   console.error = (...args) => logged.push(args)
@@ -431,8 +431,9 @@ test('provider failure leaves the exact event unstamped; retry reuses one key an
   assert.deepEqual(await (await invoke(handler, MEETUP_A)).json(), { skipped: 'already_processed' })
 
   const sends = harness.calls.filter(call => call.url.hostname === 'api.resend.com')
-  assert.equal(sends.length, 2)
+  assert.equal(sends.length, 3)
   assert.deepEqual(sends.map(call => call.headers['Idempotency-Key']), [
+    `immediate/${NOTIFICATION_A}`,
     `immediate/${NOTIFICATION_A}`,
     `immediate/${NOTIFICATION_A}`,
   ])

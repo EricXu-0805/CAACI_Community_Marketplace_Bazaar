@@ -1,4 +1,5 @@
 import { deploymentBoundaryResponse, evaluateDeploymentBoundary } from './_deployment-boundary.js'
+import { reportToSentry } from './_sentry-report.js'
 
 export const config = { runtime: 'edge' }
 
@@ -8,10 +9,10 @@ export const config = { runtime: 'edge' }
  * daily digest — a 约见/确认/婉拒/改约 sat invisible for up to 23h. The client
  * fire-and-forgets a POST here right after a successful meetup RPC; this
  * endpoint derives the recipient from DB state and emails them immediately.
- * The daily digest stays the fallback: if this call never lands, the
- * notification row still rides the next digest. After a successful send we
- * stamp the recipient's fresh meetup notification rows emailed_at so the
- * digest doesn't re-deliver them.
+ * The daily digest handles rows with no provider attempt and rows returned
+ * after every attempt was explicitly refused (4xx except 408 and 409).
+ * A timeout, connection failure, or 5xx keeps delivery on the immediate path.
+ * Successful sends stamp emailed_at so the digest does not deliver them again.
  *
  * Security posture:
  *   · JWT verified against /auth/v1/user BEFORE any work (ADM-SEC-07).
@@ -519,15 +520,15 @@ function failureCode(error) {
   return (error && error.name) || 'unknown'
 }
 
-async function resendSend(to, subject, html, idempotencyKey = '') {
+async function resendSend(to, subject, html, idempotencyKey = '', timeoutMs = RESEND_TIMEOUT_MS) {
   const headers = { Authorization: `Bearer ${RESEND_API_KEY}`, 'Content-Type': 'application/json' }
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
   const r = await fetchWithTimeout('https://api.resend.com/emails', {
     method: 'POST',
     headers,
     body: JSON.stringify({ from: FROM, to: [to], subject, html }),
-  }, RESEND_TIMEOUT_MS)
-  if (!r.ok) throw new Error(`resend ${r.status}`)
+  }, timeoutMs)
+  if (!r.ok) throw Object.assign(new Error(`resend ${r.status}`), { status: r.status })
 }
 
 export default async function handler(req) {
@@ -729,6 +730,7 @@ export default async function handler(req) {
       return json({ error: 'delivery_guard_unavailable' }, 503)
     }
 
+    let explicitlyRefused = false
     try {
       const began = await beginNotificationEmailDelivery(deliveryClaim)
       if (began !== 1) throw new Error('delivery claim expired')
@@ -736,19 +738,46 @@ export default async function handler(req) {
       // recipient's inbox, and a phone truncates the subject around 35-40
       // characters — a redundant prefix was cutting the English half of every
       // bilingual title ("...· Meetup proposed") off the end.
-      await resendSend(to, copyFor(lang).subject(copy), html, deliveryClaim.key)
+      const deadline = Date.now() + RESEND_TIMEOUT_MS
+      explicitlyRefused = true
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          await resendSend(
+            to, copyFor(lang).subject(copy), html, deliveryClaim.key,
+            deadline - Date.now(),
+          )
+          explicitlyRefused = false
+          break
+        } catch (error) {
+          const status = error?.status
+          explicitlyRefused = explicitlyRefused
+            && status >= 400 && status < 500 && status !== 408 && status !== 409
+          const timedOut = error?.message === 'upstream_timeout'
+            || error?.name === 'TimeoutError' || error?.name === 'AbortError'
+          const retryable = status === 429 || (status >= 500 && status < 600) || timedOut
+          if (attempt === 1 || !retryable || deadline - Date.now() < 2_000) throw error
+        }
+      }
       const completed = await completeNotificationEmailDelivery(deliveryClaim)
       if (completed !== 1) throw new Error('delivery acknowledgement rejected')
     } catch (error) {
-      // Before begin this clears the assignment. After begin it clears only the
-      // lease while preserving the sticky owner/key for an ambiguity-safe retry.
-      await releaseNotificationEmailDelivery(deliveryClaim).catch(() => {})
+      if (explicitlyRefused) {
+        await sbRpc('requeue_notification_email_delivery', {
+          claim_token_in: deliveryClaim.token,
+          delivery_key_in: deliveryClaim.key,
+        }).catch(() => {})
+      } else {
+        // An ambiguous send keeps its immediate delivery kind and provider key.
+        await releaseNotificationEmailDelivery(deliveryClaim).catch(() => {})
+      }
       throw error
     }
 
     return json({ sent: true, mode: 'live' })
   } catch (e) {
-    console.error('meetup_notify_failed', failureCode(e))
+    const code = failureCode(e)
+    console.error('meetup_notify_failed', code)
+    await reportToSentry('api/meetup-notify', 'meetup notification: delivery failed', { code })
     return json({ error: 'internal' }, 500)
   }
 }

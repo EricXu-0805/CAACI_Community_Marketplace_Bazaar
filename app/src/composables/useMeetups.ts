@@ -56,8 +56,9 @@ export function useMeetups() {
   /*
    * QA8 #8 — instant email to the other party after a meetup action.
    * Fire-and-forget: the notification ROW (written by the RPC) is the source
-   * of truth and rides the daily digest as fallback, so a failure here is
-   * silently absorbed — the meetup action itself already succeeded.
+   * of truth. The digest handles unattempted mail and explicit provider refusals
+   * (4xx except 408 and 409); ambiguous sends stay on the immediate path.
+   * A delivery failure does not change the successful meetup action.
    */
   function notifyMeetupEmail(
     meetup: Meetup | null | undefined,
@@ -79,10 +80,10 @@ export function useMeetups() {
         body: JSON.stringify({ meetup_id: id }),
       })
       // Consume the acknowledgement so a stalled response cannot retain a
-      // connection/body indefinitely. Delivery remains best-effort; the
-      // durable notification row and digest are still the source of truth.
+      // connection/body indefinitely. The durable notification row records
+      // whether delivery remains immediate or can return to the digest.
       await readBoundedText(response, { maxBytes: 64 * 1024, timeoutMs: 10_000 })
-    })().catch(() => { /* digest is the fallback path */ })
+    })().catch(() => { /* the meetup action already succeeded */ })
   }
 
   async function fetchMeetups(conversationId: string): Promise<Meetup[]> {
