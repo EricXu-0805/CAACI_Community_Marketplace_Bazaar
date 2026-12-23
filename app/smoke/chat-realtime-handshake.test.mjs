@@ -2569,6 +2569,7 @@ test('a delayed notification INSERT always heals a torn list/count snapshot', as
   getActiveAccountId,
   isAccountRequestCurrent,
   onAccountTransition,
+  type AccountRequestToken,
 } from './accountScope'`,
         'const { captureAccountRequest, captureActiveAccountRequest, getActiveAccountId, isAccountRequestCurrent, onAccountTransition } = globalThis.__RUNTIME_KEY__',
       ],
@@ -3502,6 +3503,7 @@ test('three torn notification snapshots preserve live state before one delayed q
   getActiveAccountId,
   isAccountRequestCurrent,
   onAccountTransition,
+  type AccountRequestToken,
 } from './accountScope'`,
         'const { captureAccountRequest, captureActiveAccountRequest, getActiveAccountId, isAccountRequestCurrent, onAccountTransition } = globalThis.__RUNTIME_KEY__',
       ],
@@ -5671,7 +5673,7 @@ test('consumer readiness requires both inbox and notification snapshots to apply
     /const deliveryVersion = \+\+inboxDeliveryVersion[\s\S]*?await refreshUnreadCount\(\)[\s\S]*?if \(!reconciled\) queueInboxReconcileRetry\(\)[\s\S]*?applyIncomingMessage\([\s\S]*?deliveryVersion/,
   )
   assert.match(notifications, /async function fetchNotifications\([\s\S]*?ownerIsCurrent: \(\) => boolean = \(\) => true,[\s\S]*?\): Promise<boolean>/)
-  assert.match(notifications, /requestId !== latestNotificationFetchId\) return false/)
+  assert.match(notifications, /return applied && ownerIsCurrent\(\) && isAccountRequestCurrent\(account\)/)
   assert.match(
     notifications,
     /\.order\('created_at', \{ ascending: false \}\)\s*\.order\('id', \{ ascending: false \}\)\s*\.limit\(50\)/,
