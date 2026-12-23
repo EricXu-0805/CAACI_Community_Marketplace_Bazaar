@@ -52,6 +52,9 @@ retention procedure and are not erased by this worker.
 Monitor `listing_pending`, `listing_oldest_seconds`, `media_pending` and
 `media_failed` in the authenticated response. A growing oldest age, any failed
 media, repeated HTTP 503, or absence of scheduled runs needs operator action.
+A listing job waits up to ten minutes for its listing's English translation
+before saved searches are matched, so a pending job whose age stays under 600
+seconds is normal; only an age above that needs operator action.
 Worker failures record the failing RPC operation, a fixed error category and
 progress counts in runtime logs and, when configured, Sentry. For example,
 `provider_timeout` distinguishes an upstream timeout from `backlog_invalid`.

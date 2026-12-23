@@ -806,6 +806,7 @@ const MODERATION_RESOURCES = new Set([
   'reports',
   'reports_grouped',
   'report',
+  'target_reports',
   'search_users',
   'linked_accounts',
   'appeals',
@@ -1488,6 +1489,18 @@ async function handleGet(request, auth) {
     const detail = Array.isArray(data) ? data[0] : data
     if (!detail || typeof detail !== 'object') return json({ error: 'admin_detail_not_found' }, 404)
     return json({ data: detail })
+  }
+
+  if (resource === 'target_reports') {
+    const targetType = url.searchParams.get('target_type')
+    const targetId = url.searchParams.get('target_id')
+    if (!REPORT_TARGET_TYPES.has(targetType)) return json({ error: 'invalid_target_type' }, 400)
+    if (!targetId) return json({ error: 'missing_target_id' }, 400)
+    if (!isUuid(targetId)) return json({ error: 'invalid_id' }, 400)
+    const data = await rpc('admin_list_target_reports', {
+      target_type_in: targetType, target_id_in: targetId, limit_in: Math.min(limit, 100),
+    })
+    return json({ data })
   }
 
   if (resource === 'search_users') {

@@ -57,6 +57,9 @@ const FROZEN = {
   '20261223014707_block_boundary_allows_closing.sql': ['86d167fe477009f09c0bbf01b62c699811c5b52e80b64f53ddbba379c3fef824', '5b282745bef00bad421a382a450e7aceeb64250b3114abe8c24f44e4a5657ce6'],
   'PRECHECK_20261223014707_block_boundary_allows_closing.sql': ['4977627cdcf37467b551c4f64df8b00b811c9c84750d01693b06a513e0d90f1e', '2b823d6a3efc5856e364ed2c247bfef2f66ddb74f4eb05a31ca49752f05051e5'],
   'VERIFY_20261223014707_block_boundary_allows_closing.sql': ['b0c980fa1e439c6ccb04d090264e55ec45dd06efc193e369f23025446d33cab3', '9c46d0517f4fc7763b0be3c54c09c2b006b6522441e84b48cc9b68a59806aba5'],
+  '20261223073549_write_retries_and_meetup_followups.sql': ['473432d2f61d3c8479e5bc9f8832b3c1b0270fe9bfd3e4a5700ff30a0c4cba67', 'cacc2496e4727f03f974317a04216236a58739c3064197b67504b67201152b05'],
+  'PRECHECK_20261223073549_write_retries_and_meetup_followups.sql': ['ce108e5c1aeafe1e2154591c8c16eb6b1d563ca09bc49dac9c17831cef2a209a', 'ff7afb9a62731ae1b8181a798dd16b91d977e8921be8ffc6caff7bb8e9981baa'],
+  'VERIFY_20261223073549_write_retries_and_meetup_followups.sql': ['93b1eb9f76bbe9f51678ac734f1737ea21cca5f356489ae602cfee8aaf7588d5', 'd8469df2b7b8e6b0f15494fe6da861c3804dfd98fa216eb5aff41721590c479f'],
   [CAP]: ['9100124c52d6c9524b4a28ce24a9bf7b67f0dfc460f8e5f458fc2c4729b36f5d', 'f73ce24d57fc8fa638e82ef66de6efe21e163883afa0e51bbfcc95032851d1e7'],
   [MEMBER]: ['ad6068460143fac194a4e7438e6882a76d4562c3281b8d3e8e088867cef9b223', '3b0a2f6ce4d6ec7314f8edd81d0b4429cf2be58a1e2b145b5e36acc9057e2566'],
   [REPLY]: ['5b07b7308f7c825273af387ad15749eac8fc98947730a4bbeb0d67e5e88caa82', '201b50abd79e145736d32e2ff3682da2d61578f1fca129ef4c80208b5d8c6ebe'],
@@ -493,6 +496,53 @@ test('J is in the block boundary allows closing release', async () => {
   assert.deepEqual(tables[4].split('\n').slice(2).map(cells), [['`' + stem + '` absent', '1'], [stem, String(verified)]])
 })
 
+test('K is in the write retries and meetup follow-ups release', async () => {
+  const pending = (await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH)
+  const migration = pending.find(file => file.endsWith('_write_retries_and_meetup_followups.sql'))
+  assert.ok(migration, 'migration K is waiting for its release section')
+  const verifyK = 'VERIFY_' + migration
+  const verifyJ = 'VERIFY_20261223014707_block_boundary_allows_closing.sql'
+  const verifyI = 'VERIFY_20261223014705_moderation_latin_word_start.sql'
+  const verifyH = 'VERIFY_20261222182610_listing_sold_without_buyer.sql'
+  const verifyG = 'VERIFY_20261222180810_community_reply_survives_parent.sql'
+  const source = await readFile(new URL('RUNBOOK.md', root), 'utf8')
+  // J, I, H and G are applied before K, so their VERIFY files are the first rechecks, newest first. K replaces a body
+  // VERIFY_20261216021530 pins, so that file is not a recheck here: VERIFY of K carries its other checks on and raises
+  // its member switch notice. Both switches are on in both databases, so the two switch notices read enabled=t. The
+  // section gives the first errors of the two files K supersedes, and checkRelease requires each md5 to be one that
+  // VERIFY of K pins.
+  const { section, tables, steps } = await checkRelease(source, {
+    heading: '### Write retries and meetup follow-ups release', files: [migration],
+    rechecks: [verifyJ, verifyI, verifyH, verifyG, 'VERIFY_20261216144317_community_public_content_invisible.sql', VERIFY_D, CAP, REPLY], suffix: ' (K).',
+    hashed: true, firstErrors: [[migration.slice(0, 14), '20261216021530'], [migration.slice(0, 14), '20261114015420']],
+    switches: { [verifyK]: 't', [REPLY]: 't' },
+  })
+  const handovers = [...section.matchAll(/^- After `\d{14}`, VERIFY_(\d{14}):\n {2}`([^`]+)`\.$/gm)]
+    .map(match => [match[1], ...match[2].split(':').slice(0, 2)])
+  assert.deepEqual(handovers, [
+    ['20261216021530', 'community_member_events_function_body', 'public.rl_posts_before_insert()'],
+    ['20261114015420', 'restricted_account_writes_function_body', 'public.make_offer(uuid,numeric,uuid,text)'],
+  ], 'the hand-overs name the checks and the functions K replaces')
+  assert.equal(steps.find(row => row[2] === verifyK)[3], 'community_member_events_switch|enabled=t',
+    'VERIFY of K raises the member switch notice, on in both databases')
+  // Both switch sections run VERIFY of K once K is applied: VERIFY_20261216021530 stops by design after K.
+  for (const heading of ['## Reply notice switch', '## Member events switch']) {
+    assert.ok(sectionOf(source, heading)?.includes('supabase/_ops/' + verifyK), heading + ' names VERIFY of K')
+  }
+  const verified = steps.findIndex(row => row[2] === verifyK) + 1
+  const failures = tables[3].split('\n')
+  assert.deepEqual(cells(failures[0]), ['Failure', 'State of the database', 'Next'])
+  assert.deepEqual(failures.slice(2).map(line => cells(line)[0]), ['PRECHECK fails', 'APPLY: committed', 'APPLY: absent',
+    'APPLY: unknown', 'VERIFY of K fails', 'Steps ' + (verified + 1) + '-' + steps.length + ' or a switch read fail'])
+  const precheck = await readFile(new URL('supabase/_ops/PRECHECK_' + migration, root), 'utf8')
+  for (const refusal of ['write_retries_and_meetup_followups_precheck_already_applied', 'write_retries_and_meetup_followups_precheck_missing_j']) {
+    assert.ok(cells(failures.find(line => line.startsWith('| PRECHECK fails ')))[1].includes('`' + refusal + '`'), 'K: PRECHECK fails with ' + refusal)
+    assert.ok(precheck.includes("RAISE EXCEPTION '" + refusal + "'"), 'PRECHECK of K raises what the failure table names: ' + refusal)
+  }
+  const stem = migration.replace(/\.sql$/, '')
+  assert.deepEqual(tables[4].split('\n').slice(2).map(cells), [['`' + stem + '` absent', '1'], [stem, String(verified)]])
+})
+
 test('neither switch turns on before the campus checks release has passed step 9 on both databases', async () => {
   const source = await readFile(new URL('RUNBOOK.md', root), 'utf8')
   for (const heading of ['## Reply notice switch', '## Member events switch']) {
@@ -510,7 +560,7 @@ test('neither switch turns on before the campus checks release has passed step 9
 })
 
 test('no migration after the released sections is waiting without a release section', async () => {
-  assert.deepEqual((await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH), ['20261222180810_community_reply_survives_parent.sql', '20261222182610_listing_sold_without_buyer.sql', '20261223014705_moderation_latin_word_start.sql', '20261223014707_block_boundary_allows_closing.sql'],
+  assert.deepEqual((await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH), ['20261222180810_community_reply_survives_parent.sql', '20261222182610_listing_sold_without_buyer.sql', '20261223014705_moderation_latin_word_start.sql', '20261223014707_block_boundary_allows_closing.sql', '20261223073549_write_retries_and_meetup_followups.sql'],
     'a migration after F needs its own release section in RUNBOOK.md and in this test')
 })
 
