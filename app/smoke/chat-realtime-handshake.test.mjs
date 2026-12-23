@@ -2775,9 +2775,10 @@ type Notification = any`,
   assert.equal(notificationModule.notifications.value[0].is_read, true)
   assert.equal(notificationModule.unreadNotifCount.value, 0)
 
-  // Exercise the toast's remembered-read path before a batch enables the
-  // persistent server-verification fence. Remove the local row so deduplication
-  // cannot make this assertion pass without preserving the read fact.
+  // Exercise the toast's remembered-read path before "mark all read", the only
+  // thing that enables the persistent server-verification fence. Remove the local
+  // row so deduplication cannot make this assertion pass without preserving the
+  // read fact.
   notificationModule.startNotificationsListener(userId)
   const toastCountBeforeDelayedMutations = toastCount
   notificationModule.notifications.value = []
@@ -2844,7 +2845,8 @@ type Notification = any`,
   assert.equal(verificationReadCalls, 0)
 
   // A fresh account generation lets the next toast check exercise a pending
-  // single-row write before any persistent batch/mark-all verification fence.
+  // single-row write before the persistent verification fence, which only
+  // "mark all read" enables.
   generation += 1
   transitionListener()
   verificationReadCalls = 0

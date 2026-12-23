@@ -124,8 +124,9 @@ const lines = computed(() => notificationLines(notifications.value))
 /*
  * What a reply notice says beyond its own row: the topic's title and who replied. The whole list is
  * looked up when the page is entered or retried. After that, a change to the list looks up only the
- * topics and replies the context does not have yet, and the answer is merged into a copy of it. One
- * lookup runs at a time; what changes meanwhile is looked up when it ends.
+ * topics and replies the context does not have yet, and the topic of each notice it has not seen,
+ * and the answer is merged into a copy of it. One lookup runs at a time; what changes meanwhile is
+ * looked up when it ends.
  */
 const replyContext = shallowRef<ReplyNoticeContext | null>(null)
 let replyContextEpoch = 0

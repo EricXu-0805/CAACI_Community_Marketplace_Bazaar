@@ -156,9 +156,13 @@ function loadApp(table) {
   let timerId = 0
   const watchers = []
   const currentUser = { value: null }
-  const app = { toasts: [], transport: null, lookups: [] }
+  const app = { toasts: [], transport: null, lookups: [], topics: new Map(), refuseNextLookup: new Set() }
   const cache = new Map()
-  /** The two tables the notifications page reads titles and names from. Every request is logged. */
+  /**
+   * The two tables the notifications page reads titles and names from. Every request is logged.
+   * `topics` gives a topic another title, or null once it can no longer be read; a table named in
+   * `refuseNextLookup` refuses its next request.
+   */
   const lookupTable = (name) => {
     assert.ok(name === 'posts' || name === 'post_comments', name)
     const q = { table: name, in: {} }
@@ -172,11 +176,15 @@ function loadApp(table) {
           return key === 'comment_reply' ? [{ post, row }] : []
         })
         const data = name === 'posts'
-          ? q.in.id.map(post => ({ id: post, title: `Topic ${post.slice(-3)}`, content: '' }))
+          ? q.in.id.filter(post => app.topics.get(post) !== null)
+            .map(post => ({ id: post, title: app.topics.get(post) ?? `Topic ${post.slice(-3)}`, content: '' }))
           : replies
             .filter(({ post, row }) => q.in.post_id.includes(post) && q.in.created_at.includes(row.created_at))
             .map(({ post, row }) => ({ post_id: post, created_at: row.created_at, profile: { nickname: `Reader ${row.id}` } }))
-        return Promise.resolve({ data, error: null }).then(onFulfilled, onRejected)
+        const answer = app.refuseNextLookup.delete(name)
+          ? { data: null, error: { message: 'lookup unavailable' } }
+          : { data, error: null }
+        return Promise.resolve(answer).then(onFulfilled, onRejected)
       },
     }
     return builder
@@ -1183,8 +1191,9 @@ test('600 notices in 300 topics: an arrival looks up only what is new, and enter
   from = app.lookups.length
   await app.live(602, { body: `comment_reply:${topic(5)}` })
   await settle()
-  assert.deepEqual(asked(from), { topics: [], replies: [topic(5)], ats: [at(602)] },
-    'an arrival in a topic already looked up asked for its title again')
+  // D-71 item 13 g: the arrival asks about its own topic again, and about nothing else.
+  assert.deepEqual(asked(from), { topics: [topic(5)], replies: [topic(5)], ats: [at(602)] },
+    'an arrival in a topic already looked up asked about more than its own topic and reply')
   assert.equal(page.replyContext.value.names.get(app.lines.replyNoticeKey(topic(5), at(602))), `Reader ${id(602)}`)
 
   page.hide()
@@ -1195,4 +1204,152 @@ test('600 notices in 300 topics: an arrival looks up only what is new, and enter
   assert.equal(lookedUp.topics.length, 301, 'entering the page again did not look up the whole list')
   assert.equal(new Set(lookedUp.topics).size, 301)
   assert.equal(new Set(lookedUp.replies).size, 301)
+})
+
+/*
+ * D-71 item 13 g: restarts are counted for each caller that joins a read, starting with the first
+ * pass asked for after it joined, so a caller is not refused on restarts spent before it was there.
+ */
+test('a caller that joins a read which has already started over twice still gets its own restarts', async () => {
+  const table = notificationTable()
+  table.seed(10)
+  const app = loadApp(table)
+  let joined
+  // A notice arrives while each of these first pages is in flight, so each of these passes starts over.
+  table.during('first-page', 1, async () => { await app.live(101) })
+  table.during('first-page', 2, async () => { await app.live(102) })
+  table.during('first-page', 3, async () => {
+    joined = outcome(app.fetchNotifications())
+    await app.live(103)
+  })
+  table.during('first-page', 4, async () => { await app.live(104) })
+  await app.start()
+
+  assert.deepEqual(await joined, { value: true }, 'the caller was refused on restarts spent before it joined')
+  assert.deepEqual(app.ids(), table.expectedList())
+  assert.equal(app.unreadNotifCount.value, 14)
+})
+
+test('a caller that joins a read is still refused once the restarts counted for it are spent', async () => {
+  const table = notificationTable()
+  table.seed(10)
+  const app = loadApp(table)
+  let joined
+  table.during('first-page', 1, async () => {
+    joined = outcome(app.fetchNotifications())
+    await app.live(101)
+  })
+  for (const n of [2, 3, 4, 5, 6]) table.during('first-page', n, async () => { await app.live(100 + n) })
+  await app.start()
+
+  assert.deepEqual(await joined, { value: false })
+  // At most the pass it joined during and the three counted for it.
+  assert.ok(table.count('first-page') <= 4, 'the read went on past the restarts counted for the caller')
+})
+
+/*
+ * D-71 item 13 g: a notice the page has not looked up before asks about its topic even when the
+ * topic was looked up earlier, so a topic renamed or deleted since does not keep its old title.
+ */
+const lookedUpTopic = n => `44444444-4444-4444-8444-${String(n).padStart(12, '0')}`
+
+test('an arrival in a topic already looked up shows the title the topic has now, or none once it is gone', async () => {
+  const table = notificationTable()
+  table.seed(4)
+  table.rows.forEach((row, index) => { row.body = `followed_post_reply:${lookedUpTopic(index % 2 + 1)}` })
+  const app = loadApp(table)
+  await app.start()
+  const page = app.openNotificationsPage()
+  const settle = async () => { await table.idle(); page.flush(); await table.idle() }
+  const titles = () => page.replyContext.value.titles
+  const askedSince = from => app.lookups.slice(from).map(q => [q.table, q.in.id])
+
+  page.show()
+  await settle()
+  assert.deepEqual([titles().get(lookedUpTopic(1)), titles().get(lookedUpTopic(2))], ['Topic 001', 'Topic 002'])
+
+  app.topics.set(lookedUpTopic(1), 'Renamed since')
+  let from = app.lookups.length
+  await app.live(5, { body: `followed_post_reply:${lookedUpTopic(1)}` })
+  await settle()
+  assert.deepEqual(askedSince(from), [['posts', [lookedUpTopic(1)]]],
+    'the arrival has to ask about its own topic, and about no other')
+  assert.deepEqual([titles().get(lookedUpTopic(1)), titles().get(lookedUpTopic(2))], ['Renamed since', 'Topic 002'])
+
+  // A lookup that fails leaves the list as it was, and the same question is asked at the next change.
+  app.topics.set(lookedUpTopic(1), null)
+  app.refuseNextLookup.add('posts')
+  await app.live(6, { body: `followed_post_reply:${lookedUpTopic(1)}` })
+  await settle()
+  assert.equal(titles().get(lookedUpTopic(1)), 'Renamed since')
+  from = app.lookups.length
+  await app.live(7, { type: 'price_drop', body: '$25.00' })
+  await settle()
+  assert.deepEqual(askedSince(from), [['posts', [lookedUpTopic(1)]]])
+  assert.equal(titles().has(lookedUpTopic(1)), false, 'a topic that can no longer be read kept its old title')
+  assert.equal(titles().get(lookedUpTopic(2)), 'Topic 002')
+  const line = app.lines.notificationLines(app.notifications.value)
+    .find(candidate => candidate.head.body === `followed_post_reply:${lookedUpTopic(1)}`)
+  assert.equal(await app.lines.noticeTargetGone(line, page.replyContext.value), true)
+
+  // An arrival that is about no topic asks for nothing.
+  from = app.lookups.length
+  await app.live(8, { type: 'price_drop', body: '$25.00' })
+  await settle()
+  assert.deepEqual(askedSince(from), [])
+})
+
+/*
+ * D-71 item 13 g: the two ways a lookup on the notifications page can fail. A whole lookup that
+ * fails is made whole again, and a name that could not be read is asked for again.
+ */
+test('a whole lookup that fails is made whole again at the next change to the list', async () => {
+  const table = notificationTable()
+  table.seed(6)
+  table.rows.forEach((row, index) => { row.body = `followed_post_reply:${lookedUpTopic(index % 3 + 1)}` })
+  const app = loadApp(table)
+  await app.start()
+  const page = app.openNotificationsPage()
+  const settle = async () => { await table.idle(); page.flush(); await table.idle() }
+
+  page.show()
+  await settle()
+  page.hide()
+  app.topics.set(lookedUpTopic(1), 'Renamed while away')
+  app.refuseNextLookup.add('posts')
+  page.show()
+  await settle()
+  assert.equal(page.replyContext.value.titles.get(lookedUpTopic(1)), 'Topic 001',
+    'a lookup that failed replaced what the list already had')
+
+  const from = app.lookups.length
+  await app.live(7, { type: 'price_drop', body: '$25.00' })
+  await settle()
+  assert.deepEqual(app.lookups.slice(from).flatMap(q => q.in.id).sort(), [1, 2, 3].map(lookedUpTopic),
+    'after a whole lookup failed, the next one did not ask about the whole list')
+  assert.equal(page.replyContext.value.titles.get(lookedUpTopic(1)), 'Renamed while away')
+})
+
+test('a name that could not be read is asked for again at the next change to the list', async () => {
+  const table = notificationTable()
+  table.seed(1, { body: `comment_reply:${lookedUpTopic(1)}` })
+  const app = loadApp(table)
+  await app.start()
+  const page = app.openNotificationsPage()
+  const settle = async () => { await table.idle(); page.flush(); await table.idle() }
+  const reply = app.lines.replyNoticeKey(lookedUpTopic(1), at(1))
+
+  app.refuseNextLookup.add('post_comments')
+  page.show()
+  await settle()
+  assert.equal(page.replyContext.value.titles.get(lookedUpTopic(1)), 'Topic 001',
+    'a name that could not be read cost the line its title')
+  assert.equal(page.replyContext.value.names.has(reply), false)
+
+  const from = app.lookups.length
+  await app.live(2, { type: 'price_drop', body: '$25.00' })
+  await settle()
+  assert.deepEqual(app.lookups.slice(from).map(q => [q.table, q.in.post_id, q.in.created_at]),
+    [['post_comments', [lookedUpTopic(1)], [at(1)]]], 'the name has to be asked for again, and nothing else')
+  assert.equal(page.replyContext.value.names.get(reply), `Reader ${id(1)}`)
 })
