@@ -1,7 +1,17 @@
 # npm audit triage
 
-Refreshed 2026-10-05 UTC using Node 22.23.3 and npm 11.21.0. The status below
-is dated 2026-11-20; the 2026-10-05 snapshot after it is historical.
+Refreshed 2026-10-05 UTC using Node 22.23.3 and npm 11.21.0. The current
+status is dated 2026-12-23; the sections after it are earlier records.
+
+## Status 2026-12-23
+
+GHSA-67xj-gfww-g738 (`postcss-selector-parser`, moderate: quadratic selector
+parsing) was published on December 22 UTC and turned the audit on main red. The
+override and the compiler adapter's pinned parser move together from 7.1.6 to
+7.1.8, the first fixed 7.x release, which also drops the `cssesc` dependency.
+The parser runs only while the app is being built. H5 and WeChat builds made
+before and after the change are byte-for-byte identical, and the gate's
+`npm audit` (npm 11) reports 0 vulnerabilities on December 23 UTC.
 
 ## Status 2026-11-20 (updated 2026-12-07)
 
