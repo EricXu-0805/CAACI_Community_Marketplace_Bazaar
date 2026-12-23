@@ -47,7 +47,8 @@ const newestFirst = (a, b) => (
 
 /** The notifications table. Every request is logged; `during` can act while one is in flight. */
 function notificationTable() {
-  const table = { rows: [], log: [], maxRows: Infinity, inFlight: 0, interceptors: [] }
+  const table = { rows: [], log: [], maxRows: Infinity, inFlight: 0, interceptors: [],
+    refusals: new Map(), activeWrites: 0, peakWrites: 0 }
   const kindOf = (q) => {
     if (q.action !== 'select') return q.action
     if (q.head) return 'count'
@@ -56,6 +57,7 @@ function notificationTable() {
   }
   const matching = (q) => {
     let found = table.rows.filter(row => q.filters.every(([column, value]) => row[column] === value))
+    if (q.ids) found = found.filter(row => q.ids.includes(row.id))
     if (q.or) {
       const cursor = /^created_at\.lt\.([^,]+),and\(created_at\.eq\.([^,]+),id\.lt\.([^)]+)\)$/.exec(q.or)
       assert.ok(cursor && cursor[1] === cursor[2], `not a newest-first keyset: ${q.or}`)
@@ -68,7 +70,11 @@ function notificationTable() {
     entry.n = table.log.filter(logged => logged.kind === entry.kind).length + 1
     table.log.push(entry)
     table.inFlight += 1
+    const writing = entry.kind === 'update' || entry.kind === 'delete'
+    if (writing) table.peakWrites = Math.max(table.peakWrites, ++table.activeWrites)
     try {
+      const refusal = table.refusals.get(`${entry.kind}:${entry.n}`)
+      if (refusal) return { data: null, error: refusal }
       // The answer is what the table held when the request was made. Whatever happens while it is
       // in flight reaches the app first, which is the order the app has to cope with.
       let result
@@ -97,6 +103,7 @@ function notificationTable() {
       return result
     } finally {
       table.inFlight -= 1
+      if (writing) table.activeWrites -= 1
     }
   }
   table.from = (name) => {
@@ -107,6 +114,7 @@ function notificationTable() {
       update(patch) { q.action = 'update'; q.patch = patch; return builder },
       delete() { q.action = 'delete'; return builder },
       eq(column, value) { q.filters.push([column, value]); return builder },
+      in(column, values) { assert.equal(column, 'id'); q.ids = [...values]; return builder },
       or(expression) { q.or = expression; return builder },
       order(column, options) { q.orders.push([column, options?.ascending !== false]); return builder },
       limit(rows) { q.limit = rows; return builder },
@@ -223,6 +231,144 @@ function reads(table, from = 0) {
     }
   }
   return made
+}
+
+// Extract the shipped page handlers, so the red test exercises the existing per-row fan-out
+// rather than failing because a proposed batch API does not exist yet.
+function notificationPage(app) {
+  const input = source('pages/notifications/index.vue').match(/<script setup[^>]*>([\s\S]*?)<\/script>/)[1]
+  const ast = ts.createSourceFile('notifications.ts', input, ts.ScriptTarget.Latest, true)
+  const functions = ['onTap', 'onLongPress'].map(name => {
+    const node = ast.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name)
+    assert.ok(node, `missing page handler ${name}`)
+    return node.getText(ast)
+  }).join('\n')
+  const errors = [], destinations = []
+  const runtime = {
+    ...app, ...app.scope, ...app.lines, errors,
+    replyContext: { value: null }, lang: { value: 'en' }, t: key => key,
+    friendlyErrorMessage: () => 'mutation_failed',
+    noticeTargetGone: async () => false,
+    uni: {
+      showActionSheet: options => options.success({ tapIndex: 0 }),
+      showToast: options => errors.push(options.title),
+      navigateTo: options => destinations.push(options.url),
+      switchTab: options => destinations.push(options.url),
+    },
+  }
+  return new Function('runtime', `
+    const {${Object.keys(runtime).join(',')}} = runtime
+    let openingLine = false, pageVisible = true, pageLoadEpoch = 1
+    ${compile(functions)}
+    return { errors, tap: onTap, remove: onLongPress }
+  `)(runtime)
+}
+
+for (const action of ['read', 'delete']) {
+  const kind = action === 'read' ? 'update' : 'delete'
+  const operate = (page, line) => action === 'read' ? page.tap(line) : page.remove(line)
+
+  test(`a merged line of 1000 notices uses 20 sequential ${action} batches and one final reconcile`, async () => {
+    const table = notificationTable()
+    table.seed(1000)
+    const app = loadApp(table)
+    await app.start()
+    const page = notificationPage(app)
+    const [line] = app.lines.notificationLines(app.notifications.value)
+    for (let n = 1; n <= 20; n++) {
+      table.during(kind, n, () => { app.runTimers() })
+    }
+    const from = table.log.length
+    await operate(page, line)
+    await table.idle()
+    const writes = table.log.slice(from).filter(entry => entry.kind === kind)
+    assert.equal(writes.length, 20, 'one request per notice escaped the page')
+    assert.equal(table.peakWrites, 1, 'the group floods the native request queue')
+    assert.equal(table.log.slice(from).some(entry => entry.kind === 'first-page'), false,
+      'a partial batch triggered a snapshot')
+    assert.deepEqual(writes.flatMap(entry => entry.ids), line.rows.map(row => row.id))
+    for (const entry of writes) {
+      assert.ok(entry.ids.length <= 50)
+      assert.ok(entry.filters.some(([key, value]) => key === 'user_id' && value === ME))
+      if (action === 'read') assert.ok(entry.filters.some(([key, value]) => key === 'is_read' && value === false))
+    }
+    assert.deepEqual(app.pendingTimers(), [0])
+    const after = table.log.length
+    app.runTimers()
+    await table.idle()
+    assert.deepEqual(reads(table, after), ['newest'])
+    assert.deepEqual(app.pendingTimers(), [])
+    assert.equal(app.unreadNotifCount.value, 0)
+    assert.deepEqual(app.ids(), table.expectedList())
+    assert.deepEqual(page.errors, [])
+  })
+
+  test(`a merged ${action} failure retains failed and unattempted rows and reports partial completion`, async () => {
+    const table = notificationTable()
+    table.seed(300)
+    const app = loadApp(table)
+    await app.start()
+    const page = notificationPage(app)
+    const [line] = app.lines.notificationLines(app.notifications.value)
+    table.refusals.set(`${kind}:3`, { code: '42501', message: 'request refused' })
+    await operate(page, line)
+    await table.idle()
+    assert.equal(table.count(kind), 3, 'the operation did not stop at the failed chunk')
+    assert.equal(table.peakWrites, 1)
+    assert.deepEqual(page.errors, ['mutation_failed'], 'partial completion was silently reported as success')
+    const remaining = app.notifications.value.filter(row => !row.is_read).map(row => row.id)
+    assert.deepEqual(remaining, line.rows.slice(100).map(row => row.id))
+    assert.deepEqual(app.pendingTimers(), [0])
+    app.runTimers()
+    await table.idle()
+    assert.equal(app.unreadNotifCount.value, 200)
+    assert.deepEqual(app.ids(), table.expectedList())
+    assert.deepEqual(app.pendingTimers(), [])
+  })
+
+  test(`an account switch during a merged ${action} stops the remaining chunks and all old UI work`, async () => {
+    const table = notificationTable()
+    table.seed(300)
+    const app = loadApp(table)
+    await app.start()
+    const page = notificationPage(app)
+    const [line] = app.lines.notificationLines(app.notifications.value)
+    table.during(kind, 1, () => { app.signIn(OTHER) })
+    await operate(page, line)
+    await table.idle()
+    assert.equal(table.count(kind), 1, 'old-account chunks continued after the identity changed')
+    assert.deepEqual(app.ids(), [])
+    assert.equal(app.unreadNotifCount.value, 0)
+    assert.deepEqual(page.errors, [])
+    assert.deepEqual(app.pendingTimers(), [])
+  })
+
+  test(`a paged snapshot from before a merged ${action} cannot revive rows outside the 512-id memory`, async () => {
+    const table = notificationTable()
+    table.seed(1200)
+    const app = loadApp(table)
+    await app.start()
+    const page = notificationPage(app)
+    const [line] = app.lines.notificationLines(app.notifications.value)
+    table.rows.find(row => row.id === id(1)).is_read = true
+    let release, started
+    const held = new Promise(resolve => { release = resolve })
+    const entered = new Promise(resolve => { started = resolve })
+    table.during('unread-page', table.count('unread-page') + 2, async () => { started(); await held })
+    const stale = app.fetchNotifications()
+    await entered
+    await operate(page, line)
+    release()
+    await stale
+    // The action-sheet callback starts the delete but does not return its
+    // promise. Let its sequential writes settle before firing their repair.
+    await table.idle()
+    app.runTimers()
+    await table.idle()
+    assert.deepEqual(app.ids(), table.expectedList())
+    assert.equal(app.unreadNotifCount.value, 199)
+    assert.equal(app.notifications.value.some(row => line.rows.some(old => old.id === row.id) && !row.is_read), false)
+  })
 }
 
 test('51 unread replies in one watched topic are one line that opens at the earliest, and reading it clears the badge for good', async () => {

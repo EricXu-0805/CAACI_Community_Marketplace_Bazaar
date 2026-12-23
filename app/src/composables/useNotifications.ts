@@ -137,6 +137,7 @@ let structuredInboxRefreshQueuedFor: string | null = null
 const LIVE_NOTIFICATION_RECONCILE_RETRY_MS = 1500
 type NotificationMutationBarrier = {
   userId: string
+  blocksSnapshots: boolean
   promise: Promise<void>
   release: () => void
 }
@@ -196,11 +197,12 @@ function currentPageIsNotifications(): boolean {
   }
 }
 
-function beginNotificationMutationBarrier(userId: string): () => void {
+function beginNotificationMutationBarrier(userId: string, blocksSnapshots = false): () => void {
   notificationMutationEpoch += 1
   let resolveBarrier!: () => void
   const barrier: NotificationMutationBarrier = {
     userId,
+    blocksSnapshots,
     promise: new Promise<void>((resolve) => {
       resolveBarrier = resolve
     }),
@@ -560,6 +562,16 @@ export function useNotifications() {
   async function fetchNotifications(
     ownerIsCurrent: () => boolean = () => true,
   ): Promise<boolean> {
+    // A merged-line operation may span several writes. A snapshot requested
+    // meanwhile waits for the whole operation rather than counting each prefix.
+    const waitingAccount = captureActiveAccountRequest()
+    while (waitingAccount) {
+      const pending = [...notificationMutationBarriers]
+        .filter(barrier => barrier.userId === waitingAccount.userId && barrier.blocksSnapshots)
+      if (!pending.length) break
+      await Promise.all(pending.map(barrier => barrier.promise))
+      if (!ownerIsCurrent() || !isAccountRequestCurrent(waitingAccount)) return false
+    }
     const requestId = ++latestNotificationFetchId
     let session: Awaited<ReturnType<typeof supabase.auth.getSession>>['data']['session'] = null
     try {
@@ -835,6 +847,43 @@ export function useNotifications() {
     }
   }
 
+  async function mutateNotificationRows(ids: readonly string[], action: 'read' | 'delete') {
+    const token = captureActiveAccountRequest()
+    if (!token || !ids.length) return
+    const uniqueIds = [...new Set(ids)]
+    const releaseMutationBarrier = beginNotificationMutationBarrier(token.userId, true)
+    // In-flight pages must not revive a prefix already written by this group,
+    // including ids that no longer fit in the bounded local-read memory.
+    latestNotificationFetchId += 1
+    verifyLiveNotificationsForUserId = token.userId
+    try {
+      for (let offset = 0; offset < uniqueIds.length; offset += 50) {
+        if (!isAccountRequestCurrent(token)) return
+        const batch = uniqueIds.slice(offset, offset + 50)
+        const query = action === 'read'
+          ? supabase.from('notifications').update({ is_read: true }).eq('is_read', false)
+          : supabase.from('notifications').delete()
+        const { error } = await query.eq('user_id', token.userId).in('id', batch)
+        if (!isAccountRequestCurrent(token)) return
+        if (error) throw error
+        // Only acknowledged chunks change local state. On failure the earlier
+        // successes remain applied and the failed/unattempted rows remain usable.
+        for (const id of batch) {
+          if (action === 'read') applyAuthoritativeRead(id)
+          else applyAuthoritativeDelete(id)
+        }
+      }
+    } catch (error) {
+      if (!isAccountRequestCurrent(token)) return
+      throw error
+    } finally {
+      releaseMutationBarrier()
+      // One repair for the whole operation, including a possibly committed
+      // failed response; never infer the badge from the successfully written ids.
+      if (isAccountRequestCurrent(token)) requestNotificationReconcile?.(token.userId)
+    }
+  }
+
   function clearNotifications() {
     clearNotificationsState()
   }
@@ -877,6 +926,8 @@ export function useNotifications() {
     markAllRead,
     markRead,
     deleteNotification,
+    markReadMany: (ids: readonly string[]) => mutateNotificationRows(ids, 'read'),
+    deleteNotifications: (ids: readonly string[]) => mutateNotificationRows(ids, 'delete'),
     clearNotifications,
   }
 }

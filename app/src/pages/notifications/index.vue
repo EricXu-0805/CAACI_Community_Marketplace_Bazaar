@@ -111,7 +111,7 @@ import UIcon from '../../components/UIcon.vue'
 
 const { t, tc, lang } = useI18n()
 const { awaitAuthReady, requireAuth } = useAuth()
-const { notifications, fetchNotifications, markAllRead, markRead, deleteNotification } = useNotifications()
+const { notifications, fetchNotifications, markAllRead, markReadMany, deleteNotifications } = useNotifications()
 const loading = ref(true)
 const loadError = ref(false)
 const markingAll = ref(false)
@@ -243,27 +243,29 @@ async function onTap(line: NotificationLine) {
   // Decided before anything is marked read: an unread line opens at its earliest reply.
   const destination = notificationLineDestination(line)
   const accountToken = captureActiveAccountRequest()
+  if (!accountToken || !isAccountRequestCurrent(accountToken)) return
   const tapEpoch = pageLoadEpoch
-  for (const row of line.rows) {
-    if (!row.is_read) markRead(row.id).catch(() => {})
-  }
   // SPEC 6.8: the line stays, but a topic that was hidden or deleted is not opened. When the list
   // has no answer for this topic it is asked now; if that fails too the topic's page says what it is.
   openingLine = true
-  let gone: boolean | null
   try {
-    gone = await noticeTargetGone(line, replyContext.value)
+    await markReadMany(line.rows.filter(row => !row.is_read).map(row => row.id))
+    if (!pageVisible || tapEpoch !== pageLoadEpoch || !isAccountRequestCurrent(accountToken)) return
+    const gone = await noticeTargetGone(line, replyContext.value)
+    if (!pageVisible || tapEpoch !== pageLoadEpoch || !isAccountRequestCurrent(accountToken)) return
+    if (gone) {
+      uni.showToast({ title: t('notif.targetGone'), icon: 'none' })
+      return
+    }
+    if (destination.url === '/pages/notifications/index') return
+    if (destination.switchTab) uni.switchTab({ url: destination.url })
+    else uni.navigateTo({ url: destination.url })
+  } catch (err: any) {
+    if (!pageVisible || tapEpoch !== pageLoadEpoch || !isAccountRequestCurrent(accountToken)) return
+    uni.showToast({ title: friendlyErrorMessage(err, lang.value as 'en' | 'zh'), icon: 'none' })
   } finally {
     openingLine = false
   }
-  if (!pageVisible || tapEpoch !== pageLoadEpoch || !accountToken || !isAccountRequestCurrent(accountToken)) return
-  if (gone) {
-    uni.showToast({ title: t('notif.targetGone'), icon: 'none' })
-    return
-  }
-  if (destination.url === '/pages/notifications/index') return
-  if (destination.switchTab) uni.switchTab({ url: destination.url })
-  else uni.navigateTo({ url: destination.url })
 }
 
 async function onMarkAll() {
@@ -283,6 +285,7 @@ async function onMarkAll() {
 }
 
 function onLongPress(line: NotificationLine) {
+  if (openingLine) return
   const accountToken = captureActiveAccountRequest()
   if (!accountToken || !isAccountRequestCurrent(accountToken)) return
   const actionEpoch = pageLoadEpoch
@@ -293,14 +296,16 @@ function onLongPress(line: NotificationLine) {
     success: (res) => {
       if (
         res.tapIndex === 0
+        && !openingLine
         && pageVisible
         && actionEpoch === pageLoadEpoch
         && isAccountRequestCurrent(accountToken)
       ) {
-        Promise.all(ids.map(id => deleteNotification(id))).catch((err: any) => {
+        openingLine = true
+        deleteNotifications(ids).catch((err: any) => {
           if (!pageVisible || actionEpoch !== pageLoadEpoch || !isAccountRequestCurrent(accountToken)) return
           uni.showToast({ title: friendlyErrorMessage(err, lang.value as 'en' | 'zh'), icon: 'none' })
-        })
+        }).finally(() => { openingLine = false })
       }
     },
   })

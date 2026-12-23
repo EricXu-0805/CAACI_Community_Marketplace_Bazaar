@@ -72,9 +72,11 @@ test('reply notices are merged per watched topic, name the replier, and open the
   await page.route(/\/rest\/v1\/notifications(?:\?|$)/, route => {
     const request = route.request()
     if (request.method() === 'PATCH') {
-      const target = new URL(request.url()).searchParams.get('id')?.replace('eq.', '')
-      const row = rows.find(candidate => candidate.id === target)
-      if (row) { row.is_read = true; read.push(row.id) }
+      const filter = new URL(request.url()).searchParams.get('id') || ''
+      const ids = filter.startsWith('in.(') ? filter.slice(4, -1).split(',') : [filter.replace(/^eq\./, '')]
+      for (const row of rows.filter(candidate => ids.includes(candidate.id))) {
+        row.is_read = true; read.push(row.id)
+      }
       return route.fulfill({ status: 204 })
     }
     return route.fulfill({
@@ -140,12 +142,17 @@ test('more unread replies than one page holds are one line, opened at the earlie
   const title = 'Where to buy a cheap'
   const rows = Array.from({ length: 51 }, (_, index) => notice(51 - index, `followed_post_reply:${TOPIC.id}`))
   const read: string[] = []
+  const batchSizes: number[] = []
   await page.route(/\/rest\/v1\/notifications(?:\?|$)/, route => {
     const request = route.request()
     const params = new URL(request.url()).searchParams
     if (request.method() === 'PATCH') {
-      const row = rows.find(candidate => `eq.${candidate.id}` === params.get('id'))
-      if (row) { row.is_read = true; read.push(row.id) }
+      const filter = params.get('id') || ''
+      const ids = filter.startsWith('in.(') ? filter.slice(4, -1).split(',') : [filter.replace(/^eq\./, '')]
+      batchSizes.push(ids.length)
+      for (const row of rows.filter(candidate => ids.includes(candidate.id))) {
+        row.is_read = true; read.push(row.id)
+      }
       return route.fulfill({ status: 204 })
     }
     const unread = rows.filter(row => !row.is_read)
@@ -181,6 +188,7 @@ test('more unread replies than one page holds are one line, opened at the earlie
   await expect(page).toHaveURL(new RegExp(`pages/post/index\\?id=${TOPIC.id}&reply_at=`))
   await expect(page.locator(`[id="reply-${reply(1).id}"]`)).toHaveClass(/cs-item--anchor/)
   await expect.poll(() => read.length).toBe(51)
+  expect(batchSizes).toEqual([50, 1])
 
   // Loaded again from nothing: no notice is left unread behind the list, so the badge is gone.
   await page.goto('/#/pages/notifications/index')
