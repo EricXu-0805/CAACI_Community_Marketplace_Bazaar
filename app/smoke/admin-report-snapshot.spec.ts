@@ -93,6 +93,19 @@ test('null listing maps retain the stored original lines', async ({ page }) => {
   await expect(page.locator('.snapshot-translation')).toHaveCount(0)
 })
 
+for (const name of ['title', 'description']) {
+  test(`a snapshot with only the ${name} map displays only those translations`, async ({ page }) => {
+    await fixture(page, {
+      title: 'Original title', description: 'Original description',
+      [`${name}_i18n`]: { zh: 'Translated text' },
+    })
+    await expect(page.locator('[data-snapshot-field="title"] .snapshot-original')).toHaveText('Original title')
+    await expect(page.locator('[data-snapshot-field="description"] .snapshot-original')).toHaveText('Original description')
+    await expect(page.locator('.snapshot-translation')).toHaveCount(1)
+    await expect(page.locator(`[data-snapshot-field="${name}"] .snapshot-translation`)).toContainText('Translated text')
+  })
+}
+
 test('a translation equal to the current listing but different from the snapshot remains visible', async ({ page }) => {
   await fixture(page, {
     title: 'Original title', description: 'Original description',

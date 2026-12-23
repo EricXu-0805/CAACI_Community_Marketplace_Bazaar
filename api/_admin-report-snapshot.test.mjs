@@ -96,6 +96,9 @@ test('listing report detail includes the stored originals and language maps', as
 test('legacy listing snapshots preserve absent maps and full stored text', async () => {
   for (const stored of [
     { title: 'Original desk', description: '' },
+    { title: 'Original desk', description: null },
+    { title: 'Original desk', description: '', title_i18n: { en: 'Original desk' } },
+    { title: 'Original desk', description: 'Original description', description_i18n: { en: 'Original description' } },
     { title: 'Original desk', description: null, title_i18n: null, description_i18n: null },
     { title: 'A'.repeat(200), description: 'B'.repeat(2000), title_i18n: { en: 'C'.repeat(200) }, description_i18n: { en: 'D'.repeat(2000) } },
     null,
