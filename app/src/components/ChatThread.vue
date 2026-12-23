@@ -2705,7 +2705,7 @@ function scrollToBottom() {
   background: var(--accent-primary); color: var(--ink-inverse); cursor: pointer;
 }
 .cu-back { background: var(--bg-subtle); }
-.cu-retry-label { color: #fff; font-size: 14px; font-weight: 600; }
+.cu-retry-label { color: var(--ink-inverse); font-size: 14px; font-weight: 600; }
 .cu-back-label { color: var(--text-secondary); font-size: 14px; font-weight: 600; }
 </style>
 
