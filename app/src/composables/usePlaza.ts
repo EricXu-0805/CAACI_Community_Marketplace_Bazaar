@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { ref, type Ref } from 'vue'
 import { useSupabase } from './useSupabase'
 import { useAuth } from './useAuth'
 import { useItems } from './useItems'
@@ -231,6 +231,56 @@ export function groupCommentsByParent(comments: PostComment[]): CommentThread[] 
       (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
     ),
   }))
+}
+
+/** What a reply carried when its send got no answer: the text sent, the text typed, the account. */
+export interface FailedReply {
+  text: string
+  typed: string
+  token: AccountRequestToken
+}
+
+/** A page's reply box: the thread it shows and what is typed into it. */
+export interface ReplyBox {
+  comments: Ref<PostComment[]>
+  commentsError: Ref<boolean>
+  commentText: Ref<string>
+  replyTo: Ref<PostComment | null>
+}
+
+/*
+ * SPEC 6.4: a reply whose send got no answer may have been written after all, its answer lost on
+ * the way back. The thread says which, so it is read again, with the page's own fetchComments.
+ *
+ * `shown` is the page's test that the answer still belongs to the account and the thread that
+ * asked. When it does not, nothing is touched and the result is null. Otherwise the thread is
+ * shown as read. A reply of this account with that text is the one that was sent: the box it was
+ * typed in is emptied, the count catches up, and the result is true. When there is none the result
+ * is false, and the hold createComment keeps on the text is released, so that sending it again is
+ * not refused as a duplicate.
+ */
+export async function findFailedReply(
+  failed: FailedReply,
+  target: Post,
+  box: ReplyBox,
+  fetchComments: (postId: string) => Promise<PostComment[]>,
+  shown: () => boolean,
+): Promise<boolean | null> {
+  const { token: accountToken, text } = failed
+  const rows = await fetchComments(target.id)
+  if (!shown()) return null
+  box.comments.value = rows
+  box.commentsError.value = false
+  if (!rows.some(row => row.user_id === accountToken.userId && row.content === text)) {
+    clearLocalDuplicate(accountToken, `comment:${target.id}`, text)
+    return false
+  }
+  if (box.commentText.value === failed.typed) {
+    box.commentText.value = ''
+    box.replyTo.value = null
+  }
+  target.comment_count = Math.max(target.comment_count || 0, rows.length)
+  return true
 }
 
 export function usePlaza() {

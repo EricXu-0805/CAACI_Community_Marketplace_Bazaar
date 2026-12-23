@@ -29,7 +29,9 @@ const translate = lang => (key, params = {}) => {
   assert.ok(key in messages[lang], key)
   return messages[lang][key].replace(/\{(\w+)\}/g, (_, name) => String(params[name]))
 }
-const script = path => compiler.parse(source(path), { filename: path }).descriptor.scriptSetup.content
+// A page's script, or a module as it is.
+const script = path => path.endsWith('.vue')
+  ? compiler.parse(source(path), { filename: path }).descriptor.scriptSetup.content : source(path)
 function functionSource(path, name) {
   const input = script(path)
   const ast = ts.createSourceFile(path, input, ts.ScriptTarget.Latest, true)
@@ -251,6 +253,9 @@ function retryFixture(user, lang) {
     clearLocalDuplicate: () => {},
     onSubmitComment: async () => { h.resubmits++ },
   })
+  // retryReply reads the thread through the function both pages share, as shipped in usePlaza.ts.
+  h.scope.findFailedReply = bind(
+    functionSource('composables/usePlaza.ts', 'findFailedReply').replace(/^export /, ''), 'findFailedReply', h.scope)
   h.retry = bind(functionSource(path, 'retryReply'), 'retryReply', h.scope)
   return h
 }
