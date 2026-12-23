@@ -193,6 +193,36 @@ test.describe('the reply sheet of an update in the community list', () => {
     expect(replies.writes).toEqual([])
   })
 
+  test('a blocked author found by id does not reopen the returned draft sheet', async ({ page }, testInfo) => {
+    const { feed, replies, signIn, sheet } = await openSheetSignedOut(page)
+    await typeAndAskInSheet(page, 'reply')
+    // The signed-in feed has no copy of this update, while the public by-id read still has it.
+    feed.rows = []
+    const blockReaders: string[] = []
+    await page.route('**/rest/v1/blocks?**', route => {
+      blockReaders.push(new URL(route.request().url()).searchParams.get('blocker_id') || '')
+      return route.fulfill({
+        status: 200, contentType: 'application/json', body: JSON.stringify([{ blocked_id: AUTHOR }]),
+      })
+    })
+    let replyReads = 0
+    await page.route('**/rest/v1/post_comments?**', route => {
+      replyReads += 1
+      return route.fallback()
+    })
+    await SIGN_INS['a password'](page, signIn)
+    await expect(page).toHaveURL(/pages\/plaza\/index\?view=all$/)
+    const notice = page.locator('uni-modal')
+    await expect(notice.locator('.uni-modal__title')).toHaveText(text('plaza.replyDraftPostGone'))
+    await expect(notice.locator('.uni-modal__bd')).toHaveText(TYPED)
+    await expect(sheet).toHaveCount(0)
+    expect(blockReaders).toContain(`eq.${READER}`)
+    expect(feed.readsById).toEqual([UPDATE.id])
+    expect(replyReads).toBe(0)
+    expect(replies.writes).toEqual([])
+    await page.screenshot({ path: testInfo.outputPath('blocked-draft.png') })
+  })
+
   test('an update that can no longer be seen gives the reader their text back and says why', async ({ page }) => {
     const { feed, replies, signIn, sheet } = await openSheetSignedOut(page)
     await typeAndAskInSheet(page, 'send')

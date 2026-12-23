@@ -825,7 +825,7 @@ const { currentUser, isLoggedIn, requireAuth: requireSignIn, awaitAuthReady } = 
 const replyRestricted = computed(() => isSuspensionActive(currentUser.value))
 const { posts, loading, hasMore, fetchError, fetchPosts, invalidatePosts, fetchPost, createPost, recoverCreatedPost, updatePostI18n, deletePost, toggleLike, toggleCommentLike, fetchComments, createComment, deleteComment, fetchMyActiveItems, clearPosts } = usePlaza()
 const { following, followingLoaded, loadMyFollowing } = useFollow()
-const { ensureLoaded: ensureBlockedLoaded, reportTarget } = useModeration()
+const { blockedIds, ensureLoaded: ensureBlockedLoaded, reportTarget } = useModeration()
 
 const kb = useKeyboardHeight()
 /*
@@ -2365,13 +2365,18 @@ function restoreReplyTarget() {
  */
 async function reopenReplySheet(draft: Extract<LoginReturnAction, { kind: 'reply' }>) {
   const accountEpoch = plazaAccountEpoch
-  let update = posts.value.find(post => post.id === draft.postId) ?? null
-  let unread = false
-  if (!update) {
+  const accountToken = currentUser.value ? captureAccountRequest(currentUser.value.id) : null
+  if (!accountToken || !isAccountRequestCurrent(accountToken)) return
+  // The by-id read is public; unlike the feed it does not filter this account's blocked authors.
+  const moderationGate = await ensureBlockedLoaded()
+  if (accountEpoch !== plazaAccountEpoch || !isAccountRequestCurrent(accountToken)) return
+  let update = moderationGate.ok ? posts.value.find(post => post.id === draft.postId) ?? null : null
+  let unread = !moderationGate.ok
+  if (moderationGate.ok && !update) {
     try { update = await fetchPost(draft.postId) } catch { unread = true }
-    if (accountEpoch !== plazaAccountEpoch) return
+    if (accountEpoch !== plazaAccountEpoch || !isAccountRequestCurrent(accountToken)) return
   }
-  if (!update) {
+  if (!update || blockedIds.value.has(update.user_id)) {
     // Hidden or deleted since, or not readable just now. The sheet cannot open, so the reader is
     // told why and is shown what they wrote, with a way to take it along.
     const title = t(unread ? 'error.loadFailed' : 'plaza.replyDraftPostGone')
@@ -2390,7 +2395,7 @@ async function reopenReplySheet(draft: Extract<LoginReturnAction, { kind: 'reply
   }
   // openComments closes a sheet that is already open on the same update.
   if (commentingPost.value?.id !== update.id) await openComments(update)
-  if (accountEpoch !== plazaAccountEpoch || commentingPost.value?.id !== update.id) return
+  if (accountEpoch !== plazaAccountEpoch || !isAccountRequestCurrent(accountToken) || commentingPost.value?.id !== update.id) return
   commentText.value = draft.text
   returnedReplyTo = draft.replyToId ? { id: draft.replyToId, sheet: commentSheetEpoch } : null
   restoreReplyTarget()
