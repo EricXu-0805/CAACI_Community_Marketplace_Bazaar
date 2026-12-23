@@ -260,7 +260,26 @@ function priceText(amount, lang) {
   return `$${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${decimal ? `.${decimal}` : ''}`
 }
 
+/*
+ * seed_digest_reminders (20260718260000) writes the unread reminder as one line
+ * in both languages, with the count in each half. The app reads the count back
+ * out and prints its own sentence (UNREAD_COUNT_BODY_RE in
+ * app/src/composables/useNotifications.ts); this template printed the stored
+ * line, so a reader who had chosen a language got both under a headline that
+ * was already in theirs. The pattern is the stored line and nothing looser,
+ * and the wording is notif.unreadMessages, plural agreement included.
+ */
+const UNREAD_COUNT_BODY_RE = /^\u4f60\u6709\s*(\d+)\s*\u6761\u672a\u8bfb\u6d88\u606f\s*\u00b7\s*\d+\s*unread messages?$/
+
 function bodyText(raw, lang) {
+  const unread = UNREAD_COUNT_BODY_RE.exec(raw || '')
+  if (unread) {
+    const count = Number(unread[1])
+    if (lang === 'zh') return `你有 ${count} 条未读消息`
+    if (lang === 'en') return `You have ${count} unread message${count === 1 ? '' : 's'}`
+    // A reader who never chose a language keeps both, as stored.
+    return raw
+  }
   const keyed = /^([a-z_]+):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(raw || '')
   const forms = BODY_SENTINELS[keyed ? keyed[1] : raw]
   if (forms) {
