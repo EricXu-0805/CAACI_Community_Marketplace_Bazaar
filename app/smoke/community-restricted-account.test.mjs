@@ -252,6 +252,8 @@ function retryFixture(user, lang) {
   Object.assign(h.scope, {
     failedReply: { text: 'A preserved reply', typed: 'A preserved reply', token },
     commentsError: Vue.ref(false),
+    // How far back the thread goes (D-71 W1): it is shorter than a page here, so a read of it is the whole list.
+    earlierComments: Vue.ref('end'), showNewestComments: (list, rows) => { list.comments.value = rows },
     fetchComments: async () => { h.reads++; return [] },
     clearLocalDuplicate: () => {},
     onSubmitComment: async () => { h.resubmits++ },

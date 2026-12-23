@@ -54,6 +54,9 @@ export function fixture() {
     plazaAccountEpoch: 0, commentSheetEpoch: 0,
     commentingPost: ref(null), commentText: ref(''), replyTo: ref(null),
     comments: ref([]), loadingComments: ref(false), commentsError: ref(false),
+    // How far back the sheet's replies go (D-71 W1). The replies here are fewer than a page, so the
+    // read that shows them is the whole list.
+    earlierComments: ref('end'), showNewestComments: (list, rows) => { list.comments.value = rows },
     replyFailed: ref(false), failedReply: null,
     commentSubmitting: ref(false), expandedReplies: ref(new Set()),
     inputFocused: ref(false), replyRestricted: ref(false), commentDialogOpener: null,

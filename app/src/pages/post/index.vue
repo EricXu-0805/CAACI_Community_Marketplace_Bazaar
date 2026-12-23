@@ -177,6 +177,15 @@
         <view v-else-if="comments.length === 0 && !loadingComments" class="cs-empty">
           <text>{{ t('plaza.noComments') }}</text>
         </view>
+        <!-- D-71 W1: replies are read a page at a time, newest first. This row reads the page before the
+             oldest reply shown, and offers that read again when it could not be made. -->
+        <view v-if="comments.length > 0 && earlierComments !== 'end'" class="cs-earlier" data-test="earlier-replies">
+          <text v-if="earlierComments === 'loading'">{{ t('home.loading') }}</text>
+          <template v-else>
+            <text v-if="earlierComments === 'failed'" role="alert">{{ t('error.loadFailed') }}</text>
+            <text class="cs-earlier-btn" role="button" @click.stop="loadEarlierReplies">{{ t(earlierComments === 'failed' ? 'home.retry' : 'plaza.earlierReplies') }}</text>
+          </template>
+        </view>
         <template v-for="thread in commentThreads" :key="thread.parent.id">
           <view
             class="cs-item u-rise"
@@ -382,7 +391,7 @@ import { onLoad, onUnload, onShareAppMessage, onShareTimeline } from '@dcloudio/
 import { useI18n } from '../../composables/useI18n'
 import { useAuth } from '../../composables/useAuth'
 import { useTheme } from '../../composables/useTheme'
-import { usePlaza, groupCommentsByParent, findFailedReply, readPendingPostItems, rememberPendingPostItems, type FailedReply } from '../../composables/usePlaza'
+import { usePlaza, groupCommentsByParent, findFailedReply, showNewestComments, readPendingPostItems, rememberPendingPostItems, type EarlierComments, type FailedReply } from '../../composables/usePlaza'
 import { useSupabase } from '../../composables/useSupabase'
 import { useModeration } from '../../composables/useModeration'
 import { useHistory } from '../../composables/useHistory'
@@ -424,7 +433,7 @@ const defaultAvatarSrc = computed(() =>
 )
 const { currentUser, requireAuth, awaitAuthReady } = useAuth()
 const replyRestricted = computed(() => isSuspensionActive(currentUser.value))
-const { posts, fetchPost, deletePost, toggleLike, toggleCommentLike, fetchComments, createComment, deleteComment, retryAttachPostItems } = usePlaza()
+const { posts, fetchPost, deletePost, toggleLike, toggleCommentLike, fetchComments, loadEarlierComments, findComment, rereadCommentsUnder, createComment, deleteComment, retryAttachPostItems } = usePlaza()
 const { supabase } = useSupabase()
 // P4.9: the event this topic is the discussion of. Only 找搭子 topics can be one.
 const { findTopicEvent } = useCommunityEvents()
@@ -512,22 +521,32 @@ const ownHidden = ref<TopicListRow | null>(null)
 const anchorQuery = { at: '', id: '' }
 const anchorId = ref('')
 const anchorTarget = ref('')
-function applyReplyAnchor() {
-  if (!anchorQuery.at && !anchorQuery.id) return
+// Goes to that reply. One the page has not read back to is looked for further back (D-71 W1).
+// Answers false while that is not known, and the link still names its reply.
+async function applyReplyAnchor(): Promise<boolean> {
+  if (!anchorQuery.at && !anchorQuery.id) return true
   const instant = anchorQuery.at ? Date.parse(anchorQuery.at) : NaN
-  const hit = comments.value.find(c => c.id === anchorQuery.id || Date.parse(c.created_at) === instant)
+  const shown = repliesShown()
+  const among = () => comments.value.find(c => c.id === anchorQuery.id || Date.parse(c.created_at) === instant)
+  const sought = among() || earlierComments.value === 'end' || (!anchorQuery.id && Number.isNaN(instant)) ? null
+    : await findEarlierReply({ id: anchorQuery.id || undefined, at: instant }, shown)
+  if (sought === undefined || !shown()) return false
+  const hit = among()
+  // Read by its id and still not among the replies: it lies further back than that went.
+  if (sought && !hit) return false
   anchorQuery.at = ''
   anchorQuery.id = ''
   if (!hit) {
-    // Removed since, or older than the replies this page loads: say so instead of opening on nothing.
+    // Not there to read: say so instead of opening on nothing.
     uni.showToast({ title: t('plaza.replyNotFound'), icon: 'none', duration: 2500 })
-    return
+    return true
   }
   // A reply folded behind "show more" has to be on screen before it can be scrolled to.
   if (hit.parent_comment_id) expandedReplies.value = new Set([...expandedReplies.value, hit.parent_comment_id])
   anchorId.value = hit.id
   void nextTick(() => { anchorTarget.value = `reply-${hit.id}` })
   setTimeout(() => { if (anchorId.value === hit.id) anchorId.value = '' }, 2000)
+  return true
 }
 // SPEC 6.6: a linked item's card says whether it can still be had.
 const refStatusKey = (status: string) => status === 'sold' ? 'plaza.ref.sold'
@@ -610,6 +629,8 @@ function onDismissAttach() {
   attachNotice.value = ''
 }
 const comments = ref<PostComment[]>([])
+// D-71 W1: the replies are read a page at a time, newest first. This is how far back they go.
+const earlierComments = ref<EarlierComments>('end')
 const loading = ref(true)
 const loadingComments = ref(false)
 // Distinct from "post is null": a transport failure must not render as a
@@ -622,9 +643,10 @@ const replyTo = ref<PostComment | null>(null)
 // D-70 V4: the reply a returning reader was answering when they went to sign in, by its id,
 // until the replies have been read and it can be looked up in them, or until they send.
 const returnedReplyToId = ref('')
-// That reply is still being looked up: the replies are on their way. Send waits for them and
-// shows that it does.
-const replyTargetPending = computed(() => !!returnedReplyToId.value && loadingComments.value)
+// That reply is still being looked up: the replies are on their way, or earlier ones are being
+// read to reach it. A failed seek keeps Send waiting for its retry.
+const replyTargetPending = computed(() => !!returnedReplyToId.value
+  && (loadingComments.value || earlierComments.value === 'loading' || earlierComments.value === 'failed'))
 const submitting = ref(false)
 // SPEC 6.4: a reply whose send failed stays in the box, with a line under it to
 // send it again. failedReply is what that send carried, so the retry can tell
@@ -684,19 +706,57 @@ watch(() => currentUser.value?.id ?? null, (userId, previousUserId) => {
   if (postId.value) void loadPostForCurrentAccount()
 })
 
+// A read made for the replies now shown is used only while the page still shows them, to the same account.
+function repliesShown() {
+  const postEpoch = postLoadEpoch
+  const commentsEpoch = commentsLoadEpoch
+  const accountId = currentUser.value?.id ?? null
+  return () => pageMounted && postEpoch === postLoadEpoch && commentsEpoch === commentsLoadEpoch
+    && (currentUser.value?.id ?? null) === accountId
+}
+
+// Looks further back for a reply the page has not read. Not for a topic whose author the reader
+// has blocked: the page shows none of it, and reads no more of it.
+function findEarlierReply(named: { id?: string; at?: number }, shown: () => boolean) {
+  return authorBlocked.value ? undefined : findComment({ comments, earlierComments }, postId.value, named, shown)
+}
+
 // The replies arrive after the page opens, and again from "retry". Whenever they do, the reply a
-// returning reader was answering is looked up in them, once.
-watch(comments, rows => {
+// returning reader was answering is looked up in them. One the page has not read back to is looked
+// for further back (D-71 W1), and Send waits meanwhile. Answers false while that is not known, and
+// the reply stays noted.
+async function restoreReplyTarget(): Promise<boolean> {
   const returnedId = returnedReplyToId.value
-  if (!returnedId) return
-  const answered = rows.find(comment => comment.id === returnedId)
-  returnedReplyToId.value = ''
+  if (!returnedId) return true
   // Restricted, or closed meanwhile: the notice stands where the box would be.
-  if (replyRestricted.value || post.value?.locked_at) return
+  if (replyRestricted.value || post.value?.locked_at) {
+    returnedReplyToId.value = ''
+    return true
+  }
+  const shown = repliesShown()
+  const answered = comments.value.find(comment => comment.id === returnedId)
+    ?? (earlierComments.value === 'end' ? null : await findEarlierReply({ id: returnedId }, shown))
+  if (answered === undefined || !shown() || returnedReplyToId.value !== returnedId) return false
+  returnedReplyToId.value = ''
   if (answered) replyTo.value = answered
-  // Removed since, or older than the replies this page loads. The text stays, as a reply to the topic.
+  // Not there to read any more. The text stays, as a reply to the topic.
   else uni.showToast({ title: t('plaza.replyTargetGone'), icon: 'none', duration: 3500 })
-})
+  return true
+}
+
+// What a returned draft and a link name is looked for in the replies read, and further back: one
+// after the other, since each may read earlier replies, and the draft first, since Send waits for it.
+async function findNamedReplies() {
+  if (await restoreReplyTarget()) await applyReplyAnchor()
+}
+
+// "Show earlier replies", and the retry of a read of them that failed. Sending is not held for it.
+async function loadEarlierReplies() {
+  if (authorBlocked.value) return
+  const shown = repliesShown()
+  // What a returned draft or a link names may be among them now.
+  if (await loadEarlierComments({ comments, earlierComments }, postId.value, shown) && shown()) await findNamedReplies()
+}
 
 // Per-thread expand state. Stores top-level comment ids whose >3 replies
 // are unfolded. Replaced (not mutated) on toggle so Vue's Set reactivity
@@ -921,9 +981,9 @@ async function loadPostForCurrentAccount() {
       try {
         const rows = await repliesRead
         if (!pageMounted || requestEpoch !== postLoadEpoch || commentsRequestEpoch !== commentsLoadEpoch) return
-        comments.value = rows
+        showNewestComments({ comments, earlierComments }, rows)
         commentsError.value = false
-        applyReplyAnchor()
+        void findNamedReplies()
       } catch (err: any) {
         if (!pageMounted || requestEpoch !== postLoadEpoch || commentsRequestEpoch !== commentsLoadEpoch) return
         // Same discipline the outer catch applies to the post: a transport
@@ -976,9 +1036,9 @@ async function retryComments() {
   try {
     const rows = await fetchComments(requestPostId)
     if (!isCurrent()) return
-    comments.value = rows
-    // A notification link whose first read failed still names its reply.
-    applyReplyAnchor()
+    showNewestComments({ comments, earlierComments }, rows)
+    // A notification link whose first read failed still names its reply, and a returned draft the one it answered.
+    void findNamedReplies()
   } catch (err: any) {
     if (!isCurrent()) return
     commentsError.value = true
@@ -1147,12 +1207,16 @@ async function onCommentLongPress(c: PostComment) {
         // removed, is not in them, and a reply still being sent may already be: the list is newer
         // than they are, and the removal above stays as shown.
         if (reread !== commentListEpoch || submitting.value) return
-        comments.value = rows
+        // Only what was read again is replaced: the earlier replies the page has read back to stay.
+        showNewestComments({ comments, earlierComments }, rows, true)
         commentsError.value = false
         if (post.value) post.value.comment_count = fresh.comment_count
         // The community list keeps its own copy of this topic, which deleteComment took one off.
         const listed = posts.value.find(p => p.id === actionPostId)
         if (listed) listed.comment_count = fresh.comment_count
+        // Replies under the removed one that lie further back than that read are asked for themselves.
+        await rereadCommentsUnder({ comments, earlierComments }, actionPostId, c.id,
+          () => actionIsCurrent() && reread === commentListEpoch && !submitting.value)
       } catch (err: any) {
         if (!actionIsCurrent()) return
         uni.showToast({ title: friendlyErrorMessage(err, lang.value as 'en' | 'zh'), icon: 'none' })
@@ -1319,7 +1383,7 @@ async function retryReply() {
     // The failed send may have been written after all, its answer lost on the
     // way back. The thread says which: a reply that is there is shown, and only
     // one that is not is sent again.
-    const found = await findFailedReply(failed, target, { comments, commentsError, commentText, replyTo }, fetchComments,
+    const found = await findFailedReply(failed, target, { comments, earlierComments, commentsError, commentText, replyTo }, fetchComments,
       () => isAccountRequestCurrent(failed.token) && post.value?.id === target.id && listEpoch === commentListEpoch)
     if (found === null) return
     if (found) {
@@ -1493,6 +1557,16 @@ async function retryReply() {
   min-height: 44px; padding: 0 18px; border-radius: 8px;
   display: inline-flex; align-items: center; justify-content: center;
   background: var(--accent-action); color: var(--ink-inverse); font-weight: 650;
+}
+/* D-71 W1: the row above the oldest reply shown that reads the replies before it. */
+.cs-earlier {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  min-height: 44px; padding: 0 16px; border-bottom: 0.5px solid var(--line-hair);
+  font-size: 13px; color: var(--text-subtle);
+}
+.cs-earlier-btn {
+  min-height: 44px; display: inline-flex; align-items: center;
+  color: var(--campus-blue); font-weight: 500; cursor: pointer;
 }
 .cs-item {
   display: flex; gap: 10px; padding: 12px 16px;

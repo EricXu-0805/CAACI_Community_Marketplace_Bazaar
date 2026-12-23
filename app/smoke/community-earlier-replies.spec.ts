@@ -1,0 +1,316 @@
+import { test, expect, type Page } from '@playwright/test'
+import { announced, installTopicFixture, text, topicUrl, AUTHOR, READER, TOPIC } from './community-topic-fixture'
+import { serveSignIn, signInWithPassword } from './sign-in-fixture'
+
+/*
+ * D-71 W1: a topic's replies are read a page at a time, the newest page first, and the earlier
+ * pages can be read too, on the topic page and in the reply sheet of the community list.
+ *
+ * The replies are answered here the way the server answers them: the rows of one topic, before
+ * the reply a request names, newest first, as many as the request asks for. An earlier page asked
+ * for in a way the server would not understand is refused. What the page sends for each read is
+ * checked word for word in community-earlier-replies.test.mjs.
+ */
+const PAGE = 100
+const FIFTH = 'Fifth Author'
+const replyId = (n: number) => `44444444-4444-4444-8444-${String(n).padStart(12, '0')}`
+const numbered = (id: string) => Number(id.slice(-12))
+// Reply n was written n seconds into the hour, stamped to the microsecond as the server stamps it.
+const writtenAt = (n: number) =>
+  `2026-11-02T00:${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}.123456+00:00`
+const profile = (id: string, nickname: string) => ({ id, nickname, avatar_url: null, is_illini_verified: true, uid: 'member' })
+// `under` hangs a reply under another one: { 200: 120 } puts reply 200 in the thread of reply 120.
+function replies(postId: string, count: number, under: Record<number, number> = {}) {
+  return Array.from({ length: count }, (_, index) => {
+    const n = index + 1
+    return {
+      id: replyId(n), post_id: postId, user_id: AUTHOR, content: `Reply number ${n}`, content_i18n: null,
+      parent_comment_id: under[n] ? replyId(under[n]) : null as string | null, like_count: 0, created_at: writtenAt(n),
+      profile: profile(AUTHOR, n === 5 ? FIFTH : 'Topic Author'),
+    }
+  })
+}
+type Reply = ReturnType<typeof replies>[number]
+
+interface ReplyServer {
+  rows: Reply[]
+  /** Every read of the replies, in order: 'newest', 'before <n>' or 'id <n>'. */
+  reads: string[]
+  /** How often the reader's own likes of the replies were asked for. */
+  likeReads: number
+  writes: Record<string, unknown>[]
+  /** A read named here is answered with a failure, once. */
+  failOnce: Set<string>
+  /** Makes every read named so wait. `asked` settles when the page first makes one; `release` answers them all. */
+  hold(read: string): { asked: Promise<void>; release: () => void }
+}
+
+async function serveReplyPages(page: Page, rows: Reply[]): Promise<ReplyServer> {
+  const held = new Map<string, { noteAsked: () => void; released: Promise<void> }>()
+  const server: ReplyServer = {
+    rows, reads: [], likeReads: 0, writes: [], failOnce: new Set(),
+    hold(read) {
+      let noteAsked!: () => void
+      let release!: () => void
+      const asked = new Promise<void>(resolve => { noteAsked = resolve })
+      held.set(read, { noteAsked, released: new Promise<void>(resolve => { release = resolve }) })
+      return { asked, release }
+    },
+  }
+  const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
+  await page.route('**/rest/v1/post_comment_likes?**', route => {
+    server.likeReads += 1
+    return route.fulfill(json([]))
+  })
+  await page.route('**/rest/v1/post_comments?**', async route => {
+    const request = route.request()
+    if (request.method() === 'POST') {
+      const body = request.postDataJSON()
+      server.writes.push(body)
+      return route.fulfill(json({
+        id: replyId(900 + server.writes.length), post_id: body.post_id, user_id: body.user_id, content: body.content,
+        content_i18n: null, parent_comment_id: body.parent_comment_id, like_count: 0,
+        created_at: new Date().toISOString(), profile: profile(READER, 'Reader'),
+      }, 201))
+    }
+    const query = new URL(request.url()).searchParams
+    const ofTopic = server.rows.filter(row => `eq.${row.post_id}` === query.get('post_id'))
+    const one = query.get('id')
+    const before = /^\(created_at\.lt\.([^,]+),and\(created_at\.eq\.([^,]+),id\.lt\.([0-9a-f-]+)\)\)$/.exec(query.get('or') || '')
+    const read = one ? `id ${numbered(one)}` : before ? `before ${numbered(before[3])}` : 'newest'
+    server.reads.push(read)
+    const waiting = held.get(read)
+    if (waiting) {
+      waiting.noteAsked()
+      await waiting.released
+    }
+    if (server.failOnce.delete(read)) return route.fulfill(json({ code: '57014', message: 'canceling statement due to statement timeout' }, 500))
+    if (one) return route.fulfill(json(ofTopic.filter(row => `eq.${row.id}` === one)))
+    // An earlier page names one reply, by the time it was written and by its id.
+    if (query.has('or') && (!before || before[1] !== before[2])) {
+      return route.fulfill(json({ code: 'PGRST100', message: 'unexpected reply read' }, 400))
+    }
+    const earlier = before
+      ? ofTopic.filter(row => row.created_at < before[1] || (row.created_at === before[1] && row.id < before[3]))
+      : ofTopic
+    return route.fulfill(json([...earlier].reverse().slice(0, Number(query.get('limit')) || earlier.length)))
+  })
+  return server
+}
+
+// What the rows the page draws say, top to bottom, when it has read the replies from `oldest` on:
+// replies to the topic oldest first, each followed by the replies under it. A reply whose thread
+// has not been read yet stands on its own.
+function drawn(rows: Reply[], oldest: number) {
+  const read = rows.filter(row => numbered(row.id) >= oldest)
+  const have = new Set(read.map(row => row.id))
+  return read
+    .filter(row => !row.parent_comment_id || !have.has(row.parent_comment_id))
+    .flatMap(row => [row, ...read.filter(child => child.parent_comment_id === row.id)])
+    .map(row => row.content)
+}
+const shown = async (page: Page, list: string) => (await page.locator(`${list} .cs-item .cs-content`).allTextContents()).map(said => said.trim())
+
+const UPDATE = { ...TOPIC, id: '66666666-6666-4666-8666-666666666666', title: null, category: null, content: 'A campus update without a title' }
+async function openSheet(page: Page, rows: Reply[]) {
+  await installTopicFixture(page)
+  await page.route('**/rest/v1/posts?**', route => route.fulfill({
+    status: 200, contentType: 'application/json', headers: { 'content-range': '0-0/1' },
+    body: JSON.stringify([{ ...UPDATE, comment_count: rows.length }]),
+  }))
+  const server = await serveReplyPages(page, rows)
+  await page.goto('/#/pages/plaza/index?view=all', { waitUntil: 'networkidle' })
+  await page.locator('.post-card').getByRole('button', { name: text('a11y.comment'), exact: true }).click()
+  return { server, sheet: page.locator('.comment-sheet') }
+}
+
+test('a topic with 250 replies shows every one of them, a page at a time, in order and once each', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const fixture = await installTopicFixture(page)
+  fixture.topic.comment_count = 250
+  // Two replies hang under a reply that is on an earlier page than they are.
+  const rows = replies(TOPIC.id, 250, { 200: 120, 160: 10 })
+  const server = await serveReplyPages(page, rows)
+  await page.goto(topicUrl(), { waitUntil: 'networkidle' })
+  const list = '.comments-section'
+  const earlier = page.locator(`${list} [data-test=earlier-replies]`)
+  await expect(page.locator(`${list} .cs-title`)).toContainText('(250)')
+
+  // The newest page is there, and the page offers the ones before it.
+  await expect(page.locator(`${list} .cs-item`)).toHaveCount(100)
+  expect(await shown(page, list)).toEqual(drawn(rows, 151))
+  await expect(earlier).toBeVisible()
+  // Reply 200 answers reply 120, which has not been read yet: it stands on its own for now.
+  const answer = page.locator(`[id="reply-${replyId(200)}"]`)
+  await expect(answer).not.toHaveClass(/cs-item-child/)
+
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 844 })
+    await earlier.scrollIntoViewIfNeeded()
+    await expect(earlier).toBeInViewport()
+    await expect(page.locator(`${list} .cs-item`).first()).toHaveCSS('opacity', '1')
+    await expect(page.locator(`${list} .cs-item`).first()).toBeInViewport()
+    await page.screenshot({ path: testInfo.outputPath(`earlier-replies-${width}.png`), animations: 'disabled' })
+  }
+  await earlier.getByRole('button').click()
+  await expect(page.locator(`${list} .cs-item`)).toHaveCount(200)
+  expect(await shown(page, list)).toEqual(drawn(rows, 51))
+  // Reply 120 has been read: reply 200 is drawn under it.
+  await expect(answer).toHaveClass(/cs-item-child/)
+  await expect(earlier).toBeVisible()
+
+  await earlier.getByRole('button').click()
+  await expect(page.locator(`${list} .cs-item`)).toHaveCount(250)
+  expect(await shown(page, list)).toEqual(drawn(rows, 1))
+  await expect(page.locator(`[id="reply-${replyId(160)}"]`)).toHaveClass(/cs-item-child/)
+  // The first reply has been read: nothing earlier is offered.
+  await expect(earlier).toHaveCount(0)
+  expect(server.reads).toEqual(['newest', 'before 151', 'before 51'])
+})
+
+for (const [named, link, reads] of [
+  ['its id', `&comment=${replyId(5)}`, ['newest', 'id 5', 'before 151', 'before 51']],
+  ['the instant it was written', `&reply_at=${encodeURIComponent(writtenAt(5))}`, ['newest', 'before 151', 'before 51']],
+] as const) {
+  test(`a link that names the fifth of 250 replies by ${named} opens on that reply`, async ({ page }) => {
+    await installTopicFixture(page)
+    const server = await serveReplyPages(page, replies(TOPIC.id, 250))
+    await page.goto(topicUrl(link))
+    const target = page.locator(`[id="reply-${replyId(5)}"]`)
+    await expect(target).toHaveClass(/cs-item--anchor/)
+    await expect(target).toBeInViewport()
+    expect(await announced(page)).not.toContain(text('plaza.replyNotFound'))
+    expect(server.reads).toEqual(reads)
+  })
+}
+
+test('a link to a reply that is no longer there says it was not found, after asking for it by its id', async ({ page }) => {
+  await installTopicFixture(page)
+  const server = await serveReplyPages(page, replies(TOPIC.id, 250))
+  await page.goto(topicUrl(`&comment=${replyId(999)}`), { waitUntil: 'networkidle' })
+  await expect.poll(() => announced(page)).toEqual([text('plaza.replyNotFound')])
+  await expect(page.locator('.cs-item--anchor')).toHaveCount(0)
+  await expect(page.locator('.comments-section .cs-item')).toHaveCount(100)
+  // It was asked for once, by its id. No earlier page was read to look for it.
+  expect(server.reads).toEqual(['newest', 'id 999'])
+})
+
+test('a page of earlier replies that cannot be read is offered again, and the replies shown stay', async ({ page }) => {
+  await installTopicFixture(page)
+  const rows = replies(TOPIC.id, 250)
+  const server = await serveReplyPages(page, rows)
+  await page.goto(topicUrl(), { waitUntil: 'networkidle' })
+  const list = '.comments-section'
+  const earlier = page.locator(`${list} [data-test=earlier-replies]`)
+  await expect(page.locator(`${list} .cs-item`)).toHaveCount(100)
+  await expect(earlier).toBeVisible()
+  server.failOnce.add('before 151')
+  await earlier.getByRole('button').click()
+  await expect(earlier).toContainText(text('error.loadFailed'))
+  expect(await shown(page, list)).toEqual(drawn(rows, 151))
+  await earlier.getByRole('button', { name: text('home.retry'), exact: true }).click()
+  await expect(page.locator(`${list} .cs-item`)).toHaveCount(200)
+  expect(await shown(page, list)).toEqual(drawn(rows, 51))
+  expect(server.reads).toEqual(['newest', 'before 151', 'before 151'])
+})
+
+test('a topic with fewer replies than a page asks for them once and offers nothing earlier', async ({ page }) => {
+  await installTopicFixture(page)
+  const server = await serveReplyPages(page, replies(TOPIC.id, 60))
+  await page.goto(topicUrl(), { waitUntil: 'networkidle' })
+  await expect(page.locator('.comments-section .cs-item')).toHaveCount(60)
+  await expect(page.locator('[data-test=earlier-replies]')).toHaveCount(0)
+  // One read of the replies and one of the reader's likes of them, as before.
+  expect([server.reads, server.likeReads]).toEqual([['newest'], 1])
+})
+
+test('the reply sheet of an update with 250 replies shows every one, and says there are no more only at the end', async ({ page }) => {
+  const rows = replies(UPDATE.id, 250, { 200: 120 })
+  const { server, sheet } = await openSheet(page, rows)
+  const earlier = sheet.locator('[data-test=earlier-replies]')
+  await expect(sheet.locator('.cs-item')).toHaveCount(100)
+  expect(await shown(page, '.comment-sheet')).toEqual(drawn(rows, 151))
+  await expect(earlier).toBeVisible()
+  await expect(sheet.locator('.cmt-end')).toHaveCount(0)
+
+  await earlier.getByRole('button').click()
+  await expect(sheet.locator('.cs-item')).toHaveCount(200)
+  expect(await shown(page, '.comment-sheet')).toEqual(drawn(rows, 51))
+  await expect(sheet.locator('.cmt-end')).toHaveCount(0)
+
+  await earlier.getByRole('button').click()
+  await expect(sheet.locator('.cs-item')).toHaveCount(250)
+  expect(await shown(page, '.comment-sheet')).toEqual(drawn(rows, 1))
+  await expect(earlier).toHaveCount(0)
+  await expect(sheet.locator('.cmt-end')).toBeVisible()
+  expect(server.reads).toEqual(['newest', 'before 151', 'before 51'])
+})
+
+test('the reply sheet of an update with exactly one page of replies learns from one more read that it has them all', async ({ page }) => {
+  const { server, sheet } = await openSheet(page, replies(UPDATE.id, PAGE))
+  const earlier = sheet.locator('[data-test=earlier-replies]')
+  await expect(sheet.locator('.cs-item')).toHaveCount(100)
+  // Opening the sheet costs what it always did: one read of the replies, one of the reader's likes.
+  expect([server.reads, server.likeReads]).toEqual([['newest'], 1])
+  // The read was full, so there may be earlier replies: the sheet does not say there are no more.
+  await expect(earlier).toBeVisible()
+  await expect(sheet.locator('.cmt-end')).toHaveCount(0)
+  await earlier.getByRole('button').click()
+  await expect(earlier).toHaveCount(0)
+  await expect(sheet.locator('.cmt-end')).toBeVisible()
+  await expect(sheet.locator('.cs-item')).toHaveCount(100)
+  expect(server.reads).toEqual(['newest', 'before 1'])
+})
+
+/*
+ * D-70 V4 keeps what a signed-out reader typed, and the reply they were answering, through a
+ * sign-in. That reply may be on a page the topic does not read first. It is asked for by its id and
+ * read back to, and "send" waits until it is back, so the text is not sent to the topic instead.
+ */
+test('a reply written to the fifth of 250 replies before signing in still answers it afterwards, and is not sent before it is back', async ({ page }) => {
+  const TYPED = 'Written before signing in'
+  await installTopicFixture(page, { user: null })
+  const server = await serveReplyPages(page, replies(TOPIC.id, 250))
+  await serveSignIn(page)
+  await page.goto(topicUrl(), { waitUntil: 'networkidle' })
+  const earlier = page.locator('[data-test=earlier-replies]')
+  await expect(earlier).toBeVisible()
+  await earlier.getByRole('button').click()
+  await expect(page.locator('.comments-section .cs-item')).toHaveCount(200)
+  await earlier.getByRole('button').click()
+  await expect(page.locator('.comments-section .cs-item')).toHaveCount(250)
+  const box = page.locator('.input-wrapper input')
+  const send = page.locator('.send-btn')
+  await box.fill(TYPED)
+  await page.locator(`[id="reply-${replyId(5)}"] .cs-reply-btn`).click()
+  await expect(page).toHaveURL(/pages\/login\/index\?intent=[A-Za-z0-9_-]{12,80}$/)
+
+  // Back from the sign-in the topic reads its newest page again. The page that has the fifth reply waits.
+  const lastPage = server.hold('before 51')
+  server.failOnce.add('before 51')
+  await signInWithPassword(page)
+  await expect(page).toHaveURL(new RegExp(`pages/post/index\\?id=${TOPIC.id}$`))
+  await lastPage.asked
+  await expect(box).toHaveValue(TYPED)
+  await expect(page.locator('.reply-bar')).toHaveCount(0)
+  // The reply being answered is not back yet: "send" says so and sends nothing.
+  await expect(send).toHaveAttribute('aria-disabled', 'true')
+  await box.press('Enter')
+  lastPage.release()
+  await expect(earlier).toContainText(text('error.loadFailed'))
+  await expect(send).toHaveAttribute('aria-disabled', 'true')
+  await box.press('Enter')
+  expect(server.writes).toEqual([])
+  await earlier.getByRole('button', { name: text('home.retry'), exact: true }).click()
+  await expect(page.locator('.reply-bar')).toContainText(FIFTH)
+  await expect.poll(async () => ({
+    held: await send.getAttribute('aria-disabled'), typed: await box.inputValue(), written: server.writes.length,
+  })).toEqual({ held: 'false', typed: TYPED, written: 0 })
+  expect(await announced(page)).not.toContain(text('plaza.replyTargetGone'))
+  await send.click()
+  await expect.poll(() => server.writes.length).toBe(1)
+  expect(server.writes[0]).toMatchObject({
+    post_id: TOPIC.id, user_id: READER, parent_comment_id: replyId(5), reply_to_comment_id: replyId(5),
+  })
+  expect(String(server.writes[0].content)).toContain(TYPED)
+})

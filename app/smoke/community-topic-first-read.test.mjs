@@ -78,7 +78,10 @@ function topicPage() {
     addPostToHistory() {}, loadAttachPending: async () => {}, loadMarks: async () => {},
     // The last thing the page does with a topic before it turns to the replies.
     loadTopicEvent: () => { h.topicShown.resolve() },
-    applyReplyAnchor() {},
+    // What the page does with the replies it has read: it shows them (fewer than a page here, so
+    // the whole list), and then looks for the reply a link or a returned draft names.
+    earlierComments: Vue.ref('end'), showNewestComments: (list, rows) => { list.comments.value = rows },
+    findNamedReplies: async () => {},
     friendlyErrorMessage: error => String(error?.message),
     uni: { showToast: toast => { h.toasts.push(toast) } },
   }

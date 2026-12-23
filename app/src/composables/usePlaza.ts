@@ -233,6 +233,69 @@ export function groupCommentsByParent(comments: PostComment[]): CommentThread[] 
   }))
 }
 
+/** Replies are read a page at a time, the newest page first. */
+const COMMENT_PAGE = 100
+// A link or a returned draft names one reply. This many earlier pages are read to reach it.
+const COMMENT_SEEK_PAGES = 10
+
+/**
+ * How far back a page has read a topic's replies. 'more': its last read was full, so there may be
+ * earlier ones. 'end': it has read back to the first. 'loading' is a read of earlier replies that is
+ * out, and 'failed' one that could not be made.
+ */
+export type EarlierComments = 'more' | 'end' | 'loading' | 'failed'
+
+/** The replies a page shows, oldest first, and how far back it has read them. */
+export interface CommentList {
+  comments: Ref<PostComment[]>
+  earlierComments: Ref<EarlierComments>
+}
+
+const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+// What a timestamp carries after its seconds, to the microsecond the server keeps.
+const fractionOf = (at: string) => (/\.(\d+)/.exec(at)?.[1] ?? '').padEnd(6, '0')
+// The order the server pages in: by the time written, then by id.
+function compareComments(a: PostComment, b: PostComment): number {
+  return Date.parse(a.created_at) - Date.parse(b.created_at)
+    || byText(fractionOf(a.created_at), fractionOf(b.created_at))
+    || byText(a.id, b.id)
+}
+
+// A reply that hangs under another is named after it, when that one is among the replies read.
+function nameReplyTargets(comments: PostComment[]) {
+  const byId = new Map(comments.map(c => [c.id, c]))
+  for (const c of comments) {
+    c.reply_to_name = c.parent_comment_id ? byId.get(c.parent_comment_id)?.profile?.nickname ?? null : null
+  }
+}
+
+// Replies read in more than one go, as one list: each reply once, as it was read last, oldest first.
+function mergeComments(shown: PostComment[], read: PostComment[]): PostComment[] {
+  const byId = new Map(shown.map(comment => [comment.id, comment]))
+  for (const comment of read) byId.set(comment.id, comment)
+  const merged = [...byId.values()].sort(compareComments)
+  nameReplyTargets(merged)
+  return merged
+}
+
+/**
+ * The newest replies have been read. A page's first read shows them as its whole list. A later read
+ * (after a reply was removed, or to look for one whose send got no answer) takes the place of what
+ * it read only: the earlier replies the page has read back to stay, as long as the two still meet.
+ */
+export function showNewestComments(list: CommentList, rows: PostComment[], reread = false) {
+  const shown = list.comments.value
+  const full = rows.length >= COMMENT_PAGE
+  const meets = reread && full ? shown.findIndex(comment => comment.id === rows[0].id) : -1
+  if (meets >= 0) {
+    list.comments.value = mergeComments(shown.slice(0, meets), rows)
+    return
+  }
+  list.comments.value = rows
+  // A read of earlier replies that is still out finds the list changed under it, and settles this itself.
+  if (!reread || list.earlierComments.value !== 'loading') list.earlierComments.value = full ? 'more' : 'end'
+}
+
 /** What a reply carried when its send got no answer: the text sent, the text typed, the account. */
 export interface FailedReply {
   text: string
@@ -244,8 +307,7 @@ export interface FailedReply {
 }
 
 /** A page's reply box: the thread it shows and what is typed into it. */
-export interface ReplyBox {
-  comments: Ref<PostComment[]>
+export interface ReplyBox extends CommentList {
   commentsError: Ref<boolean>
   commentText: Ref<string>
   replyTo: Ref<PostComment | null>
@@ -256,8 +318,9 @@ export interface ReplyBox {
  * the way back. The thread says which, so it is read again, with the page's own fetchComments.
  *
  * `shown` is the page's test that the answer still belongs to the account and the thread that
- * asked. When it does not, nothing is touched and the result is null. Otherwise the thread is
- * shown as read. A new reply with the submitted author, text and parent can recover the send:
+ * asked. When it does not, nothing is touched and the result is null. Otherwise what was read is
+ * shown, and the earlier replies the page has read back to stay in front of it. A new reply with
+ * the submitted author, text and parent can recover the send:
  * the unchanged composer is emptied, the count catches up, and the result is true. Otherwise the
  * result is false, and the hold createComment keeps on the text is released, so sending it again is
  * not refused as a duplicate.
@@ -272,7 +335,7 @@ export async function findFailedReply(
   const { token: accountToken, text } = failed
   const rows = await fetchComments(target.id)
   if (!shown()) return null
-  box.comments.value = rows
+  showNewestComments(box, rows, true)
   box.commentsError.value = false
   if (!rows.some(row => row.user_id === accountToken.userId
     && row.content === text
@@ -942,17 +1005,22 @@ export function usePlaza() {
     }
   }
 
-  async function fetchComments(postId: string): Promise<PostComment[]> {
+  async function fetchComments(postId: string, before?: Pick<PostComment, 'created_at' | 'id'>): Promise<PostComment[]> {
     // Cap comment load: a viral post could otherwise pull hundreds of
     // rows + a like-membership query over all of them. Query the newest page
     // so comment 101 never disappears, then reverse locally to preserve the
     // existing oldest-to-newest thread rendering order.
-    const COMMENT_PAGE = 100
-    const { data, error } = await supabase
+    // `before` asks instead for the page just before that reply, by the time it was
+    // written and then by its id, so a reply written between two reads is neither
+    // repeated nor skipped.
+    let query = supabase
       .from('post_comments')
       .select(`${POST_COMMENT_FIELDS}, profile:profiles!post_comments_user_id_fkey(${PUBLIC_PROFILE_FIELDS})`)
       .eq('post_id', postId)
+    if (before) query = query.or(`created_at.lt.${before.created_at},and(created_at.eq.${before.created_at},id.lt.${before.id})`)
+    const { data, error } = await query
       .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
       .limit(COMMENT_PAGE)
     if (error) throw error
     const result = ((data || []) as unknown as PostComment[]).slice().reverse()
@@ -977,18 +1045,113 @@ export function usePlaza() {
      * children whose parent was deleted/hidden also get null (groupCommentsByParent
      * surfaces them as top-level, so the @<name> ref would be misleading).
      */
-    if (result.length > 0) {
-      const byId = new Map(result.map(c => [c.id, c]))
-      for (const c of result) {
-        if (c.parent_comment_id) {
-          const parent = byId.get(c.parent_comment_id)
-          c.reply_to_name = parent?.profile?.nickname ?? null
-        } else {
-          c.reply_to_name = null
-        }
-      }
-    }
+    nameReplyTargets(result)
     return result
+  }
+
+  // One reply of a topic by its id, or null when it is not there to read.
+  async function fetchComment(postId: string, id: string): Promise<PostComment | null> {
+    const { data, error } = await supabase
+      .from('post_comments')
+      .select(`${POST_COMMENT_FIELDS}, profile:profiles!post_comments_user_id_fkey(${PUBLIC_PROFILE_FIELDS})`)
+      .eq('id', id)
+      .eq('post_id', postId)
+      .maybeSingle()
+    // The server refuses an id that is not one before it looks: no reply has it.
+    if (error && error.code !== '22P02') throw error
+    return (data as unknown as PostComment | null) ?? null
+  }
+
+  /*
+   * Reads the replies just before the oldest one a page shows and puts them in front of it. `shown`
+   * is the page's test that the answer still belongs to the account and the thread that asked.
+   * Answers true when they were read and false when they could not be; null when there was nothing
+   * to read, a read was already out, or the answer no longer fits what the page shows.
+   */
+  async function loadEarlierComments(list: CommentList, postId: string, shown: () => boolean): Promise<boolean | null> {
+    const oldest = list.comments.value[0]
+    if (!oldest || list.earlierComments.value === 'end' || list.earlierComments.value === 'loading') return null
+    list.earlierComments.value = 'loading'
+    let rows: PostComment[]
+    try {
+      rows = await fetchComments(postId, oldest)
+    } catch {
+      // The page says so where it offers them, and offers the read again.
+      if (shown()) list.earlierComments.value = 'failed'
+      return false
+    }
+    if (!shown()) return null
+    if (list.comments.value[0]?.id !== oldest.id) {
+      // The list was put together anew while this was out: these are not the replies just before it.
+      list.earlierComments.value = 'more'
+      return null
+    }
+    list.comments.value = mergeComments(list.comments.value, rows)
+    list.earlierComments.value = rows.length < COMMENT_PAGE ? 'end' : 'more'
+    return true
+  }
+
+  /*
+   * Looks further back for a reply a page has not read: one that a link or a returned draft names by
+   * its id, or by the instant it was written. A reply named by its id is asked for first; when it is
+   * there, earlier replies are read until it is among them. Answers with the reply: as the list has
+   * it, or as read by its id when it lies further back than this reads. Answers null when it is not
+   * there to read, and undefined when that is not known: a read failed, another read of earlier
+   * replies was out, or the answer no longer belongs to what the page shows.
+   */
+  async function findComment(
+    list: CommentList,
+    postId: string,
+    named: { id?: string; at?: number },
+    shown: () => boolean,
+  ): Promise<PostComment | null | undefined> {
+    if (list.earlierComments.value === 'loading') return undefined
+    let byId: PostComment | null = null
+    if (named.id) {
+      list.earlierComments.value = 'loading'
+      try {
+        byId = await fetchComment(postId, named.id)
+      } catch {
+        if (shown()) list.earlierComments.value = 'failed'
+        return undefined
+      }
+      if (!shown()) return undefined
+      list.earlierComments.value = 'more'
+      if (!byId) return null
+    }
+    for (let pages = 0; pages < COMMENT_SEEK_PAGES; pages += 1) {
+      const oldest = list.comments.value[0]
+      // Named by its instant alone: once the replies reach further back than that, it is not there.
+      if (!named.id && (!oldest || Date.parse(oldest.created_at) < named.at!)) return null
+      const read = await loadEarlierComments(list, postId, shown)
+      if (read === false || !shown()) return undefined
+      const found = list.comments.value.find(comment => comment.id === named.id || Date.parse(comment.created_at) === named.at)
+      if (found) return found
+      if (list.earlierComments.value === 'end') return null
+    }
+    return byId ?? undefined
+  }
+
+  /*
+   * A removed reply may have had replies under it further back than the reread of the newest ones
+   * reaches. What became of those is the server's to say: they are asked for by their ids, the ones
+   * still there are hung where the server has them now, and the others are no longer shown. When
+   * they cannot be read they stay as they are shown.
+   */
+  async function rereadCommentsUnder(list: CommentList, postId: string, removedId: string, shown: () => boolean) {
+    const under = list.comments.value.filter(comment => comment.parent_comment_id === removedId).map(comment => comment.id)
+    if (under.length === 0) return
+    const { data, error } = await supabase
+      .from('post_comments')
+      .select('id, parent_comment_id')
+      .eq('post_id', postId)
+      .in('id', under)
+    if (error) throw error
+    if (!shown()) return
+    const parents = new Map((data || []).map(row => [row.id as string, row.parent_comment_id as string | null]))
+    list.comments.value = mergeComments(list.comments.value
+      .filter(comment => !under.includes(comment.id) || parents.has(comment.id))
+      .map(comment => (parents.has(comment.id) ? { ...comment, parent_comment_id: parents.get(comment.id) ?? null } : comment)), [])
   }
 
   /*
@@ -1160,6 +1323,9 @@ export function usePlaza() {
     toggleLike,
     toggleCommentLike,
     fetchComments,
+    loadEarlierComments,
+    findComment,
+    rereadCommentsUnder,
     createComment,
     deleteComment,
     fetchMyActiveItems,
