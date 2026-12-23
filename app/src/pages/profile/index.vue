@@ -154,7 +154,7 @@
             :aria-selected="myTab === 'active' ? 'true' : 'false'"
             aria-controls="profile-listings-panel"
             @click="myTab = 'active'"
-            @keydown="onMyTabKeydown($event, 'active')"
+            ref="activeTabEl"
           >
             <text class="my-tab-label">{{ t('profile.tabActive') }}</text>
             <text v-if="listedItems.length > 0" class="my-tab-count">{{ listedItems.length }}</text>
@@ -166,7 +166,7 @@
             :aria-selected="myTab === 'sold' ? 'true' : 'false'"
             aria-controls="profile-listings-panel"
             @click="myTab = 'sold'"
-            @keydown="onMyTabKeydown($event, 'sold')"
+            ref="soldTabEl"
           >
             <text class="my-tab-label">{{ t('profile.tabSold') }}</text>
             <text v-if="soldItems.length > 0" class="my-tab-count">{{ soldItems.length }}</text>
@@ -373,6 +373,7 @@
 </template>
 
 <script setup lang="ts">
+import { useDomKeydown } from '../../composables/useDomKeydown'
 import { mpChromeVars, mpThemeClass } from '../../composables/useMpChrome'
 const mpChrome = mpChromeVars()
 // #ifndef H5
@@ -522,6 +523,11 @@ function beginOwnedItemAction(item: Item): AccountPageRequest | null {
   if (!uid || item.user_id !== uid) return null
   return profileActionScope.begin(uid)
 }
+
+const activeTabEl = ref<unknown>(null)
+const soldTabEl = ref<unknown>(null)
+useDomKeydown(activeTabEl, event => onMyTabKeydown(event, 'active'))
+useDomKeydown(soldTabEl, event => onMyTabKeydown(event, 'sold'))
 
 function onMyTabKeydown(event: KeyboardEvent, current: 'active' | 'sold') {
   const keys: Array<'active' | 'sold'> = ['active', 'sold']

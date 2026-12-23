@@ -23,7 +23,7 @@
           :aria-selected="mode === 'login' ? 'true' : 'false'"
           :aria-label="t('login.signIn')"
           @click="setMode('login')"
-          @keydown="onModeTabKeydown($event, 'login')"
+          ref="loginTabEl"
         >
           <text class="tab-label">{{ t('login.signIn') }}</text>
           <view v-if="mode === 'login'" class="tab-line"></view>
@@ -35,7 +35,7 @@
           :aria-selected="mode === 'signup' ? 'true' : 'false'"
           :aria-label="t('login.signUp')"
           @click="setMode('signup')"
-          @keydown="onModeTabKeydown($event, 'signup')"
+          ref="signupTabEl"
         >
           <text class="tab-label">{{ t('login.signUp') }}</text>
           <view v-if="mode === 'signup'" class="tab-line"></view>
@@ -220,6 +220,7 @@
 </template>
 
 <script setup lang="ts">
+import { useDomKeydown } from '../../composables/useDomKeydown'
 import LanguageToggle from '../../components/LanguageToggle.vue'
 import EmailDomainHint from '../../components/EmailDomainHint.vue'
 import { mpChromeVars, mpThemeClass } from '../../composables/useMpChrome'
@@ -403,6 +404,11 @@ watch(currentUser, (user) => {
 
 /* Roving-tabindex arrow navigation, matching the filter tablist in
    pages/messages/index.vue. */
+const loginTabEl = ref<unknown>(null)
+const signupTabEl = ref<unknown>(null)
+useDomKeydown(loginTabEl, event => onModeTabKeydown(event, 'login'))
+useDomKeydown(signupTabEl, event => onModeTabKeydown(event, 'signup'))
+
 function onModeTabKeydown(event: KeyboardEvent, current: 'login' | 'signup') {
   const keys: Array<'login' | 'signup'> = ['login', 'signup']
   const index = keys.indexOf(current)

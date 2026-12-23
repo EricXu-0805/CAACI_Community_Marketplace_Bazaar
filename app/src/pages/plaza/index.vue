@@ -71,7 +71,7 @@
           :aria-selected="activeTab === tab.key ? 'true' : 'false'"
           aria-controls="plaza-feed-panel"
           @click="activeTab = tab.key"
-          @keydown="onFeedTabKeydown($event, tab.key)"
+          ref="feedTabEls" :data-key="tab.key"
         >
           <text class="ft-label">{{ tab.label }}</text>
         </view>
@@ -198,7 +198,7 @@
             :aria-label="postCardLabel(post)"
             :aria-keyshortcuts="post.is_pinned && pinnedExpanded.has(post.id) ? undefined : 'Shift+F10'"
             @click="goPostDetail(post)"
-            @keydown="onPostCardKeydown($event, post)"
+            ref="postCardEls" :data-id="post.id"
             @touchstart="postLongPress.onTouchstart(post)"
             @touchend="postLongPress.onTouchend"
             @touchcancel="postLongPress.onTouchcancel"
@@ -435,7 +435,7 @@
           tabindex="0"
           :aria-label="localize(thread.parent.content_i18n, thread.parent.content)"
           aria-keyshortcuts="Shift+F10"
-          @keydown="onCommentKeyboardMenu($event, thread.parent)"
+          ref="commentEls" :data-id="thread.parent.id"
           @touchstart="!isPendingComment(thread.parent) && commentLongPress.onTouchstart(thread.parent)"
           @touchend="commentLongPress.onTouchend"
           @touchcancel="commentLongPress.onTouchcancel"
@@ -474,7 +474,7 @@
             tabindex="0"
             :aria-label="localize(child.content_i18n, child.content)"
             aria-keyshortcuts="Shift+F10"
-            @keydown="onCommentKeyboardMenu($event, child)"
+            ref="commentEls" :data-id="child.id"
             @touchstart="!isPendingComment(child) && commentLongPress.onTouchstart(child)"
             @touchend="commentLongPress.onTouchend"
             @touchcancel="commentLongPress.onTouchcancel"
@@ -535,11 +535,11 @@
       </view>
       <view v-else class="ci-input-bar">
         <textarea
-          v-model="commentText"
+          v-model="commentModel"
           class="ci-input"
           :placeholder="replyTo ? t('plaza.replyHint') : t('plaza.commentHint')"
           :aria-label="replyTo ? t('plaza.replyHint') : t('plaza.commentHint')"
-          confirm-type="send"
+          :confirm-type="commentConfirmType"
           :show-confirm-bar="false"
           auto-height
           :focus="inputFocused"
@@ -548,7 +548,7 @@
           @focus="inputFocused = true"
           @blur="inputFocused = false"
           @confirm="onSubmitComment()"
-          @keydown="onCommentKeydown"
+          ref="commentInputEl"
           maxlength="1000"
         />
         <view
@@ -1083,6 +1083,9 @@ function openSearch() {
   nextTick(() => { searchFocused.value = true })
 }
 
+const feedTabEls = ref<unknown[]>([])
+useDomKeydown(feedTabEls, event => onFeedTabKeydown(event, (event.currentTarget as HTMLElement).dataset.key as FeedTabKey))
+
 function onFeedTabKeydown(event: KeyboardEvent, current: FeedTabKey) {
   const order = feedTabs.value.map(tab => tab.key)
   let nextIndex = order.indexOf(current)
@@ -1516,6 +1519,7 @@ const comments = ref<PostComment[]>([])
 const loadingComments = ref(false)
 const commentsError = ref(false)
 const commentText = ref('')
+const commentInputEl = ref<unknown>(null)
 const replyTo = ref<PostComment | null>(null)
 const commentSubmitting = ref(false)
 // SPEC 6.4, as on the topic page: a reply whose send got no answer goes back into the box, with a
@@ -2447,6 +2451,37 @@ function closeComments() {
   expandedReplies.value = new Set()
 }
 
+let commentConfirmType = 'send'
+// #ifdef H5
+commentConfirmType = 'return'
+// #endif
+const commentModel = computed({
+  get: () => commentText.value,
+  set: (value: string) => {
+    // #ifdef H5
+    const native = resolveHtmlElement(commentInputEl.value)?.querySelector<HTMLTextAreaElement>('textarea')
+    if (native) value = native.value
+    // #endif
+    commentText.value = value
+  },
+})
+// #ifdef H5
+watch(commentInputEl, (reference, _previous, onCleanup) => {
+  const native = resolveHtmlElement(reference)?.querySelector<HTMLTextAreaElement>('textarea')
+  if (!native) return
+  const syncInput = () => { commentText.value = native.value }
+  native.addEventListener('input', syncInput)
+  onCleanup(() => native.removeEventListener('input', syncInput))
+}, { flush: 'post' })
+watch(commentText, value => {
+  const native = resolveHtmlElement(commentInputEl.value)?.querySelector<HTMLTextAreaElement>('textarea')
+  if (!native || native.value === value) return
+  native.value = value
+  ;(commentInputEl.value as { $triggerInput: (detail: { value: string }) => void }).$triggerInput({ value })
+}, { flush: 'sync' })
+// #endif
+useDomKeydown(commentInputEl, onCommentKeydown)
+
 function onCommentKeydown(e: KeyboardEvent) {
   if (!e) return
   // Same IME guard as ChatThread.onComposerKeydown: Enter that confirms a
@@ -2627,6 +2662,12 @@ async function onCommentTap(c: PostComment) {
 const postLongPress = useLongPress<[any]>((post) => onPostLongPress(post), 1500)
 const commentLongPress = useLongPress<[PostComment]>((c) => onCommentLongPress(c), 1500)
 
+const postCardEls = ref<unknown[]>([])
+useDomKeydown(postCardEls, event => {
+  const row = visiblePosts.value.find(row => row.id === (event.currentTarget as HTMLElement).dataset.id)
+  if (row) onPostCardKeydown(event, row)
+})
+
 function onPostCardKeydown(event: KeyboardEvent, post: Post) {
   if (event.currentTarget !== event.target) return
   if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
@@ -2634,6 +2675,12 @@ function onPostCardKeydown(event: KeyboardEvent, post: Post) {
   event.stopPropagation()
   void onPostLongPress(post)
 }
+
+const commentEls = ref<unknown[]>([])
+useDomKeydown(commentEls, event => {
+  const comment = comments.value.find(row => row.id === (event.currentTarget as HTMLElement).dataset.id)
+  if (comment) onCommentKeyboardMenu(event, comment)
+})
 
 function onCommentKeyboardMenu(event: KeyboardEvent, comment: PostComment) {
   if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return

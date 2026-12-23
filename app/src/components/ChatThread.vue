@@ -201,7 +201,7 @@
             role="button"
             tabindex="0"
             aria-keyshortcuts="Shift+F10"
-            @keydown.self="onMessageKeydown($event, entry.msg)"
+            ref="messageEls" :data-id="entry.msg.id"
           >
             <UAvatar
               v-if="entry.msg.sender_id !== currentUser?.id"
@@ -836,10 +836,18 @@ function failOptimisticMessage(tempId: string, error: unknown, preserveRejected 
   }
 }
 
+const messageEls = ref<unknown[]>([])
+useDomKeydown(messageEls, event => {
+  const row = messages.value.find(row => row.id === (event.currentTarget as HTMLElement).dataset.id)
+  if (row) onMessageKeydown(event, row)
+})
+
 function onMessageKeydown(event: KeyboardEvent, msg: Message) {
+  if (event.currentTarget !== event.target) return
   const openActions = event.key === 'Enter'
     || event.key === ' '
     || event.key === 'Spacebar'
+    || event.key === 'ContextMenu'
     || (event.key === 'F10' && event.shiftKey)
   if (!openActions) return
   event.preventDefault()

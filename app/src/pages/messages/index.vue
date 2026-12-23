@@ -30,7 +30,7 @@
         :aria-selected="msgFilter === f.key ? 'true' : 'false'"
         aria-controls="msg-conv-panel"
         @click="msgFilter = f.key"
-        @keydown="onMessageFilterKeydown($event, f.key)"
+        ref="filterTabEls" :data-key="f.key"
       >
         <text class="mf-chip-label">{{ f.label }}</text>
       </view>
@@ -121,7 +121,7 @@
           @click="onItemTap(conv)"
           @longpress="onMoreMenu(conv)"
           @contextmenu.prevent="onMoreMenu(conv)"
-          @keydown="onConversationKeydown($event, conv)"
+          ref="conversationEls" :data-id="conv.id"
         >
           <view class="conv-avatar-wrap">
             <UAvatar
@@ -226,6 +226,7 @@
 </template>
 
 <script setup lang="ts">
+import { useDomKeydown } from '../../composables/useDomKeydown'
 import { mpChromeVars, mpThemeClass } from '../../composables/useMpChrome'
 const mpChrome = mpChromeVars()
 // #ifndef H5
@@ -313,6 +314,9 @@ const visibleConversations = computed(() => {
   if (msgFilter.value === 'items') return conversations.value.filter(c => !!c.item)
   return conversations.value
 })
+
+const filterTabEls = ref<unknown[]>([])
+useDomKeydown(filterTabEls, event => onMessageFilterKeydown(event, (event.currentTarget as HTMLElement).dataset.key as MsgFilterKey))
 
 function onMessageFilterKeydown(event: KeyboardEvent, current: MsgFilterKey) {
   const keys = msgFilters.value.map(filter => filter.key)
@@ -408,6 +412,12 @@ function onPageActionKeydown(event: KeyboardEvent, action: 'login' | 'retry') {
   if (action === 'login') goLogin()
   else void retryConversations()
 }
+
+const conversationEls = ref<unknown[]>([])
+useDomKeydown(conversationEls, event => {
+  const row = visibleConversations.value.find(row => row.id === (event.currentTarget as HTMLElement).dataset.id)
+  if (row) onConversationKeydown(event, row)
+})
 
 function onConversationKeydown(event: KeyboardEvent, conv: Conversation) {
   if (keyboardActivation(event)) {

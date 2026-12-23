@@ -24,7 +24,7 @@
         :aria-selected="tab === key ? 'true' : 'false'"
         aria-controls="my-items-panel"
         @click="tab = key"
-        @keydown="onTabKeydown($event, key)"
+        ref="tabEls" :data-key="key"
       >
         <text>{{ t(TAB_LABEL_KEY[key]) }}</text>
         <text v-if="tabReady(key) && !tabError(key) && listFor(key).length > 0" class="tab-count">{{ listFor(key).length }}</text>
@@ -102,6 +102,7 @@
 </template>
 
 <script setup lang="ts">
+import { useDomKeydown } from '../../composables/useDomKeydown'
 // #ifdef H5
 import AppSidebar from '../../components/AppSidebar.vue'
 // #endif
@@ -244,6 +245,9 @@ function retryLoad() {
   if (itemsLoading.value || savedLoading.value) return
   void load()
 }
+
+const tabEls = ref<unknown[]>([])
+useDomKeydown(tabEls, event => onTabKeydown(event, (event.currentTarget as HTMLElement).dataset.key as TabKey))
 
 function onTabKeydown(event: KeyboardEvent, current: TabKey) {
   const index = TAB_ORDER.indexOf(current)

@@ -108,7 +108,7 @@
         :aria-selected="activeTab === tab.key ? 'true' : 'false'"
         :aria-controls="'seller-' + tab.key + '-panel'"
         @click="switchTab(tab.key)"
-        @keydown="onSellerTabKeydown($event, tab.key)"
+        ref="sellerTabEls" :data-key="tab.key"
       >
         <text class="t-tag st-label">{{ tab.label }}</text>
       </view>
@@ -212,6 +212,7 @@
 </template>
 
 <script setup lang="ts">
+import { useDomKeydown } from '../../composables/useDomKeydown'
 // #ifdef H5
 import AppSidebar from '../../components/AppSidebar.vue'
 // #endif
@@ -324,6 +325,9 @@ function switchTab(key: SellerTabKey) {
   activeTab.value = key
   if (key === 'posts') loadPosts()
 }
+
+const sellerTabEls = ref<unknown[]>([])
+useDomKeydown(sellerTabEls, event => onSellerTabKeydown(event, (event.currentTarget as HTMLElement).dataset.key as SellerTabKey))
 
 function onSellerTabKeydown(event: KeyboardEvent, current: SellerTabKey) {
   const order: SellerTabKey[] = ['items', 'posts']

@@ -96,7 +96,7 @@
         :tabindex="listingType === 'sell' ? 0 : -1"
         :aria-selected="listingType === 'sell' ? 'true' : 'false'"
         @click="setListingType('sell')"
-        @keydown="onFeedModeKeydown($event, 'sell')"
+        ref="sellTabEl"
       >
         <text class="fm-seg-label">{{ t('home.tabOnSale') }}</text>
       </view>
@@ -106,7 +106,7 @@
         :tabindex="listingType === 'wanted' ? 0 : -1"
         :aria-selected="listingType === 'wanted' ? 'true' : 'false'"
         @click="setListingType('wanted')"
-        @keydown="onFeedModeKeydown($event, 'wanted')"
+        ref="wantedTabEl"
       >
         <text class="fm-seg-label">{{ t('home.tabWanted') }}</text>
       </view>
@@ -967,6 +967,11 @@ function onRestoreHidden() {
     },
   })
 }
+
+const sellTabEl = ref<unknown>(null)
+const wantedTabEl = ref<unknown>(null)
+useDomKeydown(sellTabEl, event => onFeedModeKeydown(event, 'sell'))
+useDomKeydown(wantedTabEl, event => onFeedModeKeydown(event, 'wanted'))
 
 function onFeedModeKeydown(event: KeyboardEvent, current: 'sell' | 'wanted') {
   const modes: Array<'sell' | 'wanted'> = ['sell', 'wanted']

@@ -23,7 +23,7 @@
         tabindex="0"
         :aria-label="post.title ? `${post.title}: ${displayContent}` : displayContent"
         aria-keyshortcuts="Shift+F10"
-        @keydown="onPostKeyboardMenu"
+        ref="postCardEl"
         @touchstart="postLongPress.onTouchstart()"
         @touchend="postLongPress.onTouchend"
         @touchcancel="postLongPress.onTouchcancel"
@@ -186,7 +186,7 @@
             tabindex="0"
             :aria-label="localize(thread.parent.content_i18n, thread.parent.content)"
             aria-keyshortcuts="Shift+F10"
-            @keydown="onCommentKeyboardMenu($event, thread.parent)"
+            ref="commentEls" :data-id="thread.parent.id"
             @touchstart="commentLongPress.onTouchstart(thread.parent)"
             @touchend="commentLongPress.onTouchend"
             @touchcancel="commentLongPress.onTouchcancel"
@@ -227,7 +227,7 @@
               tabindex="0"
               :aria-label="localize(child.content_i18n, child.content)"
               aria-keyshortcuts="Shift+F10"
-              @keydown="onCommentKeyboardMenu($event, child)"
+              ref="commentEls" :data-id="child.id"
               @touchstart="commentLongPress.onTouchstart(child)"
               @touchend="commentLongPress.onTouchend"
               @touchcancel="commentLongPress.onTouchcancel"
@@ -368,6 +368,7 @@
 </template>
 
 <script setup lang="ts">
+import { useDomKeydown } from '../../composables/useDomKeydown'
 // #ifdef H5
 import AppSidebar from '../../components/AppSidebar.vue'
 // #endif
@@ -1086,12 +1087,21 @@ async function onToggleCommentLike(comment: PostComment) {
 const postLongPress = useLongPress<[]>(() => onPostLongPress(), 1500)
 const commentLongPress = useLongPress<[PostComment]>((c) => onCommentLongPress(c), 1500)
 
+const postCardEl = ref<unknown>(null)
+useDomKeydown(postCardEl, onPostKeyboardMenu)
+
 function onPostKeyboardMenu(event: KeyboardEvent) {
   if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
   event.preventDefault()
   event.stopPropagation()
   void onPostLongPress()
 }
+
+const commentEls = ref<unknown[]>([])
+useDomKeydown(commentEls, event => {
+  const comment = comments.value.find(row => row.id === (event.currentTarget as HTMLElement).dataset.id)
+  if (comment) onCommentKeyboardMenu(event, comment)
+})
 
 function onCommentKeyboardMenu(event: KeyboardEvent, comment: PostComment) {
   if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return

@@ -110,7 +110,7 @@ test('home feed tabs, filters, cards and empty actions are keyboard reachable', 
   expectSnippets('src/pages/index/index.vue', [
     'class="feed-mode" role="tablist"',
     ':tabindex="listingType === \'sell\' ? 0 : -1"',
-    '@keydown="onFeedModeKeydown($event, \'sell\')"',
+    "useDomKeydown(sellTabEl, event => onFeedModeKeydown(event, 'sell'))",
     'function onFeedModeKeydown(event: KeyboardEvent',
     'v-if="showFilter"',
     'class="filter-sheet"',
@@ -145,14 +145,14 @@ test('message list and profile tabs implement roving tabindex and menu access', 
   expectSnippets('src/pages/messages/index.vue', [
     'class="msg-filters" role="tablist"',
     ':tabindex="msgFilter === f.key ? 0 : -1"',
-    '@keydown="onMessageFilterKeydown($event, f.key)"',
+    'useDomKeydown(filterTabEls, event => onMessageFilterKeydown(event,',
     'class="login-btn"\n        role="button"\n        tabindex="0"',
     "@keydown=\"onPageActionKeydown($event, 'login')\"",
     "@keydown=\"onPageActionKeydown($event, 'retry')\"",
     'class="conv-item"',
     'role="button"\n          tabindex="0"',
     'aria-keyshortcuts="Shift+F10"',
-    '@keydown="onConversationKeydown($event, conv)"',
+    'useDomKeydown(conversationEls, event => {',
     '@focus="openSwipeForKeyboard(conv.id)"',
     "@keydown=\"onSwipeActionKeydown($event, conv, 'pin')\"",
     "@keydown=\"onSwipeActionKeydown($event, conv, 'read')\"",
@@ -165,7 +165,7 @@ test('message list and profile tabs implement roving tabindex and menu access', 
   expectSnippets('src/pages/profile/index.vue', [
     'class="my-tabs" role="tablist"',
     ':tabindex="myTab === \'active\' ? 0 : -1"',
-    '@keydown="onMyTabKeydown($event, \'active\')"',
+    "useDomKeydown(activeTabEl, event => onMyTabKeydown(event, 'active'))",
     'function onMyTabKeydown(event: KeyboardEvent',
     'class="menu-row" role="button"',
   ])
@@ -174,7 +174,7 @@ test('message list and profile tabs implement roving tabindex and menu access', 
 test('chat keeps message keyboard actions with private media and discards failed temp messages locally', () => {
   const chat = source('src/components/ChatThread.vue')
   expectSnippets('src/components/ChatThread.vue', [
-    '@keydown.self="onMessageKeydown($event, entry.msg)"',
+    'useDomKeydown(messageEls, event => {',
     '<ChatMedia',
     'v-if="offerSheet.open"\n      class="offer-sheet open"',
     'v-if="meetupSheet.open"\n      class="offer-sheet open"',
@@ -297,18 +297,18 @@ test('history, legal, seller and admin tabs use roving tab semantics', () => {
   expectSnippets('src/pages/history/index.vue', [
     'class="tabs" role="tablist"',
     ':tabindex="tab === \'items\' ? 0 : -1"',
-    '@keydown="onHistoryTabKeydown($event, \'items\')"',
+    "useDomKeydown(historyItemsTabEl, event => onHistoryTabKeydown(event, 'items'))",
     'function onHistoryTabKeydown(event: KeyboardEvent',
   ])
   expectSnippets('src/pages/legal/index.vue', [
     'class="tabs" role="tablist"',
     ':tabindex="docType === tab.type ? 0 : -1"',
-    '@keydown="onLegalTabKeydown($event, tab.type)"',
+    'useDomKeydown(legalTabEls, event => onLegalTabKeydown(event,',
   ])
   expectSnippets('src/pages/seller/index.vue', [
     'class="seller-tabs" role="tablist"',
     ':tabindex="activeTab === tab.key ? 0 : -1"',
-    '@keydown="onSellerTabKeydown($event, tab.key)"',
+    'useDomKeydown(sellerTabEls, event => onSellerTabKeydown(event,',
   ])
   expectSnippets('src/pages/admin/index.vue', [
     'class="tabs" role="tablist"',
@@ -448,12 +448,12 @@ test('asynchronous load failures announce only their rendered error panels', () 
 test('long-press-only moderation and history actions have keyboard alternatives', () => {
   expectSnippets('src/pages/plaza/index.vue', [
     'aria-keyshortcuts="Shift+F10"',
-    '@keydown="onCommentKeyboardMenu($event, thread.parent)"',
+    'useDomKeydown(commentEls, event => {',
     'function onPostCardKeydown(event: KeyboardEvent, post: Post)',
   ])
   expectSnippets('src/pages/post/index.vue', [
     'aria-keyshortcuts="Shift+F10"',
-    '@keydown="onCommentKeyboardMenu($event, thread.parent)"',
+    'useDomKeydown(commentEls, event => {',
     'function onPostKeyboardMenu(event: KeyboardEvent)',
   ])
   expectSnippets('src/pages/history/USwipeAction.vue', [

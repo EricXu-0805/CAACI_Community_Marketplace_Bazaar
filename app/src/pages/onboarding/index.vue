@@ -43,7 +43,7 @@
           :tabindex="campus === opt || (!campus && index === 0) ? 0 : -1"
           :aria-checked="campus === opt ? 'true' : 'false'"
           @click="campus = opt"
-          @keydown="onCampusKeydown($event, index)"
+          ref="campusOptionEls" :data-index="index"
         >
           <text class="chip-label">{{ opt }}</text>
         </view>
@@ -87,6 +87,7 @@
 </template>
 
 <script setup lang="ts">
+import { useDomKeydown } from '../../composables/useDomKeydown'
 import { photoPickerErrorKey } from '../../utils/photoPicker'
 import { mpChromeVars, mpThemeClass } from '../../composables/useMpChrome'
 const mpChrome = mpChromeVars()
@@ -158,6 +159,9 @@ onUnmounted(() => {
 })
 
 const campusOptions = ['UIUC', 'Urbana', 'Champaign', 'Off-campus']
+
+const campusOptionEls = ref<unknown[]>([])
+useDomKeydown(campusOptionEls, event => onCampusKeydown(event, Number((event.currentTarget as HTMLElement).dataset.index)))
 
 function onCampusKeydown(event: KeyboardEvent, currentIndex: number) {
   let nextIndex = currentIndex

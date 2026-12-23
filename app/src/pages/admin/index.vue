@@ -450,7 +450,7 @@
                   :aria-label="t('admin.bannerStartLabel')"
                   :value="bannerForm.start_at"
                   @change="bannerForm.start_at = $event.detail.value"
-                  @keydown="onBannerPickerKeydown"
+                  ref="bannerStartPickerEl"
                 >
                   <view class="bf-input bf-pick"><text>{{ bannerForm.start_at || t('admin.bannerPickDate') }}</text></view>
                 </picker>
@@ -468,7 +468,7 @@
                   :aria-label="t('admin.bannerEndLabel')"
                   :value="bannerForm.end_at"
                   @change="bannerForm.end_at = $event.detail.value"
-                  @keydown="onBannerPickerKeydown"
+                  ref="bannerEndPickerEl"
                 >
                   <view class="bf-input bf-pick"><text>{{ bannerForm.end_at || t('admin.bannerPickDate') }}</text></view>
                 </picker>
@@ -2220,10 +2220,18 @@ const plazaWriteBusy = computed(() => (
 const emptyBannerForm = () => ({ id: '', image_url: '', original_image_url: '', title_zh: '', title_en: '', target_url: '', priority: '0', start_at: '', end_at: '', is_default: false })
 const bannerForm = ref(emptyBannerForm())
 
+const bannerStartPickerEl = ref<unknown>(null)
+const bannerEndPickerEl = ref<unknown>(null)
+useDomKeydown(bannerStartPickerEl, onBannerPickerKeydown)
+useDomKeydown(bannerEndPickerEl, onBannerPickerKeydown)
+
 function onBannerPickerKeydown(event: KeyboardEvent) {
   if (event.repeat || (event.key !== 'Enter' && event.key !== ' ')) return
+  const picker = event.currentTarget as HTMLElement
+  // Native date inputs use the shared application keyboard activation.
+  if (picker.querySelector('input[type="date"]')) return
   event.preventDefault()
-  ;(event.currentTarget as HTMLElement | null)?.click()
+  picker.click()
 }
 
 async function uploadBannerFile(

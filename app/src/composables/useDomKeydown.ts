@@ -7,9 +7,11 @@ import { resolveHtmlElement } from '../utils/domElement'
  */
 export function useDomKeydown(reference: Ref<unknown>, handler: (event: KeyboardEvent) => void) {
   watchPostEffect(onCleanup => {
-    const element = resolveHtmlElement(reference.value)
-    if (!element) return
-    element.addEventListener('keydown', handler)
-    onCleanup(() => element.removeEventListener('keydown', handler))
+    const values = Array.isArray(reference.value) ? reference.value : [reference.value]
+    const elements = values.map(resolveHtmlElement).filter((element): element is HTMLElement => element !== null)
+    for (const element of elements) element.addEventListener('keydown', handler)
+    onCleanup(() => {
+      for (const element of elements) element.removeEventListener('keydown', handler)
+    })
   })
 }

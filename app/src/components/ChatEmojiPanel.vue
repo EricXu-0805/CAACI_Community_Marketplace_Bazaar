@@ -12,7 +12,7 @@
         :aria-label="g.label"
         :title="g.label"
         @click="activeKey = g.key"
-        @keydown="onTabKeydown($event, g.key)"
+        ref="tabEls" :data-key="g.key"
       >{{ g.label }}</text>
     </view>
     <scroll-view scroll-y class="ep-grid-wrap">
@@ -53,6 +53,7 @@
 </template>
 
 <script setup lang="ts">
+import { useDomKeydown } from '../composables/useDomKeydown'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from '../composables/useI18n'
 import USticker from './USticker.vue'
@@ -200,6 +201,9 @@ function pick(emoji: string) {
   saveRecent(next)
   emit('pick', emoji)
 }
+
+const tabEls = ref<unknown[]>([])
+useDomKeydown(tabEls, event => onTabKeydown(event, (event.currentTarget as HTMLElement).dataset.key as string))
 
 function onTabKeydown(event: KeyboardEvent, key: string) {
   const keys = groups.value.map(group => group.key)

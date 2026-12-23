@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
+import { watchPostEffect } from 'vue'
 
 /*
  * The notifications list is the newest 50 rows plus every older unread notice.
@@ -200,7 +201,7 @@ function loadApp(table) {
     const module = { exports: {} }
     cache.set(path, module.exports)
     function requireModule(name) {
-      if (name === 'vue') return { ref: value => ({ value }), watch: (_source, callback) => { watchers.push(callback) } }
+      if (name === 'vue') return { ref: value => ({ value }), watch: (_source, callback) => { watchers.push(callback) }, watchPostEffect }
       if (name.endsWith('/useSupabase')) return { useSupabase: () => ({ supabase }) }
       if (name.endsWith('/useAuth')) return { useAuth: () => ({ currentUser }) }
       if (name.endsWith('/useRealtimeFallback')) {

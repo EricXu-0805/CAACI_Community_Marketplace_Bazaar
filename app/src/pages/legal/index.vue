@@ -18,7 +18,7 @@
         :aria-selected="docType === tab.type ? 'true' : 'false'"
         aria-controls="legal-document-panel"
         @click="docType = tab.type"
-        @keydown="onLegalTabKeydown($event, tab.type)"
+        ref="legalTabEls" :data-key="tab.type"
       >
         <text class="tab-label">{{ tab.label }}</text>
       </view>
@@ -42,6 +42,7 @@
 </template>
 
 <script setup lang="ts">
+import { useDomKeydown } from '../../composables/useDomKeydown'
 // #ifdef H5
 import AppSidebar from '../../components/AppSidebar.vue'
 // #endif
@@ -69,6 +70,9 @@ const tabs = computed(() => [
   { type: 'privacy' as LegalDocType,    label: t('legal.privacy') },
   { type: 'guidelines' as LegalDocType, label: t('legal.guidelines') },
 ])
+
+const legalTabEls = ref<unknown[]>([])
+useDomKeydown(legalTabEls, event => onLegalTabKeydown(event, (event.currentTarget as HTMLElement).dataset.key as LegalDocType))
 
 function onLegalTabKeydown(event: KeyboardEvent, current: LegalDocType) {
   const order: LegalDocType[] = ['terms', 'privacy', 'guidelines']

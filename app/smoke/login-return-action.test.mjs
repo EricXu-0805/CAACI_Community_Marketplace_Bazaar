@@ -148,8 +148,8 @@ test('a draft belongs to one topic and to the page that has its reply box', () =
 })
 
 test('only a well-formed draft is kept, up to the length the reply boxes take', () => {
-  const limits = [topicPage, communityPage].map(page => {
-    const box = page.match(/v-model="commentText"[\s\S]*?maxlength="(\d+)"/)
+  const limits = [[topicPage, 'commentText'], [communityPage, 'commentModel']].map(([page, model]) => {
+    const box = page.match(new RegExp(`v-model="${model}"[\\s\\S]*?maxlength="(\\d+)"`))
     assert.ok(box, 'the page has a reply box with a length limit')
     return Number(box[1])
   })
