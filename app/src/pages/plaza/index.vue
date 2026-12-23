@@ -552,10 +552,10 @@
           maxlength="1000"
         />
         <view
-          :class="['ci-send', { disabled: !hasVisibleText(commentText) || commentSubmitting }]"
+          :class="['ci-send', { disabled: !hasVisibleText(commentText) || commentSubmitting || replyTargetPending }]"
           role="button"
           :aria-label="t('a11y.sendMessage')"
-          :aria-disabled="!hasVisibleText(commentText) || commentSubmitting ? 'true' : 'false'"
+          :aria-disabled="!hasVisibleText(commentText) || commentSubmitting || replyTargetPending ? 'true' : 'false'"
           @click.stop="onSubmitComment()"
         >
           <text class="ci-send-label">{{ replyTo ? t('plaza.reply') : t('plaza.comment') }}</text>
@@ -2275,10 +2275,14 @@ function onSharePost(post: Post) {
 }
 
 // D-70 V4: the reply a returning reader was answering, from the opening of their sheet until its
-// replies have been read and the reply can be looked up in them. Send waits for that.
+// replies have been read and the reply can be looked up in them, or until they send.
 // `sheet` is the opening of the sheet it belongs to: closing the sheet, opening another one or
 // changing the account moves on from it, and nothing has to reset this.
-let returnedReplyTo: { id: string; sheet: number } | null = null
+const returnedReplyTo = ref<{ id: string; sheet: number } | null>(null)
+// That reply is still being looked up: this sheet's replies are on their way. Send waits for them
+// and shows that it does. commentSheetEpoch is a plain number: it moves only in openComments and
+// closeComments, and both also set what is read here, so this follows it.
+const replyTargetPending = computed(() => returnedReplyTo.value?.sheet === commentSheetEpoch && loadingComments.value)
 
 // `draft` is text to open the box with: a reply that came back with a sign-in (D-70 V4). It is
 // in the box before the replies are asked for, so nothing typed while they load is replaced.
@@ -2296,7 +2300,7 @@ async function openComments(post: Post, draft = '', replyToId: string | null = n
   const sheet = ++commentSheetEpoch
   commentText.value = draft
   replyTo.value = null
-  returnedReplyTo = replyToId ? { id: replyToId, sheet } : null
+  returnedReplyTo.value = replyToId ? { id: replyToId, sheet } : null
   replyFailed.value = false
   failedReply = null
   commentSubmitting.value = false
@@ -2345,21 +2349,26 @@ async function loadCommentSheet(post: Post) {
       && sheetEpoch === commentSheetEpoch
       && commentingPost.value?.id === post.id
       && (!accountToken || isAccountRequestCurrent(accountToken))
-    ) loadingComments.value = false
+    ) {
+      loadingComments.value = false
+      // The read has settled for the sheet that is open, whoever opened it: the reply a returned
+      // draft answered is looked up in what it brought. After a failed read it stays noted.
+      restoreReplyTarget()
+    }
   }
 }
 
 function retryComments() {
   const post = commentingPost.value
   if (!post || loadingComments.value) return
-  void loadCommentSheet(post).then(restoreReplyTarget)
+  void loadCommentSheet(post)
 }
 
 // The sheet's replies have been read: the reply a returned draft answered is looked up in them, once.
 function restoreReplyTarget() {
-  const returned = returnedReplyTo
+  const returned = returnedReplyTo.value
   if (!returned || loadingComments.value || commentsError.value) return
-  returnedReplyTo = null
+  returnedReplyTo.value = null
   // Restricted, or closed meanwhile: the notice stands where the box would be.
   if (returned.sheet !== commentSheetEpoch || replyRestricted.value || commentingPost.value?.locked_at) return
   const answered = comments.value.find(comment => comment.id === returned.id)
@@ -2409,7 +2418,7 @@ async function reopenReplySheet(draft: Extract<LoginReturnAction, { kind: 'reply
   let sheet: number | undefined = commentSheetEpoch
   if (commentingPost.value?.id === update.id) {
     commentText.value = draft.text
-    returnedReplyTo = draft.replyToId ? { id: draft.replyToId, sheet } : null
+    returnedReplyTo.value = draft.replyToId ? { id: draft.replyToId, sheet } : null
   } else sheet = await openComments(update, draft.text, draft.replyToId)
   // Closed, opened again or on another account meanwhile: that sheet is not this draft's.
   if (
@@ -2418,6 +2427,8 @@ async function reopenReplySheet(draft: Extract<LoginReturnAction, { kind: 'reply
     || !isAccountRequestCurrent(accountToken)
     || commentingPost.value?.id !== update.id
   ) return
+  // A sheet that was already open may have its replies already: they are looked through now. If
+  // they are still on their way, the read looks through them when it settles (loadCommentSheet).
   restoreReplyTarget()
 }
 
@@ -2461,7 +2472,10 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
   // D-70 V4: the box holds a reply that came back with a sign-in, and the reply it answered is
   // looked up once this sheet's replies have been read. They are still on their way: sent now, the
   // text would go to the update itself. If they cannot be read, it is sent as it stands.
-  if (returnedReplyTo?.sheet === commentSheetEpoch && loadingComments.value) return
+  if (replyTargetPending.value) return
+  // A send starts here. Whatever it carries, the returned draft no longer waits for that reply: a
+  // later read of the replies must not hold the next send, nor put the reply on the next text.
+  returnedReplyTo.value = null
   commentSubmitting.value = true
   replyFailed.value = false
 

@@ -234,6 +234,7 @@ for (const [what, open] of [
     h.replies = replies.read
     const opened = open(h)
     await replies.asked
+    assert.equal(h.held(), false, 'no reply is being looked up for it, so Send is not shown as waiting')
     h.commentText.value = 'Sent while the replies load'
     await h.send()
     assert.deepEqual(h.created, [toUpdate('Sent while the replies load')])
@@ -261,4 +262,87 @@ test('a later sheet is not held by the reply an earlier sheet was waiting for', 
   second.release([])
   await Promise.all([restored, opened])
   assert.equal(h.replyTo.value, null)
+})
+
+/*
+ * Round 3 of the review, all three on the wait that FA2 added.
+ * GA1: the reader may have opened the update's sheet themselves while the draft was on its way.
+ * GA2: once a send starts, whatever it sends, the returned draft no longer waits for a reply.
+ * GA3: the wait shows. held() is the page's own flag for its Send button.
+ */
+test('a sheet the reader opened themselves while the draft was on its way gets the answered reply when its replies arrive', bounded, async () => {
+  const h = fixture()
+  const byId = held()
+  const replies = held()
+  h.post = byId.read
+  h.replies = replies.read
+  const restored = h.restore(DRAFT)
+  await byId.asked
+  // The update is being read by its id. Meanwhile the reader finds it and opens its sheet.
+  const opened = h.open(UPDATE)
+  await replies.asked
+  byId.release(UPDATE)
+  await restored
+  // The sheet stays as the reader opened it, with the text in its box and its replies on their way.
+  assert.deepEqual([h.commentText.value, h.loadingComments.value, h.replyTo.value], [DRAFT.text, true, null])
+  await h.send()
+  assert.deepEqual(h.created, [])
+  replies.release([NESTED])
+  await opened
+  assert.equal(h.replyTo.value?.id, NESTED.id, 'the answered reply is set when that sheet\'s replies arrive')
+  await h.send()
+  assert.deepEqual(h.created, [toNested(DRAFT.text)])
+})
+
+test('sending the returned text as it stands ends the wait for the reply it answered', bounded, async () => {
+  const h = fixture()
+  h.replies = unreadable
+  await h.restore(DRAFT)
+  await h.send()
+  assert.deepEqual(h.created, [toUpdate(DRAFT.text)])
+  // The reader writes something new and reads the replies again. They are held.
+  const replies = held()
+  h.replies = replies.read
+  h.readAgain()
+  await replies.asked
+  h.commentText.value = 'A reply written afterwards'
+  await h.send()
+  assert.deepEqual(
+    h.created, [toUpdate(DRAFT.text), toUpdate('A reply written afterwards')],
+    'the returned draft has gone out, so the reload holds nothing',
+  )
+  replies.release([NESTED])
+  await turn()
+  assert.equal(h.replyTo.value, null, 'the reply the sent draft answered is not put on what is written next')
+})
+
+test('the page marks Send as held while the answered reply is being looked up, and only then', bounded, async () => {
+  const h = fixture()
+  assert.equal(h.held(), false)
+  const replies = held()
+  h.replies = replies.read
+  const restored = h.restore(DRAFT)
+  await replies.asked
+  assert.equal(h.held(), true, 'Send is shown as waiting while the replies are on their way')
+  replies.release([NESTED])
+  await restored
+  assert.equal(h.held(), false)
+  assert.equal(h.replyTo.value?.id, NESTED.id)
+})
+
+test('a failed read, a reload and a closed sheet each move the held mark with them', bounded, async () => {
+  const h = fixture()
+  h.replies = unreadable
+  await h.restore(DRAFT)
+  assert.equal(h.held(), false, 'the replies could not be read: the text can be sent as it stands')
+  const replies = held()
+  h.replies = replies.read
+  h.readAgain()
+  await replies.asked
+  assert.equal(h.held(), true, 'the replies are on their way again, and the answered reply with them')
+  h.close()
+  assert.equal(h.held(), false, 'a closed sheet holds nothing')
+  replies.release([NESTED])
+  await turn()
+  assert.deepEqual([h.held(), h.replyTo.value], [false, null])
 })

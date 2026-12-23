@@ -78,8 +78,9 @@ test('every empty-input check on the comment boxes and the update composer asks 
 test('a send button stays disabled until the comment has a visible character', () => {
   for (const { path, button, busy } of PAGES) {
     const { classExpression } = sendButton(path, button)
-    const disabled = text => new Function('commentText', busy, 'hasVisibleText', `return ${classExpression}`)(
-      text, false, hasVisibleText)[1].disabled
+    // The button also waits while a returned draft's reply is being looked up (D-70 V4). None is here.
+    const disabled = text => new Function('commentText', busy, 'replyTargetPending', 'hasVisibleText', `return ${classExpression}`)(
+      text, false, false, hasVisibleText)[1].disabled
     for (const text of INVISIBLE) assert.equal(disabled(text), true, `${path}: ${JSON.stringify(text)}`)
     for (const text of ['a\u200B', ' a ']) assert.equal(disabled(text), false, `${path}: ${JSON.stringify(text)}`)
   }
@@ -142,8 +143,9 @@ function reply(path, text, replyTo) {
     post: ref({ id: 'post-1', comment_count: 0 }), commentingPost: ref({ id: 'post-1' }),
     comments: ref([]), commentSubmitting: ref(false), submitting: ref(false), replyFailed: ref(false),
     inputFocused: ref(false), commentSheetEpoch: 1, isPendingComment: () => false,
-    // The reply a draft that came back with a sign-in still waits for (D-70 V4). None did here.
-    returnedReplyTo: null, returnedReplyToId: '',
+    // The reply a draft that came back with a sign-in still waits for, and the mark that holds Send
+    // meanwhile (D-70 V4). No draft came back here.
+    returnedReplyTo: ref(null), returnedReplyToId: ref(''), replyTargetPending: ref(false),
     captureAccountRequest: () => token, isAccountRequestCurrent: candidate => candidate === token,
     uni: { showToast() {} }, t, friendlyErrorMessage,
     createComment: async (...args) => { writes.push(args); return { id: 'reply-1', content: args[1] } },

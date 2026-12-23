@@ -113,8 +113,9 @@ function replyFixture(path, user, lang) {
     comments: Vue.ref([]), commentSubmitting: Vue.ref(false), submitting: Vue.ref(false),
     replyFailed: Vue.ref(false),
     inputFocused: Vue.ref(false), commentSheetEpoch: 1, commentListEpoch: 0,
-    // The reply a draft that came back with a sign-in still waits for (D-70 V4). None did here.
-    returnedReplyTo: null, returnedReplyToId: '',
+    // The reply a draft that came back with a sign-in still waits for, and the mark that holds Send
+    // meanwhile (D-70 V4). No draft came back here.
+    returnedReplyTo: Vue.ref(null), returnedReplyToId: Vue.ref(''), replyTargetPending: Vue.ref(false),
     captureAccountRequest: () => token, isAccountRequestCurrent: candidate => candidate === token,
     uni: { showToast: toast => state.toasts.push(toast) },
     createComment: async (...args) => {
@@ -155,7 +156,7 @@ function renderedReply(path, user, lang, extra = {}) {
     comments: [], commentThreads: [], commentText: 'A preserved reply',
     replyTo: { profile: { nickname: 'Bob' } }, loadingComments: false,
     commentsError: false, expandedReplies: new Set(),
-    authorBlocked: false, replyFailed: false, ...extra,
+    authorBlocked: false, replyFailed: false, replyTargetPending: false, ...extra,
   }
   const anything = new Proxy(() => '', { get: () => anything })
   const ctx = new Proxy(state, { get: (target, key) => key in target ? target[key] : anything })

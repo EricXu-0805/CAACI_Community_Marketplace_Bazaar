@@ -1,22 +1,32 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import ts from 'typescript'
+import { computed, ref } from 'vue'
 
 // Run the shipped restoration, sheet and send functions together, with explicitly released reads.
 const page = readFileSync(new URL('../../src/pages/plaza/index.vue', import.meta.url), 'utf8')
 const script = page.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
 const ast = ts.createSourceFile('plaza.ts', script, ts.ScriptTarget.ES2022, true)
+const declared = name => ast.statements.find(node => ts.isVariableStatement(node)
+  && node.declarationList.declarations.some(declaration => declaration.name.getText(ast) === name))
+// The page's own note of the reply a returned draft answered, and the flag its Send button shows
+// while that reply is still being looked up. A page that keeps no such flag shows nothing: held()
+// answers false for it.
+assert.ok(declared('returnedReplyTo'), 'missing returnedReplyTo')
+const state = ['returnedReplyTo', 'replyTargetPending'].map(declared).filter(Boolean)
 const names = [
   'reopenReplySheet', 'openComments', 'loadCommentSheet', 'retryComments', 'restoreReplyTarget', 'closeComments',
   'onSubmitComment',
 ]
-const compiled = ts.transpileModule(names.map(name => {
-  const fn = ast.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name)
-  assert.ok(fn, `missing ${name}`)
-  return fn.getText(ast)
-}).join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText
+const compiled = ts.transpileModule([
+  ...state.map(node => node.getText(ast)),
+  ...names.map(name => {
+    const fn = ast.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name)
+    assert.ok(fn, `missing ${name}`)
+    return fn.getText(ast)
+  }),
+].join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText
 
-const ref = value => ({ value })
 export const UPDATE = { id: 'update', user_id: 'author', locked_at: null }
 export const DRAFT = { kind: 'reply', postId: UPDATE.id, text: 'A saved reply', replyToId: 'answered' }
 export const ANSWERED = { id: 'answered', profile: { nickname: 'Author' } }
@@ -38,11 +48,13 @@ export function fixture() {
   const currentUser = ref({ id: 'reader' })
   const token = { userId: 'reader' }
   const scope = {
+    // Vue's own, so that what the page computes follows what it keeps exactly as it does in the app.
+    ref, computed,
     currentUser, posts: ref([]), blockedIds: ref(new Set()),
     plazaAccountEpoch: 0, commentSheetEpoch: 0,
     commentingPost: ref(null), commentText: ref(''), replyTo: ref(null),
     comments: ref([]), loadingComments: ref(false), commentsError: ref(false),
-    replyFailed: ref(false), failedReply: null, returnedReplyTo: null,
+    replyFailed: ref(false), failedReply: null,
     commentSubmitting: ref(false), expandedReplies: ref(new Set()),
     inputFocused: ref(false), replyRestricted: ref(false), commentDialogOpener: null,
     awaitAuthReady: async () => {},
@@ -72,6 +84,7 @@ export function fixture() {
     return {
       restore: reopenReplySheet, open: openComments, close: closeComments,
       send: onSubmitComment, readAgain: retryComments,
+      held: () => (typeof replyTargetPending === 'undefined' ? false : replyTargetPending.value),
       changeAccount() {
         plazaAccountEpoch += 1
         currentUser.value = { id: 'other-reader' }

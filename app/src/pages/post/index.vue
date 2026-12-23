@@ -348,10 +348,10 @@
           maxlength="1000"
         />
         <view
-          :class="['send-btn', { disabled: !hasVisibleText(commentText) || submitting }]"
+          :class="['send-btn', { disabled: !hasVisibleText(commentText) || submitting || replyTargetPending }]"
           role="button"
           :aria-label="replyTo ? t('plaza.reply') : t('plaza.comment')"
-          :aria-disabled="!hasVisibleText(commentText) || submitting ? 'true' : 'false'"
+          :aria-disabled="!hasVisibleText(commentText) || submitting || replyTargetPending ? 'true' : 'false'"
           @click="onSubmitComment()"
         >
           <text class="send-btn-label">{{ replyTo ? t('plaza.reply') : t('plaza.comment') }}</text>
@@ -619,8 +619,11 @@ const commentsError = ref(false)
 const commentText = ref('')
 const replyTo = ref<PostComment | null>(null)
 // D-70 V4: the reply a returning reader was answering when they went to sign in, by its id,
-// until the replies have been read and it can be looked up in them. Send waits for that.
-let returnedReplyToId = ''
+// until the replies have been read and it can be looked up in them, or until they send.
+const returnedReplyToId = ref('')
+// That reply is still being looked up: the replies are on their way. Send waits for them and
+// shows that it does.
+const replyTargetPending = computed(() => !!returnedReplyToId.value && loadingComments.value)
 const submitting = ref(false)
 // SPEC 6.4: a reply whose send failed stays in the box, with a line under it to
 // send it again. failedReply is what that send carried, so the retry can tell
@@ -645,7 +648,7 @@ function resetPostAccountState() {
   commentsLoadEpoch += 1
   commentText.value = ''
   replyTo.value = null
-  returnedReplyToId = ''
+  returnedReplyToId.value = ''
   submitting.value = false
   replyFailed.value = false
   failedReply = null
@@ -674,7 +677,7 @@ watch(() => currentUser.value?.id ?? null, (userId, previousUserId) => {
   // render. Never expose the previous account's in-progress comment draft.
   commentText.value = ''
   replyTo.value = null
-  returnedReplyToId = ''
+  returnedReplyToId.value = ''
   attachPendingIds.value = []
   attachNotice.value = ''
   if (postId.value) void loadPostForCurrentAccount()
@@ -683,9 +686,10 @@ watch(() => currentUser.value?.id ?? null, (userId, previousUserId) => {
 // The replies arrive after the page opens, and again from "retry". Whenever they do, the reply a
 // returning reader was answering is looked up in them, once.
 watch(comments, rows => {
-  if (!returnedReplyToId) return
-  const answered = rows.find(comment => comment.id === returnedReplyToId)
-  returnedReplyToId = ''
+  const returnedId = returnedReplyToId.value
+  if (!returnedId) return
+  const answered = rows.find(comment => comment.id === returnedId)
+  returnedReplyToId.value = ''
   // Restricted, or closed meanwhile: the notice stands where the box would be.
   if (replyRestricted.value || post.value?.locked_at) return
   if (answered) replyTo.value = answered
@@ -833,7 +837,7 @@ onLoad((options) => {
   })
   if (draft?.kind === 'reply' && draft.postId === postId.value) {
     commentText.value = draft.text
-    returnedReplyToId = draft.replyToId ?? ''
+    returnedReplyToId.value = draft.replyToId ?? ''
   }
 })
 
@@ -1229,7 +1233,10 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
   // D-70 V4: the box holds a reply that came back with a sign-in, and the reply it answered is
   // looked up once the replies have been read. They are still on their way: sent now, the text
   // would go to the topic itself. If they cannot be read, it is sent as it stands.
-  if (returnedReplyToId && loadingComments.value) return
+  if (replyTargetPending.value) return
+  // A send starts here. Whatever it carries, the returned draft no longer waits for that reply: a
+  // later read of the replies must not hold the next send, nor put the reply on the next text.
+  returnedReplyToId.value = ''
   const commentAccountToken = captureAccountRequest(currentUser.value.id)
   const submittedText = commentText.value
   const submittedReply = replyTo.value

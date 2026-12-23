@@ -134,47 +134,56 @@ test('when the reply that was being answered is gone, the text stays and the rea
 })
 
 /*
- * FA2: the text is back as soon as the topic is, the reply it answered only with the replies. In
- * between, "send" used to send it to the topic itself. Every read of the replies made after
- * holdReplies() waits until the test answers it, with the rows or with a failure. Nothing here
- * waits on a timer.
+ * FA2 and its follow-ups: the text is back as soon as the topic or the sheet is, the reply it
+ * answered only with the replies. In between, "send" must not send it to the topic itself, and
+ * says that it is waiting. Every read of the replies made after holdReplies() waits until the test
+ * answers it, with the rows or with a failure; holdAgain() makes the reads after it wait for a new
+ * answer. Nothing here waits on a timer.
  */
+type RepliesAnswer = 'rows' | 'failure'
+async function holdReplies(page: Page) {
+  let answer!: (how: RepliesAnswer) => void
+  let answered!: Promise<RepliesAnswer>
+  const holdAgain = () => { answered = new Promise<RepliesAnswer>(resolve => { answer = resolve }) }
+  holdAgain()
+  await page.route('**/rest/v1/post_comments?**', async route => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    if (await answered === 'rows') return route.fallback()
+    return route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"boom"}' })
+  })
+  return { answer: (how: RepliesAnswer) => answer(how), holdAgain }
+}
+
 test.describe('while the replies are still on their way', () => {
-  async function holdReplies(page: Page) {
-    let answer!: (how: 'rows' | 'failure') => void
-    const answered = new Promise<'rows' | 'failure'>(resolve => { answer = resolve })
-    await page.route('**/rest/v1/post_comments?**', async route => {
-      if (route.request().method() !== 'GET') return route.fallback()
-      if (await answered === 'rows') return route.fallback()
-      return route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"boom"}' })
-    })
-    return answer
-  }
   // Back from the sign-in: the topic and the text are there, the replies are not.
   async function returnBeforeTheReplies(page: Page) {
     const { replies, signIn } = await openTopicSignedOut(page)
     await typeAndAsk(page, 'reply')
-    const answer = await holdReplies(page)
+    const held = await holdReplies(page)
     await SIGN_INS['a password'](page, signIn)
     await expect(page).toHaveURL(TOPIC_PAGE)
     await expect(box(page)).toHaveValue(TYPED)
     await expect(page.locator('.cs-item')).toHaveCount(0)
     await expect(page.locator('.reply-bar')).toHaveCount(0)
-    return { replies, answer, send: page.locator('.send-btn') }
+    return { replies, held, send: page.locator('.send-btn') }
   }
 
-  test('"send" sends nothing until the reply being answered is back, and then sends to that reply', async ({ page }) => {
-    const { replies, answer, send } = await returnBeforeTheReplies(page)
-    await send.click()
-    // A reply on its way out keeps the button busy until it is answered and leaves the box empty
-    // after. Neither has happened, and nothing was written.
-    await expect.poll(async () => ({
-      busy: await send.getAttribute('aria-disabled'), typed: await box(page).inputValue(), written: replies.writes.length,
-    })).toEqual({ busy: 'false', typed: TYPED, written: 0 })
-    answer('rows')
+  test('"send" is shown as held and sends nothing until the reply being answered is back, then sends to that reply', async ({ page }, testInfo) => {
+    const { replies, held, send } = await returnBeforeTheReplies(page)
+    // The text is there and the reply it answers is not yet: "send" says so, to the eye and to a
+    // screen reader. A button in that state takes no taps.
+    await expect(send).toHaveAttribute('aria-disabled', 'true')
+    await expect(send).toHaveClass(/\bdisabled\b/)
+    await page.screenshot({ path: testInfo.outputPath('held-send-topic.png') })
+    // The keyboard's send key still asks. It sends nothing.
+    await box(page).press('Enter')
+    held.answer('rows')
     await expect(page.locator('.reply-bar')).toContainText('Nested Author')
-    await expect(box(page)).toHaveValue(TYPED)
-    expect(replies.writes).toEqual([])
+    // Had the send key sent anything, the button would be busy now or the box empty. It is ready,
+    // the text is still there and nothing was written.
+    await expect.poll(async () => ({
+      held: await send.getAttribute('aria-disabled'), typed: await box(page).inputValue(), written: replies.writes.length,
+    })).toEqual({ held: 'false', typed: TYPED, written: 0 })
     await send.click()
     await expect.poll(() => replies.writes.length).toBe(1)
     expect(replies.writes[0]).toMatchObject({
@@ -186,17 +195,36 @@ test.describe('while the replies are still on their way', () => {
     expect(replies.writes).toHaveLength(1)
   })
 
-  test('when the replies cannot be read, "send" sends the text as it stands', async ({ page }) => {
-    const { replies, answer, send } = await returnBeforeTheReplies(page)
-    answer('failure')
+  test('when the replies cannot be read, "send" sends the text as it stands, and that ends the wait for the answered reply', async ({ page }) => {
+    const { replies, held, send } = await returnBeforeTheReplies(page)
+    held.answer('failure')
     await expect(page.locator('.cs-error')).toBeVisible()
     await expect(box(page)).toHaveValue(TYPED)
     await expect(page.locator('.reply-bar')).toHaveCount(0)
+    await expect(send).toHaveAttribute('aria-disabled', 'false')
     await send.click()
     await expect.poll(() => replies.writes.length).toBe(1)
     expect(replies.writes[0]).toMatchObject({
       post_id: TOPIC.id, user_id: READER, content: TYPED, parent_comment_id: null, reply_to_comment_id: null,
     })
+    await expect(box(page)).toHaveValue('')
+    // The reader writes something new and asks for the replies again. They are held once more.
+    held.holdAgain()
+    await box(page).fill('A reply written afterwards')
+    await page.locator('.cs-error .cs-retry').click()
+    await expect(page.locator('.cs-error')).toHaveCount(0)
+    // The returned draft has been sent, so nothing waits for the reply it answered: "send" is ready
+    // while the replies are on their way, and sends.
+    await expect(send).toHaveAttribute('aria-disabled', 'false')
+    await send.click()
+    await expect.poll(() => replies.writes.length).toBe(2)
+    expect(replies.writes[1]).toMatchObject({
+      content: 'A reply written afterwards', parent_comment_id: null, reply_to_comment_id: null,
+    })
+    // And when the replies arrive, the reply the sent draft answered is not put on what comes next.
+    held.answer('rows')
+    await expect(page.locator('.cs-item-child')).toContainText(replies.nested.content)
+    await expect(page.locator('.reply-bar')).toHaveCount(0)
   })
 })
 
@@ -244,6 +272,38 @@ test.describe('the reply sheet of an update in the community list', () => {
       expect(replies.writes).toEqual([])
     })
   }
+
+  test('the sheet\'s "send" is shown as held until the reply being answered is back, then sends to that reply', async ({ page }, testInfo) => {
+    const { replies, signIn, sheet } = await openSheetSignedOut(page)
+    await typeAndAskInSheet(page, 'reply')
+    const held = await holdReplies(page)
+    await SIGN_INS['a password'](page, signIn)
+    await expect(page).toHaveURL(/pages\/plaza\/index\?view=all$/)
+    // The sheet is open again with the text in its box. Its replies are not there yet.
+    const typed = sheet.locator('textarea')
+    const send = sheet.locator('.ci-send')
+    await expect(typed).toHaveValue(TYPED)
+    await expect(sheet.locator('.cs-item')).toHaveCount(0)
+    await expect(sheet.locator('.ci-reply-bar')).toHaveCount(0)
+    await expect(send).toHaveAttribute('aria-disabled', 'true')
+    await expect(send).toHaveClass(/\bdisabled\b/)
+    await page.screenshot({ path: testInfo.outputPath('held-send-sheet.png') })
+    // The keyboard's send key still asks. It sends nothing.
+    await typed.press('Enter')
+    held.answer('rows')
+    await expect(sheet.locator('.ci-reply-bar')).toContainText('Nested Author')
+    // Had the send key sent anything, the box would be empty now. The text is there, "send" is
+    // ready and nothing was written.
+    await expect.poll(async () => ({
+      held: await send.getAttribute('aria-disabled'), typed: await typed.inputValue(), written: replies.writes.length,
+    })).toEqual({ held: 'false', typed: TYPED, written: 0 })
+    await send.click()
+    await expect.poll(() => replies.writes.length).toBe(1)
+    expect(replies.writes[0]).toMatchObject({
+      post_id: UPDATE.id, user_id: READER, parent_comment_id: replies.top.id, reply_to_comment_id: replies.nested.id,
+    })
+    expect(replies.writes).toHaveLength(1)
+  })
 
   test('an update that is no longer on the first page is read once by its id, and its sheet opens', async ({ page }) => {
     const { feed, replies, signIn, sheet } = await openSheetSignedOut(page)
