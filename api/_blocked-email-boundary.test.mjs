@@ -746,6 +746,33 @@ test('a failed live run reaches Sentry through the DSN production actually has',
   assert.deepEqual(sentry[0].body.extra.failureCodes, { resend_403: 1 })
 })
 
+test('failed live runs share one Sentry title and carry the failure count beside it', async () => {
+  // Sentry groups on the title. A night with one failure and a night with two
+  // are the same problem, so they have to add to one issue's count.
+  console.error = () => {}
+  const reports = []
+  for (const extraFailure of [{}, { reminderSeedStatus: 503 }]) {
+    const upstream = digestFetch({
+      notifications: [queuedNotification()],
+      conversations: [conversationRow()],
+      profiles: [recipientProfile()],
+      resendStatus: 403,
+      ...extraFailure,
+    })
+    const fetch = async (input, init = {}) => {
+      if (requestUrl(input).hostname !== 'sentry.example.test') return upstream.fetch(input, init)
+      reports.push(requestBody(init))
+      return json({})
+    }
+    const response = await runDigest(fetch, { env: { SENTRY_DSN: 'https://key@sentry.example.test/123' } })
+    assert.equal(response.status, 500)
+  }
+
+  assert.equal(reports.length, 2)
+  assert.equal(reports[0].message, reports[1].message)
+  assert.deepEqual(reports.map(report => report.extra.failed), [1, 2])
+})
+
 test('a noisy earlier user cannot consume the global row limit and starve the next user', async () => {
   const noisyRows = Array.from({ length: 200 }, (_, index) => queuedNotification({
     id: `${index.toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`,
