@@ -284,6 +284,127 @@ test('item share prices carry cents the way the app renders them', async () => {
   assert.match(await titleFor({ price: 18 }), /Desk lamp · \$18$/)
 })
 
+/**
+ * Rent is quoted per month, per week or for the whole stay, and a ride per
+ * seat. The card printed the bare amount, which reads as the total: a room at
+ * $800 a month unfurled as a room for $800. The app adds the unit from
+ * listing_details (listingPriceLabel in app/src/utils/index.ts), a column
+ * items_visible does not have, so the card reads it from the listing's own row
+ * in a second request made with the same anonymous key.
+ */
+async function unfurlWithDetails(handler, row, details) {
+  const reads = []
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(String(input))
+    reads.push({
+      path: url.pathname,
+      id: url.searchParams.get('id'),
+      select: url.searchParams.get('select'),
+      headers: init?.headers,
+    })
+    if (url.pathname === '/rest/v1/items_visible') {
+      return json(row === null ? [] : [{
+        id: ITEM_ID, title: 'Summer sublease', description: 'Two blocks from campus', price: 800,
+        images: [], listing_type: 'sell', status: 'active', ...row,
+      }])
+    }
+    if (url.pathname === '/rest/v1/items') {
+      return typeof details === 'function' ? details() : json([{ listing_details: details }])
+    }
+    throw new Error(`unexpected fetch ${url}`)
+  }
+  const html = await (await handler(new Request(`https://illinimarket.com/api/share?id=${ITEM_ID}`))).text()
+  return { title: metaOf(html).title, reads }
+}
+
+const HOUSING = unit => ({
+  kind: 'housing', available_from: '2027-05-15', available_to: '2027-08-10', price_unit: unit, room_type: 'private',
+})
+const RIDE = {
+  kind: 'rideshare', origin: 'Champaign', destination: 'Chicago', departure_date: '2027-05-15',
+  departure_time: '09:30', seats: 2, price_unit: 'person', time_zone: 'America/Chicago',
+}
+
+test('a housing or rideshare card says what its price is for', async () => {
+  const { default: handler } = await load('share.js')
+  // A listing written before the details existed is the card as it was.
+  const bare = (await unfurlWithDetails(handler, { category: 'housing' }, null)).title
+  const units = new Map()
+  for (const [category, details] of [
+    ['housing', HOUSING('month')], ['housing', HOUSING('week')], ['housing', HOUSING('total')], ['rideshare', RIDE],
+  ]) {
+    const { title, reads } = await unfurlWithDetails(handler, { category }, details)
+    assert.ok(
+      title.startsWith(bare) && title.length > bare.length,
+      `a ${category} price quoted per ${details.price_unit} unfurled as "${title}"`,
+    )
+    units.set(details.price_unit, title.slice(bare.length))
+    // The visibility view is still read first and still decides whether there is a card at all;
+    // the details come from the listing's own row, by id, as the same anonymous reader.
+    assert.deepEqual(reads.map(read => read.path), ['/rest/v1/items_visible', '/rest/v1/items'])
+    assert.equal(reads[1].id, `eq.${ITEM_ID}`)
+    assert.equal(reads[1].select, 'listing_details')
+    assert.deepEqual(reads[1].headers, reads[0].headers)
+  }
+  assert.equal(new Set(units.values()).size, 4, `two units read the same: ${[...units].join(' | ')}`)
+
+  // A budget is a price too: the unit follows it the way it does in the app.
+  const wanted = await unfurlWithDetails(handler, { category: 'housing', listing_type: 'wanted' }, HOUSING('month'))
+  const wantedBare = await unfurlWithDetails(handler, { category: 'housing', listing_type: 'wanted' }, null)
+  assert.equal(wanted.title, wantedBare.title + units.get('month'))
+})
+
+test('a card without a usable unit is the card it was before', async () => {
+  const { default: handler } = await load('share.js')
+  const titleOf = async (row, details) => (await unfurlWithDetails(handler, row, details)).title
+
+  // The other kinds have no unit, and are not read a second time.
+  const lamp = await unfurlWithDetails(handler, { category: 'furniture' }, HOUSING('month'))
+  assert.deepEqual(lamp.reads.map(read => read.path), ['/rest/v1/items_visible'])
+  assert.equal(lamp.title, (await unfurlWithDetails(handler, {}, null)).title)
+
+  // Free and negotiable have no amount for a unit to follow.
+  for (const row of [
+    { category: 'housing', price: 0 },
+    { category: 'housing', price: 0, listing_type: 'wanted' },
+    { category: 'rideshare', price: 0 },
+  ]) {
+    const details = row.category === 'housing' ? HOUSING('month') : RIDE
+    assert.equal(await titleOf(row, details), await titleOf({ ...row, category: 'furniture' }, null), JSON.stringify(row))
+  }
+
+  // Details that are not this listing's own kind, or name no unit the app knows, add nothing.
+  const bare = await titleOf({ category: 'housing' }, null)
+  for (const [label, row, details] of [
+    ['the details of another kind', { category: 'housing' }, RIDE],
+    ['a rideshare with housing details', { category: 'rideshare' }, HOUSING('month')],
+    ['a unit of the other kind', { category: 'housing' }, { ...HOUSING('month'), price_unit: 'person' }],
+    ['an unknown unit', { category: 'housing' }, { ...HOUSING('month'), price_unit: 'night' }],
+    ['a unit that is not a word', { category: 'housing' }, { ...HOUSING('month'), price_unit: ['month'] }],
+    ['details that are not an object', { category: 'housing' }, 'month'],
+  ]) {
+    assert.equal(await titleOf(row, details), bare, label)
+  }
+
+  // The second read failing costs the unit and nothing else.
+  for (const [failure, answer] of [
+    ['a refused read', () => json({ message: 'refused' }, 500)],
+    ['a body that is not JSON', () => new Response('{not-json', { status: 200 })],
+    ['a body that is not a list of rows', () => json({ listing_details: HOUSING('month') })],
+    ['no row', () => json([])],
+    ['a null row', () => json([null])],
+    ['a body over the size bound', () => new Response(null, { status: 200, headers: { 'Content-Length': String(64 * 1024 + 1) } })],
+    ['no answer at all', () => { throw new Error('network down') }],
+  ]) {
+    assert.equal(await titleOf({ category: 'housing' }, answer), bare, failure)
+  }
+
+  // A listing the visibility view does not return gets no card and no second read.
+  const hidden = await unfurlWithDetails(handler, null, HOUSING('month'))
+  assert.deepEqual(hidden.reads.map(read => read.path), ['/rest/v1/items_visible'])
+  assert.equal(hidden.title, (await unfurlWithDetails(handler, null, null)).title)
+})
+
 for (const endpoint of ['share.js', 'share-post.js']) {
   const route = endpoint === 'share.js' ? 'share' : 'share-post'
   const page = endpoint === 'share.js' ? 'detail' : 'post'

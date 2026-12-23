@@ -348,7 +348,7 @@ const publishReady = ref(false)
  * viewports keep the bars. 120ms blur grace stops the bars flashing
  * when focus hops between fields.
  */
-const typing = ref(false)
+const fieldFocused = ref(false)
 let typingT: ReturnType<typeof setTimeout> | null = null
 function isPhoneViewport(): boolean {
   // #ifdef H5
@@ -358,14 +358,26 @@ function isPhoneViewport(): boolean {
   return true
   // #endif
 }
+/*
+ * Whether this is a phone is read from the window as it is now. It used to be
+ * asked once, when the field took focus: a window widened with that field
+ * still focused kept the bar hidden at a width where it is the only way to
+ * publish, and a field focused in a wide window never hid it on a phone.
+ */
+const phoneViewport = ref(isPhoneViewport())
+// #ifdef H5
+const syncPhoneViewport = () => { phoneViewport.value = isPhoneViewport() }
+if (typeof window !== 'undefined') window.addEventListener('resize', syncPhoneViewport)
+onUnmounted(() => { if (typeof window !== 'undefined') window.removeEventListener('resize', syncPhoneViewport) })
+// #endif
+const typing = computed(() => fieldFocused.value && phoneViewport.value)
 function onFieldFocus() {
-  if (!isPhoneViewport()) return
   if (typingT) clearTimeout(typingT)
-  typing.value = true
+  fieldFocused.value = true
 }
 function onFieldBlur() {
   if (typingT) clearTimeout(typingT)
-  typingT = setTimeout(() => { typing.value = false }, 120)
+  typingT = setTimeout(() => { fieldFocused.value = false }, 120)
 }
 
 const form = reactive({
@@ -717,7 +729,7 @@ function resetPublishMemoryState() {
     clearTimeout(typingT)
     typingT = null
   }
-  typing.value = false
+  fieldFocused.value = false
   removeTabGuard()
   resetForm()
 }
@@ -837,7 +849,7 @@ function destroyPublishPage() {
     clearTimeout(typingT)
     typingT = null
   }
-  typing.value = false
+  fieldFocused.value = false
   removeTabGuard()
   resetForm()
   stopAccountTransitionListener()

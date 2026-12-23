@@ -410,7 +410,6 @@
       aria-labelledby="plaza-comments-title"
       tabindex="-1"
       @click.stop
-      @keydown="onCommentDialogKeydown"
       :style="[kbLift, viewportSheetStyle]"
     >
       <view class="cmt-header">
@@ -553,10 +552,10 @@
           maxlength="1000"
         />
         <view
-          :class="['ci-send', { disabled: !hasVisibleText(commentText) || commentSubmitting }]"
+          :class="['ci-send', { disabled: !hasVisibleText(commentText) || commentSubmitting || replyTargetPending }]"
           role="button"
           :aria-label="t('a11y.sendMessage')"
-          :aria-disabled="!hasVisibleText(commentText) || commentSubmitting ? 'true' : 'false'"
+          :aria-disabled="!hasVisibleText(commentText) || commentSubmitting || replyTargetPending ? 'true' : 'false'"
           @click.stop="onSubmitComment()"
         >
           <text class="ci-send-label">{{ replyTo ? t('plaza.reply') : t('plaza.comment') }}</text>
@@ -775,6 +774,7 @@ import { useVisualViewportBounds } from '../../composables/useVisualViewportInse
 import { createOwnedLoading } from '../../composables/ownedLoading'
 import { createClientMessageId } from '../../api/clientMessageId'
 import { communityNavigation } from '../../api/communityNavigation'
+import { consumeLoginReturnAction, type LoginReturnAction } from '../../api/navigationIntent'
 import { readAccountPrivateStorage, writeAccountPrivateStorage, removeAccountPrivateStorage } from '../../api/accountLocalPrivacy'
 import type { Post, PostComment, Item } from '../../types'
 import { POST_CATEGORIES, POST_TITLE_MAX, normalizePostTopic, type PostCategory } from '../../utils/communityPost'
@@ -808,7 +808,9 @@ import {
   shouldCompensateMutationFailure,
 } from '../../api/mutationCommit'
 import {
+  captureAccountIdentityGeneration,
   captureAccountRequest,
+  getActiveAccountId,
   isAccountRequestCurrent,
   onAccountTransition,
   type AccountRequestToken,
@@ -819,11 +821,11 @@ const { isDark } = useTheme()
 const defaultAvatarSrc = computed(() =>
   isDark.value ? '/static/default-avatar-dark.svg' : '/static/default-avatar.svg'
 )
-const { currentUser, isLoggedIn, requireAuth, awaitAuthReady } = useAuth()
+const { currentUser, isLoggedIn, requireAuth: requireSignIn, awaitAuthReady } = useAuth()
 const replyRestricted = computed(() => isSuspensionActive(currentUser.value))
 const { posts, loading, hasMore, fetchError, fetchPosts, invalidatePosts, fetchPost, createPost, recoverCreatedPost, updatePostI18n, deletePost, toggleLike, toggleCommentLike, fetchComments, createComment, deleteComment, fetchMyActiveItems, clearPosts } = usePlaza()
 const { following, followingLoaded, loadMyFollowing } = useFollow()
-const { ensureLoaded: ensureBlockedLoaded, reportTarget } = useModeration()
+const { blockedIds, ensureLoaded: ensureBlockedLoaded, reportTarget } = useModeration()
 
 const kb = useKeyboardHeight()
 /*
@@ -975,14 +977,27 @@ onLoad((query) => {
   selectedCategory.value = route.board
 })
 
+// The address of the view being shown (SPEC 4.4).
+function viewAddress() {
+  const query = view.value === 'board' ? `?board=${selectedCategory.value}` : view.value === 'all' ? '?view=all' : ''
+  return `/pages/plaza/index${query}`
+}
 // Keeps the address on the view being shown, so a reload or a shared link opens the same one.
 function syncAddress() {
   // #ifdef H5
   if (typeof window === 'undefined' || !window.location.hash.startsWith('#/pages/plaza/index')) return
-  const query = view.value === 'board' ? `?board=${selectedCategory.value}` : view.value === 'all' ? '?view=all' : ''
-  const hash = `#/pages/plaza/index${query}`
+  const hash = `#${viewAddress()}`
   if (window.location.hash !== hash) window.history.replaceState(window.history.state, '', hash)
   // #endif
+}
+/*
+ * This tab is kept alive and rewrites its own address, so the page the router remembers is the
+ * view it was first opened on, and the mini program has no address at all. A sign-in that starts
+ * here names the view being shown, and comes back to it (D-70 V3). What the reader was doing goes
+ * with it, and is handed back when they return (D-70 V4).
+ */
+function requireAuth(action?: LoginReturnAction) {
+  return requireSignIn(viewAddress(), 'navigateTo', action)
 }
 /*
  * This tab page is kept alive, so an address that names a view can arrive
@@ -1179,10 +1194,15 @@ const emptyText = computed(() => {
   return selectedCategory.value ? t('plaza.emptyBoard') : t('plaza.empty')
 })
 // SPEC 6.2: a search that found nothing becomes the title of the topic that asks it.
-async function composeFromEmpty() {
-  const question = searchText.value.trim()
-  await openComposer()
-  if (question && showComposer.value) composerTitle.value = Array.from(question).slice(0, POST_TITLE_MAX).join('')
+function composeFromEmpty() {
+  return composeTitled(undefined, searchText.value.trim())
+}
+// Opens the editor on `board` with `question` as its title. The title is set once the editor is
+// open, over whatever a saved draft restored. A signed-out reader takes it along to the sign-in.
+async function composeTitled(board: unknown, question: string) {
+  const title = Array.from(question).slice(0, POST_TITLE_MAX).join('')
+  await openComposer(board, title)
+  if (title && showComposer.value) composerTitle.value = title
 }
 function clearSearch() {
   searchText.value = ''
@@ -1400,7 +1420,7 @@ function goToAttachedItem(id: string) {
 }
 
 function goToLogin() {
-  requireAuth('/pages/plaza/index')
+  requireAuth()
 }
 
 /* Post author avatar/name → seller page. Always lands on the default
@@ -1413,9 +1433,13 @@ const { uploadImagesWithDims, removeOwnedItemImages } = useItems()
 const { translateContentToAll } = useTranslate()
 const { addPostToHistory } = useHistory()
 
-async function openComposer(board?: unknown) {
+async function openComposer(board?: unknown, title = '') {
   await awaitAuthReady()
-  if (!requireAuth() || !currentUser.value) return
+  // Opened from a board (a home card's filler, or the board filter is set): that
+  // board is preselected. A click passes its event here, which names no board.
+  const preselected = POST_CATEGORIES.find(category => category === board) ?? selectedCategory.value
+  // D-70 V5: a signed-out reader signs in first, and the editor opens when they are back.
+  if (!requireAuth({ kind: 'compose', board: preselected, title }) || !currentUser.value) return
   if (isSuspensionActive(currentUser.value)) {
     if (currentUser.value.suspension_level === 5) {
       uni.reLaunch({ url: '/pages/suspended/index' })
@@ -1437,9 +1461,7 @@ async function openComposer(board?: unknown) {
   draftRestored.value = false
   composerMode.value = 'topic'
   composerTitle.value = ''
-  // Opened from a board (a home card's filler, or the board filter is set): that
-  // board is preselected. A click passes its event here, which names no board.
-  composerCategory.value = POST_CATEGORIES.find(category => category === board) ?? selectedCategory.value
+  composerCategory.value = preselected
   composerErrors.value = {}
   composerText.value = ''
   composerImages.value = []
@@ -1489,6 +1511,7 @@ async function openComposer(board?: unknown) {
 
 const commentingPost = ref<Post | null>(null)
 const commentSheetEl = ref<HTMLElement | null>(null)
+useDomKeydown(commentSheetEl, onCommentDialogKeydown)
 const comments = ref<PostComment[]>([])
 const loadingComments = ref(false)
 const commentsError = ref(false)
@@ -1679,7 +1702,22 @@ async function togglePostTranslate(post: Post) {
   }
 }
 
-onMounted(() => { void reloadPlazaAndSettle() })
+onMounted(() => {
+  // What a signed-out reader was doing here when they went to sign in. It is collected as the
+  // page opens, whether or not it can be picked up again, so that nothing waits for a later visit.
+  const returned = consumeLoginReturnAction('/pages/plaza/index', {
+    userId: getActiveAccountId(), identityGeneration: captureAccountIdentityGeneration(),
+  })
+  const firstRead = reloadPlazaAndSettle()
+  if (returned?.kind === 'reply') {
+    // The sheet's update is looked for in the list this read brings, so the sheet waits for it.
+    void firstRead.then(() => reopenReplySheet(returned), () => reopenReplySheet(returned))
+  } else if (returned?.kind === 'compose') {
+    // D-70 V5: "New topic" was what sent them to sign in. The editor opens as it does for a
+    // member: the same restriction checks, the same saved draft.
+    void composeTitled(returned.board, returned.title)
+  }
+})
 
 async function onRefresh() {
   if (refreshing.value) return
@@ -2236,7 +2274,22 @@ function onSharePost(post: Post) {
   })
 }
 
-async function openComments(post: Post) {
+// D-70 V4: the reply a returning reader was answering, from the opening of their sheet until its
+// replies have been read and the reply can be looked up in them, or until they send.
+// `sheet` is the opening of the sheet it belongs to: closing the sheet, opening another one or
+// changing the account moves on from it, and nothing has to reset this.
+const returnedReplyTo = ref<{ id: string; sheet: number } | null>(null)
+// That reply is still being looked up: this sheet's replies are on their way. Send waits for them
+// and shows that it does. commentSheetEpoch is a plain number: it moves only in openComments and
+// closeComments, and both also set what is read here, so this follows it.
+const replyTargetPending = computed(() => returnedReplyTo.value?.sheet === commentSheetEpoch && loadingComments.value)
+
+// `draft` is text to open the box with: a reply that came back with a sign-in (D-70 V4). It is
+// in the box before the replies are asked for, so nothing typed while they load is replaced.
+// `replyToId` is the reply that draft answered. It is noted for this opening of the sheet before
+// the replies are asked for, so that Send does not go out without it while they load.
+// Answers with the opening of the sheet it made, or with nothing when it closed one instead.
+async function openComments(post: Post, draft = '', replyToId: string | null = null) {
   // D1+D4 accordion: same-post tap toggles close; different-post tap auto-collapses
   // current then opens new (closeComments resets all state, including expandedReplies).
   if (commentingPost.value?.id === post.id) {
@@ -2244,9 +2297,10 @@ async function openComments(post: Post) {
     return
   }
   await awaitAuthReady()
-  commentSheetEpoch += 1
-  commentText.value = ''
+  const sheet = ++commentSheetEpoch
+  commentText.value = draft
   replyTo.value = null
+  returnedReplyTo.value = replyToId ? { id: replyToId, sheet } : null
   replyFailed.value = false
   failedReply = null
   commentSubmitting.value = false
@@ -2258,6 +2312,7 @@ async function openComments(post: Post) {
   comments.value = []
   commentsError.value = false
   await loadCommentSheet(post)
+  return sheet
 }
 
 async function loadCommentSheet(post: Post) {
@@ -2294,7 +2349,12 @@ async function loadCommentSheet(post: Post) {
       && sheetEpoch === commentSheetEpoch
       && commentingPost.value?.id === post.id
       && (!accountToken || isAccountRequestCurrent(accountToken))
-    ) loadingComments.value = false
+    ) {
+      loadingComments.value = false
+      // The read has settled for the sheet that is open, whoever opened it: the reply a returned
+      // draft answered is looked up in what it brought. After a failed read it stays noted.
+      restoreReplyTarget()
+    }
   }
 }
 
@@ -2302,6 +2362,74 @@ function retryComments() {
   const post = commentingPost.value
   if (!post || loadingComments.value) return
   void loadCommentSheet(post)
+}
+
+// The sheet's replies have been read: the reply a returned draft answered is looked up in them, once.
+function restoreReplyTarget() {
+  const returned = returnedReplyTo.value
+  if (!returned || loadingComments.value || commentsError.value) return
+  returnedReplyTo.value = null
+  // Restricted, or closed meanwhile: the notice stands where the box would be.
+  if (returned.sheet !== commentSheetEpoch || replyRestricted.value || commentingPost.value?.locked_at) return
+  const answered = comments.value.find(comment => comment.id === returned.id)
+  if (answered) replyTo.value = answered
+  // Removed since, or older than the replies the sheet loads. The text stays, as a reply to the update.
+  else uni.showToast({ title: t('plaza.replyTargetGone'), icon: 'none', duration: 3500 })
+}
+
+/*
+ * D-70 V4: a signed-out reader's reply, back with the account that signed in. The sheet it was
+ * typed in belongs to one update. That update is looked for in the list that was just read and,
+ * when it is not there, read once by its id. Nothing is sent: the box is filled and waits.
+ */
+async function reopenReplySheet(draft: Extract<LoginReturnAction, { kind: 'reply' }>) {
+  const accountEpoch = plazaAccountEpoch
+  const accountToken = currentUser.value ? captureAccountRequest(currentUser.value.id) : null
+  if (!accountToken || !isAccountRequestCurrent(accountToken)) return
+  // The by-id read is public; unlike the feed it does not filter this account's blocked authors.
+  const moderationGate = await ensureBlockedLoaded()
+  if (accountEpoch !== plazaAccountEpoch || !isAccountRequestCurrent(accountToken)) return
+  let update = moderationGate.ok ? posts.value.find(post => post.id === draft.postId) ?? null : null
+  let unread = !moderationGate.ok
+  if (moderationGate.ok && !update) {
+    try { update = await fetchPost(draft.postId) } catch { unread = true }
+    if (accountEpoch !== plazaAccountEpoch || !isAccountRequestCurrent(accountToken)) return
+  }
+  if (!update || blockedIds.value.has(update.user_id)) {
+    // Hidden or deleted since, or not readable just now. The sheet cannot open, so the reader is
+    // told why and is shown what they wrote, with a way to take it along.
+    const title = t(unread ? 'error.loadFailed' : 'plaza.replyDraftPostGone')
+    if (!draft.text) {
+      uni.showToast({ title, icon: 'none', duration: 3000 })
+      return
+    }
+    uni.showModal({
+      title,
+      content: draft.text,
+      confirmText: t('chat.copy'),
+      cancelText: t('a11y.close'),
+      success: result => { if (result.confirm) uni.setClipboardData({ data: draft.text }) },
+    })
+    return
+  }
+  // openComments closes a sheet that is already open on the same update, so that one is filled as
+  // it stands. Otherwise the sheet opens with the text in its box and the reply that was being
+  // answered noted for it: only that reply waits for the replies to be read.
+  let sheet: number | undefined = commentSheetEpoch
+  if (commentingPost.value?.id === update.id) {
+    commentText.value = draft.text
+    returnedReplyTo.value = draft.replyToId ? { id: draft.replyToId, sheet } : null
+  } else sheet = await openComments(update, draft.text, draft.replyToId)
+  // Closed, opened again or on another account meanwhile: that sheet is not this draft's.
+  if (
+    sheet !== commentSheetEpoch
+    || accountEpoch !== plazaAccountEpoch
+    || !isAccountRequestCurrent(accountToken)
+    || commentingPost.value?.id !== update.id
+  ) return
+  // A sheet that was already open may have its replies already: they are looked through now. If
+  // they are still on their way, the read looks through them when it settles (loadCommentSheet).
+  restoreReplyTarget()
 }
 
 function closeComments() {
@@ -2335,10 +2463,19 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
   await awaitAuthReady()
   if (retry && (failedReply !== retry || !isAccountRequestCurrent(retry.token)
     || commentText.value !== retry.typed || (replyTo.value?.id ?? null) !== retry.replyToId)) return
-  if (!requireAuth() || !currentUser.value) return
+  if (!requireAuth({
+    kind: 'reply', postId: commentingPost.value?.id ?? '', text: commentText.value, replyToId: replyTo.value?.id ?? null,
+  }) || !currentUser.value) return
   if (replyRestricted.value) return
   if (!hasVisibleText(commentText.value) || !commentingPost.value) return
   if (commentSubmitting.value) return
+  // D-70 V4: the box holds a reply that came back with a sign-in, and the reply it answered is
+  // looked up once this sheet's replies have been read. They are still on their way: sent now, the
+  // text would go to the update itself. If they cannot be read, it is sent as it stands.
+  if (replyTargetPending.value) return
+  // A send starts here. Whatever it carries, the returned draft no longer waits for that reply: a
+  // later read of the replies must not hold the next send, nor put the reply on the next text.
+  returnedReplyTo.value = null
   commentSubmitting.value = true
   replyFailed.value = false
 
@@ -2470,7 +2607,10 @@ async function retryReply() {
 // This keeps comment reading and keyboard action semantics unambiguous.
 async function onCommentTap(c: PostComment) {
   await awaitAuthReady()
-  if (!requireAuth() || !currentUser.value) return
+  // A signed-out reader signs in first. What is in the box, and the reply tapped, go with them (D-70 V4).
+  if (!requireAuth({
+    kind: 'reply', postId: commentingPost.value?.id ?? '', text: commentText.value, replyToId: c.id,
+  }) || !currentUser.value) return
   if (replyRestricted.value || commentingPost.value?.locked_at || isPendingComment(c)) return
   replyTo.value = c
   inputFocused.value = true

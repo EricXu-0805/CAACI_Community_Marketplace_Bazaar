@@ -2493,6 +2493,11 @@ test('a delayed notification INSERT always heals a torn list/count snapshot', as
           return query
         },
         eq() { return query },
+        in(column, ids) {
+          assert.equal(column, 'id')
+          assert.equal(ids.length, 1, 'this race exercises one row through the production batch API')
+          return query
+        },
         order() { return query },
         limit() { return query },
         then(resolvePromise, rejectPromise) {
@@ -2564,6 +2569,7 @@ test('a delayed notification INSERT always heals a torn list/count snapshot', as
   getActiveAccountId,
   isAccountRequestCurrent,
   onAccountTransition,
+  type AccountRequestToken,
 } from './accountScope'`,
         'const { captureAccountRequest, captureActiveAccountRequest, getActiveAccountId, isAccountRequestCurrent, onAccountTransition } = globalThis.__RUNTIME_KEY__',
       ],
@@ -2750,7 +2756,7 @@ type Notification = any`,
     () => listReadCalls === 1 && countReadCalls === 1,
     'notification snapshot did not start',
   )
-  await notificationApi.markRead(unreadRow.id)
+  await notificationModule.markReadById(unreadRow.id)
   assert.equal(notificationModule.notifications.value[0].is_read, true)
   assert.equal(
     notificationModule.unreadNotifCount.value,
@@ -2768,6 +2774,20 @@ type Notification = any`,
   assert.equal(await readSnapshot, true)
   assert.equal(notificationModule.notifications.value[0].is_read, true)
   assert.equal(notificationModule.unreadNotifCount.value, 0)
+
+  // Exercise the toast's remembered-read path before a batch enables the
+  // persistent server-verification fence. Remove the local row so deduplication
+  // cannot make this assertion pass without preserving the read fact.
+  notificationModule.startNotificationsListener(userId)
+  const toastCountBeforeDelayedMutations = toastCount
+  notificationModule.notifications.value = []
+  liveCallback({ ...unreadRow, is_read: false })
+  assert.equal(
+    notificationModule.notifications.value.find(row => row.id === unreadRow.id)?.is_read,
+    true,
+    'a delayed pre-read INSERT must not roll a successfully read row back to unread',
+  )
+  assert.equal(toastCount, toastCountBeforeDelayedMutations)
 
   const deletedRow = {
     ...firstRow,
@@ -2788,7 +2808,7 @@ type Notification = any`,
     () => listReadCalls === 3 && countReadCalls === 3,
     'delete-overlap notification snapshot did not start',
   )
-  await notificationApi.deleteNotification(deletedRow.id)
+  await notificationApi.deleteNotifications([deletedRow.id])
   assert.deepEqual(notificationModule.notifications.value, [])
   assert.equal(
     notificationModule.unreadNotifCount.value,
@@ -2807,26 +2827,27 @@ type Notification = any`,
   assert.deepEqual(notificationModule.notifications.value, [])
   assert.equal(notificationModule.unreadNotifCount.value, 0)
 
-  notificationModule.startNotificationsListener(userId)
-  const toastCountBeforeDelayedMutations = toastCount
-  liveCallback({ ...deletedRow })
+  // A delayed replay of a row a batch deleted is dropped by the ids that batch
+  // remembered, without a point read on the server.
+  await liveCallback({ ...deletedRow })
   assert.deepEqual(
     notificationModule.notifications.value,
     [],
     'a delayed pre-delete INSERT must not resurrect a successfully deleted row',
   )
   assert.equal(notificationModule.unreadNotifCount.value, 0)
-  liveCallback({ ...unreadRow, is_read: false })
-  assert.equal(
-    notificationModule.notifications.value.find(row => row.id === unreadRow.id)?.is_read,
-    true,
-    'a delayed pre-read INSERT must not roll a successfully read row back to unread',
-  )
   assert.equal(
     toastCount,
     toastCountBeforeDelayedMutations,
     'rows already handled by the user must not produce a delayed first-live toast',
   )
+  assert.equal(verificationReadCalls, 0)
+
+  // A fresh account generation lets the next toast check exercise a pending
+  // single-row write before any persistent batch/mark-all verification fence.
+  generation += 1
+  transitionListener()
+  verificationReadCalls = 0
 
   let mutationReconcileAttempts = 0
   notificationModule.startNotificationsListener(userId, async () => {
@@ -2885,7 +2906,7 @@ type Notification = any`,
   notificationModule.unreadNotifCount.value = 1
   const preFenceDeleteMutation = deferred()
   mutationQueue.push(preFenceDeleteMutation)
-  const preFenceDeletePromise = notificationApi.deleteNotification(preFenceDeleteRow.id)
+  const preFenceDeletePromise = notificationApi.deleteNotifications([preFenceDeleteRow.id])
   await waitUntil(() => mutationCalls === 4, 'pre-fence delete did not start')
   const preFenceDeleteDelivery = liveCallback(preFenceDeleteRow)
   await new Promise(resolve => setTimeout(resolve, 0))
@@ -3169,7 +3190,7 @@ type Notification = any`,
   )
   const readDuringPointMutation = deferred()
   mutationQueue.push(readDuringPointMutation)
-  const readDuringPointPromise = notificationApi.markRead(readDuringPointRow.id)
+  const readDuringPointPromise = notificationModule.markReadById(readDuringPointRow.id)
   await waitUntil(() => mutationCalls === 6, 'overlapping mark-read did not start')
   stalePointBeforeRead.resolve({
     data: [{ id: readDuringPointRow.id, user_id: userId, is_read: false }],
@@ -3213,9 +3234,9 @@ type Notification = any`,
   )
   const deleteDuringPointMutation = deferred()
   mutationQueue.push(deleteDuringPointMutation)
-  const deleteDuringPointPromise = notificationApi.deleteNotification(
+  const deleteDuringPointPromise = notificationApi.deleteNotifications([
     deleteDuringPointRow.id,
-  )
+  ])
   await waitUntil(() => mutationCalls === 7, 'overlapping delete did not start')
   stalePointBeforeDelete.resolve({
     data: [{ id: deleteDuringPointRow.id, user_id: userId, is_read: false }],
@@ -3318,7 +3339,7 @@ type Notification = any`,
   )
   const failedMutation = deferred()
   mutationQueue.push(failedMutation)
-  const failedMutationPromise = notificationApi.markRead(failedMutationRow.id)
+  const failedMutationPromise = notificationApi.markReadMany([failedMutationRow.id])
   await waitUntil(() => mutationCalls === 9, 'failing mark-read did not start')
   stalePointBeforeFailedMutation.resolve({
     data: [{ id: failedMutationRow.id, user_id: userId, is_read: false }],
@@ -3481,6 +3502,7 @@ test('three torn notification snapshots preserve live state before one delayed q
   getActiveAccountId,
   isAccountRequestCurrent,
   onAccountTransition,
+  type AccountRequestToken,
 } from './accountScope'`,
         'const { captureAccountRequest, captureActiveAccountRequest, getActiveAccountId, isAccountRequestCurrent, onAccountTransition } = globalThis.__RUNTIME_KEY__',
       ],
@@ -4081,6 +4103,142 @@ test('an authoritative snapshot confirms a message even if its retry failed afte
   await refresh
   assert.deepEqual(api.messages.value, [row])
 })
+
+// Run the shipped picker and optimistic-message functions with the real session outbox.
+// Only the native picker, deferred upload and database are controlled here.
+async function deferredMediaSend() {
+  const owner = '11111111-1111-4111-8111-111111111111'
+  const peer = '22222222-2222-4222-8222-222222222222'
+  const convId = '44444444-4444-4444-8444-444444444444'
+  const messageId = '66666666-6666-4666-8666-666666666666'
+  let userId = owner, generation = 1
+  const transitions = [], rows = [], writes = [], ui = []
+  const uploaded = deferred(), uploadStarted = deferred()
+  let failSend = false
+  const account = {
+    getActiveAccountId: () => userId,
+    captureAccountRequest: id => ({ userId: id, generation }),
+    captureActiveAccountRequest: () => ({ userId, generation }),
+    isAccountRequestCurrent: token => token?.userId === userId && token?.generation === generation,
+    onAccountTransition: listener => { transitions.push(listener); return () => {} },
+  }
+  const module = await loadUseMessagesConsumer({
+    from(table) {
+      assert.equal(table, 'messages')
+      let payload, conversation
+      const query = {
+        insert(value) { payload = value; writes.push(value); return query },
+        select() { return query },
+        eq(key, value) { if (key === 'conversation_id') conversation = value; return query },
+        order() { return query },
+        limit: async () => ({ data: rows.filter(row => row.conversation_id === conversation), error: null }),
+        maybeSingle: async () => ({ data: null, error: null }),
+        single: async () => {
+          if (failSend) return { data: null, error: { status: 503 } }
+          const row = { ...payload, is_read: false, created_at: new Date().toISOString() }
+          rows.push(row)
+          return { data: row, error: null }
+        },
+      }
+      return query
+    },
+  }, account)
+  const api = module.useMessages()
+  await api.fetchMessages(convId)
+  const input = source('src/components/ChatThread.vue').match(/<script setup[^>]*>([\s\S]*?)<\/script>/)[1]
+  const ast = ts.createSourceFile('ChatThread.ts', input, ts.ScriptTarget.Latest, true)
+  const names = ['isThreadEpochCurrent', 'createOptimisticMessage', 'chooseChatMedia']
+  const functions = names.map(name => {
+    const node = ast.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name)
+    assert.ok(node, `missing shipped function ${name}`)
+    return node.getText(ast)
+  }).join('\n')
+  const runtime = {
+    ...account, addPendingMessage: api.addPendingMessage, sendMessage: api.sendMessage,
+    createClientMessageId: () => messageId,
+    uploadChatMedia: async () => { uploadStarted.resolve(); return uploaded.promise },
+    stopIfRestricted: () => false, parseSuspensionRefusal: () => null,
+    t: key => key, lang: { value: 'en' }, friendlyErrorMessage: () => 'error',
+    nextTick: callback => callback(), scrollToBottom: () => ui.push('scroll'),
+    reconcileSentMessage: () => ui.push('reconcile'), failOptimisticMessage: () => ui.push('fail'),
+    uni: {
+      chooseImage: options => options.success({ tempFilePaths: ['picked-photo'] }),
+      chooseVideo: options => options.success({ tempFilePath: 'picked-video' }),
+      showToast: () => ui.push('toast'),
+    },
+  }
+  const compiled = ts.transpileModule(functions, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+  const thread = new Function('runtime', 'convId', 'owner', `
+    const { ${Object.keys(runtime).join(', ')} } = runtime
+    let mounted = true, threadEpoch = 1
+    const conversationAccessReady = {value:true}, conversationUnavailable = {value:false}
+    const conversationId = {value:convId}, currentUser = {value:{id:owner}}, sending = {value:false}
+    ${compiled}
+    return { chooseChatMedia, leave() { mounted = false; threadEpoch++ } }
+  `)(runtime, convId, owner)
+  return {
+    api, rows, writes, ui, owner, peer, convId, messageId, uploadStarted,
+    start: type => thread.chooseChatMedia(type),
+    leave() { thread.leave(); api.clearMessages() },
+    resolve(type) { uploaded.resolve(`items/${owner}/${convId}/${messageId}.${type === 'image' ? 'jpg' : 'mp4'}`) },
+    switchTo(id) { userId = id; generation++; transitions.forEach(listener => listener()) },
+    failSend() { failSend = true },
+  }
+}
+
+for (const type of ['image', 'video']) {
+  test(`${type} upload completed after leaving sends once through the session outbox without reconciling the old view`, async () => {
+    const h = await deferredMediaSend()
+    const send = h.start(type)
+    await h.uploadStarted.promise
+    h.leave()
+    await h.api.fetchMessages('different-thread')
+    h.resolve(type)
+    await send
+    assert.equal(h.writes.length, 1, 'leaving silently dropped the uploaded attachment')
+    assert.equal(h.rows.length, 1)
+    assert.equal(h.rows[0].id, h.messageId)
+    assert.deepEqual(h.ui, [], 'an unmounted thread performed UI work')
+    assert.deepEqual(h.api.messages.value, [], 'the previous send reached another thread')
+    await h.api.fetchMessages(h.convId)
+    assert.equal(h.api.messages.value.length, 1)
+    assert.equal(h.api.messages.value[0].id, h.messageId)
+    assert.ok(!h.api.messages.value[0]._pending && !h.api.messages.value[0]._failed)
+  })
+}
+
+test('a media send that fails after leaving remains retryable in the original conversation', async () => {
+  const h = await deferredMediaSend()
+  h.failSend()
+  const send = h.start('image')
+  await h.uploadStarted.promise
+  h.leave()
+  h.resolve('image')
+  await send
+  assert.equal(h.writes.length, 1)
+  assert.deepEqual(h.ui, [])
+  await h.api.fetchMessages(h.convId)
+  assert.equal(h.api.messages.value.length, 1, 'the failed attachment disappeared with its view')
+  assert.equal(h.api.messages.value[0].id, h.messageId)
+  assert.equal(h.api.messages.value[0]._failed, true)
+})
+
+for (const returnToOwner of [false, true]) {
+  test(`an upload finishing after account change${returnToOwner ? ' and back' : ''} never sends or restores the old outbox`, async () => {
+    const h = await deferredMediaSend()
+    const send = h.start('video')
+    await h.uploadStarted.promise
+    h.leave()
+    h.switchTo(h.peer)
+    if (returnToOwner) h.switchTo(h.owner)
+    h.resolve('video')
+    await send
+    assert.deepEqual(h.writes, [])
+    assert.deepEqual(h.ui, [])
+    await h.api.fetchMessages(h.convId)
+    assert.deepEqual(h.api.messages.value, [])
+  })
+}
 
 test('same-id message retries reconcile BEFORE INSERT rejections without claiming an unknown send failed', async () => {
   // Hosted staging returns P0001 duplicate_message before checking the PK.
@@ -5514,7 +5672,7 @@ test('consumer readiness requires both inbox and notification snapshots to apply
     /const deliveryVersion = \+\+inboxDeliveryVersion[\s\S]*?await refreshUnreadCount\(\)[\s\S]*?if \(!reconciled\) queueInboxReconcileRetry\(\)[\s\S]*?applyIncomingMessage\([\s\S]*?deliveryVersion/,
   )
   assert.match(notifications, /async function fetchNotifications\([\s\S]*?ownerIsCurrent: \(\) => boolean = \(\) => true,[\s\S]*?\): Promise<boolean>/)
-  assert.match(notifications, /requestId !== latestNotificationFetchId\) return false/)
+  assert.match(notifications, /return applied && ownerIsCurrent\(\) && isAccountRequestCurrent\(account\)/)
   assert.match(
     notifications,
     /\.order\('created_at', \{ ascending: false \}\)\s*\.order\('id', \{ ascending: false \}\)\s*\.limit\(50\)/,
@@ -5535,8 +5693,7 @@ test('consumer readiness requires both inbox and notification snapshots to apply
   assert.match(notificationListenerBlock, /handleIncoming\(row\)[\s\S]*?listenerLiveVersion \+= 1[\s\S]*?queueLiveReconcile\(\)/)
   for (const [startMarker, endMarker] of [
     ['async function markReadById(', '\nfunction handleIncoming('],
-    ['async function markRead(id: string)', '\n  async function deleteNotification('],
-    ['async function deleteNotification(', '\n  function clearNotifications('],
+    ['async function mutateNotificationRows(', '\n  function clearNotifications('],
   ]) {
     const start = notifications.indexOf(startMarker)
     const end = notifications.indexOf(endMarker, start)

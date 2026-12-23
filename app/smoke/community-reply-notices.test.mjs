@@ -131,6 +131,39 @@ test('a list without topic notices asks for nothing; one without replies to repl
   assert.deepEqual(double.calls.map(call => call.table), ['posts'])
 })
 
+// The list holds every unread notice, so it can be far longer than one page. All of its topics in
+// one request is a request line of tens of kilobytes; refused, it leaves every line without a title.
+test('a long list asks for its titles and names a page of ids at a time', async () => {
+  const topic = n => `77777777-7777-4777-8777-${String(n).padStart(12, '0')}`
+  const instant = n => `2026-11-03T00:${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}.123456+00:00`
+  const rows = Array.from({ length: 120 }, (_, n) => (
+    notice(1, `comment_reply:${topic(n)}`, { id: `n${n}`, created_at: instant(n) })
+  ))
+  double.reset({
+    posts: [0, 50, 100].map(n => ({ data: [{ id: topic(n), title: `Topic ${n}`, content: '' }], error: null })),
+    post_comments: [0, 50, 100].map(n => ({
+      data: [{ post_id: topic(n), created_at: instant(n), profile: { nickname: `Member ${n}` } }], error: null,
+    })),
+  })
+  const context = await fetchReplyNoticeContext(rows)
+  // The value lists of each request's `in` filters, in the order the requests were made.
+  const asked = table => double.calls.filter(call => call.table === table)
+    .map(call => call.steps.slice(1).map(step => step[2]))
+  assert.deepEqual(asked('posts').map(([ids]) => ids.length), [50, 50, 20])
+  assert.deepEqual(asked('posts').flat(2), rows.map((_, n) => topic(n)), 'a topic was left out or asked for twice')
+  assert.deepEqual(asked('post_comments').map(([posts, instants]) => [posts.length, instants.length]), [[50, 50], [50, 50], [20, 20]])
+  assert.deepEqual(asked('post_comments').flatMap(([, instants]) => instants), rows.map((_, n) => instant(n)))
+  // What each request answered ends up in the one context.
+  assert.deepEqual([...context.titles.keys()], [topic(0), topic(50), topic(100)])
+  assert.deepEqual([...context.names.values()], ['Member 0', 'Member 50', 'Member 100'])
+  assert.equal(context.checked.size, 120)
+
+  // A page of titles that cannot be read fails the lookup: a topic nobody could ask about must
+  // not be taken for one that is gone.
+  double.reset({ posts: [{ data: [], error: null }, { data: null, error: { message: 'down' } }, { data: [], error: null }] })
+  await assert.rejects(fetchReplyNoticeContext(rows), { message: 'down' })
+})
+
 test('a failed title lookup is reported; a failed name lookup only costs the names', async () => {
   double.reset({ posts: [{ data: null, error: { message: 'down' } }] })
   await assert.rejects(fetchReplyNoticeContext([notice(9, `followed_post_reply:${POST}`)]), { message: 'down' })

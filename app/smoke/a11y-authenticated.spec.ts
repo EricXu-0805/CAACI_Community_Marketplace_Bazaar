@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { supabaseRefForBuild } from './supabase-ref'
 import { CURRENT_CONSENT_VERSION } from '../src/legal'
+import { messages } from '../src/composables/i18n/messages'
 
 // Mocked HTTP sessions must never reach the hosted Realtime service.
 test.beforeEach(async ({ page }) => {
@@ -78,6 +79,14 @@ const PEER = '22222222-2222-4222-8222-222222222222'
 const ITEM = '33333333-3333-4333-8333-333333333333'
 const CONV = '44444444-4444-4444-8444-444444444444'
 const BLOCKED = '55555555-5555-4555-8555-555555555555'
+/*
+ * A conversation whose own row cannot be read. The thread then says it could
+ * not check access and offers Retry on a brand fill. That state is drawn only
+ * by a read that fails, and every other answer in this file succeeds, so the
+ * sweep had never painted it: its label was a literal white that read 2.88:1
+ * on the dark theme's brand colour.
+ */
+const UNREADABLE_CONV = '66666666-6666-4666-8666-666666666666'
 const GEN = 'a11y-sweep-generation-0001'
 
 const PROFILE = { id: UID, nickname: 'Test User', avatar_url: null, tos_version: CURRENT_CONSENT_VERSION,
@@ -187,6 +196,7 @@ const GATED = [
   'pages/saved-searches/index', 'pages/publish/index', 'pages/detail/index?id=' + ITEM,
   'pages/seller/index?id=' + PEER, 'pages/chat/index?id=' + CONV, 'pages/profile/edit',
   'pages/settings/index', 'pages/blocked/index',
+  'pages/chat/index?id=' + UNREADABLE_CONV,
 ]
 
 /**
@@ -212,6 +222,8 @@ const CONTROL: Record<string, string> = {
   ['pages/chat/index?id=' + CONV]: MSGS[0].content,
   'pages/profile/edit': PROFILE.nickname,
   'pages/blocked/index': BLOCKED_PROFILE.nickname,
+  // Not fixture data: the sentence only the failed read puts on screen, read from the catalog.
+  ['pages/chat/index?id=' + UNREADABLE_CONV]: messages.en!['chat.accessCheckFailed'],
 }
 
 /*
@@ -325,6 +337,11 @@ for (const theme of ['light', 'dark']) {
 
     await page.route('**/*.supabase.co/**', async (route) => {
       const path = route.request().url().replace(/^https:\/\/[^/]+/, '')
+      if (path.includes('/conversations?') && path.includes(`id=eq.${UNREADABLE_CONV}`)) {
+        await route.fulfill({ status: 503, contentType: 'application/json',
+          body: JSON.stringify({ message: 'the conversation row cannot be read' }) })
+        return
+      }
       const fixture = fixtureFor(path)
       /*
        * PostgREST signals .single()/.maybeSingle() with this Accept header and
@@ -359,7 +376,17 @@ for (const theme of ['light', 'dark']) {
     const noHeading: string[] = []
     const contrast: string[] = []
     const noData: string[] = []
+    const walked = new Set<string>()
     for (const route of GATED) {
+      /*
+       * The chat page takes its conversation id in onLoad and nowhere else, so
+       * whether a hash change to a path already on screen shows the new
+       * conversation depends on the router running onLoad again. Grading must
+       * not depend on that: a path walked before is entered on a fresh document.
+       */
+      const routePath = route.split('?')[0]
+      if (walked.has(routePath)) await page.goto('about:blank')
+      walked.add(routePath)
       await page.goto(`/#/${route}`, { waitUntil: 'networkidle' })
       /*
        * The control runs first because it is also the strongest "this route

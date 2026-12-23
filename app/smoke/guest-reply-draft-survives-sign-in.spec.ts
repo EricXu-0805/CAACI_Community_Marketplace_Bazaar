@@ -1,0 +1,433 @@
+import { test, expect, type Page } from '@playwright/test'
+import { installTopicFixture, announced, text, topicUrl, AUTHOR, READER, TOPIC } from './community-topic-fixture'
+import { returnFromProvider, serveSignIn, signInWithPassword, type SignInFixture } from './sign-in-fixture'
+
+/*
+ * D-70 V4: a reply written before signing in is still there after signing in.
+ *
+ * The reply box of a topic, and of an update's reply sheet in the community list, takes text from
+ * a signed-out reader. Only "send", or "reply" under another reply, asks for an account. Signing
+ * in changes the account, and a change of account empties the box, so the text was gone when the
+ * reader came back, and the reply they had tapped "reply" under had never been noted at all.
+ *
+ * Each case below is walked the way a reader walks it: on the real login page, through the real
+ * return. Only the password grant, the provider's part and the tables are answered by the test.
+ * Nothing is sent on the reader's behalf: the box is filled again and waits for "send".
+ */
+const TYPED = 'Written before signing in'
+const THIRD = '99999999-9999-4999-8999-999999999999'
+const profile = (id: string, nickname: string) => ({ id, nickname, avatar_url: null, is_illini_verified: true, uid: nickname.toLowerCase() })
+const UPDATE = { ...TOPIC, id: '66666666-6666-4666-8666-666666666666', title: null, category: null, content: 'A campus update without a title', comment_count: 2 }
+const NEWER_UPDATE = { ...UPDATE, id: '66666666-6666-4666-8666-666666666667', content: 'A newer update', comment_count: 0 }
+const OTHER_TOPIC = { ...TOPIC, id: '33333333-3333-4333-8333-333333333334', title: 'Another topic altogether' }
+const LOGIN_PAGE = /pages\/login\/index\?intent=[A-Za-z0-9_-]{12,80}$/
+
+// Two replies, one under the other, and a record of every reply the page sends.
+async function serveReplies(page: Page) {
+  const top = {
+    id: '44444444-4444-4444-8444-000000000001', user_id: AUTHOR, content: 'The first reply',
+    content_i18n: null, parent_comment_id: null as string | null, like_count: 0, created_at: '2026-11-02T00:00:00Z',
+    profile: profile(AUTHOR, 'Thread Starter'),
+  }
+  const nested = {
+    ...top, id: '44444444-4444-4444-8444-000000000002', user_id: THIRD, content: 'A reply inside the thread',
+    parent_comment_id: top.id, created_at: '2026-11-02T00:01:00Z', profile: profile(THIRD, 'Nested Author'),
+  }
+  const state = { top, nested, rows: [nested, top], writes: [] as Record<string, unknown>[] }
+  await page.route('**/rest/v1/post_comments?**', route => {
+    const request = route.request()
+    if (request.method() !== 'POST') {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(state.rows) })
+    }
+    const body = request.postDataJSON()
+    state.writes.push(body)
+    return route.fulfill({
+      status: 201, contentType: 'application/json',
+      body: JSON.stringify({
+        id: '44444444-4444-4444-8444-000000000101', post_id: body.post_id, user_id: body.user_id, content: body.content,
+        content_i18n: null, parent_comment_id: body.parent_comment_id, like_count: 0,
+        created_at: new Date().toISOString(), profile: profile(READER, 'Reader'),
+      }),
+    })
+  })
+  return state
+}
+type Replies = Awaited<ReturnType<typeof serveReplies>>
+
+/** The three ways a sign-in ends on the page it started from. */
+const SIGN_INS: Record<string, (page: Page, signIn: SignInFixture) => Promise<void>> = {
+  'a password': page => signInWithPassword(page),
+  // The provider is another site: the app is loaded again, signed in, when it sends the reader back.
+  'a provider that reloads the app': page => returnFromProvider(page),
+  // A new account has agreed to nothing yet: the consent page stands between the sign-in and the return.
+  'a password and the consent page': async (page, signIn) => {
+    signIn.profile.tos_version = '0'
+    await signInWithPassword(page)
+    await expect(page).toHaveURL(/pages\/reconsent\/index/)
+    await page.getByRole('button', { name: text('reconsent.accept'), exact: true }).click()
+  },
+}
+
+const box = (page: Page) => page.locator('.input-wrapper input')
+const TOPIC_PAGE = new RegExp(`pages/post/index\\?id=${TOPIC.id}$`)
+
+async function openTopicSignedOut(page: Page) {
+  await installTopicFixture(page, { user: null })
+  const replies = await serveReplies(page)
+  const signIn = await serveSignIn(page)
+  await page.goto(topicUrl(), { waitUntil: 'networkidle' })
+  await expect(page.locator('.cs-item-child')).toContainText(replies.nested.content)
+  return { replies, signIn }
+}
+// Types a reply and asks for it to go out: by "send", or by "reply" under the reply in the thread.
+async function typeAndAsk(page: Page, entry: 'send' | 'reply') {
+  await box(page).fill(TYPED)
+  if (entry === 'send') await page.locator('.send-btn').click()
+  else await page.locator('.cs-item-child .cs-reply-btn').click()
+  // The address of the login page carries the one-time id and nothing of what was typed.
+  await expect(page).toHaveURL(LOGIN_PAGE)
+}
+
+for (const entry of ['send', 'reply'] as const) {
+  for (const [way, signInBy] of Object.entries(SIGN_INS)) {
+    test(`a reply typed signed out is back in the box after "${entry}" and ${way}`, async ({ page }) => {
+      const { replies, signIn } = await openTopicSignedOut(page)
+      await typeAndAsk(page, entry)
+      await signInBy(page, signIn)
+      await expect(page).toHaveURL(TOPIC_PAGE)
+      await expect(box(page)).toHaveValue(TYPED)
+      // "reply" was tapped under one reply: that reply is the one being answered again.
+      if (entry === 'reply') await expect(page.locator('.reply-bar')).toContainText('Nested Author')
+      else await expect(page.locator('.reply-bar')).toHaveCount(0)
+      // Signing in sent nothing. The reader still decides.
+      expect(replies.writes).toEqual([])
+    })
+  }
+}
+
+test('the reply that comes back is sent by the reader, to the reply that was being answered', async ({ page }) => {
+  const { replies, signIn } = await openTopicSignedOut(page)
+  await typeAndAsk(page, 'reply')
+  await SIGN_INS['a password'](page, signIn)
+  await expect(page.locator('.reply-bar')).toContainText('Nested Author')
+  expect(replies.writes).toEqual([])
+  await page.locator('.send-btn').click()
+  await expect.poll(() => replies.writes.length).toBe(1)
+  expect(replies.writes[0]).toMatchObject({
+    post_id: TOPIC.id, user_id: READER, parent_comment_id: replies.top.id, reply_to_comment_id: replies.nested.id,
+  })
+  expect(String(replies.writes[0].content)).toContain(TYPED)
+})
+
+test('when the reply that was being answered is gone, the text stays and the reader is told', async ({ page }) => {
+  const { replies, signIn } = await openTopicSignedOut(page)
+  await typeAndAsk(page, 'reply')
+  // Removed while the reader was signing in.
+  replies.rows = [replies.top]
+  await SIGN_INS['a password'](page, signIn)
+  await expect(page).toHaveURL(TOPIC_PAGE)
+  await expect(box(page)).toHaveValue(TYPED)
+  await expect(page.locator('.cs-item').first()).toContainText(replies.top.content)
+  await expect(page.locator('.reply-bar')).toHaveCount(0)
+  await expect.poll(() => announced(page)).toContain(text('plaza.replyTargetGone'))
+  expect(replies.writes).toEqual([])
+})
+
+/*
+ * FA2 and its follow-ups: the text is back as soon as the topic or the sheet is, the reply it
+ * answered only with the replies. In between, "send" must not send it to the topic itself, and
+ * says that it is waiting. Every read of the replies made after holdReplies() waits until the test
+ * answers it, with the rows or with a failure; holdAgain() makes the reads after it wait for a new
+ * answer. Nothing here waits on a timer.
+ */
+type RepliesAnswer = 'rows' | 'failure'
+async function holdReplies(page: Page) {
+  let answer!: (how: RepliesAnswer) => void
+  let answered!: Promise<RepliesAnswer>
+  const holdAgain = () => { answered = new Promise<RepliesAnswer>(resolve => { answer = resolve }) }
+  holdAgain()
+  await page.route('**/rest/v1/post_comments?**', async route => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    if (await answered === 'rows') return route.fallback()
+    return route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"boom"}' })
+  })
+  return { answer: (how: RepliesAnswer) => answer(how), holdAgain }
+}
+
+test.describe('while the replies are still on their way', () => {
+  // Back from the sign-in: the topic and the text are there, the replies are not.
+  async function returnBeforeTheReplies(page: Page) {
+    const { replies, signIn } = await openTopicSignedOut(page)
+    await typeAndAsk(page, 'reply')
+    const held = await holdReplies(page)
+    await SIGN_INS['a password'](page, signIn)
+    await expect(page).toHaveURL(TOPIC_PAGE)
+    await expect(box(page)).toHaveValue(TYPED)
+    await expect(page.locator('.cs-item')).toHaveCount(0)
+    await expect(page.locator('.reply-bar')).toHaveCount(0)
+    return { replies, held, send: page.locator('.send-btn') }
+  }
+
+  test('"send" is shown as held and sends nothing until the reply being answered is back, then sends to that reply', async ({ page }, testInfo) => {
+    const { replies, held, send } = await returnBeforeTheReplies(page)
+    // The text is there and the reply it answers is not yet: "send" says so, to the eye and to a
+    // screen reader. A button in that state takes no taps.
+    await expect(send).toHaveAttribute('aria-disabled', 'true')
+    await expect(send).toHaveClass(/\bdisabled\b/)
+    await page.screenshot({ path: testInfo.outputPath('held-send-topic.png') })
+    // The keyboard's send key still asks. It sends nothing.
+    await box(page).press('Enter')
+    held.answer('rows')
+    await expect(page.locator('.reply-bar')).toContainText('Nested Author')
+    // Had the send key sent anything, the button would be busy now or the box empty. It is ready,
+    // the text is still there and nothing was written.
+    await expect.poll(async () => ({
+      held: await send.getAttribute('aria-disabled'), typed: await box(page).inputValue(), written: replies.writes.length,
+    })).toEqual({ held: 'false', typed: TYPED, written: 0 })
+    await send.click()
+    await expect.poll(() => replies.writes.length).toBe(1)
+    expect(replies.writes[0]).toMatchObject({
+      post_id: TOPIC.id, user_id: READER, parent_comment_id: replies.top.id, reply_to_comment_id: replies.nested.id,
+    })
+    expect(String(replies.writes[0].content)).toContain(TYPED)
+    // The reply was answered, and it is the only one that was ever sent.
+    await expect(box(page)).toHaveValue('')
+    expect(replies.writes).toHaveLength(1)
+  })
+
+  test('when the replies cannot be read, "send" sends the text as it stands, and that ends the wait for the answered reply', async ({ page }) => {
+    const { replies, held, send } = await returnBeforeTheReplies(page)
+    held.answer('failure')
+    await expect(page.locator('.cs-error')).toBeVisible()
+    await expect(box(page)).toHaveValue(TYPED)
+    await expect(page.locator('.reply-bar')).toHaveCount(0)
+    await expect(send).toHaveAttribute('aria-disabled', 'false')
+    await send.click()
+    await expect.poll(() => replies.writes.length).toBe(1)
+    expect(replies.writes[0]).toMatchObject({
+      post_id: TOPIC.id, user_id: READER, content: TYPED, parent_comment_id: null, reply_to_comment_id: null,
+    })
+    await expect(box(page)).toHaveValue('')
+    // The reader writes something new and asks for the replies again. They are held once more.
+    held.holdAgain()
+    await box(page).fill('A reply written afterwards')
+    await page.locator('.cs-error .cs-retry').click()
+    await expect(page.locator('.cs-error')).toHaveCount(0)
+    // The returned draft has been sent, so nothing waits for the reply it answered: "send" is ready
+    // while the replies are on their way, and sends.
+    await expect(send).toHaveAttribute('aria-disabled', 'false')
+    await send.click()
+    await expect.poll(() => replies.writes.length).toBe(2)
+    expect(replies.writes[1]).toMatchObject({
+      content: 'A reply written afterwards', parent_comment_id: null, reply_to_comment_id: null,
+    })
+    // And when the replies arrive, the reply the sent draft answered is not put on what comes next.
+    held.answer('rows')
+    await expect(page.locator('.cs-item-child')).toContainText(replies.nested.content)
+    await expect(page.locator('.reply-bar')).toHaveCount(0)
+  })
+})
+
+test.describe('the reply sheet of an update in the community list', () => {
+  // The list as the server has it now, and every time the page asked for one update by its id.
+  async function openSheetSignedOut(page: Page) {
+    await installTopicFixture(page, { user: null })
+    const feed = { rows: [UPDATE], known: [UPDATE, NEWER_UPDATE], readsById: [] as string[] }
+    await page.route('**/rest/v1/posts?**', route => {
+      const wanted = new URL(route.request().url()).searchParams.get('id')?.replace(/^eq\./, '')
+      if (wanted) feed.readsById.push(wanted)
+      return route.fulfill({
+        status: 200, contentType: 'application/json', headers: { 'content-range': '0-0/1' },
+        body: JSON.stringify(wanted ? feed.known.filter(row => row.id === wanted) : feed.rows),
+      })
+    })
+    const replies = await serveReplies(page)
+    const signIn = await serveSignIn(page)
+    await page.goto('/#/pages/plaza/index?view=all', { waitUntil: 'networkidle' })
+    await page.locator('.post-card').getByRole('button', { name: text('a11y.comment'), exact: true }).click()
+    const sheet = page.locator('.comment-sheet')
+    await expect(sheet.locator('.cs-item-child')).toContainText(replies.nested.content)
+    return { feed, replies, signIn, sheet }
+  }
+  async function typeAndAskInSheet(page: Page, entry: 'send' | 'reply') {
+    const sheet = page.locator('.comment-sheet')
+    await sheet.locator('textarea').fill(TYPED)
+    if (entry === 'send') await sheet.locator('.ci-send').click()
+    else await sheet.locator('.cs-item-child .cs-reply-btn').click()
+    await expect(page).toHaveURL(LOGIN_PAGE)
+  }
+
+  for (const entry of ['send', 'reply'] as const) {
+    test(`the sheet opens again on its update with the reply typed before "${entry}"`, async ({ page }) => {
+      const { feed, replies, signIn, sheet } = await openSheetSignedOut(page)
+      await typeAndAskInSheet(page, entry)
+      await SIGN_INS['a password'](page, signIn)
+      await expect(page).toHaveURL(/pages\/plaza\/index\?view=all$/)
+      await expect(sheet.locator('textarea')).toHaveValue(TYPED)
+      await expect(sheet.locator('.cs-item-child')).toContainText(replies.nested.content)
+      if (entry === 'reply') await expect(sheet.locator('.ci-reply-bar')).toContainText('Nested Author')
+      else await expect(sheet.locator('.ci-reply-bar')).toHaveCount(0)
+      // The update was in the list that was read, so it was not asked for again by its id.
+      expect(feed.readsById).toEqual([])
+      expect(replies.writes).toEqual([])
+    })
+  }
+
+  test('the sheet\'s "send" is shown as held until the reply being answered is back, then sends to that reply', async ({ page }, testInfo) => {
+    const { replies, signIn, sheet } = await openSheetSignedOut(page)
+    await typeAndAskInSheet(page, 'reply')
+    const held = await holdReplies(page)
+    await SIGN_INS['a password'](page, signIn)
+    await expect(page).toHaveURL(/pages\/plaza\/index\?view=all$/)
+    // The sheet is open again with the text in its box. Its replies are not there yet.
+    const typed = sheet.locator('textarea')
+    const send = sheet.locator('.ci-send')
+    await expect(typed).toHaveValue(TYPED)
+    await expect(sheet.locator('.cs-item')).toHaveCount(0)
+    await expect(sheet.locator('.ci-reply-bar')).toHaveCount(0)
+    await expect(send).toHaveAttribute('aria-disabled', 'true')
+    await expect(send).toHaveClass(/\bdisabled\b/)
+    await page.screenshot({ path: testInfo.outputPath('held-send-sheet.png') })
+    // The keyboard's send key still asks. It sends nothing.
+    await typed.press('Enter')
+    held.answer('rows')
+    await expect(sheet.locator('.ci-reply-bar')).toContainText('Nested Author')
+    // Had the send key sent anything, the box would be empty now. The text is there, "send" is
+    // ready and nothing was written.
+    await expect.poll(async () => ({
+      held: await send.getAttribute('aria-disabled'), typed: await typed.inputValue(), written: replies.writes.length,
+    })).toEqual({ held: 'false', typed: TYPED, written: 0 })
+    await send.click()
+    await expect.poll(() => replies.writes.length).toBe(1)
+    expect(replies.writes[0]).toMatchObject({
+      post_id: UPDATE.id, user_id: READER, parent_comment_id: replies.top.id, reply_to_comment_id: replies.nested.id,
+    })
+    expect(replies.writes).toHaveLength(1)
+  })
+
+  test('an update that is no longer on the first page is read once by its id, and its sheet opens', async ({ page }) => {
+    const { feed, replies, signIn, sheet } = await openSheetSignedOut(page)
+    await typeAndAskInSheet(page, 'reply')
+    // Newer updates have pushed it off the page the list reads first.
+    feed.rows = [NEWER_UPDATE]
+    await SIGN_INS['a password'](page, signIn)
+    await expect(page).toHaveURL(/pages\/plaza\/index\?view=all$/)
+    await expect(sheet.locator('textarea')).toHaveValue(TYPED)
+    await expect(sheet.locator('.ci-reply-bar')).toContainText('Nested Author')
+    await expect(page.locator('.post-card')).toHaveCount(1)
+    await expect(page.locator('.post-card')).toContainText(NEWER_UPDATE.content)
+    expect(feed.readsById).toEqual([UPDATE.id])
+    expect(replies.writes).toEqual([])
+  })
+
+  test('a blocked author found by id does not reopen the returned draft sheet', async ({ page }, testInfo) => {
+    const { feed, replies, signIn, sheet } = await openSheetSignedOut(page)
+    await typeAndAskInSheet(page, 'reply')
+    // The signed-in feed has no copy of this update, while the public by-id read still has it.
+    feed.rows = []
+    const blockReaders: string[] = []
+    await page.route('**/rest/v1/blocks?**', route => {
+      blockReaders.push(new URL(route.request().url()).searchParams.get('blocker_id') || '')
+      return route.fulfill({
+        status: 200, contentType: 'application/json', body: JSON.stringify([{ blocked_id: AUTHOR }]),
+      })
+    })
+    let replyReads = 0
+    await page.route('**/rest/v1/post_comments?**', route => {
+      replyReads += 1
+      return route.fallback()
+    })
+    await SIGN_INS['a password'](page, signIn)
+    await expect(page).toHaveURL(/pages\/plaza\/index\?view=all$/)
+    const notice = page.locator('uni-modal')
+    await expect(notice.locator('.uni-modal__title')).toHaveText(text('plaza.replyDraftPostGone'))
+    await expect(notice.locator('.uni-modal__bd')).toHaveText(TYPED)
+    await expect(sheet).toHaveCount(0)
+    expect(blockReaders).toContain(`eq.${READER}`)
+    expect(feed.readsById).toEqual([UPDATE.id])
+    expect(replyReads).toBe(0)
+    expect(replies.writes).toEqual([])
+    await page.screenshot({ path: testInfo.outputPath('blocked-draft.png') })
+  })
+
+  test('an update that can no longer be seen gives the reader their text back and says why', async ({ page }) => {
+    const { feed, replies, signIn, sheet } = await openSheetSignedOut(page)
+    await typeAndAskInSheet(page, 'send')
+    // Hidden or deleted while the reader was signing in: neither the list nor a read by id has it.
+    feed.rows = [NEWER_UPDATE]
+    feed.known = [NEWER_UPDATE]
+    await SIGN_INS['a password'](page, signIn)
+    await expect(page).toHaveURL(/pages\/plaza\/index\?view=all$/)
+    const notice = page.locator('uni-modal')
+    await expect(notice.locator('.uni-modal__title')).toHaveText(text('plaza.replyDraftPostGone'))
+    await expect(notice.locator('.uni-modal__bd')).toHaveText(TYPED)
+    await expect(sheet).toHaveCount(0)
+    expect(feed.readsById).toEqual([UPDATE.id])
+    expect(replies.writes).toEqual([])
+  })
+})
+
+test.describe('what ends a draft', () => {
+  test('leaving the sign-in page ends it, even if the reader goes back to that page and signs in', async ({ page }) => {
+    const { replies, signIn } = await openTopicSignedOut(page)
+    await typeAndAsk(page, 'reply')
+    const signInPage = new URL(page.url()).hash
+    await page.getByRole('button', { name: text('a11y.back'), exact: true }).click()
+    await expect(page).toHaveURL(TOPIC_PAGE)
+    // Use the browser route entry: compiled builds do not expose window.uni.
+    await page.evaluate(hash => { window.location.hash = hash }, signInPage)
+    await expect(page).toHaveURL(LOGIN_PAGE)
+    await SIGN_INS['a password'](page, signIn)
+    // The return still works. The draft does not come with it.
+    await expect(page).toHaveURL(TOPIC_PAGE)
+    await expect(page.locator('.cs-item-child')).toContainText(replies.nested.content)
+    await expect(box(page)).toHaveValue('')
+    await expect(page.locator('.reply-bar')).toHaveCount(0)
+  })
+
+  test('a reply written under one topic is not shown under another', async ({ page }) => {
+    const { replies, signIn } = await openTopicSignedOut(page)
+    const topics = [TOPIC, OTHER_TOPIC]
+    await page.route('**/rest/v1/posts?**', route => {
+      const wanted = new URL(route.request().url()).searchParams.get('id')?.replace(/^eq\./, '')
+      return route.fulfill({
+        status: 200, contentType: 'application/json', headers: { 'content-range': '0-0/1' },
+        body: JSON.stringify(topics.filter(row => !wanted || row.id === wanted)),
+      })
+    })
+    await typeAndAsk(page, 'send')
+    // The reader does not sign in there. They open another topic from a link and sign in from it.
+    // A link is a fresh load: the same page with another id in its address does not load again.
+    const open = async (id: string) => {
+      await page.goto('about:blank')
+      await page.goto(`/#/pages/post/index?id=${id}`)
+    }
+    const otherTopic = new RegExp(`pages/post/index\\?id=${OTHER_TOPIC.id}$`)
+    await open(OTHER_TOPIC.id)
+    await expect(page.getByRole('heading', { level: 2, name: OTHER_TOPIC.title, exact: true })).toBeVisible()
+    await page.locator('.stats-row .stat-btn').first().click()
+    await expect(page).toHaveURL(LOGIN_PAGE)
+    await SIGN_INS['a password'](page, signIn)
+    await expect(page).toHaveURL(otherTopic)
+    await expect(page.getByRole('heading', { level: 2, name: OTHER_TOPIC.title, exact: true })).toBeVisible()
+    await expect(box(page)).toHaveValue('')
+    // And the first topic, opened again by the account that signed in, has nothing waiting either.
+    await open(TOPIC.id)
+    await expect(page.getByRole('heading', { level: 2, name: TOPIC.title, exact: true })).toBeVisible()
+    await expect(box(page)).toHaveValue('')
+    expect(replies.writes).toEqual([])
+  })
+
+  test('a sign-in that started from something else leaves the box empty', async ({ page }) => {
+    const { replies, signIn } = await openTopicSignedOut(page)
+    await page.locator('.stats-row .stat-btn').first().click()
+    await expect(page).toHaveURL(LOGIN_PAGE)
+    await SIGN_INS['a password'](page, signIn)
+    await expect(page).toHaveURL(TOPIC_PAGE)
+    await expect(page.locator('.cs-item-child')).toContainText(replies.nested.content)
+    await expect(box(page)).toHaveValue('')
+    await expect(page.locator('.reply-bar')).toHaveCount(0)
+    expect(await announced(page)).not.toContain(text('plaza.replyTargetGone'))
+    expect(replies.writes).toEqual([])
+  })
+})

@@ -133,6 +133,9 @@ function page(path) {
     hasVisibleText: text => text.trim() !== '', replyRestricted: Vue.ref(false), inputFocused: Vue.ref(false),
     // Each page's own flag for a reply being sent, and what it keeps of one whose send got no answer.
     commentSubmitting: Vue.ref(false), submitting: Vue.ref(false), replyFailed: Vue.ref(false), failedReply: null,
+    // The reply a draft that came back with a sign-in still waits for, and the mark that holds Send
+    // meanwhile (D-70 V4). No draft came back here.
+    returnedReplyTo: Vue.ref(null), returnedReplyToId: Vue.ref(''), replyTargetPending: Vue.ref(false),
     // A page shows what friendlyErrorMessage makes of an error. Here that is the error's own message.
     friendlyErrorMessage: error => String(error?.message),
     uni: {
@@ -149,7 +152,7 @@ function page(path) {
   }
   // The page's own handlers, in one scope, so that they share what the page keeps between them.
   const names = ['onSubmitComment', 'onCommentLongPress', ...(cut.retryLine ? [cut.retryLine.tap] : []),
-    ...(sheet ? ['closeComments', 'openComments', 'loadCommentSheet', 'resetPlazaAccountState'] : [])]
+    ...(sheet ? ['closeComments', 'openComments', 'loadCommentSheet', 'restoreReplyTarget', 'resetPlazaAccountState'] : [])]
   const handlers = new Function(...Object.keys(scope),
     `${names.map(name => compile(cut.fn(name))).join('\n')}\nreturn { ${names.join(', ')}, kept: () => failedReply }`)(...Object.values(scope))
 

@@ -502,7 +502,7 @@ const uploadProgress = ref(0)
 
 /* Same phone-viewport bar hiding as publish/index — with the keyboard
    open the fixed save bar wedges in right above it. */
-const typing = ref(false)
+const fieldFocused = ref(false)
 let typingT: ReturnType<typeof setTimeout> | null = null
 function isPhoneViewport(): boolean {
   // #ifdef H5
@@ -512,14 +512,22 @@ function isPhoneViewport(): boolean {
   return true
   // #endif
 }
+/* Read from the window as it is now, as on publish/index: asked once at focus,
+   a window widened with the field still focused kept the save bar hidden. */
+const phoneViewport = ref(isPhoneViewport())
+// #ifdef H5
+const syncPhoneViewport = () => { phoneViewport.value = isPhoneViewport() }
+if (typeof window !== 'undefined') window.addEventListener('resize', syncPhoneViewport)
+onUnmounted(() => { if (typeof window !== 'undefined') window.removeEventListener('resize', syncPhoneViewport) })
+// #endif
+const typing = computed(() => fieldFocused.value && phoneViewport.value)
 function onFieldFocus() {
-  if (!isPhoneViewport()) return
   if (typingT) clearTimeout(typingT)
-  typing.value = true
+  fieldFocused.value = true
 }
 function onFieldBlur() {
   if (typingT) clearTimeout(typingT)
-  typingT = setTimeout(() => { typing.value = false }, 120)
+  typingT = setTimeout(() => { fieldFocused.value = false }, 120)
 }
 
 const form = reactive({
@@ -613,7 +621,7 @@ function resetEditPrivateState() {
     clearTimeout(typingT)
     typingT = null
   }
-  typing.value = false
+  fieldFocused.value = false
   resetEditForm()
 }
 

@@ -73,6 +73,18 @@ function formatPrice(price) {
   return '$' + whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (decimal ? `.${decimal}` : '')
 }
 
+// Rent is quoted per month, per week or for the whole stay, and a ride per seat;
+// a bare amount reads as the total. Mirrors listingPriceLabel in app/src/utils:
+// only housing and rideshare listings carry a unit, and only these units.
+const PRICE_UNITS = {
+  housing: {
+    month: ' per month / \u6bcf\u6708',
+    week: ' per week / \u6bcf\u5468',
+    total: ' total / \u603b\u4ef7',
+  },
+  rideshare: { person: ' per person / \u6bcf\u4eba' },
+}
+
 function safeImageUrl(value, fallback, siteOrigin) {
   if (typeof value !== 'string' || !value) return fallback
   try {
@@ -168,17 +180,34 @@ async function responseForRequest(req, boundary) {
   if (id && SUPABASE_URL && SUPABASE_ANON_KEY) {
     const rows = await readPublicRows(
       `items_visible?id=eq.${encodeURIComponent(id)}`
-      + '&select=id,title,description,price,images,listing_type,status,source_lang,title_i18n,description_i18n&limit=1',
+      + '&select=id,title,description,price,category,images,listing_type,status,source_lang,title_i18n,description_i18n&limit=1',
     )
     item = rows[0] || null
   }
 
+  // The unit is in listing_details, which items_visible does not carry. The view
+  // above still decides whether there is a card; for the two kinds that have a
+  // unit, and a price for it to follow, the listing's own row is read by id with
+  // the same anonymous key. As in the app, the details must be of the listing's
+  // own kind. A read that fails leaves the card as it was.
+  let priceUnit = ''
+  const units = item && item.price > 0 && Object.hasOwn(PRICE_UNITS, item.category) ? PRICE_UNITS[item.category] : null
+  if (units) {
+    const [row] = await readPublicRows(`items?id=eq.${encodeURIComponent(id)}&select=listing_details&limit=1`)
+    const details = row?.listing_details
+    if (details?.kind === item.category && typeof details.price_unit === 'string' && Object.hasOwn(units, details.price_unit)) {
+      priceUnit = units[details.price_unit]
+    }
+  }
+
   // Price label: a wanted/ISO post's `price` is a budget (often 0) and a free
   // sell item is price 0 — neither should render a bare "$0".
-  const priceLabel = !item ? ''
+  const amountLabel = !item ? ''
     : item.listing_type === 'wanted'
       ? (item.price > 0 ? `Budget / 求购预算 ${formatPrice(Number(item.price))}` : 'Wanted / 求购 · Budget negotiable / 预算面议')
       : (item.price > 0 ? formatPrice(Number(item.price)) : 'Free / 免费')
+  // Free and negotiable have no amount, and so no unit: it is only read above for a price.
+  const priceLabel = amountLabel + priceUnit
   const namePrefix = item && item.listing_type === 'wanted' ? 'Looking for / 求购: ' : ''
   // items_visible only hides 'deleted', so a sold or reserved listing unfurls
   // here too. Without this the card is byte-identical to an on-sale one, and

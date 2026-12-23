@@ -238,6 +238,7 @@ import UCodeInput from '../../components/UCodeInput.vue'
 import {
   authorizeLoginReturnIntent,
   buildLoginRoute,
+  discardStagedLoginReturnAction,
   peekAuthorizedLoginReturnIntent,
   readLoginIntentNonce,
 } from '../../api/navigationIntent'
@@ -579,6 +580,9 @@ onUnmounted(() => {
   mounted = false
   clearConfirmCooldown()
   if (authRedirectTimer) clearTimeout(authRedirectTimer)
+  // Left without a sign-in: what the visitor was doing does not wait for a later one. After a
+  // sign-in the record is no longer staged, and this changes nothing.
+  discardStagedLoginReturnAction(loginIntentNonce)
 })
 
 const { supabase } = useSupabase()

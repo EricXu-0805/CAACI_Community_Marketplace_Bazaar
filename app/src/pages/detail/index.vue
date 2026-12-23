@@ -350,7 +350,7 @@
     role="dialog"
     aria-modal="true"
     :aria-label="t('rating.title')"
-    @keydown="onRatingDialogKeydown"
+    ref="ratingDialogEl"
   >
     <view class="rs-header">
       <text class="rs-title">{{ t('rating.title') }}</text>
@@ -415,7 +415,8 @@ import { useI18n } from '../../composables/useI18n'
 import { stopIfRestricted } from '../../composables/useRestriction'
 import { useModeration } from '../../composables/useModeration'
 import { useTheme } from '../../composables/useTheme'
-import type { Item, Rating } from '../../types'
+import { useDomKeydown } from '../../composables/useDomKeydown'
+import type { Item, Rating, TransactionRatingEligibility } from '../../types'
 
 import { formatTime, haptic, formatPrice, listingPriceLabel, navigateBackOr, thumbUrl, friendlyErrorMessage } from '../../utils'
 import { readNaturalDims } from '../../utils/imgStyle'
@@ -664,6 +665,8 @@ const swiperStyle = computed(() => {
 
 const { submitRating, getEligibility, fetchForUser } = useRatings()
 const showRating = ref(false)
+const ratingDialogEl = ref<unknown>(null)
+useDomKeydown(ratingDialogEl, onRatingDialogKeydown)
 const ratingStars = ref(0)
 const ratingComment = ref('')
 const ratingSubmitting = ref(false)
@@ -675,6 +678,14 @@ let ratingReturnFocus: HTMLElement | null = null
 // selected by the item owner. Merely having another conversation is not enough.
 const canRate = ref(false)
 const reported = ref(false)
+
+/* Who may rate whom is read from the server and only ever painted here. */
+function applyRatingEligibility(ratingEligibility: TransactionRatingEligibility) {
+  alreadyRated.value = ratingEligibility.already_rated
+  canRate.value = ratingEligibility.eligible && !!ratingEligibility.ratee_id
+  ratingTargetId.value = ratingEligibility.ratee_id || ''
+  ratingTargetName.value = ratingEligibility.ratee_nickname || ''
+}
 
 /*
  * Seller social proof (v5 detail). Reviews + sold-count are read straight
@@ -999,10 +1010,9 @@ async function loadDetailForCurrentAccount() {
     ])
 
     if (!detailRequestIsCurrent(accountToken, requestEpoch)) return
-    alreadyRated.value = ratingEligibility.already_rated
-    canRate.value = ratingEligibility.eligible && !!ratingEligibility.ratee_id
-    ratingTargetId.value = ratingEligibility.ratee_id || ''
-    ratingTargetName.value = ratingEligibility.ratee_nickname || ''
+    if (needsRatingEligibility || item.value?.status !== 'sold') {
+      applyRatingEligibility(ratingEligibility)
+    }
     sellerReviews.value = reviewsRes || []
     soldCount.value = soldCountRes?.count || 0
     if (soldCountRes?.error) reportSellerProofFailure('detail.seller_sold_count', soldCountRes.error)
@@ -1189,6 +1199,17 @@ async function onMarkSold() {
     && isAccountRequestCurrent(accountToken)
     && item.value?.id === id
   )
+  // The page was read while the listing was still for sale, when there was
+  // nobody to rate. Once this page has turned it sold the server is asked
+  // again, so the seller can rate the buyer without reopening the listing.
+  // By then the sale is recorded and shown: a read that fails leaves the plain
+  // sold state for the next visit to correct. It is not a failed sale.
+  const loadRatingEntry = async () => {
+    try {
+      const ratingEligibility = await getEligibility(id, accountToken)
+      if (actionIsCurrent()) applyRatingEligibility(ratingEligibility)
+    } catch {}
+  }
   try {
     const candidates = await fetchItemSaleCandidates(id, { accountToken })
     if (!actionIsCurrent()) return
@@ -1200,6 +1221,7 @@ async function onMarkSold() {
       if (refreshed.status === 'sold') {
         item.value = refreshed
         uni.showToast({ title: t('profile.markedSold'), icon: 'success' })
+        void loadRatingEntry()
         return
       }
       confirmSale(null)
@@ -1232,6 +1254,7 @@ async function onMarkSold() {
             if (!actionIsCurrent()) return
             if (item.value) item.value.status = 'sold'
             uni.showToast({ title: t('profile.markedSold'), icon: 'success' })
+            void loadRatingEntry()
           } catch (error: any) {
             if (!actionIsCurrent()) return
             if (!candidate && error?.code === 'PGRST202') {

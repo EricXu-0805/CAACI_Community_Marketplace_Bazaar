@@ -77,7 +77,7 @@ export function communityRouting(target, { window, uni = {} } = {}) {
   }
   const body = [
     variable('view'), variable('homeStale'), variable('plazaAccountEpoch'),
-    ...['selectCategory', 'routeOf', 'syncAddress', 'followAddress', 'refreshStaleHome', 'showHome', 'showBoard',
+    ...['selectCategory', 'routeOf', 'viewAddress', 'syncAddress', 'followAddress', 'refreshStaleHome', 'showHome', 'showBoard',
       'showAll', 'openSearch', 'reloadPlazaForCurrentAccount', 'finishComposerPublication'].map(fn),
     `const onLoad = ${hook('onLoad')}`,
     `const onShow = ${hook('onShow')}`,

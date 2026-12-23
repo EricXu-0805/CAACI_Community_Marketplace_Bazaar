@@ -117,6 +117,9 @@ function page(path, replies = [OWN, ...UNDER, OTHER]) {
     commentText: Vue.ref(''), hasVisibleText: text => text.trim() !== '',
     // Each page's own flag for a reply being sent, and the counter both pages keep for the list.
     commentSubmitting: Vue.ref(false), submitting: Vue.ref(false), replyFailed: Vue.ref(false), failedReply: null,
+    // The reply a draft that came back with a sign-in still waits for, and the mark that holds Send
+    // meanwhile (D-70 V4). No draft came back here.
+    returnedReplyTo: Vue.ref(null), returnedReplyToId: Vue.ref(''), replyTargetPending: Vue.ref(false),
     commentListEpoch: 0,
     replyRestricted: Vue.ref(false), replyTo: Vue.ref(null), inputFocused: Vue.ref(false),
     isPendingComment: () => false, promptReport() {}, promptReportUser() {},

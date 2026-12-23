@@ -72,9 +72,11 @@ test('reply notices are merged per watched topic, name the replier, and open the
   await page.route(/\/rest\/v1\/notifications(?:\?|$)/, route => {
     const request = route.request()
     if (request.method() === 'PATCH') {
-      const target = new URL(request.url()).searchParams.get('id')?.replace('eq.', '')
-      const row = rows.find(candidate => candidate.id === target)
-      if (row) { row.is_read = true; read.push(row.id) }
+      const filter = new URL(request.url()).searchParams.get('id') || ''
+      const ids = filter.startsWith('in.(') ? filter.slice(4, -1).split(',') : [filter.replace(/^eq\./, '')]
+      for (const row of rows.filter(candidate => ids.includes(candidate.id))) {
+        row.is_read = true; read.push(row.id)
+      }
       return route.fulfill({ status: 204 })
     }
     return route.fulfill({
@@ -129,4 +131,69 @@ test('reply notices are merged per watched topic, name the replier, and open the
   ])
   await expect(lines.nth(0)).not.toHaveClass(/unread/)
   await expect(lines.nth(1)).toHaveClass(/unread/)
+})
+
+// More unread notices than the newest page holds. The route answers the three reads the list makes
+// the way PostgREST does: the newest rows of everything, the exact unread count, and unread rows a
+// page at a time below a (created_at, id) cursor.
+test('more unread replies than one page holds are one line, opened at the earliest, and stay read', async ({ page }) => {
+  const fixture = await installTopicFixture(page)
+  fixture.topic.title = 'Where to buy a cheap desk near campus'
+  const title = 'Where to buy a cheap'
+  const rows = Array.from({ length: 51 }, (_, index) => notice(51 - index, `followed_post_reply:${TOPIC.id}`))
+  const read: string[] = []
+  const batchSizes: number[] = []
+  await page.route(/\/rest\/v1\/notifications(?:\?|$)/, route => {
+    const request = route.request()
+    const params = new URL(request.url()).searchParams
+    if (request.method() === 'PATCH') {
+      const filter = params.get('id') || ''
+      const ids = filter.startsWith('in.(') ? filter.slice(4, -1).split(',') : [filter.replace(/^eq\./, '')]
+      batchSizes.push(ids.length)
+      for (const row of rows.filter(candidate => ids.includes(candidate.id))) {
+        row.is_read = true; read.push(row.id)
+      }
+      return route.fulfill({ status: 204 })
+    }
+    const unread = rows.filter(row => !row.is_read)
+    // Older than the cursor for the list's pages, newer than it for the poll that stands in for the socket.
+    const cursor = params.get('or')?.match(/^\(created_at\.(gt|lt)\.([^,]+),and\(created_at\.eq\.[^,]+,id\.(?:gt|lt)\.([^)]+)\)\)$/)
+    const past = (row: typeof rows[number]) => {
+      if (!cursor) return true
+      const [, direction, instant, last] = cursor
+      return direction === 'lt'
+        ? row.created_at < instant || (row.created_at === instant && row.id < last)
+        : row.created_at > instant || (row.created_at === instant && row.id > last)
+    }
+    const found = (params.get('is_read') === 'eq.false' ? unread : rows).filter(past)
+      .slice(0, Number(params.get('limit') || rows.length))
+    return route.fulfill({
+      status: 200, contentType: 'application/json',
+      // The badge is the exact count, which the page can only read when the header is exposed.
+      headers: { 'content-range': `0-${Math.max(found.length - 1, 0)}/${unread.length}`, 'access-control-expose-headers': 'content-range' },
+      body: JSON.stringify(found),
+    })
+  })
+  await page.route('**/rest/v1/post_comments?**', route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify([1, 2, 51].map(reply)),
+  }))
+
+  await page.goto('/#/pages/notifications/index', { waitUntil: 'networkidle' })
+  const lines = page.locator('.notif-item')
+  await expect(lines.locator('.notif-body')).toHaveText([fill('notif.followedReply', { n: 51, title }, 1)])
+  await expect(page.locator('.asb-dot')).toHaveCount(1)
+
+  // The line opens the topic at the earliest of the 51, and reads every one of them.
+  await lines.nth(0).click()
+  await expect(page).toHaveURL(new RegExp(`pages/post/index\\?id=${TOPIC.id}&reply_at=`))
+  await expect(page.locator(`[id="reply-${reply(1).id}"]`)).toHaveClass(/cs-item--anchor/)
+  await expect.poll(() => read.length).toBe(51)
+  expect(batchSizes).toEqual([50, 1])
+
+  // Loaded again from nothing: no notice is left unread behind the list, so the badge is gone.
+  await page.goto('/#/pages/notifications/index')
+  await page.reload({ waitUntil: 'networkidle' })
+  await expect(lines).toHaveCount(1)
+  await expect(lines.nth(0)).not.toHaveClass(/unread/)
+  await expect(page.locator('.asb-dot')).toHaveCount(0)
 })

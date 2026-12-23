@@ -349,7 +349,7 @@
       role="dialog"
       aria-modal="true"
       :aria-label="offerSheet.mode === 'counter' ? t('chat.offerCounterTitle') : t('chat.offerTitle')"
-      @keydown="onComposerSheetKeydown($event, 'offer')"
+      ref="offerSheetEl"
     >
       <view class="os-handle"></view>
       <view class="os-title-row">
@@ -388,7 +388,7 @@
       role="dialog"
       aria-modal="true"
       :aria-label="meetupSheet.mode !== 'new' ? t('chat.meetupRescheduleTitle') : t('chat.meetupTitle')"
-      @keydown="onComposerSheetKeydown($event, 'meetup')"
+      ref="meetupSheetEl"
     >
       <view class="os-handle"></view>
       <view class="os-title-row">
@@ -459,6 +459,7 @@ import { useI18n } from '../composables/useI18n'
 import { useModeration } from '../composables/useModeration'
 import { useLongPress } from '../composables/useLongPress'
 import { useKeyboardHeight } from '../composables/useKeyboardHeight'
+import { useDomKeydown } from '../composables/useDomKeydown'
 import { createOwnedLoading } from '../composables/ownedLoading'
 import { listingPriceLabel, formatPrice, friendlyErrorMessage, navigateBackOr } from '../utils'
 import { campusDateStringNoIntl, campusPartsNoIntl, campusWallClockToInstant } from '../utils/campusTime'
@@ -765,7 +766,8 @@ function createOptimisticMessage(
   // This is both the optimistic key and the eventual database primary key.
   // Reusing it across retries makes a response-lost send idempotent.
   const tempId = id
-  if (!mounted || conversationId.value !== convId) return tempId
+  // An upload can finish after this view leaves. The account-scoped outbox,
+  // rather than the mounted view, owns the pending send and any later retry.
   addPendingMessage({
     id: tempId,
     conversation_id: convId,
@@ -776,7 +778,9 @@ function createOptimisticMessage(
     created_at: new Date().toISOString(),
     _pending: true,
   })
-  nextTick(() => scrollToBottom())
+  nextTick(() => {
+    if (mounted && conversationId.value === convId) scrollToBottom()
+  })
   return tempId
 }
 
@@ -1422,12 +1426,17 @@ async function chooseChatMedia(type: 'image'|'video') {
     if(!isThreadEpochCurrent(epoch)||!isAccountRequestCurrent(token))return
     const id=createClientMessageId()
     const path=await uploadChatMedia(file,type,convId,id,token)
-    if(!isThreadEpochCurrent(epoch)||!isAccountRequestCurrent(token))return
+    if(!isAccountRequestCurrent(token))return
     createOptimisticMessage(convId,token.userId!,path,type,id)
     try {
       const sent=await sendMessage(convId,token.userId!,path,type,{messageId:id,accountToken:token})
       if(isThreadEpochCurrent(epoch)) {reconcileSentMessage(sent,id);nextTick(()=>scrollToBottom())}
-    } catch(error) {failOptimisticMessage(id,error);throw error}
+    } catch(error) {
+      // sendMessage retains a failed send in the session outbox even when
+      // another view owns the shared timeline now.
+      if(isThreadEpochCurrent(epoch)&&isAccountRequestCurrent(token))failOptimisticMessage(id,error)
+      throw error
+    }
   } catch(error:any) {
     if(!isThreadEpochCurrent(epoch)||!isAccountRequestCurrent(token))return
     if(String(error?.errMsg||'').includes('cancel'))return
@@ -1865,6 +1874,8 @@ function onComposerSheetKeydown(event: KeyboardEvent, kind: 'offer' | 'meetup') 
 }
 
 const offerSheet = ref<{ open: boolean; mode: 'new' | 'counter'; targetId: string }>({ open: false, mode: 'new', targetId: '' })
+const offerSheetEl = ref<unknown>(null)
+useDomKeydown(offerSheetEl, event => onComposerSheetKeydown(event, 'offer'))
 const offerPriceInput = ref('')
 const offerNoteInput = ref('')
 const offerSubmitting = ref(false)
@@ -1994,6 +2005,8 @@ const safeSpots = computed(() => CAMPUS_SPOTS.filter(s => s.safe))
 const todayStr = computed(() => campusDateStringNoIntl(new Date()))
 const maxDateStr = computed(() => campusDateStringNoIntl(new Date(Date.now() + 89 * 86400000)))
 const meetupSheet = ref<{ open: boolean; mode: 'new' | 'reschedule' | 'reschedule-accepted'; targetId: string }>({ open: false, mode: 'new', targetId: '' })
+const meetupSheetEl = ref<unknown>(null)
+useDomKeydown(meetupSheetEl, event => onComposerSheetKeydown(event, 'meetup'))
 
 // #6c — only one live pending proposal per conversation (DB enforces it too).
 const hasPendingMeetup = computed(() =>
@@ -2711,7 +2724,7 @@ function scrollToBottom() {
   background: var(--accent-primary); color: var(--ink-inverse); cursor: pointer;
 }
 .cu-back { background: var(--bg-subtle); }
-.cu-retry-label { color: #fff; font-size: 14px; font-weight: 600; }
+.cu-retry-label { color: var(--ink-inverse); font-size: 14px; font-weight: 600; }
 .cu-back-label { color: var(--text-secondary); font-size: 14px; font-weight: 600; }
 </style>
 

@@ -37,6 +37,7 @@ import {
   buildLoginRoute,
   loginReturnRouteFromPage,
   stageLoginReturnIntent,
+  type LoginReturnAction,
 } from '../api/navigationIntent'
 
 const currentUser = ref<Profile | null>(null)
@@ -860,6 +861,8 @@ export function useAuth() {
   function requireAuth(
     returnTarget?: string,
     navigation: 'navigateTo' | 'redirectTo' | 'reLaunch' = 'navigateTo',
+    // What the visitor was doing, to be handed back with the return once they have signed in.
+    action?: LoginReturnAction,
   ) {
     // During hydration, null profile does not mean anonymous.  Callers that can
     // await should use awaitAuthReady(); synchronous guards must not send a
@@ -884,6 +887,7 @@ export function useAuth() {
               userId: getActiveAccountId(),
               identityGeneration: captureAccountIdentityGeneration(),
             },
+            { action },
           )
         : null
       // Automatic page gates replace the inaccessible page so cancelling

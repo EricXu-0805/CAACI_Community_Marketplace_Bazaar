@@ -40,6 +40,8 @@ async function loadRenderer() {
     extract(src, 'function titleText(', 'titleText'),
     src.slice(src.indexOf('const PRICE_BODY_RE ='), src.indexOf('\n', src.indexOf('const PRICE_BODY_RE ='))),
     extract(src, 'function priceText(', 'priceText'),
+    // bodyText closes over the unread-reminder pattern, so it has to come along.
+    src.slice(src.indexOf('const UNREAD_COUNT_BODY_RE ='), src.indexOf('\n', src.indexOf('const UNREAD_COUNT_BODY_RE ='))),
     extract(src, 'function bodyText(', 'bodyText'),
     extract(src, 'function rowHtml(', 'rowHtml'),
   ].join('\n')
@@ -82,6 +84,64 @@ test('a body that is neither a sentinel nor an amount is still printed', async (
   const { rowHtml } = await loadRenderer()
   for (const lang of ['en', 'zh', null]) {
     assert.match(rowHtml({ type: 'system', title: 't', body: '你有 3 条未读消息' }, lang), /你有 3 条未读消息/)
+  }
+})
+
+/*
+ * seed_digest_reminders (20260718260000) stores the unread reminder as one line
+ * that carries both languages and the count twice. The notification list reads
+ * the count back out and prints notif.unreadMessages; the mail printed the
+ * stored line as it stood, so a reader who had chosen a language got both
+ * under a headline already in theirs.
+ */
+const storedUnreadBody = count => (
+  `\u4f60\u6709 ${count} \u6761\u672a\u8bfb\u6d88\u606f \u00b7 ${count} unread message${count === 1 ? '' : 's'}`
+)
+// The second cell of a row is its headline and then its body.
+const bodyOf = html => [...html.matchAll(/<div[^>]*>([^<]*)<\/div>/g)].at(-1)[1]
+
+test('the unread reminder is one sentence in the language the reader chose', async () => {
+  const { rowHtml } = await loadRenderer()
+  const [english, chinese] = await Promise.all(APP_I18N.map(async (file) => {
+    const line = /'notif\.unreadMessages':\s*'([^']*)'/.exec(await readFile(file, 'utf8'))
+    assert.ok(line, `notif.unreadMessages is missing from ${file}`)
+    return line[1]
+  }))
+  const [one, many] = english.split('|')
+  assert.ok(one && many && one !== many, 'the English sentence no longer has a singular and a plural form')
+
+  for (const count of [1, 2, 21]) {
+    const stored = storedUnreadBody(count)
+    const row = { type: 'unread_message', title: 'x', body: stored }
+    // The same sentence the notification list prints, plural agreement included.
+    assert.equal(
+      bodyOf(rowHtml(row, 'en')), (count === 1 ? one : many).replace('{count}', String(count)),
+      `${count}: an English reader was not sent the one English sentence`,
+    )
+    assert.equal(
+      bodyOf(rowHtml(row, 'zh')), chinese.replace('{count}', String(count)),
+      `${count}: a Chinese reader was not sent the one Chinese sentence`,
+    )
+    // A reader who never chose a language keeps the line as it was stored.
+    assert.equal(bodyOf(rowHtml(row, null)), stored, `${count}: an unknown reader lost a language`)
+  }
+})
+
+test('a body that only resembles the unread reminder is printed as written', async () => {
+  // The control. The pattern is the stored line and nothing looser: a sentence
+  // somebody wrote that happens to count unread messages is not the reminder.
+  const { rowHtml } = await loadRenderer()
+  const stored = storedUnreadBody(3)
+  for (const body of [
+    stored.split(' \u00b7 ')[0],
+    stored.split(' \u00b7 ')[1],
+    `${stored}!`,
+    `Re: ${stored}`,
+    stored.replace(/3/g, 'three'),
+  ]) {
+    for (const lang of READERS) {
+      assert.equal(bodyOf(rowHtml({ type: 'system', title: 'x', body }, lang)), body, `${lang ?? 'no language'}: ${body}`)
+    }
   }
 })
 

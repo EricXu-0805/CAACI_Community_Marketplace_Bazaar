@@ -111,7 +111,7 @@ import UIcon from '../../components/UIcon.vue'
 
 const { t, tc, lang } = useI18n()
 const { awaitAuthReady, requireAuth } = useAuth()
-const { notifications, fetchNotifications, markAllRead, markRead, deleteNotification } = useNotifications()
+const { notifications, fetchNotifications, markAllRead, markReadMany, deleteNotifications } = useNotifications()
 const loading = ref(true)
 const loadError = ref(false)
 const markingAll = ref(false)
@@ -121,19 +121,50 @@ let markAllEpoch = 0
 
 // P3.3 (SPEC 6.8): replies in a watched topic are one line per topic.
 const lines = computed(() => notificationLines(notifications.value))
-// What a reply notice says beyond its own row: the topic's title and who replied.
-// It is looked up again whenever the set of notices changes, a live one included.
+/*
+ * What a reply notice says beyond its own row: the topic's title and who replied. The whole list is
+ * looked up when the page is entered or retried. After that, a change to the list looks up only the
+ * topics and replies the context does not have yet, and the answer is merged into a copy of it. One
+ * lookup runs at a time; what changes meanwhile is looked up when it ends.
+ */
 const replyContext = shallowRef<ReplyNoticeContext | null>(null)
 let replyContextEpoch = 0
-watch(() => notifications.value.map(n => n.id).join(), async () => {
-  const requestEpoch = ++replyContextEpoch
-  const accountToken = captureActiveAccountRequest()
-  // A lookup that fails is reported where it is made and answers null. The lines it could not
-  // describe keep their plain wording, and each one asks about its own topic when it is tapped.
-  const next = await loadReplyNoticeContext(notifications.value)
-  if (!next || requestEpoch !== replyContextEpoch || !accountToken || !isAccountRequestCurrent(accountToken)) return
-  replyContext.value = next
-}, { immediate: true })
+let replyLookupRunning = false
+let replyLookupDue = false
+let replyLookupWhole = false
+
+function lookUpReplyContext(whole = false) {
+  replyLookupDue = true
+  if (whole) replyLookupWhole = true
+  if (!replyLookupRunning) void runReplyLookups()
+}
+
+async function runReplyLookups() {
+  replyLookupRunning = true
+  try {
+    while (replyLookupDue) {
+      replyLookupDue = false
+      const known = replyLookupWhole ? null : replyContext.value
+      replyLookupWhole = false
+      const requestEpoch = replyContextEpoch
+      const accountToken = captureActiveAccountRequest()
+      // A lookup that fails is reported where it is made and answers null. The lines it could not
+      // describe keep their plain wording, and each one asks about its own topic when it is tapped.
+      const next = await loadReplyNoticeContext(notifications.value, known)
+      if (!next) {
+        // A whole lookup that failed is made whole again the next time.
+        if (!known) replyLookupWhole = true
+        continue
+      }
+      if (requestEpoch === replyContextEpoch && accountToken && isAccountRequestCurrent(accountToken)) {
+        replyContext.value = next
+      }
+    }
+  } finally {
+    replyLookupRunning = false
+  }
+}
+watch(() => notifications.value.map(n => n.id).join(), () => lookUpReplyContext())
 
 function lineBody(line: NotificationLine): string {
   const { key, target } = notificationBodyKey(line.head.body)
@@ -152,6 +183,7 @@ async function loadCurrentNotifications() {
   const requestEpoch = ++pageLoadEpoch
   loadError.value = false
   loading.value = true
+  lookUpReplyContext(true)
   try {
     const state = await awaitAuthReady()
     if (!pageVisible || requestEpoch !== pageLoadEpoch) return
@@ -243,20 +275,23 @@ async function onTap(line: NotificationLine) {
   // Decided before anything is marked read: an unread line opens at its earliest reply.
   const destination = notificationLineDestination(line)
   const accountToken = captureActiveAccountRequest()
+  if (!accountToken || !isAccountRequestCurrent(accountToken)) return
   const tapEpoch = pageLoadEpoch
-  for (const row of line.rows) {
-    if (!row.is_read) markRead(row.id).catch(() => {})
-  }
   // SPEC 6.8: the line stays, but a topic that was hidden or deleted is not opened. When the list
   // has no answer for this topic it is asked now; if that fails too the topic's page says what it is.
   openingLine = true
+  // Opening never waits on the read writes: a refused write is told only while this page is showing.
+  markReadMany(line.rows.filter(row => !row.is_read).map(row => row.id)).catch((err: any) => {
+    if (!pageVisible || tapEpoch !== pageLoadEpoch || !isAccountRequestCurrent(accountToken)) return
+    uni.showToast({ title: friendlyErrorMessage(err, lang.value as 'en' | 'zh'), icon: 'none' })
+  })
   let gone: boolean | null
   try {
     gone = await noticeTargetGone(line, replyContext.value)
   } finally {
     openingLine = false
   }
-  if (!pageVisible || tapEpoch !== pageLoadEpoch || !accountToken || !isAccountRequestCurrent(accountToken)) return
+  if (!pageVisible || tapEpoch !== pageLoadEpoch || !isAccountRequestCurrent(accountToken)) return
   if (gone) {
     uni.showToast({ title: t('notif.targetGone'), icon: 'none' })
     return
@@ -283,6 +318,7 @@ async function onMarkAll() {
 }
 
 function onLongPress(line: NotificationLine) {
+  if (openingLine) return
   const accountToken = captureActiveAccountRequest()
   if (!accountToken || !isAccountRequestCurrent(accountToken)) return
   const actionEpoch = pageLoadEpoch
@@ -293,14 +329,16 @@ function onLongPress(line: NotificationLine) {
     success: (res) => {
       if (
         res.tapIndex === 0
+        && !openingLine
         && pageVisible
         && actionEpoch === pageLoadEpoch
         && isAccountRequestCurrent(accountToken)
       ) {
-        Promise.all(ids.map(id => deleteNotification(id))).catch((err: any) => {
+        openingLine = true
+        deleteNotifications(ids).catch((err: any) => {
           if (!pageVisible || actionEpoch !== pageLoadEpoch || !isAccountRequestCurrent(accountToken)) return
           uni.showToast({ title: friendlyErrorMessage(err, lang.value as 'en' | 'zh'), icon: 'none' })
-        })
+        }).finally(() => { openingLine = false })
       }
     },
   })
