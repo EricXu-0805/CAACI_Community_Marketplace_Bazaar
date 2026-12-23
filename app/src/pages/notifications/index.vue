@@ -121,19 +121,50 @@ let markAllEpoch = 0
 
 // P3.3 (SPEC 6.8): replies in a watched topic are one line per topic.
 const lines = computed(() => notificationLines(notifications.value))
-// What a reply notice says beyond its own row: the topic's title and who replied.
-// It is looked up again whenever the set of notices changes, a live one included.
+/*
+ * What a reply notice says beyond its own row: the topic's title and who replied. The whole list is
+ * looked up when the page is entered or retried. After that, a change to the list looks up only the
+ * topics and replies the context does not have yet, and the answer is merged into a copy of it. One
+ * lookup runs at a time; what changes meanwhile is looked up when it ends.
+ */
 const replyContext = shallowRef<ReplyNoticeContext | null>(null)
 let replyContextEpoch = 0
-watch(() => notifications.value.map(n => n.id).join(), async () => {
-  const requestEpoch = ++replyContextEpoch
-  const accountToken = captureActiveAccountRequest()
-  // A lookup that fails is reported where it is made and answers null. The lines it could not
-  // describe keep their plain wording, and each one asks about its own topic when it is tapped.
-  const next = await loadReplyNoticeContext(notifications.value)
-  if (!next || requestEpoch !== replyContextEpoch || !accountToken || !isAccountRequestCurrent(accountToken)) return
-  replyContext.value = next
-}, { immediate: true })
+let replyLookupRunning = false
+let replyLookupDue = false
+let replyLookupWhole = false
+
+function lookUpReplyContext(whole = false) {
+  replyLookupDue = true
+  if (whole) replyLookupWhole = true
+  if (!replyLookupRunning) void runReplyLookups()
+}
+
+async function runReplyLookups() {
+  replyLookupRunning = true
+  try {
+    while (replyLookupDue) {
+      replyLookupDue = false
+      const known = replyLookupWhole ? null : replyContext.value
+      replyLookupWhole = false
+      const requestEpoch = replyContextEpoch
+      const accountToken = captureActiveAccountRequest()
+      // A lookup that fails is reported where it is made and answers null. The lines it could not
+      // describe keep their plain wording, and each one asks about its own topic when it is tapped.
+      const next = await loadReplyNoticeContext(notifications.value, known)
+      if (!next) {
+        // A whole lookup that failed is made whole again the next time.
+        if (!known) replyLookupWhole = true
+        continue
+      }
+      if (requestEpoch === replyContextEpoch && accountToken && isAccountRequestCurrent(accountToken)) {
+        replyContext.value = next
+      }
+    }
+  } finally {
+    replyLookupRunning = false
+  }
+}
+watch(() => notifications.value.map(n => n.id).join(), () => lookUpReplyContext())
 
 function lineBody(line: NotificationLine): string {
   const { key, target } = notificationBodyKey(line.head.body)
@@ -152,6 +183,7 @@ async function loadCurrentNotifications() {
   const requestEpoch = ++pageLoadEpoch
   loadError.value = false
   loading.value = true
+  lookUpReplyContext(true)
   try {
     const state = await awaitAuthReady()
     if (!pageVisible || requestEpoch !== pageLoadEpoch) return

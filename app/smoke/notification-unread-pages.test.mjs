@@ -172,7 +172,7 @@ function loadApp(table) {
           return key === 'comment_reply' ? [{ post, row }] : []
         })
         const data = name === 'posts'
-          ? q.in.id.map(post => ({ id: post, title: `Topic ${post}`, content: '' }))
+          ? q.in.id.map(post => ({ id: post, title: `Topic ${post.slice(-3)}`, content: '' }))
           : replies
             .filter(({ post, row }) => q.in.post_id.includes(post) && q.in.created_at.includes(row.created_at))
             .map(({ post, row }) => ({ post_id: post, created_at: row.created_at, profile: { nickname: `Reader ${row.id}` } }))
@@ -1091,3 +1091,59 @@ test('"mark all read" during a read two callers share leaves every notice read a
   assert.equal(app.notifications.value.some(row => !row.is_read), false)
 })
 
+/*
+ * D-70 item 13: the notifications page looks up titles and names for the whole list when it is
+ * entered or retried, and after that only for the topics and replies it has not looked up yet.
+ */
+test('600 notices in 300 topics: an arrival looks up only what is new, and entering the page again looks up the whole list', async () => {
+  const table = notificationTable()
+  table.seed(600)
+  const topic = n => `44444444-4444-4444-8444-${String(n).padStart(12, '0')}`
+  table.rows.forEach((row, index) => {
+    row.body = `${index % 2 ? 'comment_reply' : 'followed_post_reply'}:${topic(Math.floor(index / 2) + 1)}`
+  })
+  const app = loadApp(table)
+  await app.start()
+  const page = app.openNotificationsPage()
+  const settle = async () => { await table.idle(); page.flush(); await table.idle() }
+  const asked = (from) => {
+    const made = app.lookups.slice(from)
+    const names = made.filter(q => q.table === 'post_comments')
+    return {
+      topics: made.filter(q => q.table === 'posts').flatMap(q => q.in.id),
+      replies: names.flatMap(q => q.in.post_id),
+      ats: names.flatMap(q => q.in.created_at),
+    }
+  }
+
+  page.show()
+  await settle()
+  let lookedUp = asked(0)
+  assert.equal(lookedUp.topics.length, 300)
+  assert.equal(new Set(lookedUp.topics).size, 300)
+  assert.equal(new Set(lookedUp.replies).size, 300)
+
+  let from = app.lookups.length
+  await app.live(601, { body: `comment_reply:${topic(301)}` })
+  await settle()
+  assert.deepEqual(asked(from), { topics: [topic(301)], replies: [topic(301)], ats: [at(601)] },
+    'one arrival looked up the titles and names of the whole list again')
+  assert.equal(page.replyContext.value.titles.get(topic(301)), 'Topic 301')
+  assert.equal(page.replyContext.value.titles.get(topic(1)), 'Topic 001')
+
+  from = app.lookups.length
+  await app.live(602, { body: `comment_reply:${topic(5)}` })
+  await settle()
+  assert.deepEqual(asked(from), { topics: [], replies: [topic(5)], ats: [at(602)] },
+    'an arrival in a topic already looked up asked for its title again')
+  assert.equal(page.replyContext.value.names.get(app.lines.replyNoticeKey(topic(5), at(602))), `Reader ${id(602)}`)
+
+  page.hide()
+  from = app.lookups.length
+  page.show()
+  await settle()
+  lookedUp = asked(from)
+  assert.equal(lookedUp.topics.length, 301, 'entering the page again did not look up the whole list')
+  assert.equal(new Set(lookedUp.topics).size, 301)
+  assert.equal(new Set(lookedUp.replies).size, 301)
+})
