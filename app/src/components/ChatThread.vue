@@ -2165,7 +2165,8 @@ function formatChatTime(dateStr: string): string {
   const d = new Date(dateStr)
   const now = new Date()
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const yesterday = new Date(today.getTime() - 86400000)
+  /* The calendar day before, not 24 hours before: the day clocks change is 23 or 25 hours long. */
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
   const msgDay = new Date(d.getFullYear(), d.getMonth(), d.getDate())
   /* pad2 for the same Intl-less-JSC reason as fmtMeetupWhen. */
   const time = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
