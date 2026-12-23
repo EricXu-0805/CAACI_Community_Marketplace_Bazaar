@@ -115,6 +115,14 @@ for (const lang of ['zh', 'en'] as const) {
     await page.goto('/#/pages/notifications/index')
     await page.locator('.notif-item').click()
     await replyIsMarked(page)
+    expect(new URL(page.url()).hash).toBe(`#${replyNotice}`)
+    // Leaving the topic in the app and coming back must not bring the twice-encoded address back:
+    // the router rewrites the page it leaves from its own history state.
+    await page.evaluate(() => (window as unknown as { uni: { navigateTo: (options: { url: string }) => void } })
+      .uni.navigateTo({ url: '/pages/legal/index' }))
+    await expect(page).toHaveURL(/pages\/legal\/index/)
+    await page.goBack()
+    await replyIsMarked(page)
     // Copy what a member actually sees after the notification's navigateTo, not its input URL.
     const copied = page.url()
     const context = await browser.newContext({ ...devices['iPhone 13'], baseURL })

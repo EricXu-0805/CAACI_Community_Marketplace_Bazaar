@@ -820,7 +820,8 @@ onLoad((options) => {
       const route = parseReturnRoute(`/pages/post/index?${query.toString()}`, 'welcome')
       const target = route?.params.id === postId.value.toLowerCase() ? canonicalReturnRoute(route) : null
       if (target && window.location.hash !== `#${target}`) {
-        window.history.replaceState(window.history.state, '', `#${target}`)
+        // The router rewrites the page it leaves from `current`, so that is replaced as well.
+        window.history.replaceState({ ...window.history.state, current: target }, '', `#${target}`)
       }
     }
   }
