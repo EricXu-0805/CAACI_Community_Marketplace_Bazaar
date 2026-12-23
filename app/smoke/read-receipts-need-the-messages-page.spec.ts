@@ -18,6 +18,7 @@ test.use({ browserName: 'webkit' })
  */
 const ME = '11111111-1111-4111-8111-111111111111'
 const PEER = '22222222-2222-4222-8222-222222222222'
+const OTHER_ACCOUNT = '77777777-7777-4777-8777-777777777777'
 const CONV = '44444444-4444-4444-8444-444444444444'
 const INBOX_TOPIC = `realtime:user-${ME}-new-messages`
 const THREAD_TOPIC = `realtime:messages:${CONV}`
@@ -35,6 +36,8 @@ async function inbox(page: Page) {
     suspension_level: 0, suspended_until: null,
   }
   const peer = { id: PEER, nickname: 'Demo seller', avatar_url: null }
+  const otherProfile = { ...profile, id: OTHER_ACCOUNT, nickname: 'Second reader' }
+  let signedInAs = ME
   const messages: Message[] = [{
     id: messageId(1), conversation_id: CONV, sender_id: PEER, content: 'Is this still available?',
     message_type: 'text', is_read: true, created_at: '2026-09-16T10:00:00.000Z',
@@ -132,20 +135,36 @@ async function inbox(page: Page) {
       if (!body.unread_in) for (const m of messages) if (m.sender_id === PEER) m.is_read = true
       refreshesSinceReceipt = 0
       data = null
-    } else if (path.endsWith('/rpc/get_my_profile')) data = profile
+    } else if (path.endsWith('/rpc/get_my_profile')) data = signedInAs === ME ? profile : otherProfile
     else if (path.endsWith('/profiles')) data = [profile, peer]
     else if (path.endsWith('/conversations')) {
       const lastPage = !!url.searchParams.get('id')?.startsWith('gt.')
       if (lastPage && url.searchParams.get('select')?.includes('unread_messages')) {
         refreshes += 1; refreshesSinceReceipt += 1
       }
-      data = lastPage ? [] : [conversation()]
-    } else if (path.endsWith('/messages') && request.method() === 'GET') data = messageRows(url)
+      data = lastPage || signedInAs !== ME ? [] : [conversation()]
+    } else if (path.endsWith('/messages') && request.method() === 'GET') data = signedInAs === ME ? messageRows(url) : []
     if (request.headers().accept?.includes('vnd.pgrst.object') && Array.isArray(data)) data = data[0] ?? null
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify(data) })
   })
 
   return {
+    async signInAsOther() {
+      signedInAs = OTHER_ACCOUNT
+      // Another tab installs B's session, then broadcasts the same event as auth-js.
+      await page.evaluate(([ref, id]) => {
+        const key = `sb-${ref}-auth-token`
+        const stored = JSON.parse(localStorage.getItem(key) || '{}')
+        const previous = JSON.parse(stored.value || '{}')
+        const session = { ...previous, access_token: 'stub-second', refresh_token: 'stub-second',
+          token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600,
+          user: { ...previous.user, id, aud: 'authenticated', role: 'authenticated' } }
+        localStorage.setItem(key, JSON.stringify({ ...stored, value: JSON.stringify(session) }))
+        const channel = new BroadcastChannel(key)
+        channel.postMessage({ event: 'SIGNED_IN', session })
+        channel.close()
+      }, [supabaseRefForBuild(), OTHER_ACCOUNT] as const)
+    },
     step(name: string) { phase = name },
     /** Receipts written during one step. */
     receipts: (name: string) => receipts.filter(written => written === name).length,
@@ -311,7 +330,7 @@ test.describe('desktop two-pane', () => {
     expect(await isSameThread(page)).toBe(true)
   })
 
-  test('signing out while another tab is open leaves no thread to come back to', async ({ page }) => {
+  test('signing out and signing in as another account while away leaves no old thread or receipt', async ({ page }) => {
     const state = await inbox(page)
     await openThread(page, state)
     await leaveForHome(page, state)
@@ -320,10 +339,18 @@ test.describe('desktop two-pane', () => {
       const channel = new BroadcastChannel(`sb-${ref}-auth-token`)
       channel.postMessage({ event: 'SIGNED_OUT', session: null }); channel.close()
     }, supabaseRefForBuild())
+    await expect(page.locator('.app-sidebar .asb-me-nm')).not.toHaveText('Buyer')
+    await state.signInAsOther()
+    await expect(page.locator('.app-sidebar .asb-me-nm')).toHaveText('Second reader')
+    await expect.poll(() => state.joined()).toContain(`realtime:user-${OTHER_ACCOUNT}-new-messages`)
+    const receiptsBeforeReturn = state.receiptSteps()
     await nav(page, MESSAGES).click()
-    await expect(page.locator('.login-prompt')).toBeVisible()
+    await expect(nav(page, MESSAGES)).toHaveClass(/(^|\s)on(\s|$)/)
+    await expect(page.locator('.login-prompt')).toHaveCount(0)
     await expect(page.locator('.msg-thread-pane .thread-empty')).toBeVisible()
     await expect(thread(page)).toHaveCount(0)
+    await expect(page.locator('.conv-item')).toHaveCount(0)
+    expect(state.receiptSteps()).toEqual(receiptsBeforeReturn)
     expect(state.receipts('away')).toBe(0)
   })
 })
