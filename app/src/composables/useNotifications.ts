@@ -124,6 +124,11 @@ let latestNotificationFetchId = 0
 // this revision. A snapshot only applies after one quiet revision.
 let notificationStateGeneration = 0
 const MAX_NOTIFICATION_SNAPSHOT_RESTARTS = 3
+// The list is the newest page plus every older unread notice, up to this many rows in all.
+const MAX_NOTIFICATION_ROWS = 1000
+const OLDER_UNREAD_PAGE_ROWS = 200
+// Unread notices the exact count included that the list had no room for when it was put in place.
+let unreadBeyondList = 0
 const restoredStructuredActivityIds = new Set<string>()
 const deliveredLiveNotificationIds = new Set<string>()
 const locallyReadNotificationIds = new Set<string>()
@@ -370,7 +375,10 @@ function handleIncoming(row: Notification) {
   restoreInboxForStructuredActivity(incoming)
   if (!notifications.value.some(n => n.id === row.id)) {
     notificationStateGeneration += 1
-    notifications.value = [incoming, ...notifications.value].slice(0, 50)
+    // Room is made at the end of the newest page, never among the older unread notices below it.
+    const rows = [incoming, ...notifications.value].filter((n, index) => index < 50 || !n.is_read)
+    unreadBeyondList += Math.max(0, rows.length - MAX_NOTIFICATION_ROWS)
+    notifications.value = rows.slice(0, MAX_NOTIFICATION_ROWS)
     if (!incoming.is_read) unreadNotifCount.value++
   }
   if (!isFirstLiveDelivery || wasLocallyRead) return
@@ -525,6 +533,7 @@ function stopNotificationsListener() {
 function clearNotificationsState() {
   notifications.value = []
   unreadNotifCount.value = 0
+  unreadBeyondList = 0
 }
 
 // Clear private singleton state at the authoritative session transition, not
@@ -565,6 +574,14 @@ export function useNotifications() {
     const token = captureAccountRequest(session.user.id)
     if (!isAccountRequestCurrent(token)) return false
     let snapshotRestarts = 0
+    /*
+     * Every unread notice, newest first, once this call has had to read them. They are read one
+     * time: when a notice arrives or is read meanwhile, only the first page and the count are read
+     * again, and these rows are checked against what the app itself did in between.
+     */
+    let unreadRows: Map<string, Notification> | null = null
+    let unreadCursor: Notification | undefined
+    let unreadExhausted = false
 
     while (
       ownerIsCurrent()
@@ -600,7 +617,8 @@ export function useNotifications() {
       })
 
       if (!results) return false
-      const [listRows, countResult] = results
+      const listRows: Notification[] = results[0]
+      const countResult = results[1]
       if (
         !ownerIsCurrent()
         || !isAccountRequestCurrent(token)
@@ -615,8 +633,88 @@ export function useNotifications() {
         if (snapshotRestarts >= MAX_NOTIFICATION_SNAPSHOT_RESTARTS) return false
         continue
       }
+
+      /*
+       * SPEC 6.8 counts on every unread notice being in the list: a line stands for all the unread
+       * replies in its topic, and opens at the earliest of them. So when the first page does not
+       * hold them all, the older unread ones go below it. Those already in the list are kept for as
+       * long as they still add up to the exact count; when they do not, every unread notice is
+       * read again, a page at a time.
+       */
+      const firstPageIds = new Set(listRows.map(row => row.id))
+      const missing = Math.max(0, (countResult.count || 0) - listRows.filter(row => !row.is_read).length)
+      const room = MAX_NOTIFICATION_ROWS - listRows.length
+      const olderUnread = () => {
+        if (!missing) return []
+        // From this call's own read once it has started; until then, what the list already holds
+        // below the oldest row of the first page.
+        const oldestOnPage = notifications.value.findIndex(row => row.id === listRows[listRows.length - 1]?.id)
+        const rows = unreadRows
+          ? [...unreadRows.values()]
+          : oldestOnPage < 0 ? [] : notifications.value.slice(oldestOnPage + 1)
+        return rows.filter(row => (
+          !row.is_read
+          && !firstPageIds.has(row.id)
+          // A page read before the app read or deleted one of its rows still shows it unread.
+          && !locallyReadNotificationIds.has(row.id)
+          && !deletedNotificationIds.has(row.id)
+        ))
+      }
+      let older = olderUnread()
+      if (
+        !unreadRows
+        && (
+          older.length + unreadBeyondList !== missing
+          // Nothing unread stays outside a list that has room for it.
+          || (unreadBeyondList > 0 && older.length < room)
+        )
+      ) {
+        unreadRows = new Map()
+        older = []
+      }
+      while (unreadRows && !unreadExhausted && older.length < Math.min(missing, room)) {
+        const after = unreadCursor
+        const page = await fetchNotificationRowsWithCompatibility<Notification>((fields) => {
+          const unread = supabase
+            .from('notifications')
+            .select(fields)
+            .eq('user_id', token.userId)
+            .eq('is_read', false)
+          return (after
+            ? unread.or(`created_at.lt.${after.created_at},and(created_at.eq.${after.created_at},id.lt.${after.id})`)
+            : unread)
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: false })
+            .limit(OLDER_UNREAD_PAGE_ROWS)
+        }).catch(error => {
+          if (
+            !ownerIsCurrent()
+            || !isAccountRequestCurrent(token)
+            || requestId !== latestNotificationFetchId
+          ) return null
+          throw error
+        })
+        if (
+          !page
+          || !ownerIsCurrent()
+          || !isAccountRequestCurrent(token)
+          || requestId !== latestNotificationFetchId
+        ) return false
+        const rowsBefore = unreadRows.size
+        for (const row of page) unreadRows.set(row.id, row)
+        unreadCursor = page[page.length - 1]
+        // Hosted max_rows may shorten a page, so only a page that adds nothing ends the read.
+        unreadExhausted = unreadRows.size === rowsBefore
+        older = olderUnread()
+      }
+      // A notice arrived, or one was read or deleted, while the older pages were in flight. The
+      // first page and the count are from before that: they are read again, the older pages are not.
+      if (stateGenerationAtStart !== notificationStateGeneration) continue
+
+      older = older.slice(0, room)
+      unreadBeyondList = Math.max(0, missing - older.length)
       notificationStateGeneration += 1
-      notifications.value = listRows
+      notifications.value = listRows.concat(older)
       // This also reconciles the direct-poll bootstrap window: MP seeds its
       // server cursor first, then onReady triggers another list fetch. A row that
       // landed during seeding is reflected here even though it is not replayed

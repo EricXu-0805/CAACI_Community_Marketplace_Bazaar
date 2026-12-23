@@ -70,7 +70,20 @@ export function replyNoticeKey(postId: string, createdAt: string): string {
   return `${postId}|${Date.parse(createdAt)}`
 }
 
-/** Titles for every notice that opens a topic, and names for replies to a reply: one request each. */
+/*
+ * The list holds every unread notice, so it can name hundreds of topics. A thousand ids in one
+ * filter is a request line of some 40 kB, which a gateway refuses, and then no line would have a
+ * title. A request carries no more ids than a list of one page ever did.
+ */
+const LOOKUP_PAGE = 50
+
+function lookupPages<T>(values: readonly T[]): T[][] {
+  const pages: T[][] = []
+  for (let start = 0; start < values.length; start += LOOKUP_PAGE) pages.push(values.slice(start, start + LOOKUP_PAGE))
+  return pages
+}
+
+/** Titles for every notice that opens a topic, and names for replies to a reply: one request each per page of ids. */
 export async function fetchReplyNoticeContext(rows: readonly Notification[]): Promise<ReplyNoticeContext> {
   const context: ReplyNoticeContext = { titles: new Map(), names: new Map(), checked: new Set() }
   const replies: Array<{ post: string; at: string }> = []
@@ -85,19 +98,24 @@ export async function fetchReplyNoticeContext(rows: readonly Notification[]): Pr
   const { supabase } = useSupabase()
   const [topics, authors] = await Promise.all([
     // Row security returns only the topics this member can still read.
-    supabase.from('posts').select('id, title, content').in('id', [...context.checked]),
-    replies.length
-      ? supabase
+    Promise.all(lookupPages([...context.checked]).map(ids => (
+      supabase.from('posts').select('id, title, content').in('id', ids)
+    ))),
+    Promise.all(lookupPages(replies).map(page => (
+      supabase
         .from('post_comments')
         .select('post_id, created_at, profile:profiles!post_comments_user_id_fkey(nickname)')
-        .in('post_id', [...new Set(replies.map(reply => reply.post))])
-        .in('created_at', [...new Set(replies.map(reply => reply.at))])
-      : null,
+        .in('post_id', [...new Set(page.map(reply => reply.post))])
+        .in('created_at', [...new Set(page.map(reply => reply.at))])
+    ))),
   ])
-  if (topics.error) throw topics.error
-  for (const topic of topics.data || []) context.titles.set(topic.id, notificationTopicTitle(topic))
+  for (const page of topics) {
+    // One page that cannot be read fails the lookup: a topic nobody could ask about is not a topic that is gone.
+    if (page.error) throw page.error
+    for (const topic of page.data || []) context.titles.set(topic.id, notificationTopicTitle(topic))
+  }
   // A name that cannot be read costs the line its name and nothing else.
-  for (const reply of authors?.data || []) {
+  for (const reply of authors.flatMap(page => page.data || [])) {
     const name = (reply.profile as { nickname?: string | null } | null)?.nickname
     if (name) context.names.set(replyNoticeKey(reply.post_id, reply.created_at), name)
   }

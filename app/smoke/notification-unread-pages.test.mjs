@@ -1,0 +1,561 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import ts from 'typescript'
+
+/*
+ * The notifications list is the newest 50 rows plus every older unread notice.
+ * Before this, only the newest 50 were read while the badge counted every
+ * unread one: 51 replies in a watched topic showed as "50", opened at the
+ * second reply, and left one notice that could never be read.
+ *
+ * The composable, the account guard, the row helpers and the line rules run
+ * here as shipped; loadApp lists what stands in for the rest of the app. The
+ * database is a small table that answers the filters, the ordering and the
+ * limits the way PostgREST does, so what is asserted is the rows the app ends
+ * up with and the requests it made.
+ */
+const SRC = fileURLToPath(new URL('../src/', import.meta.url))
+const source = path => readFileSync(resolve(SRC, path), 'utf8')
+const compile = input => ts.transpileModule(input, {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+}).outputText
+
+const ME = '11111111-1111-4111-8111-111111111111'
+const OTHER = '22222222-2222-4222-8222-222222222222'
+const TOPIC = '33333333-3333-4333-8333-333333333333'
+const FIRST_PAGE = 50
+const LIST_CAP = 1000
+
+// Three notices share every instant, so each page boundary below falls inside a tie and only
+// the id can decide which row comes next.
+const at = (n) => {
+  const second = Math.floor(n / 3)
+  const part = value => String(value).padStart(2, '0')
+  return `2026-12-01T${part(Math.floor(second / 3600))}:${part(Math.floor(second / 60) % 60)}:${part(second % 60)}.000000+00:00`
+}
+const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const notice = (n, extra = {}) => ({
+  id: id(n), user_id: ME, type: 'post_comment', title: 'New comment', body: `followed_post_reply:${TOPIC}`,
+  item_id: null, conversation_id: null, is_read: false, created_at: at(n), ...extra,
+})
+const newestFirst = (a, b) => (
+  a.created_at === b.created_at ? (a.id < b.id ? 1 : a.id > b.id ? -1 : 0) : (a.created_at < b.created_at ? 1 : -1)
+)
+
+/** The notifications table. Every request is logged; `during` can act while one is in flight. */
+function notificationTable() {
+  const table = { rows: [], log: [], maxRows: Infinity, inFlight: 0, interceptors: [] }
+  const kindOf = (q) => {
+    if (q.action !== 'select') return q.action
+    if (q.head) return 'count'
+    if (q.fields === 'id, user_id, is_read') return 'point-read'
+    return q.filters.some(([column]) => column === 'is_read') ? 'unread-page' : 'first-page'
+  }
+  const matching = (q) => {
+    let found = table.rows.filter(row => q.filters.every(([column, value]) => row[column] === value))
+    if (q.or) {
+      const cursor = /^created_at\.lt\.([^,]+),and\(created_at\.eq\.([^,]+),id\.lt\.([^)]+)\)$/.exec(q.or)
+      assert.ok(cursor && cursor[1] === cursor[2], `not a newest-first keyset: ${q.or}`)
+      found = found.filter(row => row.created_at < cursor[1] || (row.created_at === cursor[1] && row.id < cursor[3]))
+    }
+    return found
+  }
+  async function answer(q) {
+    const entry = { kind: kindOf(q), ...q }
+    entry.n = table.log.filter(logged => logged.kind === entry.kind).length + 1
+    table.log.push(entry)
+    table.inFlight += 1
+    try {
+      // The answer is what the table held when the request was made. Whatever happens while it is
+      // in flight reaches the app first, which is the order the app has to cope with.
+      let result
+      if (entry.kind === 'update') {
+        for (const row of matching(q)) Object.assign(row, q.patch)
+        result = { data: null, error: null }
+      } else if (entry.kind === 'delete') {
+        const gone = new Set(matching(q))
+        table.rows = table.rows.filter(row => !gone.has(row))
+        result = { data: null, error: null }
+      } else if (entry.kind === 'count') {
+        result = { data: null, count: matching(q).length, error: null }
+      } else {
+        const found = matching(q).sort((a, b) => {
+          for (const [column, ascending] of q.orders) {
+            if (a[column] !== b[column]) return (a[column] < b[column] ? -1 : 1) * (ascending ? 1 : -1)
+          }
+          return 0
+        }).slice(0, Math.min(q.limit ?? Infinity, table.maxRows))
+        result = { data: found.map(row => ({ ...row })), error: null }
+      }
+      for (const interceptor of [...table.interceptors]) {
+        const replaced = await interceptor(entry, result)
+        if (replaced) result = replaced
+      }
+      return result
+    } finally {
+      table.inFlight -= 1
+    }
+  }
+  table.from = (name) => {
+    assert.equal(name, 'notifications')
+    const q = { action: 'select', fields: null, head: false, filters: [], or: null, orders: [], limit: null, patch: null }
+    const builder = {
+      select(fields, options) { q.fields = fields; q.head = !!options?.head; return builder },
+      update(patch) { q.action = 'update'; q.patch = patch; return builder },
+      delete() { q.action = 'delete'; return builder },
+      eq(column, value) { q.filters.push([column, value]); return builder },
+      or(expression) { q.or = expression; return builder },
+      order(column, options) { q.orders.push([column, options?.ascending !== false]); return builder },
+      limit(rows) { q.limit = rows; return builder },
+      then(onFulfilled, onRejected) { return answer(q).then(onFulfilled, onRejected) },
+    }
+    return builder
+  }
+  /** Runs `act` while the n-th request of that kind is in flight; what it returns replaces the answer. */
+  table.during = (kind, n, act) => {
+    const interceptor = async (entry, result) => {
+      if (entry.kind !== kind || entry.n !== n) return undefined
+      table.interceptors.splice(table.interceptors.indexOf(interceptor), 1)
+      return act(entry, result)
+    }
+    table.interceptors.push(interceptor)
+  }
+  table.seed = (count, extra) => { for (let n = 1; n <= count; n += 1) table.rows.push(notice(n, extra)) }
+  table.kinds = (from = 0) => table.log.slice(from).map(entry => entry.kind)
+  table.count = kind => table.log.filter(entry => entry.kind === kind).length
+  /** What the list has to be: the newest page, then every older unread notice, newest first. */
+  table.expectedList = (userId = ME) => table.rows
+    .filter(row => row.user_id === userId).sort(newestFirst)
+    .filter((row, index) => index < FIRST_PAGE || !row.is_read).slice(0, LIST_CAP).map(row => row.id)
+  /** Nothing in flight and nothing about to be: every request here is answered by promises alone. */
+  table.idle = async () => {
+    for (let quiet = 0; quiet < 2;) {
+      await new Promise(resolvePromise => setImmediate(resolvePromise))
+      quiet = table.inFlight === 0 ? quiet + 1 : 0
+    }
+  }
+  return table
+}
+
+/** A freshly loaded app: its own module state, as after a page load. */
+function loadApp(table) {
+  const timers = new Map()
+  let timerId = 0
+  const watchers = []
+  const currentUser = { value: null }
+  const app = { toasts: [], transport: null }
+  const cache = new Map()
+  const supabase = {
+    auth: { getSession: async () => ({ data: { session: app.scope.getActiveAccountId()
+      ? { user: { id: app.scope.getActiveAccountId() } } : null } }) },
+    from: table.from,
+  }
+  function load(path) {
+    path = resolve(SRC, path)
+    if (cache.has(path)) return cache.get(path)
+    const module = { exports: {} }
+    cache.set(path, module.exports)
+    function requireModule(name) {
+      if (name === 'vue') return { ref: value => ({ value }), watch: (_source, callback) => { watchers.push(callback) } }
+      if (name.endsWith('/useSupabase')) return { useSupabase: () => ({ supabase }) }
+      if (name.endsWith('/useAuth')) return { useAuth: () => ({ currentUser }) }
+      if (name.endsWith('/useRealtimeFallback')) {
+        return { subscribeToUserNotifications: (userId, onNew, onReady, onReconcile) => {
+          const transport = { userId, onNew, onReady, onReconcile, stopped: false }
+          app.transport = transport
+          return () => { transport.stopped = true }
+        } }
+      }
+      if (name.endsWith('/useAppToast')) return { pushToast: toast => app.toasts.push(toast) }
+      if (name.endsWith('/useI18n')) return { useI18n: () => ({ t: key => key, tc: key => key }) }
+      if (name.endsWith('/useMessages')) {
+        return { invalidateConversations() {}, useMessages: () => ({ fetchConversations: async () => true }) }
+      }
+      if (name.endsWith('/sentry')) return { captureException() {} }
+      if (name === '../utils') return { formatPrice: value => String(value) }
+      return load(resolve(dirname(path), `${name}.ts`))
+    }
+    new Function('module', 'exports', 'require', 'getCurrentPages', 'setTimeout', 'clearTimeout', compile(source(path)))(
+      module, module.exports, requireModule, () => [{ route: 'pages/index/index' }],
+      (callback, ms = 0) => { timers.set(++timerId, { callback, ms }); return timerId },
+      timer => { timers.delete(timer) },
+    )
+    return module.exports
+  }
+  app.scope = load('composables/accountScope.ts')
+  app.lines = load('composables/replyNotices.ts')
+  Object.assign(app, load('composables/useNotifications.ts').useNotifications())
+  /** The session becomes this account's, the way useAuth announces it. */
+  app.signIn = (userId = ME) => { app.scope.transitionAccount(userId); currentUser.value = { id: userId } }
+  /** The app's own start: the first read, and the listener whose reconcile reports a failed read. */
+  app.start = async (userId = ME) => {
+    app.signIn(userId)
+    for (const callback of watchers) callback(currentUser.value, null)
+    await table.idle()
+  }
+  app.pendingTimers = () => [...timers.values()].map(timer => timer.ms)
+  app.runTimers = () => { for (const [timer, { callback }] of [...timers]) { timers.delete(timer); callback() } }
+  /** A row committed by someone else and delivered over the live channel. */
+  app.live = async (n, extra) => {
+    const row = notice(n, extra)
+    table.rows.push(row)
+    await app.transport.onNew({ ...row })
+    return row
+  }
+  app.ids = () => app.notifications.value.map(row => row.id)
+  return app
+}
+
+const unreadPages = table => table.log.filter(entry => entry.kind === 'unread-page')
+/** The reads a stretch of the log made: 'newest' is the first page with its count, 'older' one older page. */
+function reads(table, from = 0) {
+  const kinds = table.kinds(from)
+  const made = []
+  for (let index = 0; index < kinds.length; index += 1) {
+    if ([kinds[index], kinds[index + 1]].sort().join() === 'count,first-page') {
+      made.push('newest')
+      index += 1
+    } else {
+      made.push(kinds[index] === 'unread-page' ? 'older' : kinds[index])
+    }
+  }
+  return made
+}
+
+test('51 unread replies in one watched topic are one line that opens at the earliest, and reading it clears the badge for good', async () => {
+  const table = notificationTable()
+  table.seed(51)
+  let app = loadApp(table)
+  app.signIn()
+  assert.equal(await app.fetchNotifications(), true)
+
+  const lines = app.lines.notificationLines(app.notifications.value)
+  assert.deepEqual(lines.map(line => line.rows.length), [51], 'the line does not stand for every unread reply')
+  assert.equal(app.unreadNotifCount.value, 51)
+  assert.equal(
+    app.lines.notificationLineDestination(lines[0]).url,
+    `/pages/post/index?id=${TOPIC}&reply_at=${encodeURIComponent(at(1))}`,
+    'the line does not open at the earliest unread reply',
+  )
+
+  // What tapping the line does: every notice it stands for is read.
+  await Promise.all(lines[0].rows.map(row => app.markRead(row.id)))
+  assert.equal(table.rows.filter(row => !row.is_read).length, 0, 'an unread notice is left that no line could reach')
+
+  app = loadApp(table)
+  app.signIn()
+  assert.equal(await app.fetchNotifications(), true)
+  assert.equal(app.unreadNotifCount.value, 0)
+  assert.equal(app.notifications.value.some(row => !row.is_read), false)
+})
+
+test('when every unread notice is on the first page the read costs what it always did', async () => {
+  for (const [total, unread] of [[0, 0], [12, 12], [50, 50], [120, 7], [120, 0]]) {
+    const table = notificationTable()
+    table.seed(total, { is_read: true })
+    for (const row of table.rows.slice(total - unread)) row.is_read = false
+    const app = loadApp(table)
+    app.signIn()
+    assert.equal(await app.fetchNotifications(), true)
+    assert.equal(await app.fetchNotifications(), true)
+
+    assert.deepEqual(reads(table), ['newest', 'newest'], `${unread} unread of ${total}`)
+    const page = table.log.find(entry => entry.kind === 'first-page')
+    assert.deepEqual(
+      { filters: page.filters, orders: page.orders, limit: page.limit, or: page.or },
+      { filters: [['user_id', ME]], orders: [['created_at', false], ['id', false]], limit: FIRST_PAGE, or: null },
+    )
+    assert.deepEqual(app.ids(), table.expectedList())
+    assert.equal(app.unreadNotifCount.value, unread)
+  }
+})
+
+test('older unread notices are read a page at a time, each page starting after the last row of the one before', async () => {
+  const table = notificationTable()
+  table.seed(451)
+  const app = loadApp(table)
+  app.signIn()
+  assert.equal(await app.fetchNotifications(), true)
+
+  assert.deepEqual(app.ids(), table.expectedList())
+  assert.equal(new Set(app.ids()).size, 451, 'a notice is in the list twice')
+  assert.equal(app.unreadNotifCount.value, 451)
+  const pages = unreadPages(table)
+  assert.deepEqual(reads(table), ['newest', 'older', 'older', 'older'])
+  const unreadNewestFirst = table.rows.filter(row => !row.is_read).sort(newestFirst)
+  pages.forEach((page, index) => {
+    assert.deepEqual(page.filters, [['user_id', ME], ['is_read', false]])
+    assert.deepEqual(page.orders, [['created_at', false], ['id', false]])
+    assert.equal(page.limit, 200)
+    const last = unreadNewestFirst[index * 200 - 1]
+    assert.equal(page.or, index === 0
+      ? null
+      : `created_at.lt.${last.created_at},and(created_at.eq.${last.created_at},id.lt.${last.id})`)
+  })
+})
+
+test('a server that returns shorter pages than asked for is read to the end all the same', async () => {
+  const table = notificationTable()
+  table.maxRows = 120
+  table.seed(451)
+  const app = loadApp(table)
+  app.signIn()
+  assert.equal(await app.fetchNotifications(), true)
+  assert.deepEqual(app.ids(), table.expectedList())
+  assert.equal(app.unreadNotifCount.value, 451)
+  assert.equal(new Set(unreadPages(table).map(page => page.or)).size, unreadPages(table).length, 'a page was read twice')
+})
+
+test('when a page of older unread notices cannot be read, the list stays as it was', async (t) => {
+  for (const failing of [1, 2, 3]) {
+    await t.test(`unread page ${failing} fails`, async () => {
+      const table = notificationTable()
+      table.seed(10)
+      const app = loadApp(table)
+      app.signIn()
+      assert.equal(await app.fetchNotifications(), true)
+      const before = app.ids()
+      assert.equal(before.length, 10)
+
+      for (let n = 11; n <= 451; n += 1) table.rows.push(notice(n))
+      table.during('unread-page', failing, () => ({
+        data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' },
+      }))
+      await assert.rejects(app.fetchNotifications(), error => error.code === '57014')
+      assert.deepEqual(app.ids(), before, 'part of a list was put in place of the old one')
+      assert.equal(app.unreadNotifCount.value, 10)
+
+      // The next read is whole.
+      assert.equal(await app.fetchNotifications(), true)
+      assert.deepEqual(app.ids(), table.expectedList())
+      assert.equal(app.unreadNotifCount.value, 451)
+    })
+  }
+})
+
+test('600 unread and three live notices during the read: nothing starts over, and the list and the badge agree', async () => {
+  const table = notificationTable()
+  const app = loadApp(table)
+  await app.start()
+  assert.deepEqual(app.ids(), [])
+  table.seed(600)
+
+  // One notice is committed and delivered while each of the three older pages is in flight. The
+  // listener's own timer fires in the middle as well, as it would in a browser.
+  for (const page of [1, 2, 3]) {
+    table.during('unread-page', page, async () => {
+      await app.live(600 + page)
+      app.runTimers()
+    })
+  }
+  const from = table.log.length
+  // The subscription is ready: this is the reconcile that throws notification_reconcile_failed
+  // when a read does not apply.
+  await assert.doesNotReject(Promise.resolve(app.transport.onReady()))
+
+  assert.deepEqual(app.ids(), table.expectedList())
+  assert.equal(app.notifications.value.length, 603)
+  assert.equal(new Set(app.ids()).size, 603, 'a notice is in the list twice')
+  assert.equal(app.unreadNotifCount.value, 603)
+  assert.equal(app.notifications.value.filter(row => !row.is_read).length, app.unreadNotifCount.value)
+  // Only what the three arrivals can have changed is read again: the newest page and the count.
+  assert.deepEqual(reads(table, from), ['newest', 'older', 'older', 'older', 'newest'])
+  assert.equal(new Set(unreadPages(table).map(page => page.or)).size, 3, 'an older page was read twice')
+
+  // The three arrivals asked for a reconcile each; they are one, and it has nothing older to read.
+  const afterRead = table.log.length
+  assert.deepEqual(app.pendingTimers(), [0])
+  app.runTimers()
+  await table.idle()
+  assert.deepEqual(reads(table, afterRead), ['newest'])
+  assert.deepEqual(app.pendingTimers(), [], 'a failed reconcile left a retry behind')
+  assert.deepEqual(app.ids(), table.expectedList())
+  assert.equal(app.unreadNotifCount.value, 603)
+  assert.equal(app.toasts.length, 3)
+})
+
+test('a notice that arrives after the list is loaded keeps every unread notice in it', async () => {
+  const table = notificationTable()
+  const app = loadApp(table)
+  await app.start()
+  table.seed(600)
+  await app.transport.onReady()
+  assert.equal(app.notifications.value.length, 600)
+
+  const from = table.log.length
+  await app.live(601)
+  assert.equal(app.notifications.value.length, 601, 'an arrival pushed unread notices out of the list')
+  assert.equal(app.ids()[0], id(601))
+  assert.equal(app.unreadNotifCount.value, 601)
+
+  app.runTimers()
+  await table.idle()
+  assert.deepEqual(reads(table, from), ['newest'], 'one arrival made the whole list be read again')
+  assert.deepEqual(app.ids(), table.expectedList())
+  assert.equal(app.unreadNotifCount.value, 601)
+})
+
+test('an arrival still drops a read notice off the end of a full first page', async () => {
+  const table = notificationTable()
+  table.seed(50, { is_read: true })
+  const app = loadApp(table)
+  await app.start()
+  assert.equal(app.notifications.value.length, 50)
+  await app.live(51)
+  assert.deepEqual(app.ids(), table.expectedList())
+  assert.equal(app.notifications.value.length, 50)
+})
+
+test('a later read takes only the first page while the older notices in hand still add up', async () => {
+  const table = notificationTable()
+  table.seed(600)
+  const app = loadApp(table)
+  app.signIn()
+  assert.equal(await app.fetchNotifications(), true)
+  assert.equal(unreadPages(table).length, 3)
+
+  let from = table.log.length
+  assert.equal(await app.fetchNotifications(), true)
+  assert.deepEqual(reads(table, from), ['newest'])
+  assert.deepEqual(app.ids(), table.expectedList())
+
+  // Read on another device: nothing here was told, but the count no longer adds up.
+  for (const n of [10, 11, 300, 301, 302]) table.rows.find(row => row.id === id(n)).is_read = true
+  from = table.log.length
+  assert.equal(await app.fetchNotifications(), true)
+  assert.deepEqual(reads(table, from), ['newest', 'older', 'older', 'older'])
+  assert.deepEqual(app.ids(), table.expectedList())
+  assert.equal(app.unreadNotifCount.value, 595)
+
+  // Deleted on another device, the same.
+  table.rows = table.rows.filter(row => row.id !== id(20))
+  assert.equal(await app.fetchNotifications(), true)
+  assert.deepEqual(app.ids(), table.expectedList())
+  assert.equal(app.unreadNotifCount.value, 594)
+})
+
+test('a notice read while older pages are in flight is not brought back as unread', async () => {
+  const table = notificationTable()
+  table.seed(451)
+  const app = loadApp(table)
+  app.signIn()
+  // id(300) came back unread on the first older page; it is read here while the second is in flight.
+  table.during('unread-page', 2, async () => { await app.markRead(id(300)) })
+  assert.equal(await app.fetchNotifications(), true)
+
+  assert.deepEqual(app.ids(), table.expectedList())
+  assert.equal(app.ids().includes(id(300)), false)
+  assert.equal(app.unreadNotifCount.value, 450)
+  assert.equal(app.notifications.value.filter(row => !row.is_read).length, 450)
+  assert.equal(table.count('first-page'), 2, 'the newest page and the count are what a read changes')
+  assert.equal(new Set(unreadPages(table).map(page => page.or)).size, unreadPages(table).length, 'an older page was read twice')
+})
+
+test('a notice deleted while older pages are in flight does not come back', async () => {
+  const table = notificationTable()
+  table.seed(451)
+  const app = loadApp(table)
+  app.signIn()
+  table.during('unread-page', 2, async () => { await app.deleteNotification(id(300)) })
+  assert.equal(await app.fetchNotifications(), true)
+
+  assert.deepEqual(app.ids(), table.expectedList())
+  assert.equal(app.ids().includes(id(300)), false)
+  assert.equal(app.unreadNotifCount.value, 450)
+})
+
+test('"mark all read" while older pages are in flight leaves nothing unread behind', async () => {
+  const table = notificationTable()
+  table.seed(451)
+  const app = loadApp(table)
+  app.signIn()
+  let marking
+  table.during('unread-page', 2, () => { marking = app.markAllRead() })
+  await app.fetchNotifications()
+  await marking
+  await table.idle()
+
+  assert.equal(table.rows.some(row => !row.is_read), false)
+  assert.equal(app.unreadNotifCount.value, 0)
+  assert.deepEqual(app.ids(), table.expectedList())
+  assert.equal(app.notifications.value.some(row => !row.is_read), false)
+})
+
+test('switching account while older pages are being read applies nothing and reads no further', async () => {
+  const table = notificationTable()
+  table.seed(451)
+  for (let n = 1; n <= 3; n += 1) table.rows.push(notice(900 + n, { user_id: OTHER }))
+  const app = loadApp(table)
+  app.signIn()
+  table.during('unread-page', 2, () => { app.signIn(OTHER) })
+  assert.equal(await app.fetchNotifications(), false)
+
+  assert.deepEqual(app.ids(), [], 'the first account\'s notices reached the second account\'s list')
+  assert.equal(app.unreadNotifCount.value, 0)
+  assert.equal(unreadPages(table).length, 2)
+
+  assert.equal(await app.fetchNotifications(), true)
+  assert.deepEqual(app.ids(), table.expectedList(OTHER))
+  assert.equal(app.notifications.value.every(row => row.user_id === OTHER), true)
+  assert.equal(app.unreadNotifCount.value, 3)
+})
+
+test('past 1000 rows the list stops growing, the badge stays exact, and "mark all read" still clears everything', async () => {
+  const table = notificationTable()
+  table.seed(1200)
+  const app = loadApp(table)
+  app.signIn()
+  assert.equal(await app.fetchNotifications(), true)
+  assert.equal(app.notifications.value.length, LIST_CAP)
+  assert.deepEqual(app.ids(), table.expectedList())
+  assert.equal(app.unreadNotifCount.value, 1200)
+  assert.equal(unreadPages(table).length, 5)
+
+  // A list that is full is not read again just because the count is larger than it can hold.
+  const from = table.log.length
+  assert.equal(await app.fetchNotifications(), true)
+  assert.deepEqual(reads(table, from), ['newest'])
+
+  await app.markAllRead()
+  assert.equal(table.count('update'), 1)
+  assert.equal(table.rows.some(row => !row.is_read), false, 'notices beyond the list were left unread')
+  assert.equal(app.unreadNotifCount.value, 0)
+  assert.deepEqual(app.ids(), table.expectedList())
+  assert.equal(app.notifications.value.length, FIRST_PAGE)
+})
+
+test('a full list stays exact through an arrival, a read made elsewhere, and reads made here', async () => {
+  const table = notificationTable()
+  const app = loadApp(table)
+  await app.start()
+  table.seed(1200)
+  await app.transport.onReady()
+  assert.equal(app.notifications.value.length, LIST_CAP)
+
+  // An arrival pushes the oldest row out of the full list; the read that follows is the first page only.
+  let from = table.log.length
+  await app.live(1201)
+  app.runTimers()
+  await table.idle()
+  assert.deepEqual(reads(table, from), ['newest'])
+  assert.deepEqual(app.ids(), table.expectedList())
+  assert.equal(app.unreadNotifCount.value, 1201)
+
+  // A listed notice read on another device: nothing here was told, but the count gives it away.
+  table.rows.find(row => row.id === id(700)).is_read = true
+  assert.equal(await app.fetchNotifications(), true)
+  assert.deepEqual(app.ids(), table.expectedList())
+  assert.equal(app.unreadNotifCount.value, 1200)
+
+  // Reading here makes room, and the list takes in the unread notices it could not hold before.
+  await Promise.all(app.notifications.value.slice(100, 130).map(row => app.markRead(row.id)))
+  app.runTimers()
+  await table.idle()
+  assert.equal(await app.fetchNotifications(), true)
+  assert.equal(app.notifications.value.length, LIST_CAP)
+  assert.deepEqual(app.ids(), table.expectedList())
+  assert.equal(app.unreadNotifCount.value, 1170)
+})
