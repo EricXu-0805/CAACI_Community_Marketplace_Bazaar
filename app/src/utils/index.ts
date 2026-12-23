@@ -234,6 +234,10 @@ const THROWN_ENGLISH_MESSAGES: Record<string, { en: string; zh: string }> = {
     en: 'This listing is gone, or is not yours to delete.',
     zh: '该商品已不存在，或不是你发布的',
   },
+  'post not found or deletion not permitted': {
+    en: 'This post is gone, or is not yours to delete.',
+    zh: '\u8fd9\u6761\u52a8\u6001\u5df2\u4e0d\u5b58\u5728\uff0c\u6216\u4e0d\u662f\u4f60\u53d1\u5e03\u7684',
+  },
   'avatar upload failed':       { en: 'The avatar could not be uploaded.',        zh: '头像上传失败' },
   'storage upload succeeded but public url resolution failed': {
     en: 'The upload finished but the image could not be linked. Please retry.',

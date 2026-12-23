@@ -45,6 +45,8 @@ async function loadPlaza({ postError = null, attachmentError = null, switchAccou
     vue: 'export const ref = value => ({value})',
     './useSupabase': 'export const useSupabase = () => ({ supabase: globalThis.__communityTopicTest.supabase })',
     './useAuth': "export const useAuth = () => ({currentUser: {value: {id: 'user-a'}}})",
+    // D-69: deletePost removes a post's photos through useItems(); nothing here deletes a post.
+    './useItems': 'export const useItems = () => ({})',
     './useModeration': 'export const useModeration = () => ({ensureLoaded: async()=>({ok:true}), blockedIds: {value: new Set()}})',
     // D-49 write backstop; these tests exercise unrestricted accounts.
     './useRestriction': 'export const assertWritesAllowed = () => {}',

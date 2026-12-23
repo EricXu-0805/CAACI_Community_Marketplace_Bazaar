@@ -1,6 +1,7 @@
 import { ref } from 'vue'
 import { useSupabase } from './useSupabase'
 import { useAuth } from './useAuth'
+import { useItems } from './useItems'
 import { useModeration } from './useModeration'
 import { assertWritesAllowed } from './useRestriction'
 import { useI18n } from './useI18n'
@@ -749,12 +750,53 @@ export function usePlaza() {
     return result
   }
 
+  /*
+   * A member deletes their own post, the way deleteItem in useItems.ts deletes a listing: the
+   * DELETE names the owner and answers with the photos of the version it removed, and those
+   * objects are removed afterwards. Storage and Postgres share no transaction, so a cleanup that
+   * fails is reported and the post stays deleted. A moderator's takedown is another path
+   * (api/admin), which moves the photos instead.
+   */
   async function deletePost(postId: string) {
-    const { error } = await supabase
+    const userId = currentUser.value?.id
+    if (!userId) throw new Error('Not authenticated')
+    const accountToken = captureAccountRequest(userId)
+    const assertAccountCurrent = (committed = false) => {
+      if (!isAccountRequestCurrent(accountToken)) {
+        throw mutationOutcomeError(
+          new Error('Account changed while deleting post'),
+          committed ? 'committed' : 'not_committed',
+        )
+      }
+    }
+    assertAccountCurrent()
+    const { data: deleted, error } = await supabase
       .from('posts')
       .delete()
       .eq('id', postId)
-    if (error) throw error
+      .eq('user_id', accountToken.userId)
+      .select('id, images')
+      .maybeSingle()
+    if (error) {
+      assertAccountCurrent()
+      throw error
+    }
+    if (!deleted) {
+      assertAccountCurrent()
+      throw new Error('Post not found or deletion not permitted')
+    }
+
+    try {
+      await useItems().removeOwnedItemImages(Array.isArray(deleted.images) ? deleted.images : [], {
+        ownerUserId: accountToken.userId,
+        telemetrySource: 'plaza.delete_cleanup',
+      })
+    } catch (cleanupError) {
+      console.warn('[plaza] post deleted but image cleanup failed')
+      captureException(cleanupError, { tags: { source: 'plaza.delete_image_cleanup' }, level: 'warning' })
+    }
+
+    assertAccountCurrent(true)
     posts.value = posts.value.filter(p => p.id !== postId)
   }
 

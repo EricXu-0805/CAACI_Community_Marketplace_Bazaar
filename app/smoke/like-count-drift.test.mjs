@@ -64,6 +64,8 @@ async function loadPlaza(insertError) {
     vue: 'export const ref = value => ({ value })',
     './useSupabase': 'export function useSupabase(){ return { supabase: globalThis.__likeDriftSupabase } }',
     './useAuth': `export function useAuth(){ return { currentUser: { value: { id: '${UID}' } } } }`,
+    // D-69: deletePost removes a post's photos through useItems(); nothing here deletes a post.
+    './useItems': 'export function useItems(){ return {} }',
     './useModeration': 'export function useModeration(){ return { blockedIds: { value: new Set() } } }',
     './useI18n': "export function useI18n(){ return { t: key => key, lang: { value: 'en' } } }",
     '../utils': 'export const expandSearch=x=>[x], friendlyErrorMessage=e=>String(e)',
