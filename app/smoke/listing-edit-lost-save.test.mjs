@@ -80,7 +80,7 @@ function fakeServer(row) {
     row: { ...row }, version: 0,
     // What happens to the answers of the next UPDATEs: 'after' loses the answer of an UPDATE
     // that was stored, 'before' loses the request itself.
-    lose: [],
+    lose: [], paused: [],
     updates: [], uploads: [], failing: new Set(), created: [], removed: [],
   }
   const bump = () => { s.version += 1; s.row.updated_at = `2026-12-01T00:00:${String(s.version).padStart(2, '0')}+00:00` }
@@ -92,6 +92,12 @@ function fakeServer(row) {
   bump()
   // An edit made from another device.
   s.elsewhere = changes => { Object.assign(s.row, changes); bump() }
+  s.holdNextUpdate = () => {
+    const started = Promise.withResolvers()
+    const resume = Promise.withResolvers()
+    s.paused.push({ started, resume })
+    return { started: started.promise, release: () => resume.resolve() }
+  }
   const items = () => {
     let payload = null
     const filters = {}
@@ -102,11 +108,17 @@ function fakeServer(row) {
       single: async () => ({ data: read(), error: null }),
       maybeSingle: async () => {
         const fate = s.lose.shift()
-        if (fate === 'before') throw new TypeError('Failed to fetch')
         const matched = Object.entries(filters).every(([column, value]) => s.row[column] === value)
-        s.updates.push({ payload: wire(payload), stored: matched })
-        if (matched) { Object.assign(s.row, wire(payload)); bump() }
-        if (fate === 'after') throw new TypeError('Failed to fetch')
+        if (fate !== 'before') {
+          s.updates.push({ payload: wire(payload), stored: matched })
+          if (matched) { Object.assign(s.row, wire(payload)); bump() }
+        }
+        const paused = s.paused.shift()
+        if (paused) {
+          paused.started.resolve()
+          await paused.resume.promise
+        }
+        if (fate === 'before' || fate === 'after') throw new TypeError('Failed to fetch')
         return { data: matched ? read() : null, error: null }
       },
     }
@@ -192,7 +204,8 @@ function editPage(h) {
   const provided = {
     ref: Vue.ref, reactive: Vue.reactive, computed: Vue.computed, watch: Vue.watch, onUnmounted: () => {},
     // The page is opened the way the router opens it: onLoad with the id, then onShow.
-    onLoad: hook => { h.load = hook }, onShow: hook => { h.show = hook }, onHide: () => {}, onUnload: () => {},
+    onLoad: hook => { h.load = hook }, onShow: hook => { h.show = hook },
+    onHide: hook => { h.hide = hook }, onUnload: () => {},
     useAuth: () => ({
       currentUser: Vue.ref({ id: OWNER }), requireAuth: () => true, awaitAuthReady: async () => 'authenticated',
     }),
@@ -423,3 +436,78 @@ test('what a lost Save sent is forgotten once a later Save is confirmed', bounde
   assert.deepEqual(h.said(2), ['publish.editConflict'])
   assert.deepEqual([h.server.row.title, h.server.row.price], ['Desk with drawers', 45])
 })
+
+for (const fate of ['after', undefined]) {
+  test(`uploaded photos survive hide/show before a ${fate ? 'lost' : 'successful'} Save response`, bounded, async () => {
+    const h = await open(listing())
+    h.pick('blob:second')
+    h.server.lose.push(fate)
+    const response = h.server.holdNextUpdate()
+    const first = h.save()
+    await response.started
+    h.hide()
+    h.show()
+    response.release()
+    await first
+
+    await h.save()
+    assert.equal(h.said().at(-1), 'publish.updated')
+    assert.deepEqual(h.server.uploads, ['blob:second'])
+    assert.deepEqual(h.stranded(), [])
+    assert.deepEqual(h.server.removed, [], 'the stored photo stays referenced')
+  })
+}
+
+test('an old rejection cannot restore a forgotten Save after account reset and reload', bounded, async () => {
+  const h = await open(listing())
+  h.page.form.title = 'Desk with drawers'
+  h.server.lose.push('before')
+  const response = h.server.holdNextUpdate()
+  const first = h.save()
+  await response.started
+  h.switchAccount()
+  await loaded(h)
+  response.release()
+  await first
+  h.server.elsewhere({ title: 'Desk with drawers' })
+  h.page.form.price = '40'
+
+  await h.save()
+  assert.deepEqual(h.said(), ['publish.editConflict'])
+  assert.equal(h.server.row.price, 45, 'the external edit is not overwritten')
+})
+
+test('an old rejection cannot invalidate a reloaded text baseline', bounded, async () => {
+  const h = await open(listing())
+  h.page.form.title = 'Desk with drawers'
+  h.server.lose.push('before')
+  const response = h.server.holdNextUpdate()
+  const first = h.save()
+  await response.started
+  h.switchAccount()
+  await loaded(h)
+  response.release()
+  await first
+  h.page.form.price = '40'
+
+  await h.save()
+  assert.equal(h.server.row.price, 40)
+  assert.deepEqual(h.server.row.title_i18n, { en: 'Desk', zh: 'zh title' })
+})
+
+for (const fate of ['before', 'after']) {
+  test(`a terminal conflict removes only unreferenced photos carried from a ${fate} lost Save`, bounded, async () => {
+    const h = await open(listing())
+    h.pick('blob:second')
+    h.server.lose.push(fate)
+    await h.save()
+    h.server.elsewhere({ description: 'Changed on another device' })
+
+    await h.save()
+    assert.equal(h.said().at(-1), 'publish.editConflict')
+    assert.deepEqual(h.stranded(), [])
+    for (const url of h.server.row.images) {
+      assert.ok(!h.server.removed.map(publicUrl).includes(url), 'a referenced photo is retained')
+    }
+  })
+}
