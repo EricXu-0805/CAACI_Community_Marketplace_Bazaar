@@ -1544,6 +1544,145 @@ through the delete action of a listing and through `mark_item_sold` and
 (it matches names, not bodies); only the ledger and
 `VERIFY_20261223014707_block_boundary_allows_closing.sql` show whether J is applied on a database.
 
+### Write retries and meetup follow-ups release
+
+Run this sequence once for each database, staging first, then production, after the
+Block boundary allows closing release above has passed step 11 there. One run applies K
+alone. Migration J (`20261223014707_block_boundary_allows_closing`) is released before K, migration I
+(`20261223014705_moderation_latin_word_start`) before J, and migration H
+(`20261222182610_listing_sold_without_buyer`) before all three: on each database the order is H, then I,
+then J, then this sequence.
+The release owner applies the reviewed files; this
+checklist does not authorize an agent to apply hosted migrations or merge a PR.
+Remove only the lines listed below, apply through the ledger-aware migrations
+endpoint under the full filename stem, and send each PRECHECK and VERIFY as its
+own request through the Management API SQL endpoint as the database owner, not
+through a read-only role: steps 6 and 8 call functions that no read-only role may
+execute, so they need the owner. Each file still
+opens its own read-only transaction. Before sending a PRECHECK or VERIFY, check that it contains
+`SET TRANSACTION READ ONLY`, ends in `ROLLBACK;` and contains no `COMMIT;`. Through it,
+a PRECHECK or VERIFY step passes only when the
+response is HTTP 200 or 201 and the body is exactly the empty JSON array `[]`; any
+other status, any other body or no response fails the step. An APPLY passes only
+when the migrations endpoint returns HTTP 200 or 201 and a fresh ledger read then
+holds its full filename stem.
+
+#### Migration bytes
+
+| Migration file | File SHA-256 | BEGIN line | COMMIT line | Sent SQL SHA-256 |
+|---|---|---:|---:|---|
+| `20261223073549_write_retries_and_meetup_followups.sql` | `473432d2f61d3c8479e5bc9f8832b3c1b0270fe9bfd3e4a5700ff30a0c4cba67` | 8 | 1061 | `cacc2496e4727f03f974317a04216236a58739c3064197b67504b67201152b05` |
+
+#### SQL client directives
+
+| PRECHECK or VERIFY file | Remove line | File SHA-256 | Sent SQL SHA-256 |
+|---|---:|---|---|
+| `PRECHECK_20261223073549_write_retries_and_meetup_followups.sql` | 2 | `ce108e5c1aeafe1e2154591c8c16eb6b1d563ca09bc49dac9c17831cef2a209a` | `ff7afb9a62731ae1b8181a798dd16b91d977e8921be8ffc6caff7bb8e9981baa` |
+| `VERIFY_20261223073549_write_retries_and_meetup_followups.sql` | 6 | `93b1eb9f76bbe9f51678ac734f1737ea21cca5f356489ae602cfee8aaf7588d5` | `d8469df2b7b8e6b0f15494fe6da861c3804dfd98fa216eb5aff41721590c479f` |
+| `VERIFY_20261223014707_block_boundary_allows_closing.sql` | 2 | `b0c980fa1e439c6ccb04d090264e55ec45dd06efc193e369f23025446d33cab3` | `9c46d0517f4fc7763b0be3c54c09c2b006b6522441e84b48cc9b68a59806aba5` |
+| `VERIFY_20261223014705_moderation_latin_word_start.sql` | 2 | `c7b5fdd7aed39023edf24c6c52215e0b36b20886dbb71ee0835a8eeca1ffbf5a` | `53187b830d84d58c319b4d6b82cf8bcca8ba57776da3b1757054cf33c105f585` |
+| `VERIFY_20261222182610_listing_sold_without_buyer.sql` | 2 | `c2cd3f6a95749ff84681645dd36a25c45fe29d238bcccb66980e96b84d849e7d` | `194524e7221d907a1d7acb1e78e0755f2b8af01918a0f82b078ff370a1ac86e1` |
+| `VERIFY_20261222180810_community_reply_survives_parent.sql` | 2 | `ff47cd6404973217b5d858dee8d132db42a6df26611bd79b850967d391048b47` | `e33a1e45c4ded6e5729e7fe06dc9e43e7367669269619cdf4b8ab5aad656f5d1` |
+| `VERIFY_20261216144317_community_public_content_invisible.sql` | 2 | `a900d827d82b5c1c232687316cfefafebbfef3321349b003546e452f80c76f15` | `4150a33cd82f46038bb04c3b1e03beb15611a27fd0e0b95cc25b45b0c2fd5e87` |
+| `VERIFY_20261207155104_community_campus_manual.sql` | 3 | `2ef9161b8348bda5484bdd48772d119ef9b1ddbe192e038712b7b1c12a3356f8` | `f8c9f71c9fc8a9f93f8f89ee1b75ebe351898d670249641b9a0c4219a736e528` |
+| `VERIFY_20261125004742_community_event_sync_cap.sql` | 3 | `9100124c52d6c9524b4a28ce24a9bf7b67f0dfc460f8e5f458fc2c4729b36f5d` | `f73ce24d57fc8fa638e82ef66de6efe21e163883afa0e51bbfcc95032851d1e7` |
+| `VERIFY_reply_notice_switch.sql` | 19 | `5b07b7308f7c825273af387ad15749eac8fc98947730a4bbeb0d67e5e88caa82` | `201b50abd79e145736d32e2ff3682da2d61578f1fca129ef4c80208b5d8c6ebe` |
+
+#### Before every run
+
+- `COMMUNITY_SYNC_CAMPUS_EVENTS` is not set in any Vercel environment; otherwise stop.
+- A ledger read by name must hold `20261216144317_community_public_content_invisible`, `20261222180810_community_reply_survives_parent`, `20261222182610_listing_sold_without_buyer`, `20261223014705_moderation_latin_word_start` and `20261223014707_block_boundary_allows_closing`; otherwise stop.
+- `SELECT singleton, enabled FROM private.community_member_event_config;` returns exactly one row with singleton true and enabled true (the member switch was turned on in both databases on 2026-12-18; if it is turned off again, change this line and step 3 before running this section); otherwise stop.
+- `SELECT singleton, enabled FROM private.community_reply_notice_config;` returns exactly one row with singleton true and enabled true (the reply switch was turned on in both databases on 2026-12-12; if it is turned off again, change this line and step 11 before running this section); otherwise stop.
+
+#### Application steps
+
+| Step | Operation | File | Expected NOTICE |
+|---:|---|---|---|
+| 1 | PRECHECK | `PRECHECK_20261223073549_write_retries_and_meetup_followups.sql` | none |
+| 2 | APPLY | `20261223073549_write_retries_and_meetup_followups.sql` | none |
+| 3 | VERIFY | `VERIFY_20261223073549_write_retries_and_meetup_followups.sql` | `community_member_events_switch\|enabled=t` |
+| 4 | VERIFY | `VERIFY_20261223014707_block_boundary_allows_closing.sql` | `block_boundary_allows_closing_verified` |
+| 5 | VERIFY | `VERIFY_20261223014705_moderation_latin_word_start.sql` | `moderation_latin_word_start_verified` |
+| 6 | VERIFY | `VERIFY_20261222182610_listing_sold_without_buyer.sql` | `listing_sold_without_buyer_verified` |
+| 7 | VERIFY | `VERIFY_20261222180810_community_reply_survives_parent.sql` | `community_reply_survives_parent_verified` |
+| 8 | VERIFY | `VERIFY_20261216144317_community_public_content_invisible.sql` | `community_public_content_invisible_verified` |
+| 9 | VERIFY | `VERIFY_20261207155104_community_campus_manual.sql` | `community_campus_manual_verified` |
+| 10 | VERIFY | `VERIFY_20261125004742_community_event_sync_cap.sql` | `community_event_sync_cap_verified` |
+| 11 | VERIFY | `VERIFY_reply_notice_switch.sql` | `community_reply_notice_switch\|enabled=t` |
+
+In this section the Expected NOTICE column is what each file raises, with each switch notice at the state this
+section requires; a fresh psql replay prints both switches at their default, enabled=f, and the hosted endpoint
+returns no NOTICE, so there each step is judged only by the rule at the top of this section.
+The order is `20261223073549` (K). After step 11 run the two switch reads above; each
+must still return one row with enabled true. A run on a database goes from its starting
+step through step 11. Steps 4-11 are part of the release, not an optional extra: a run that
+stops after step 3 has not finished. Never run the two databases at the same time.
+Step 2 replaces six function bodies and adds one function; it locks no table and writes no row, and
+posts, offers, answers to meetups, the listing worker and the reminder job go on while it runs.
+
+From step 2 on, `VERIFY_20261223073549_write_retries_and_meetup_followups.sql` is the file that checks the six
+functions K replaces and the one it adds, and it carries on every other check of
+`VERIFY_20261216021530_community_member_invisible.sql`, the member switch line included: wherever the
+Member events switch and Reply notice switch sections below name that file, this one is run instead.
+`VERIFY_20261216021530_community_member_invisible.sql` pins the body of `public.rl_posts_before_insert()`
+that K replaced, so it stops there by design and is not a step of this or any later release.
+`VERIFY_20261114015420_restricted_account_writes.sql`, which has stopped by design since J, now stops
+earlier, at `public.make_offer(uuid,numeric,uuid,text)`.
+These are the exact first errors from deliberately running the two files, expected diagnostic results, not
+release success gates:
+
+- After `20261223073549`, VERIFY_20261216021530:
+  `community_member_events_function_body:public.rl_posts_before_insert():7aecc81b9911dc0309bbae2545afe3c8:unchanged`.
+- After `20261223073549`, VERIFY_20261114015420:
+  `restricted_account_writes_function_body:public.make_offer(uuid,numeric,uuid,text):c8aac4363588760326680d528cb6fc33`.
+
+#### If a step fails
+
+Stop at the first failure. Record the HTTP status and the first line of the error.
+Do not edit the ledger, do not create, replace or drop a function or a trigger by hand, and read
+the ledger by name before sending any APPLY again.
+
+| Failure | State of the database | Next |
+|---|---|---|
+| PRECHECK fails | This run changed nothing; `write_retries_and_meetup_followups_precheck_already_applied` means K was applied before this run, and `write_retries_and_meetup_followups_precheck_missing_j` means J was not | Stop. Fix nothing on the database; the release owner reviews the error. |
+| APPLY: committed | The ledger holds the stem | Continue at the VERIFY step: step 3. |
+| APPLY: absent | The ledger does not hold the stem after repeated reads | Stop. Only with the release owner's approval, rerun from that migration's PRECHECK. |
+| APPLY: unknown | No ledger read succeeded | Send nothing until a ledger read by name succeeds. |
+| VERIFY of K fails | K is applied but not as reviewed | Stop. Follow Migration roll-forward. |
+| Steps 4-11 or a switch read fail | K is applied | Stop. Change no switch. Revise this section and its test first. |
+
+A ledger read by name for `20261223073549_write_retries_and_meetup_followups` gives the starting step:
+
+| Ledger holds | Start at step |
+|---|---:|
+| `20261223073549_write_retries_and_meetup_followups` absent | 1 |
+| `20261223073549_write_retries_and_meetup_followups` | 3 |
+
+Migration K redefines six functions in place without changing a signature, owner, attribute or
+grant, and adds `public.admin_list_target_reports(text,uuid,integer)`, which `service_role` alone may
+execute; it adds, drops and changes no table and no trigger and writes no row. It comes after J, and,
+unlike J, its change must not merge first: the admin API of the same change calls the added function
+and the meetup card shows the refusal K introduces. The order is: G, H, I and J pass on both
+databases, then this sequence runs on staging, then on production, and the change (branch T) does not
+merge until K is on both databases, that is until this sequence has passed step 11 on each.
+The RPC check in CI reads only the calls in `app/src`; it does not see a function that only
+`service_role` may execute, so step 3 is what shows, on each database, that
+`admin_list_target_reports` exists, runs as its owner on a fixed search_path and is granted to
+`service_role` alone. Until this sequence has passed step 2 on a database, a second post without text
+inside a minute is refused there as `duplicate_post`; a saved search matches only a listing that holds
+its whole keyword as one unbroken string; an offer or a counter-offer sent again after a lost answer is
+written a second time or refused; the report detail shows the reason of the newest report only; a
+meetup proposal can be accepted long after the time it names; and a buyer is reminded of a meetup for a
+listing since sold to someone else. After it none of these happens: a listing job at the saved-search
+stage waits up to ten minutes for the English translation of its listing
+(`docs/admin/BACKGROUND_JOBS.md`), and accepting a proposal more than two hours past its time is
+answered `meetup_time_passed`, while declining and rescheduling it stay open. A reminder that was
+already queued when the sale was recorded is still sent. Until this sequence has passed step 2 on a
+database, `scripts/schema-drift-probe.mjs` lists `public.admin_list_target_reports` as missing there;
+that is expected, not drift. It does not compare the six redefined bodies, so only the ledger and
+`VERIFY_20261223073549_write_retries_and_meetup_followups.sql` show whether K is applied on a database.
+
 ## Reply notice switch
 
 > When: migration `20261120100354_community_watch_save_activity` has been
@@ -1597,6 +1736,10 @@ and no script.
      `supabase/_ops/VERIFY_20261216021530_community_member_invisible.sql` wherever a
      chain above names `VERIFY_20261122035253_community_member_events.sql`; the older
      file stops by design after E.
+     On a database where `20261223073549_write_retries_and_meetup_followups` is applied, run
+     `supabase/_ops/VERIFY_20261223073549_write_retries_and_meetup_followups.sql` wherever this
+     section names `VERIFY_20261216021530_community_member_invisible.sql`: that file stops by
+     design after K, and the file of K carries its checks on and prints the same member switch line.
 2. The H5 deployment that reads this database is the P3 release or later. The
    same deployment carries `api/notification-digest.js`, which keeps both keys
    out of the digest mail.
@@ -1920,6 +2063,11 @@ Switch changes, oldest first (add each later change at the end of this list, wit
 
 `supabase/_ops/VERIFY_20261216021530_community_member_invisible.sql` can be run again
 with either value; it reports the switch without requiring it off.
+On a database where `20261223073549_write_retries_and_meetup_followups` is applied, run
+`supabase/_ops/VERIFY_20261223073549_write_retries_and_meetup_followups.sql` wherever this section
+names `VERIFY_20261216021530_community_member_invisible.sql`, in condition 1 and in the sentence
+above: that file stops by design after K, and the file of K carries its checks on and prints the
+same switch line.
 
 ## Hotfix deploy
 
