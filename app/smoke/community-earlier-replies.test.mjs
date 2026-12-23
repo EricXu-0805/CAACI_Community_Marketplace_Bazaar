@@ -716,13 +716,24 @@ for (const [path, open] of PAGES) {
     assert.equal(h.held(), false)
   })
 
-  test(`${path}: a reply more than ten pages back is still the one answered, and no more than ten pages are read for it`, bounded, async () => {
+  test(`${path}: a returned draft waits after ten pages until its reply is among the rows read`, bounded, async () => {
     const h = open(replyServer(thread(1300)))
     await h.returnWith('A saved reply', 5)
-    await until(() => h.answering() === id(5), 'the reply that was being answered was not put back')
-    assert.equal(h.held(), false)
+    await until(() => h.state() === 'more' && h.numbers().length === 1100, 'the ten pages were not read')
+    await turn()
     assert.deepEqual(h.server.reads, ['newest', 'id 5', ...range(1, 10).map(page => `before ${1301 - page * PAGE}`)])
     assert.deepEqual(h.numbers(), range(201, 1300))
+    assert.deepEqual([h.answering(), h.held()], [null, true])
+    await h.send('A saved reply')
+    assert.deepEqual(h.server.writes, [])
+
+    await h.earlier()
+    await until(() => h.answering() === id(5), 'the reply that was being answered was not put back')
+    assert.equal(h.row(5).id, id(5))
+    assert.equal(h.held(), false)
+    await h.send('A saved reply')
+    assert.deepEqual(h.server.writes.map(written => [written.parent_comment_id, written.reply_to_comment_id]),
+      [[id(5), id(5)]])
   })
 }
 

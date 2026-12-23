@@ -68,7 +68,8 @@ async function serveReplyPages(page: Page, rows: Reply[]): Promise<ReplyServer> 
       const body = request.postDataJSON()
       server.writes.push(body)
       return route.fulfill(json({
-        id: replyId(900 + server.writes.length), post_id: body.post_id, user_id: body.user_id, content: body.content,
+        id: replyId(Math.max(0, ...server.rows.map(row => numbered(row.id))) + server.writes.length),
+        post_id: body.post_id, user_id: body.user_id, content: body.content,
         content_i18n: null, parent_comment_id: body.parent_comment_id, like_count: 0,
         created_at: new Date().toISOString(), profile: profile(READER, 'Reader'),
       }, 201))
@@ -112,13 +113,13 @@ function drawn(rows: Reply[], oldest: number) {
 const shown = async (page: Page, list: string) => (await page.locator(`${list} .cs-item .cs-content`).allTextContents()).map(said => said.trim())
 
 const UPDATE = { ...TOPIC, id: '66666666-6666-4666-8666-666666666666', title: null, category: null, content: 'A campus update without a title' }
-async function openSheet(page: Page, rows: Reply[]) {
-  await installTopicFixture(page)
+async function openSheet(page: Page, rows: Reply[], options: Parameters<typeof installTopicFixture>[1] = {}) {
+  await installTopicFixture(page, options)
+  const server = await serveReplyPages(page, rows)
   await page.route('**/rest/v1/posts?**', route => route.fulfill({
     status: 200, contentType: 'application/json', headers: { 'content-range': '0-0/1' },
-    body: JSON.stringify([{ ...UPDATE, comment_count: rows.length }]),
+    body: JSON.stringify([{ ...UPDATE, comment_count: server.rows.length }]),
   }))
-  const server = await serveReplyPages(page, rows)
   await page.goto('/#/pages/plaza/index?view=all', { waitUntil: 'networkidle' })
   await page.locator('.post-card').getByRole('button', { name: text('a11y.comment'), exact: true }).click()
   return { server, sheet: page.locator('.comment-sheet') }
@@ -314,3 +315,66 @@ test('a reply written to the fifth of 250 replies before signing in still answer
   })
   expect(String(server.writes[0].content)).toContain(TYPED)
 })
+
+for (const inSheet of [false, true]) {
+  for (const width of [390, 1440]) {
+    for (const theme of ['light', 'dark'] as const) {
+      test(`a bounded returned-draft search keeps sending held in ${inSheet ? 'the sheet' : 'the topic'} at ${width} in ${theme}`, async ({ page }, testInfo) => {
+        await page.setViewportSize({ width, height: 844 })
+        const typed = 'A reply kept through the sign-in'
+        const postId = inSheet ? UPDATE.id : TOPIC.id
+        const fixture = inSheet ? null : await installTopicFixture(page, { user: null, theme })
+        const server = inSheet
+          ? (await openSheet(page, replies(postId, 250), { user: null, theme })).server
+          : await serveReplyPages(page, replies(postId, 250))
+        if (fixture) {
+          fixture.topic.comment_count = 250
+          await page.goto(topicUrl(), { waitUntil: 'networkidle' })
+        }
+        await serveSignIn(page)
+        const list = inSheet ? '.comment-sheet' : '.comments-section'
+        const earlier = page.locator(`${list} [data-test=earlier-replies]`)
+        const input = page.locator(inSheet ? '.comment-sheet textarea' : '.input-wrapper input')
+        const send = page.locator(inSheet ? '.comment-sheet .ci-send' : '.send-btn')
+        const target = page.locator(`${list} .cs-item[aria-label="Reply number 5"]`)
+        for (const count of [200, 250]) {
+          await earlier.getByRole('button').click()
+          await expect(page.locator(`${list} .cs-item`)).toHaveCount(count)
+        }
+        await input.fill(typed)
+        await target.locator('.cs-reply-btn').click()
+        await expect(page).toHaveURL(/pages\/login\/index\?intent=[A-Za-z0-9_-]{12,80}$/)
+        server.rows = replies(postId, 1300)
+        if (fixture) fixture.topic.comment_count = server.rows.length
+        const lastSeekPage = server.hold('before 301')
+
+        await signInWithPassword(page)
+        await expect(input).toHaveValue(typed)
+        await lastSeekPage.asked
+        lastSeekPage.release()
+        await expect(page.locator(`${list} .cs-item`)).toHaveCount(1100)
+        await expect(earlier.getByRole('button')).toBeVisible()
+        await earlier.scrollIntoViewIfNeeded()
+        await page.screenshot({ path: testInfo.outputPath('bounded-draft.png'), animations: 'disabled' })
+        await expect(target).toHaveCount(0)
+        await expect(send).toHaveAttribute('aria-disabled', 'true')
+        await input.press('Enter')
+        expect(server.writes).toEqual([])
+
+        await earlier.getByRole('button').click()
+        await expect(target).toBeVisible()
+        await expect(send).toHaveAttribute('aria-disabled', 'false')
+        await target.scrollIntoViewIfNeeded()
+        await page.screenshot({ path: testInfo.outputPath('resolved-draft.png'), animations: 'disabled' })
+        const sent = page.waitForResponse(response => response.request().method() === 'POST'
+          && response.url().includes('/rest/v1/post_comments'))
+        await send.click()
+        await sent
+        expect(server.writes).toHaveLength(1)
+        expect(server.writes[0]).toMatchObject({
+          post_id: postId, user_id: READER, parent_comment_id: replyId(5), reply_to_comment_id: replyId(5),
+        })
+      })
+    }
+  }
+}

@@ -643,10 +643,9 @@ const replyTo = ref<PostComment | null>(null)
 // D-70 V4: the reply a returning reader was answering when they went to sign in, by its id,
 // until the replies have been read and it can be looked up in them, or until they send.
 const returnedReplyToId = ref('')
-// That reply is still being looked up: the replies are on their way, or earlier ones are being
-// read to reach it. A failed seek keeps Send waiting for its retry.
+// Keep waiting between earlier-page reads too; an initial failed read keeps its existing manual-send path.
 const replyTargetPending = computed(() => !!returnedReplyToId.value
-  && (loadingComments.value || earlierComments.value === 'loading' || earlierComments.value === 'failed'))
+  && (loadingComments.value || earlierComments.value !== 'end'))
 // D-71 W6 f: onLoad has put a returned draft's text in the box. Where the page has no box (the
 // topic is not there, takes no replies, is by someone the reader has blocked, or the account is
 // restricted) the text is shown once with a way to copy it, as the list's reply sheet shows it.
@@ -754,8 +753,10 @@ async function restoreReplyTarget(): Promise<boolean> {
   const answered = comments.value.find(comment => comment.id === returnedId)
     ?? (earlierComments.value === 'end' ? null : await findEarlierReply({ id: returnedId }, shown))
   if (answered === undefined || !shown() || returnedReplyToId.value !== returnedId) return false
+  const loaded = comments.value.find(comment => comment.id === returnedId)
+  if (answered && !loaded) return false
   returnedReplyToId.value = ''
-  if (answered) replyTo.value = answered
+  if (loaded) replyTo.value = loaded
   // Not there to read any more. The text stays, as a reply to the topic.
   else uni.showToast({ title: t('plaza.replyTargetGone'), icon: 'none', duration: 3500 })
   return true

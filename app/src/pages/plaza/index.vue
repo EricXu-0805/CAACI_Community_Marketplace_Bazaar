@@ -2294,12 +2294,11 @@ function onSharePost(post: Post) {
 // `sheet` is the opening of the sheet it belongs to: closing the sheet, opening another one or
 // changing the account moves on from it, and nothing has to reset this.
 const returnedReplyTo = ref<{ id: string; sheet: number } | null>(null)
-// That reply is still being looked up: this sheet's replies are on their way, or earlier ones are
-// being read to reach it. A failed seek keeps Send waiting for its retry. commentSheetEpoch is a plain
-// number: it moves only in openComments and closeComments, and both also set what is read here, so
-// this follows it.
-const replyTargetPending = computed(() => returnedReplyTo.value?.sheet === commentSheetEpoch
-  && (loadingComments.value || earlierComments.value === 'loading' || earlierComments.value === 'failed'))
+// Keep the returned target unresolved between page reads too. Opening or closing the sheet
+// updates its reactive post or returned target along with the plain sheet epoch.
+const replyTargetPending = computed(() => !!commentingPost.value
+  && returnedReplyTo.value?.sheet === commentSheetEpoch
+  && (loadingComments.value || earlierComments.value !== 'end'))
 
 // `draft` is text to open the box with: a reply that came back with a sign-in (D-70 V4). It is
 // in the box before the replies are asked for, so nothing typed while they load is replaced.
@@ -2421,8 +2420,10 @@ async function restoreReplyTarget() {
     answered = await findComment({ comments, earlierComments }, post.id, { id: returned.id }, shown)
     if (answered === undefined || !shown() || returnedReplyTo.value !== returned) return
   }
+  const loaded = comments.value.find(comment => comment.id === returned.id)
+  if (answered && !loaded) return
   returnedReplyTo.value = null
-  if (answered) replyTo.value = answered
+  if (loaded) replyTo.value = loaded
   // Not there to read any more. The text stays, as a reply to the update.
   else uni.showToast({ title: t('plaza.replyTargetGone'), icon: 'none', duration: 3500 })
 }
