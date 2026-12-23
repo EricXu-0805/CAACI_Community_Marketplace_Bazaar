@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { after, before, describe, it } from 'node:test'
@@ -66,17 +66,43 @@ function statements(sql) {
 }
 
 // A statement whose subject is a moderation table or a moderation function.
-const MODERATION = /^(?:CREATE TABLE(?: IF NOT EXISTS)?|CREATE(?: UNIQUE)? INDEX(?: IF NOT EXISTS)? \w+\s+ON|ALTER TABLE|INSERT INTO|UPDATE|DELETE FROM|CREATE(?: OR REPLACE)? FUNCTION)\s+public\.(?:moderation_keywords|moderation_intent_rules|content_moderation_\w+)\b/i
+const MODERATION = /^(?:CREATE TABLE(?: IF NOT EXISTS)?|CREATE(?: UNIQUE)? INDEX(?: IF NOT EXISTS)? \w+\s+ON|ALTER TABLE|INSERT INTO|UPDATE|DELETE FROM|CREATE(?: OR REPLACE)? FUNCTION|ALTER FUNCTION)\s+public\.(?:moderation_keywords|moderation_intent_rules|content_moderation_\w+)\b/i
+const MODERATION_MUTATION = /\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?|ALTER\s+TABLE|DROP\s+TABLE|CREATE(?:\s+OR\s+REPLACE)?\s+FUNCTION|ALTER\s+FUNCTION|DROP\s+FUNCTION)\s+(?:ONLY\s+)?(?:IF\s+(?:NOT\s+)?EXISTS\s+)?(?:"?public"?\s*\.\s*)?"?(?:moderation_keywords|moderation_intent_rules|content_moderation_\w+)\b/i
 
 /** Those statements of the whole chain, oldest migration first. */
-function moderationChain() {
-  return readdirSync(MIGRATIONS).filter(name => name.endsWith('.sql')).sort()
-    .flatMap(name => statements(readFileSync(path.join(MIGRATIONS, name), 'utf8')))
+function moderationChain(directory = MIGRATIONS) {
+  return readdirSync(directory).filter(name => name.endsWith('.sql')).sort()
+    .flatMap(name => statements(readFileSync(path.join(directory, name), 'utf8')))
     .map(statement => statement.replace(/^(?:\s+|--[^\n]*\n|\/\*[\s\S]*?\*\/)+/, ''))
-    .filter(statement => MODERATION.test(statement))
+    .filter(statement => {
+      if (MODERATION.test(statement)) return true
+      assert.doesNotMatch(statement, MODERATION_MUTATION,
+        'Unhandled moderation mutation: extend the replay before trusting client/server parity')
+      return false
+    })
 }
 
 const pgBin = postgresBinDir()
+
+for (const sql of [
+  "UPDATE moderation_keywords SET active = false WHERE keyword = 'adult';",
+  "UPDATE ONLY public.moderation_keywords SET active = false WHERE keyword = 'adult';",
+  "WITH selected AS (SELECT 1) UPDATE public.moderation_keywords SET active = false;",
+  "DO $body$ BEGIN UPDATE public.moderation_keywords SET active = false; END $body$;",
+  "DO $body$ BEGIN EXECUTE 'UPDATE public.moderation_keywords SET active = false'; END $body$;",
+  'TRUNCATE public.moderation_intent_rules;',
+  'DROP FUNCTION public.content_moderation_check(text);',
+]) {
+  it(`refuses an unhandled moderation mutation: ${sql}`, () => {
+    const directory = mkdtempSync(path.join(tmpdir(), 'caaci-drift-shape-'))
+    try {
+      writeFileSync(path.join(directory, '20990101000000_moderation.sql'), sql)
+      assert.throws(() => moderationChain(directory), /Unhandled moderation mutation/)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+}
 
 describe('client keyword drift: what contentSafety.ts refuses, the database refuses', {
   skip: pgBin ? false : 'no local initdb (PostgreSQL 17): nothing to run against',

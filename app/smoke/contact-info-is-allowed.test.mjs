@@ -103,6 +103,8 @@ const MUST_PUBLISH = [
   ['choosing gymnastics', '\u4f53\u64cd\u4f60\u4f1a\u9009\u5417'],
   ['a pharmacy run', 'CVS drugstore run'],
   ['an example', 'For example, a desk'],
+  ['a keyword inside another word', 'cryptocasino'],
+  ['a spaced keyword followed by another letter', 'ghost writers'],
   // D-69 item 1 d: the everyday sentences content_moderation_check is to stop
   // refusing. Three of them hold `forex` across two words, which the client carries.
   ...[
@@ -119,6 +121,8 @@ const MUST_REFUSE = [
   ['blocklisted term, obfuscated', '代­写论文', 'sensitive_word'],
   ['URL shortener', 'details at bit.ly/abc123', 'suspicious_link'],
   ['bare URL', 'see https://example.com/listing', 'suspicious_link'],
+  ['a joined word with a suffix', 'casinos', 'sensitive_word'],
+  ['a separated word with a suffix', 'c.a.s.i.n.os', 'sensitive_word'],
   // D-69 item 1 d: what confirming a long Latin word must go on refusing, for
   // the words the client carries: split by spaces, hidden characters, full
   // width, a doubled space inside a phrase, glued behind a separator.
