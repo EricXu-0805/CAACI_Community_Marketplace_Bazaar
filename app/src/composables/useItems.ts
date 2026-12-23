@@ -17,7 +17,7 @@ import {
   shouldCompensateMutationFailure,
   type MutationOutcomeError,
 } from '../api/mutationCommit'
-import { ownedItemImagePaths } from '../utils/itemStorage'
+import { ownedItemImagePaths, uploadLimitRefusal } from '../utils/itemStorage'
 import { parseSuspensionRefusal, restrictionError } from '../utils/suspension'
 import { assertWritesAllowed } from './useRestriction'
 import { captureException } from '../utils/sentry'
@@ -318,8 +318,11 @@ export function useItems() {
          * matches typical e-commerce behavior; a user searching "desk"
          * who wants the cheapest one will refine via priceMin/Max.
          */
+        // The words reach the RPC as a parameter, never inside a filter string,
+        // so they keep their punctuation ("3.5mm jack"); only the LIKE wildcards
+        // are escaped.
         const sanitized = expandSearch(search)
-          .map(t => t.replace(/[%_]/g, '\\$&').replace(/[.,()]/g, '').slice(0, 100))
+          .map(t => t.replace(/[%_]/g, '\\$&').slice(0, 100))
           .filter(Boolean)
         if (sanitized.length === 0) {
           hasMore.value = false
@@ -948,7 +951,8 @@ export function useItems() {
           } else {
             console.warn('[upload] Mini Program image upload failed')
             const refusal = parseSuspensionRefusal(mpResult.data)
-            uploadError = refusal ? restrictionError(refusal) : new Error(`Upload HTTP ${mpResult.statusCode}`)
+            uploadError = refusal ? restrictionError(refusal)
+              : uploadLimitRefusal(mpResult.data) || new Error(`Upload HTTP ${mpResult.statusCode}`)
           }
         } catch (error) {
           console.warn('[upload] Mini Program image upload failed')
@@ -969,8 +973,11 @@ export function useItems() {
           sourceIndices.push(sourceIndex)
         } else {
           // A restriction refusal stops the whole batch (cleaned below) rather
-          // than publishing with the remaining images.
+          // than publishing with the remaining images. So does an upload limit:
+          // every photo after this one would be refused the same way.
           if (parseSuspensionRefusal(uploadError)) throw uploadError
+          const limit = uploadLimitRefusal(uploadError)
+          if (limit) throw limit
           // A transport can report failure after Storage accepted the bytes.
           // No item/message references this candidate yet, so removal is safe.
           await cleanupFailedUploadBatch(
@@ -983,7 +990,8 @@ export function useItems() {
         }
       } catch (err) {
         const refused = !!parseSuspensionRefusal(err)
-        if (refused || isAccountChangedError(err) || (err as { heic?: unknown })?.heic === true) {
+        const limited = !!uploadLimitRefusal(err)
+        if (refused || limited || isAccountChangedError(err) || (err as { heic?: unknown })?.heic === true) {
           // A later HEIC can fail after earlier files in the same selection
           // have already uploaded. The caller never receives those partial
           // URLs when we throw. Account-change failures use the same path; if
@@ -993,6 +1001,7 @@ export function useItems() {
             uploadAttempted ? [...urls, candidateUrl] : urls,
             accountToken,
             refused ? 'items.restricted_upload_cleanup'
+              : limited ? 'items.upload_limit_cleanup'
               : isAccountChangedError(err)
               ? 'items.account_changed_upload_cleanup'
               : 'items.heic_batch_upload_cleanup',

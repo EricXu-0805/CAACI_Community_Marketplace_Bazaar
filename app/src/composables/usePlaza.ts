@@ -1,6 +1,7 @@
-import { ref } from 'vue'
+import { ref, type Ref } from 'vue'
 import { useSupabase } from './useSupabase'
 import { useAuth } from './useAuth'
+import { useItems } from './useItems'
 import { useModeration } from './useModeration'
 import { assertWritesAllowed } from './useRestriction'
 import { useI18n } from './useI18n'
@@ -232,6 +233,62 @@ export function groupCommentsByParent(comments: PostComment[]): CommentThread[] 
   }))
 }
 
+/** What a reply carried when its send got no answer: the text sent, the text typed, the account. */
+export interface FailedReply {
+  text: string
+  typed: string
+  token: AccountRequestToken
+  replyToId: string | null
+  parentId: string | null
+  knownIds: readonly string[]
+}
+
+/** A page's reply box: the thread it shows and what is typed into it. */
+export interface ReplyBox {
+  comments: Ref<PostComment[]>
+  commentsError: Ref<boolean>
+  commentText: Ref<string>
+  replyTo: Ref<PostComment | null>
+}
+
+/*
+ * SPEC 6.4: a reply whose send got no answer may have been written after all, its answer lost on
+ * the way back. The thread says which, so it is read again, with the page's own fetchComments.
+ *
+ * `shown` is the page's test that the answer still belongs to the account and the thread that
+ * asked. When it does not, nothing is touched and the result is null. Otherwise the thread is
+ * shown as read. A new reply with the submitted author, text and parent can recover the send:
+ * the unchanged composer is emptied, the count catches up, and the result is true. Otherwise the
+ * result is false, and the hold createComment keeps on the text is released, so sending it again is
+ * not refused as a duplicate.
+ */
+export async function findFailedReply(
+  failed: FailedReply,
+  target: Post,
+  box: ReplyBox,
+  fetchComments: (postId: string) => Promise<PostComment[]>,
+  shown: () => boolean,
+): Promise<boolean | null> {
+  const { token: accountToken, text } = failed
+  const rows = await fetchComments(target.id)
+  if (!shown()) return null
+  box.comments.value = rows
+  box.commentsError.value = false
+  if (!rows.some(row => row.user_id === accountToken.userId
+    && row.content === text
+    && (row.parent_comment_id ?? null) === failed.parentId
+    && !failed.knownIds.includes(row.id))) {
+    clearLocalDuplicate(accountToken, `comment:${target.id}`, text)
+    return false
+  }
+  if (box.commentText.value === failed.typed && (box.replyTo.value?.id ?? null) === failed.replyToId) {
+    box.commentText.value = ''
+    box.replyTo.value = null
+  }
+  target.comment_count = Math.max(target.comment_count || 0, rows.length)
+  return true
+}
+
 export function usePlaza() {
   const { supabase } = useSupabase()
   const { currentUser } = useAuth()
@@ -290,7 +347,7 @@ export function usePlaza() {
         // like "50% off" or "size_M" matches the whole feed) and cap length —
         // same sanitization the item search uses (useItems.ts).
         const terms = expandSearch(search)
-          .map(t => t.replace(/[%_]/g, '\\$&').replace(/[.,()]/g, '').slice(0, 100))
+          .map(t => t.replace(/[%_]/g, '\\$&').slice(0, 100))
           .filter(Boolean)
         if (terms.length === 0) { hasMore.value = false; return }
         const res = await supabase.rpc('search_community_posts', {
@@ -749,12 +806,53 @@ export function usePlaza() {
     return result
   }
 
+  /*
+   * A member deletes their own post, the way deleteItem in useItems.ts deletes a listing: the
+   * DELETE names the owner and answers with the photos of the version it removed, and those
+   * objects are removed afterwards. Storage and Postgres share no transaction, so a cleanup that
+   * fails is reported and the post stays deleted. A moderator's takedown is another path
+   * (api/admin), which moves the photos instead.
+   */
   async function deletePost(postId: string) {
-    const { error } = await supabase
+    const userId = currentUser.value?.id
+    if (!userId) throw new Error('Not authenticated')
+    const accountToken = captureAccountRequest(userId)
+    const assertAccountCurrent = (committed = false) => {
+      if (!isAccountRequestCurrent(accountToken)) {
+        throw mutationOutcomeError(
+          new Error('Account changed while deleting post'),
+          committed ? 'committed' : 'not_committed',
+        )
+      }
+    }
+    assertAccountCurrent()
+    const { data: deleted, error } = await supabase
       .from('posts')
       .delete()
       .eq('id', postId)
-    if (error) throw error
+      .eq('user_id', accountToken.userId)
+      .select('id, images')
+      .maybeSingle()
+    if (error) {
+      assertAccountCurrent()
+      throw error
+    }
+    if (!deleted) {
+      assertAccountCurrent()
+      throw new Error('Post not found or deletion not permitted')
+    }
+
+    try {
+      await useItems().removeOwnedItemImages(Array.isArray(deleted.images) ? deleted.images : [], {
+        ownerUserId: accountToken.userId,
+        telemetrySource: 'plaza.delete_cleanup',
+      })
+    } catch (cleanupError) {
+      console.warn('[plaza] post deleted but image cleanup failed')
+      captureException(cleanupError, { tags: { source: 'plaza.delete_image_cleanup' }, level: 'warning' })
+    }
+
+    assertAccountCurrent(true)
     posts.value = posts.value.filter(p => p.id !== postId)
   }
 
