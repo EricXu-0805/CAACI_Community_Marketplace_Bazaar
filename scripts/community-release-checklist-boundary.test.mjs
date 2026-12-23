@@ -60,6 +60,10 @@ const FROZEN = {
   '20261223073549_write_retries_and_meetup_followups.sql': ['473432d2f61d3c8479e5bc9f8832b3c1b0270fe9bfd3e4a5700ff30a0c4cba67', 'cacc2496e4727f03f974317a04216236a58739c3064197b67504b67201152b05'],
   'PRECHECK_20261223073549_write_retries_and_meetup_followups.sql': ['ce108e5c1aeafe1e2154591c8c16eb6b1d563ca09bc49dac9c17831cef2a209a', 'ff7afb9a62731ae1b8181a798dd16b91d977e8921be8ffc6caff7bb8e9981baa'],
   'VERIFY_20261223073549_write_retries_and_meetup_followups.sql': ['93b1eb9f76bbe9f51678ac734f1737ea21cca5f356489ae602cfee8aaf7588d5', 'd8469df2b7b8e6b0f15494fe6da861c3804dfd98fa216eb5aff41721590c479f'],
+  '20261223172050_post_translation_server_owned.sql': ['e9e9925cad886e0bfb6d898d31db6e8ee1da3fcb7cbc845dffed4e9812352d6a', '4c642b57d0e208d45b03163df82be33ad6c9bab7f57b77f0a789255a51a667ae'],
+  'PRECHECK_20261223172050_post_translation_server_owned.sql': ['2e32a91bd261dd92802c0b343949c9cae01821ce233b8ddd236531f9f02a8cd5', 'f492d7ae544ae706c14aa255fa07a554a1e2870cb82879be9637bff44129a01e'],
+  'VERIFY_20261223172050_post_translation_server_owned.sql': ['bfec3c8e92e1353116fa2703a870a04b3a7f74557dfc2d7a388120cb0d1ec810', 'aa00b75b155b7440468417bfaece288a21ed13338f9ccf64dc306e1eb34be537'],
+  'REGRESSION_20261223172050_post_translation_server_owned.sql': ['b0593ed59bbfebdb5141699bbcc0b2fbf756b17eda55fce91ef38b20d43a8d77', 'fb9a334779888c57e1f1ef031d040f1035d0d4bd7464cc5042972ac9ee56758b'],
   [CAP]: ['9100124c52d6c9524b4a28ce24a9bf7b67f0dfc460f8e5f458fc2c4729b36f5d', 'f73ce24d57fc8fa638e82ef66de6efe21e163883afa0e51bbfcc95032851d1e7'],
   [MEMBER]: ['ad6068460143fac194a4e7438e6882a76d4562c3281b8d3e8e088867cef9b223', '3b0a2f6ce4d6ec7314f8edd81d0b4429cf2be58a1e2b145b5e36acc9057e2566'],
   [REPLY]: ['5b07b7308f7c825273af387ad15749eac8fc98947730a4bbeb0d67e5e88caa82', '201b50abd79e145736d32e2ff3682da2d61578f1fca129ef4c80208b5d8c6ebe'],
@@ -157,6 +161,10 @@ async function checkRelease(source, { heading, files, rechecks, suffix, firstErr
     const runSql = await readFile(new URL('supabase/_ops/VERIFY_' + run, root), 'utf8')
     const replacingSql = await readFile(new URL('supabase/_ops/VERIFY_' + replacing, root), 'utf8')
     assert.ok(runSql.includes(`RAISE EXCEPTION '${prefix}:`), error + ': prefix raised by the superseded VERIFY')
+    // A superseded check of a list (the triggers of a table, the columns a role may write) prints the list it found:
+    // it names no function and no body md5, and the test of the release that supersedes it pins the list.
+    if (['community_member_events_topic_triggers', 'community_public_content_invisible_triggers',
+      'community_topics_update_acl_drift'].includes(prefix)) continue
     assert.ok(runSql.includes(`'${signature}'`), error + ': signature checked by the superseded VERIFY')
     assert.match(md5, /^[0-9a-f]{32}$/)
     assert.ok(replacingSql.includes(`'${md5}'`), error + ': md5 is what the replacing VERIFY pins')
@@ -543,6 +551,77 @@ test('K is in the write retries and meetup follow-ups release', async () => {
   assert.deepEqual(tables[4].split('\n').slice(2).map(cells), [['`' + stem + '` absent', '1'], [stem, String(verified)]])
 })
 
+test('L is in the post translation server-owned release', async () => {
+  const pending = (await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH)
+  const migration = pending.find(file => file.endsWith('_post_translation_server_owned.sql'))
+  assert.ok(migration, 'migration L is waiting for its release section')
+  const verifyL = 'VERIFY_' + migration
+  const regressionL = 'REGRESSION_' + migration
+  const regression = await readFile(new URL('supabase/_ops/' + regressionL, root), 'utf8')
+  assert.deepEqual([sha256(regression), sha256(regression.split('\n').filter(line => line !== '\\set ON_ERROR_STOP on').join('\n'))],
+    FROZEN[regressionL], 'L: regression bytes')
+  const verifyJ = 'VERIFY_20261223014707_block_boundary_allows_closing.sql'
+  const verifyI = 'VERIFY_20261223014705_moderation_latin_word_start.sql'
+  const verifyH = 'VERIFY_20261222182610_listing_sold_without_buyer.sql'
+  const verifyG = 'VERIFY_20261222180810_community_reply_survives_parent.sql'
+  const source = await readFile(new URL('RUNBOOK.md', root), 'utf8')
+  // J, I, H and G are applied before L, so their VERIFY files are the first rechecks, newest first. L adds a trigger to
+  // posts and takes back a column privilege there. VERIFY of K, VERIFY_20261216144317 and VERIFY_20261112120000 pin
+  // those, so none of the three is a recheck here: VERIFY of L carries their other checks on and raises the member
+  // switch notice. Both switches are on in both databases, so the two switch notices read enabled=t. The section
+  // gives the first errors of the three files L supersedes.
+  const { section, tables, steps } = await checkRelease(source, {
+    heading: '### Post translation server-owned release', files: [migration],
+    rechecks: [verifyJ, verifyI, verifyH, verifyG, VERIFY_D, CAP, REPLY], suffix: ' (L).', hashed: true,
+    firstErrors: [[migration.slice(0, 14), '20261223073549'], [migration.slice(0, 14), '20261216144317'], [migration.slice(0, 14), '20261112120000']],
+    switches: { [verifyL]: 't', [REPLY]: 't' },
+  })
+  // Each of the three prints the list it found, not a function body: the triggers of posts, twice, and the columns of
+  // a post a member may update, of which there is none. The lists are the ones VERIFY of L pins.
+  const verifySql = await readFile(new URL('supabase/_ops/' + verifyL, root), 'utf8')
+  const triggers = /'(aa_restricted_account_write:19,[^']*,enforce_post_translation_server_owned:7,[^']*)'/.exec(verifySql)?.[1]
+  assert.ok(triggers, 'VERIFY of L pins the triggers of posts with the one L adds')
+  assert.equal(verifySql.split(`'${triggers}'`).length - 1, 2, 'both carried checks pin the same trigger list')
+  assert.ok(verifySql.includes("('public.posts', 'authenticated', 'UPDATE', '')"), 'VERIFY of L pins that a member updates no column of a post')
+  const handovers = [...section.matchAll(/^- After `\d{14}`, VERIFY_(\d{14}):\n {2}`([^`]+)`\.$/gm)].map(match => [match[1], match[2]])
+  assert.deepEqual(handovers, [
+    ['20261223073549', 'community_member_events_topic_triggers:' + triggers],
+    ['20261216144317', 'community_public_content_invisible_triggers:public.posts:' + triggers],
+    ['20261112120000', 'community_topics_update_acl_drift:<NULL>'],
+  ], 'the hand-overs give what each superseded file prints first')
+  const inventoryDiagnostics = [...section.matchAll(/^- After `\d{14}`, (VERIFY_\d{8,14}_reconcile_[a-z_]+\.sql):\n {2}`([^`]+)`\.$/gm)]
+    .map(match => [match[1], match[2]])
+  assert.deepEqual(inventoryDiagnostics, [
+    ['VERIFY_20260718_reconcile_app_table_acl_boundaries.sql', 'verify_failed: column ACL mismatch count 37'],
+    ['VERIFY_20260719151729_reconcile_plaza_base_table_acl.sql', 'verify_failed: Plaza column ACL mismatch count 18'],
+  ], 'the July inventories keep their recorded first diagnostics after L')
+  assert.equal(steps.find(row => row[2] === verifyL)[3], 'community_member_events_switch|enabled=t',
+    'VERIFY of L raises the member switch notice, on in both databases')
+  // Both switch sections run VERIFY of L once L is applied: VERIFY of K stops by design after L.
+  for (const heading of ['## Reply notice switch', '## Member events switch']) {
+    assert.ok(sectionOf(source, heading)?.includes('supabase/_ops/' + verifyL), heading + ' names VERIFY of L')
+  }
+  const before = section.indexOf('#### Before every run\n')
+  const application = section.indexOf('#### Application steps\n')
+  assert.ok(before >= 0 && before < application, 'the checks before every run come before the steps')
+  const preflight = section.slice(before, application).split('\n').filter(line => line.startsWith('- '))
+  assert.equal(preflight.length, 4, 'before every run: one line per check')
+  for (const line of preflight) assert.ok(line.endsWith('; otherwise stop.'), 'before every run ends in otherwise stop: ' + line.slice(0, 60))
+  assert.ok(preflight[1].includes('`20261223073549_write_retries_and_meetup_followups`'), 'before every run: the ledger holds K')
+  const verified = steps.findIndex(row => row[2] === verifyL) + 1
+  const failures = tables[3].split('\n')
+  assert.deepEqual(cells(failures[0]), ['Failure', 'State of the database', 'Next'])
+  assert.deepEqual(failures.slice(2).map(line => cells(line)[0]), ['PRECHECK fails', 'APPLY: committed', 'APPLY: absent',
+    'APPLY: unknown', 'VERIFY of L fails', 'Steps ' + (verified + 1) + '-' + steps.length + ' or a switch read fail'])
+  const precheck = await readFile(new URL('supabase/_ops/PRECHECK_' + migration, root), 'utf8')
+  for (const refusal of ['post_translation_server_owned_precheck_already_applied', 'post_translation_server_owned_precheck_missing_k']) {
+    assert.ok(cells(failures.find(line => line.startsWith('| PRECHECK fails ')))[1].includes('`' + refusal + '`'), 'L: PRECHECK fails with ' + refusal)
+    assert.ok(precheck.includes("RAISE EXCEPTION '" + refusal + "'"), 'PRECHECK of L raises what the failure table names: ' + refusal)
+  }
+  const stem = migration.replace(/\.sql$/, '')
+  assert.deepEqual(tables[4].split('\n').slice(2).map(cells), [['`' + stem + '` absent', '1'], [stem, String(verified)]])
+})
+
 test('neither switch turns on before the campus checks release has passed step 9 on both databases', async () => {
   const source = await readFile(new URL('RUNBOOK.md', root), 'utf8')
   for (const heading of ['## Reply notice switch', '## Member events switch']) {
@@ -560,7 +639,7 @@ test('neither switch turns on before the campus checks release has passed step 9
 })
 
 test('no migration after the released sections is waiting without a release section', async () => {
-  assert.deepEqual((await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH), ['20261222180810_community_reply_survives_parent.sql', '20261222182610_listing_sold_without_buyer.sql', '20261223014705_moderation_latin_word_start.sql', '20261223014707_block_boundary_allows_closing.sql', '20261223073549_write_retries_and_meetup_followups.sql'],
+  assert.deepEqual((await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH), ['20261222180810_community_reply_survives_parent.sql', '20261222182610_listing_sold_without_buyer.sql', '20261223014705_moderation_latin_word_start.sql', '20261223014707_block_boundary_allows_closing.sql', '20261223073549_write_retries_and_meetup_followups.sql', '20261223172050_post_translation_server_owned.sql'],
     'a migration after F needs its own release section in RUNBOOK.md and in this test')
 })
 
