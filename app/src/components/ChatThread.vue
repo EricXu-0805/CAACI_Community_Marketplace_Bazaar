@@ -348,7 +348,7 @@
       role="dialog"
       aria-modal="true"
       :aria-label="offerSheet.mode === 'counter' ? t('chat.offerCounterTitle') : t('chat.offerTitle')"
-      @keydown="onComposerSheetKeydown($event, 'offer')"
+      ref="offerSheetEl"
     >
       <view class="os-handle"></view>
       <view class="os-title-row">
@@ -387,7 +387,7 @@
       role="dialog"
       aria-modal="true"
       :aria-label="meetupSheet.mode !== 'new' ? t('chat.meetupRescheduleTitle') : t('chat.meetupTitle')"
-      @keydown="onComposerSheetKeydown($event, 'meetup')"
+      ref="meetupSheetEl"
     >
       <view class="os-handle"></view>
       <view class="os-title-row">
@@ -458,6 +458,7 @@ import { useI18n } from '../composables/useI18n'
 import { useModeration } from '../composables/useModeration'
 import { useLongPress } from '../composables/useLongPress'
 import { useKeyboardHeight } from '../composables/useKeyboardHeight'
+import { useDomKeydown } from '../composables/useDomKeydown'
 import { createOwnedLoading } from '../composables/ownedLoading'
 import { listingPriceLabel, formatPrice, friendlyErrorMessage, navigateBackOr } from '../utils'
 import { campusDateStringNoIntl, campusPartsNoIntl, campusWallClockToInstant } from '../utils/campusTime'
@@ -1864,6 +1865,8 @@ function onComposerSheetKeydown(event: KeyboardEvent, kind: 'offer' | 'meetup') 
 }
 
 const offerSheet = ref<{ open: boolean; mode: 'new' | 'counter'; targetId: string }>({ open: false, mode: 'new', targetId: '' })
+const offerSheetEl = ref<unknown>(null)
+useDomKeydown(offerSheetEl, event => onComposerSheetKeydown(event, 'offer'))
 const offerPriceInput = ref('')
 const offerNoteInput = ref('')
 const offerSubmitting = ref(false)
@@ -1988,6 +1991,8 @@ const safeSpots = computed(() => CAMPUS_SPOTS.filter(s => s.safe))
 const todayStr = computed(() => campusDateStringNoIntl(new Date()))
 const maxDateStr = computed(() => campusDateStringNoIntl(new Date(Date.now() + 89 * 86400000)))
 const meetupSheet = ref<{ open: boolean; mode: 'new' | 'reschedule' | 'reschedule-accepted'; targetId: string }>({ open: false, mode: 'new', targetId: '' })
+const meetupSheetEl = ref<unknown>(null)
+useDomKeydown(meetupSheetEl, event => onComposerSheetKeydown(event, 'meetup'))
 
 // #6c — only one live pending proposal per conversation (DB enforces it too).
 const hasPendingMeetup = computed(() =>

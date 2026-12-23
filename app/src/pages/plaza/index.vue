@@ -410,7 +410,6 @@
       aria-labelledby="plaza-comments-title"
       tabindex="-1"
       @click.stop
-      @keydown="onCommentDialogKeydown"
       :style="[kbLift, viewportSheetStyle]"
     >
       <view class="cmt-header">
@@ -1512,6 +1511,7 @@ async function openComposer(board?: unknown, title = '') {
 
 const commentingPost = ref<Post | null>(null)
 const commentSheetEl = ref<HTMLElement | null>(null)
+useDomKeydown(commentSheetEl, onCommentDialogKeydown)
 const comments = ref<PostComment[]>([])
 const loadingComments = ref(false)
 const commentsError = ref(false)

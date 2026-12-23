@@ -350,7 +350,7 @@
     role="dialog"
     aria-modal="true"
     :aria-label="t('rating.title')"
-    @keydown="onRatingDialogKeydown"
+    ref="ratingDialogEl"
   >
     <view class="rs-header">
       <text class="rs-title">{{ t('rating.title') }}</text>
@@ -415,6 +415,7 @@ import { useI18n } from '../../composables/useI18n'
 import { stopIfRestricted } from '../../composables/useRestriction'
 import { useModeration } from '../../composables/useModeration'
 import { useTheme } from '../../composables/useTheme'
+import { useDomKeydown } from '../../composables/useDomKeydown'
 import type { Item, Rating, TransactionRatingEligibility } from '../../types'
 
 import { formatTime, haptic, formatPrice, listingPriceLabel, navigateBackOr, thumbUrl, friendlyErrorMessage } from '../../utils'
@@ -658,6 +659,8 @@ const swiperStyle = computed(() => {
 
 const { submitRating, getEligibility, fetchForUser } = useRatings()
 const showRating = ref(false)
+const ratingDialogEl = ref<unknown>(null)
+useDomKeydown(ratingDialogEl, onRatingDialogKeydown)
 const ratingStars = ref(0)
 const ratingComment = ref('')
 const ratingSubmitting = ref(false)
