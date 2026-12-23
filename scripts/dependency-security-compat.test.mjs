@@ -13,7 +13,7 @@ const uniapp = requireApp('@dcloudio/uni-cli-shared/dist/postcss/plugins/uniapp'
 const { SourceMapGenerator, SourceMapConsumer, SourceNode } = requireApp('source-map-js');
 
 test('every lock location and actual consumer resolves the reviewed security fixes', () => {
-  const fixed = { 'proxy-addr': '2.0.8', 'source-map-js': '1.2.2', 'postcss-selector-parser': '7.1.6' };
+  const fixed = { 'proxy-addr': '2.0.8', 'source-map-js': '1.2.2', 'postcss-selector-parser': '7.1.8' };
   const lock = JSON.parse(readFileSync(new URL('../app/package-lock.json', import.meta.url)));
   for (const [name, version] of Object.entries(fixed)) {
     const locations = Object.entries(lock.packages).filter(([location]) => location.endsWith(`node_modules/${name}`));

@@ -2,7 +2,7 @@
   "schema": 1,
   "description": "Exact npm inputs and reviewed CJS dependency externalization. Original files remain unchanged.",
   "dependencies": {
-    "postcss-selector-parser": "7.1.6",
+    "postcss-selector-parser": "7.1.8",
     "source-map-js": "1.2.2"
   },
   "packages": {

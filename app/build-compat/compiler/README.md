@@ -32,7 +32,7 @@ their original filenames, after DCloud establishes the appropriate aliases.
 The compiler edits change only dependency bindings:
 
 1. All scoped-style and CSS Modules parser clients use the installed
-   `postcss-selector-parser@7.1.6`. Vapor has three separate lazy parser calls;
+   `postcss-selector-parser@7.1.8`. Vapor has three separate lazy parser calls;
    all three are redirected.
 2. The existing preprocessor map merger uses the installed
    `source-map-js@1.2.2` consumer/generator. Its merge algorithm is retained.
