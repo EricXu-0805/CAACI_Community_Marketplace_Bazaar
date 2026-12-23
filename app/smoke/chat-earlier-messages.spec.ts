@@ -488,15 +488,16 @@ test('a message that arrives while an earlier page is on its way is kept, and th
   await expect(earlierRow(page)).toHaveCount(1)
 })
 
-test('an earlier page that could not be read can be asked for again from the row', async ({ page }) => {
+test('an earlier page that could not be read can be asked for again from the row', async ({ page }, testInfo) => {
   const state = await conversation(page, { count: 450 })
   await openThread(page, state)
   // Keep the outage in place through the SDK's automatic GET retries.
   state.failEarlier(true)
   await scrollToTop(page)
-  await expect(earlierRow(page)).toHaveClass(/(^|\s)failed(\s|$)/, { timeout: 20_000 })
+  await expect(earlierRow(page)).toHaveClass(/(^|\s)failed(\s|$)/)
   await readSettled(page)
   await expect(rows(page)).toHaveCount(200)
+  await page.screenshot({ path: testInfo.outputPath('earlier-retry.png') })
   const failedReads = state.earlierReads().length
   expect(failedReads).toBeGreaterThan(0)
 
