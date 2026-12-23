@@ -498,6 +498,67 @@ test('post share declares the author language and uses English for unknown metad
   }
 })
 
+const twitterCardOf = html => (html.match(/<meta name="twitter:card" content="([^"]*)"/) || [])[1]
+
+/**
+ * D-69 U9. posts_visible answers with no row for a post that was deleted, for one that is hidden
+ * and for an address that was mistyped, and from here the three look the same. That answer used
+ * to get the generic card, picture and large preview included, which in a chat reads as a post
+ * like any other. It now gets a card of its own; a read that fails still gets the generic one.
+ */
+test('post share says the post cannot be seen when the read answers with no row', async () => {
+  const { default: handler } = await load('share-post.js')
+  const reads = []
+  globalThis.fetch = async (input) => {
+    reads.push(new URL(String(input)).pathname)
+    return json([])
+  }
+  const requestUrl = `https://illinimarket.com/api/share-post?id=${POST_ID}`
+  const response = await handler(new Request(requestUrl))
+  const html = await response.text()
+  const headResponse = await handler(new Request(requestUrl, { method: 'HEAD' }))
+  const card = metaOf(html)
+  const generic = metaOf(await (await handler(new Request('https://illinimarket.com/api/share-post'))).text())
+
+  // A card of its own: not the generic wording, no picture, the small preview, not indexed.
+  assert.ok(card.title && card.title !== generic.title, `the card is titled ${card.title}`)
+  assert.ok(card.description && card.description !== generic.description, `the card is described as ${card.description}`)
+  assert.equal(html.match(/<title>([^<]*)<\/title>/)[1], card.title)
+  assert.doesNotMatch(html, /og:image|twitter:image/)
+  assert.equal(twitterCardOf(html), 'summary')
+  assert.match(html, /<meta name="robots" content="noindex">/)
+  // The link still opens the post route, which has its own screen for a post that is gone.
+  assert.equal(card.refresh, `https://illinimarket.com/#/pages/post/index?id=${POST_ID}`)
+  // Nothing else moved: the same hardening and cache headers, for GET and HEAD, and no author lookup.
+  assertHardenedHtml(response, html)
+  await assertHeadMatchesGet(response, headResponse)
+  assert.equal(response.headers.get('cache-control'), 'public, max-age=60, s-maxage=300')
+  assert.deepEqual(reads, ['/rest/v1/posts_visible', '/rest/v1/posts_visible'])
+})
+
+test('post share keeps the generic card when the read itself fails', async () => {
+  const { default: handler } = await load('share-post.js')
+  const generic = metaOf(await (await handler(new Request('https://illinimarket.com/api/share-post'))).text())
+  for (const [failure, answer] of [
+    ['a refused read', () => json({ message: 'refused' }, 500)],
+    ['a body that is not JSON', () => new Response('{not-json', { status: 200 })],
+    ['a body that is not a list of rows', () => json({ message: 'not rows' })],
+    ['a body over the size bound', () => new Response(null, { status: 200, headers: { 'Content-Length': String(64 * 1024 + 1) } })],
+    ['no answer at all', () => { throw new Error('network down') }],
+  ]) {
+    globalThis.fetch = async () => answer()
+    const response = await handler(new Request(`https://illinimarket.com/api/share-post?id=${POST_ID}`))
+    const html = await response.text()
+    const card = metaOf(html)
+    assert.equal(card.title, generic.title, failure)
+    assert.equal(card.description, generic.description, failure)
+    assert.match(html, /<meta property="og:image" content="https:\/\/illinimarket\.com\/static\/app-icon-512\.png">/, failure)
+    assert.equal(twitterCardOf(html), 'summary_large_image', failure)
+    assert.doesNotMatch(html, /name="robots"/, failure)
+    assertHardenedHtml(response, html)
+  }
+})
+
 test('share cards use English counterparts and stable per-listing URLs with brand icons',async()=>{
  const {default:handler}=await load('share.js')
  globalThis.fetch=stubRow(ITEM_ID,{title:'宠物航空箱 XL',description:'32.225 英寸',source_lang:'zh',title_i18n:{zh:'宠物航空箱 XL',en:'Pet airline crate XL'},description_i18n:{zh:'32.225 英寸',en:'32.225 inches'}})
