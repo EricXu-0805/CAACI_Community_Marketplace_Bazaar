@@ -37,7 +37,9 @@
         <view :class="['asb-item', { on: current === 'messages' }]" role="button" :aria-label="messagesLabel" :aria-current="current === 'messages' ? 'page' : undefined" @click="go('/pages/messages/index')">
           <UIcon name="messages" size="sm" :weight="current === 'messages' ? 'filled' : 'regular'" :color="current === 'messages' ? 'brand' : 'ink-soft'" />
           <text class="asb-label">{{ t('nav.messages') }}</text>
+          <!-- Muted conversations stay out of the count; an unread one still shows, as on the tab bar. -->
           <view v-if="unreadCount > 0" class="asb-badge">{{ unreadCount > 99 ? '99+' : unreadCount }}</view>
+          <view v-else-if="hasMutedUnread" class="asb-dot"></view>
         </view>
         <view :class="['asb-item', { on: current === 'profile' }]" role="button" :aria-label="profileLabel" :aria-current="current === 'profile' ? 'page' : undefined" @click="go('/pages/profile/index')">
           <UIcon name="profile" size="sm" :weight="current === 'profile' ? 'filled' : 'regular'" :color="current === 'profile' ? 'brand' : 'ink-soft'" />
@@ -96,7 +98,7 @@ import { regionLabel } from '../utils/region'
 defineProps<{ current: string }>()
 
 const { t, tc, lang, toggleLang } = useI18n()
-const { unreadCount } = useUnread()
+const { unreadCount, hasMutedUnread } = useUnread()
 const { unreadNotifCount } = useNotifications()
 const { isDark, setPref } = useTheme()
 const { currentUser } = useAuth()
@@ -114,7 +116,7 @@ const meName = computed(() => currentUser.value?.nickname || t('nav.profile'))
 const messagesLabel = computed(() =>
   unreadCount.value > 0
     ? `${t('nav.messages')}, ${unreadCount.value} ${tc('a11y.unreadCount', unreadCount.value)}`
-    : t('nav.messages'),
+    : hasMutedUnread.value ? `${t('nav.messages')}, ${t('a11y.unread')}` : t('nav.messages'),
 )
 const profileLabel = computed(() =>
   unreadNotifCount.value > 0 ? `${t('nav.profile')}, ${t('a11y.unreadNotifications')}` : t('nav.profile'),
