@@ -1,10 +1,14 @@
 import type { ImageDim } from '../types'
 
-/** Replace successful local uploads in place; failed photos alone are omitted. */
+/**
+ * Replace successful local uploads in place. Failed photos alone are omitted, or with
+ * keepFailed stay where they were as local files, for a form that will try them again.
+ */
 export function mergeListingImages(
   selected: string[],
   selectedDimensions: ImageDim[],
   uploaded: { urls: string[]; dims: ImageDim[]; sourceIndices: number[] },
+  keepFailed = false,
 ): { images: string[]; imageDimensions: ImageDim[] } {
   const images: string[] = []
   const imageDimensions: ImageDim[] = []
@@ -15,9 +19,10 @@ export function mergeListingImages(
     let dim = selectedDimensions[index]
     if (!source.startsWith('http')) {
       const result = uploadedBySource.get(localIndex++)
-      if (result === undefined) continue
-      url = uploaded.urls[result]
-      dim = uploaded.dims[result]
+      if (result !== undefined) {
+        url = uploaded.urls[result]
+        dim = uploaded.dims[result]
+      } else if (!keepFailed) continue
     }
     images.push(url)
     imageDimensions.push(dim && dim.w > 0 && dim.h > 0 ? dim : { w: 0, h: 0 })

@@ -75,11 +75,15 @@ const MAX_MESSAGE = 4000
    stripped, then whitespace/punct, then lowercase. */
 function normalize(s: string): string {
   if (!s) return ''
-  return s
-    .normalize('NFKC')
-    .replace(/[\u00AD\u034F\u061C\u180E\u200B-\u200F\u2060-\u2064\u206A-\u206F\uFEFF\uFE00-\uFE0F]/g, '')
-    .toLowerCase()
+  return fold(s)
     .replace(/[　\s\-_.+,。，、]/g, '')
+}
+
+/* normalize() before spaces and separators go: NFKC, invisible characters
+   out, lowercase. A long Latin word is confirmed in this copy of the text. */
+function fold(s: string): string {
+  const invisible = /[\u00AD\u034F\u061C\u180E\u200B-\u200F\u2060-\u2064\u206A-\u206F\uFEFF\uFE00-\uFE0F]/g
+  return s.normalize('NFKC').replace(invisible, '').toLowerCase()
 }
 
 /* ---------- 3. Sensitive-word seed list ----------
@@ -87,10 +91,16 @@ function normalize(s: string): string {
    Supabase `moderation_keywords` table in Security-B. All entries
    normalized through `normalize()` to match obfuscated variants. */
 
+/* Every word here is one content_moderation_check refuses standing alone:
+   scripts/moderation-client-keyword-drift.test.mjs asks the real function,
+   with the lexicon the migration chain seeds. Sixteen words only this list
+   carried came off in D-69 (U2). A line in \u escapes is a line changed
+   since then: new lines in this file are ASCII. */
 const SENSITIVE_WORDS_ZH = [
   '代写', '代考', '代课', '代发', '刷单', '刷赞', '刷粉',
   '招嫖', '援交', '一夜情', '约炮',
-  '赌博', '博彩', '私彩', '菠菜',
+  // gambling; betting; "spinach", the homophone betting is written as
+  '\u8d4c\u535a', '\u535a\u5f69', '\u83e0\u83dc',
   // 发票 came off in 20260903023000: it is the word for a receipt, so it
   // refused 带发票 / 有发票吗？ — routine in Chinese secondhand listings.
   '办证', '假证', '假币',
@@ -101,24 +111,26 @@ const SENSITIVE_WORDS_ZH = [
   '换汇', '外汇', '汇率', '套汇', '炒汇', '换美元', '换美金', '换美刀', '换人民币', '换rmb', '换软妹币',
   '兑换美元', '兑换美金', '兑换人民币', '兑换外汇', '美元换人民币', '人民币换美元', '美金换人民币', '人民币换美金',
   '买美元', '卖美元', '买人民币', '卖人民币', '兑美元', '兑美金', '兑人民币',
-  '大麻', '冰毒', '摇头丸', '毒品',
+  // cannabis; crystal meth; ecstasy
+  '\u5927\u9ebb', '\u51b0\u6bd2', '\u6447\u5934\u4e38',
   '枪支', '弹药',
-  '办签', '偷渡', '假婚',
-  '杀马特',
-  '傻逼', '傻b', 'sb货', '垃圾货', '狗东西', '去死', '操你', '操妈', '妈死',
+  // crossing a border illegally
+  '\u5077\u6e21',
+  // one insult, spelled two ways; the second ends in a Latin b
+  '\u50bb\u903c', '\u50bbb',
 ]
 
 const SENSITIVE_WORDS_EN = [
   'escort', 'onlyfans', 'porn',
   // 'weed' is four characters, so it matches on word boundaries and refuses
   // "Weed killer, half bottle" and "Weeding tool". The database does not carry it.
-  'drugs', 'cocaine', 'meth',
-  'gun sale', 'ammo',
+  'cocaine', 'meth',
+  'gun sale',
   'fake id', 'ghostwriter', 'contract cheating', 'assignment for you',
-  'loan shark', 'cash advance',
+  'loan shark',
   'currency exchange', 'exchange currency', 'money exchange', 'foreign exchange', 'forex',
   'buy usd', 'sell usd', 'buy rmb', 'sell rmb',
-  'casino', 'betting',
+  'casino',
   // 'bitch' is five characters, so it takes the substring branch against the
   // space-stripped text: "a bit cheaper" normalizes to "abitcheaper", which
   // contains it. Every price negotiation on the site was refused as profanity.
@@ -126,11 +138,6 @@ const SENSITIVE_WORDS_EN = [
   // and seeded shorter, boundary-matchable words instead.
   'fuck you', 'fuck off', 'asshole', 'kill yourself', 'kys',
 ]
-
-const SENSITIVE_WORDS_NORMALIZED = [
-  ...SENSITIVE_WORDS_ZH,
-  ...SENSITIVE_WORDS_EN,
-].map(normalize).filter(Boolean)
 
 /*
  * Two-tier matching (mirrors DB content_moderation_check, migration 049):
@@ -141,14 +148,52 @@ const SENSITIVE_WORDS_NORMALIZED = [
  */
 const SHORT_LATIN = /^[a-z0-9]{1,4}$/
 
+/*
+ * Third tier, for a Latin word of five or more letters or digits. Finding it
+ * in the space-stripped text is what catches `c.a.s.i.n.o`, but the stripping
+ * also joins ordinary neighbours: "for example" holds `forex`. So such a hit
+ * only counts once it is confirmed in fold(), where spaces and separators are
+ * still in place, by the rule content_moderation_check confirms with (D-69
+ * item 1 b). The word has to start the text or follow a character that is not
+ * a letter or digit, and then either
+ *   (1) run on with nothing but separators between its letters, whatever
+ *       comes after it (`casinos`, `fakeid`; where the word itself has a
+ *       space, spaces count there too, as in `FAKE  ID`), or
+ *   (2) run on with spaces or separators between its letters and end where
+ *       no letter or digit follows (`only fans`, `c a s i n o`).
+ * What this gives up: the word glued behind another letter or digit
+ * (`cryptocasino`), and the spaced form with a letter right after it
+ * (`ghost writers`).
+ */
+const LATIN_SEPARATORS = '[-._,\\u3002\\uFF0C\\u3001]*'
+const LATIN_GAPS = '[-._,\\u3002\\uFF0C\\u3001\\s]*'
+// Split by a space these two are everyday words ("the hero in", "for
+// ex-roommate"), so the database confirms them by (1) alone, and so does this.
+const JOINED_ONLY = ['heroin', 'forex']
+
+/* The pattern that confirms a hit on one word, or '' for a word that needs none. */
+function latinConfirmation(word: string): string {
+  const letters = word.replace(/ /g, '')
+  if (!/^[a-z0-9 ]+$/.test(word) || letters.length < 5) return ''
+  const joined = word.replace(/[a-z0-9](?=[a-z0-9])/g, `$&${LATIN_SEPARATORS}`).replace(/ +/g, LATIN_GAPS)
+  const spaced = `${letters.replace(/[a-z0-9](?=[a-z0-9])/g, `$&${LATIN_GAPS}`)}(?![a-z0-9])`
+  return `(?:^|[^a-z0-9])(?:${JOINED_ONLY.includes(letters) ? joined : `${joined}|${spaced}`})`
+}
+
+const SENSITIVE_WORDS = [
+  ...SENSITIVE_WORDS_ZH,
+  ...SENSITIVE_WORDS_EN,
+].map(word => ({ normalized: normalize(word), confirm: latinConfirmation(word) })).filter(word => word.normalized)
+
 function hasSensitiveWord(raw: string): { hit: boolean; matched: string[] } {
   const n = normalize(raw)
   const lower = raw.toLowerCase()
+  const folded = fold(raw)
   const matched: string[] = []
-  for (const w of SENSITIVE_WORDS_NORMALIZED) {
+  for (const { normalized: w, confirm } of SENSITIVE_WORDS) {
     if (SHORT_LATIN.test(w)) {
       if (new RegExp(`\\b${w}\\b`).test(lower)) matched.push(w)
-    } else if (n.includes(w)) {
+    } else if (n.includes(w) && (!confirm || new RegExp(confirm).test(folded))) {
       matched.push(w)
     }
   }

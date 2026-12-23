@@ -258,14 +258,24 @@ const editId = ref('')
 const loadedUpdatedAt = ref('')
 const loadedEditableSnapshot = ref('')
 /*
+ * D-69: what this page sent in each Save whose answer never arrived, since the listing was
+ * loaded or a Save was last confirmed. Such a Save may have been stored. The next one is then
+ * refused for its stale version, and the listing read back is this page's own content, not an
+ * edit made somewhere else.
+ */
+const unknownSaves = new Set<string>()
+const unconfirmedImageUrls = new Set<string>()
+/*
  * The text as it was loaded, so Save can tell a real edit from a price change.
  * Re-deriving source_lang and re-seeding the i18n maps on every save threw away
  * translations nobody had asked to change: a Chinese listing that had grown a
  * proper {en, zh} title map lost its English title the moment its owner edited
  * the price under an English UI.
+ *
+ * null while one of those unanswered Saves may have replaced the stored text.
  */
-const loadedTitle = ref('')
-const loadedDescription = ref('')
+const loadedTitle = ref<string | null>('')
+const loadedDescription = ref<string | null>('')
 let editPageAccountToken: AccountRequestToken | null = null
 const editReady = ref(false)
 let routeEditId = ''
@@ -297,10 +307,22 @@ function hideOwnedEditLoadToast() {
   try { uni.hideToast() } catch {}
 }
 
-function editableSnapshot(item: Pick<Item,
+type EditableItem = Pick<Item,
   'title' | 'description' | 'price' | 'category' | 'condition' | 'location' |
   'images' | 'image_dimensions' | 'negotiable' | 'listing_type' | 'listing_details'
->): string {
+>
+
+/*
+ * jsonb returns the keys of an object in its own order, so what a Save sent and the row that
+ * Save produced only compare equal with their keys sorted.
+ */
+function sortedKeys(_key: string, value: unknown) {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+    : value
+}
+
+function editableSnapshot(item: EditableItem): string {
   return JSON.stringify({
     title: item.title,
     description: item.description,
@@ -313,7 +335,7 @@ function editableSnapshot(item: Pick<Item,
     negotiable: item.negotiable ?? false,
     listing_details: item.listing_details ?? null,
     listing_type: item.listing_type || 'sell',
-  })
+  }, sortedKeys)
 }
 
 /*
@@ -349,31 +371,75 @@ function confirmSuspectedAd(): Promise<boolean> {
   })
 }
 
+/*
+ * Photos that only this page's unanswered Saves sent, and that the listing as read back does not
+ * use. Once the page stops trying, nothing will ever reference them, so they are removed; a
+ * removal that fails is only reported and does not change what the seller is told.
+ */
+async function removeUnclaimedUploads(images: string[], ownerUserId: string) {
+  const unused = [...unconfirmedImageUrls].filter(url => !images.includes(url))
+  unconfirmedImageUrls.clear()
+  if (unused.length === 0) return
+  try {
+    await removeOwnedItemImages(unused, {
+      ownerUserId,
+      telemetrySource: 'publish.edit_conflict_image_cleanup',
+    })
+  } catch (cleanupError) {
+    captureException(cleanupError, { tags: { source: 'publish.edit_conflict_image_cleanup' }, level: 'warning' })
+  }
+}
+
 async function commitEditWithCompatibleRetry(
-  updates: Parameters<typeof updateItem>[1],
+  updates: Parameters<typeof updateItem>[1] & Omit<EditableItem, 'listing_type'>,
   accountToken?: UploadAccountToken,
 ) {
   adConfirmedForSubmit = false
+  const prepareEpoch = editPrepareEpoch
+  const itemId = editId.value
+  const listingType = form.listingType
+  const retryStillOwned = () => (
+    editPageMounted
+    && prepareEpoch === editPrepareEpoch
+    && editId.value === itemId
+    && accountToken !== undefined
+    && editPageAccountToken === accountToken
+    && isAccountRequestCurrent(accountToken)
+  )
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       return await updateItem(
-        editId.value,
+        itemId,
         updates,
         { expectedUpdatedAt: loadedUpdatedAt.value, accountToken, confirmSuspectedAd, locationCheckToken: locationCheckToken() },
       )
     } catch (error: any) {
+      if (!retryStillOwned()) throw error
+      if (mutationCommitState(error) === 'unknown') {
+        unknownSaves.add(editableSnapshot({ ...updates, listing_type: listingType }))
+        // The stored text may now be this Save's, with the one-key maps it seeded. Until a Save
+        // is confirmed, the next one seeds them again, whatever the text is by then.
+        if (updates.title !== loadedTitle.value) loadedTitle.value = null
+        if (updates.description !== loadedDescription.value) loadedDescription.value = null
+      }
       if (error?.message !== 'item_edit_conflict' || attempt === 2) throw error
-      const current = await fetchItem(editId.value, { incrementView: false })
-      if (!accountToken || !isAccountRequestCurrent(accountToken)) {
+      const current = await fetchItem(itemId, { incrementView: false })
+      if (!accountToken || !retryStillOwned()) {
         throw mutationOutcomeError(new Error('Account changed during edit retry'), 'not_committed')
       }
       if (current.status === 'sold' || current.status === 'deleted') {
+        await removeUnclaimedUploads(current.images, accountToken.userId)
         throw new Error('item_not_editable')
       }
       // Ignore version bumps caused only by async i18n enrichment, counters,
       // or other non-editable metadata. Any user-editable field difference is
-      // a real concurrent edit and remains fail-closed.
-      if (editableSnapshot(current) !== loadedEditableSnapshot.value) throw error
+      // a real concurrent edit and remains fail-closed, unless the listing is
+      // exactly what one of this page's own unanswered Saves sent.
+      const snapshot = editableSnapshot(current)
+      if (snapshot !== loadedEditableSnapshot.value && !unknownSaves.has(snapshot)) {
+        await removeUnclaimedUploads(current.images, accountToken.userId)
+        throw error
+      }
       loadedUpdatedAt.value = current.updated_at
     }
   }
@@ -525,6 +591,8 @@ function resetEditForm() {
   imageDimensions.value = []
   loadedUpdatedAt.value = ''
   loadedEditableSnapshot.value = ''
+  unknownSaves.clear()
+  unconfirmedImageUrls.clear()
   loadedTitle.value = ''
   loadedDescription.value = ''
   showCat.value = false
@@ -611,6 +679,8 @@ async function prepareEditPage(itemId: string) {
     originalImageUrls.value = [...item.images]
     loadedUpdatedAt.value = item.updated_at
     loadedEditableSnapshot.value = editableSnapshot(item)
+    unknownSaves.clear()
+    unconfirmedImageUrls.clear()
     loadedTitle.value = item.title
     loadedDescription.value = item.description
     imageDimensions.value = item.images.map((_, index) => {
@@ -832,17 +902,22 @@ async function onSubmit() {
   if (submitEntryLocked) return
   submitEntryLocked = true
   const operationEpoch = ++editOperationEpoch
+  const operationPrepareEpoch = editPrepareEpoch
   const operationNavigationEpoch = editNavigationEpoch
   const entryAccountToken = editPageAccountToken
-  const operationStillCurrent = () => (
+  const operationStillOwned = () => (
     operationEpoch === editOperationEpoch
-    && operationNavigationEpoch === editNavigationEpoch
+    && operationPrepareEpoch === editPrepareEpoch
     && editPageMounted
-    && editPageVisible
     && editReady.value
     && entryAccountToken !== null
     && editPageAccountToken === entryAccountToken
     && isAccountRequestCurrent(entryAccountToken)
+  )
+  const operationStillCurrent = () => (
+    operationStillOwned()
+    && operationNavigationEpoch === editNavigationEpoch
+    && editPageVisible
   )
   try {
   await awaitAuthReady()
@@ -889,13 +964,13 @@ async function onSubmit() {
   let partialUpload: { done: number; total: number } | null = null
   let uploadAccountToken: UploadAccountToken | null = null
   let updateCommitted = false
+  let uploaded: string[] = []
+  let uploadedDims: Array<{ w: number; h: number }> = []
+  let uploadedSourceIndices: number[] = []
   try {
     const originalImages = [...imageList.value]
     const originalDimensions = [...imageDimensions.value]
     const toUpload = originalImages.filter(img => !img.startsWith('http'))
-    let uploaded: string[] = []
-    let uploadedDims: Array<{ w: number; h: number }> = []
-    let uploadedSourceIndices: number[] = []
     if (toUpload.length > 0) {
       try {
         const res = await uploadImagesWithDims(toUpload, {
@@ -941,7 +1016,7 @@ async function onSubmit() {
     const textChanged = titleChanged || descChanged
     const sourceLang = authoredLang(`${trimmedTitle}\n${trimmedDesc}`, lang.value)
 
-    const payload: Parameters<typeof updateItem>[1] = {
+    const payload: Parameters<typeof commitEditWithCompatibleRetry>[0] = {
       title: trimmedTitle,
       description: trimmedDesc,
       // Wanted post: blanked budget → 0 (open budget); condition N/A → keep the
@@ -967,7 +1042,7 @@ async function onSubmit() {
       { ...payload },
       submitAccountToken,
     )
-    if (!operationStillCurrent()) {
+    if (!operationStillOwned()) {
       throw mutationOutcomeError(new Error('Account changed after item edit'), 'committed')
     }
     updateCommitted = true
@@ -981,6 +1056,8 @@ async function onSubmit() {
     imageDimensions.value = [...finalDims]
     originalImageUrls.value = [...images]
     loadedEditableSnapshot.value = editableSnapshot(updatedItem)
+    unknownSaves.clear()
+    unconfirmedImageUrls.clear()
     loadedTitle.value = updatedItem.title
     loadedDescription.value = updatedItem.description
     if (removedImages.length > 0) {
@@ -1032,6 +1109,19 @@ async function onSubmit() {
         extra: { objectCount: uploadedForCleanup.length },
         level: 'warning',
       })
+    }
+    if (operationStillOwned() && !updateCommitted && mutationCommitState(error) === 'unknown' && uploaded.length > 0) {
+      // D-69: the listing may already show these photos. The form keeps their URLs, so the next
+      // Save sends them instead of uploading the files again, and a photo that failed to upload
+      // stays to be tried again. They join the baseline, so one the next Save leaves out is
+      // removed from Storage once that Save is confirmed.
+      const kept = mergeListingImages(imageList.value, imageDimensions.value, {
+        urls: uploaded, dims: uploadedDims, sourceIndices: uploadedSourceIndices,
+      }, true)
+      imageList.value = kept.images
+      imageDimensions.value = kept.imageDimensions
+      originalImageUrls.value = [...originalImageUrls.value, ...uploaded]
+      for (const url of uploaded) unconfirmedImageUrls.add(url)
     }
     if (!operationStillCurrent()) return
     // The seller pressed Edit on the solicitation confirm; the form still holds
