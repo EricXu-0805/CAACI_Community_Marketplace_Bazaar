@@ -1004,7 +1004,9 @@ async function loadDetailForCurrentAccount() {
     ])
 
     if (!detailRequestIsCurrent(accountToken, requestEpoch)) return
-    applyRatingEligibility(ratingEligibility)
+    if (needsRatingEligibility || item.value?.status !== 'sold') {
+      applyRatingEligibility(ratingEligibility)
+    }
     sellerReviews.value = reviewsRes || []
     soldCount.value = soldCountRes?.count || 0
     if (soldCountRes?.error) reportSellerProofFailure('detail.seller_sold_count', soldCountRes.error)

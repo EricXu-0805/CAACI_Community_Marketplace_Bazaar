@@ -275,3 +275,68 @@ test('an answer that arrives after the page moved on is not painted on it', { ti
   assert.equal(page.scope.canRate.value, false)
   assert.equal(page.scope.ratingTargetId.value, '')
 })
+
+test('late seller details do not remove the rating entry after a sale', { timeout: 3000 }, async () => {
+  const reviewsStarted = deferred()
+  const reviews = deferred()
+  const ratingApplied = deferred()
+  const page = listingPage({
+    eligibility: async () => ({ eligible: true, ratee_id: BUYER, ratee_nickname: 'Buyer', already_rated: false }),
+  })
+  const query = {
+    select() { return this },
+    eq() { return this },
+    neq() { return this },
+    limit() { return this },
+    single() { return this },
+    then(resolve, reject) {
+      return Promise.resolve({ data: null, count: 0, error: null }).then(resolve, reject)
+    },
+  }
+  Object.assign(page.scope, {
+    alive: true,
+    detailItemId: ref('item-1'),
+    notFound: ref(false),
+    loadError: ref(false),
+    blockedIds: ref(new Set()),
+    isFav: ref(false),
+    favCount: ref(0),
+    sellerReviews: ref([]),
+    soldCount: ref(0),
+    sellerResponse: ref(null),
+    sellerOtherItems: ref([]),
+    similarItems: ref([]),
+    REVIEW_FETCH: 50,
+    awaitAuthReady: async () => {},
+    loadMyFavorites: async () => {},
+    ensureBlockedLoaded: async () => ({ ok: true }),
+    nextTick: () => {},
+    addToHistory: () => {},
+    checkFavorited: () => false,
+    supabase: { from: () => query },
+    fetchForUser: () => {
+      reviewsStarted.resolve()
+      return reviews.promise
+    },
+  })
+  const apply = pageFunction('applyRatingEligibility', page.scope)
+  page.scope.applyRatingEligibility = eligibility => {
+    apply(eligibility)
+    if (eligibility.eligible) ratingApplied.resolve()
+  }
+
+  const loading = pageFunction('loadDetailForCurrentAccount', page.scope)()
+  try {
+    await reviewsStarted.promise
+    await page.confirmSale()
+    await ratingApplied.promise
+    assert.equal(page.shown().click, 'openRating')
+  } finally {
+    reviews.resolve([])
+    await loading
+  }
+
+  assert.equal(page.scope.loadError.value, false)
+  assert.equal(page.shown().click, 'openRating')
+  assert.equal(page.scope.ratingTargetId.value, BUYER)
+})
