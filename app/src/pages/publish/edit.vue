@@ -371,6 +371,25 @@ function confirmSuspectedAd(): Promise<boolean> {
   })
 }
 
+/*
+ * Photos that only this page's unanswered Saves sent, and that the listing as read back does not
+ * use. Once the page stops trying, nothing will ever reference them, so they are removed; a
+ * removal that fails is only reported and does not change what the seller is told.
+ */
+async function removeUnclaimedUploads(images: string[], ownerUserId: string) {
+  const unused = [...unconfirmedImageUrls].filter(url => !images.includes(url))
+  unconfirmedImageUrls.clear()
+  if (unused.length === 0) return
+  try {
+    await removeOwnedItemImages(unused, {
+      ownerUserId,
+      telemetrySource: 'publish.edit_conflict_image_cleanup',
+    })
+  } catch (cleanupError) {
+    captureException(cleanupError, { tags: { source: 'publish.edit_conflict_image_cleanup' }, level: 'warning' })
+  }
+}
+
 async function commitEditWithCompatibleRetry(
   updates: Parameters<typeof updateItem>[1] & Omit<EditableItem, 'listing_type'>,
   accountToken?: UploadAccountToken,
@@ -409,6 +428,7 @@ async function commitEditWithCompatibleRetry(
         throw mutationOutcomeError(new Error('Account changed during edit retry'), 'not_committed')
       }
       if (current.status === 'sold' || current.status === 'deleted') {
+        await removeUnclaimedUploads(current.images, accountToken.userId)
         throw new Error('item_not_editable')
       }
       // Ignore version bumps caused only by async i18n enrichment, counters,
@@ -417,18 +437,7 @@ async function commitEditWithCompatibleRetry(
       // exactly what one of this page's own unanswered Saves sent.
       const snapshot = editableSnapshot(current)
       if (snapshot !== loadedEditableSnapshot.value && !unknownSaves.has(snapshot)) {
-        const unused = [...unconfirmedImageUrls].filter(url => !current.images.includes(url))
-        unconfirmedImageUrls.clear()
-        if (unused.length > 0) {
-          try {
-            await removeOwnedItemImages(unused, {
-              ownerUserId: accountToken.userId,
-              telemetrySource: 'publish.edit_conflict_image_cleanup',
-            })
-          } catch (cleanupError) {
-            captureException(cleanupError, { tags: { source: 'publish.edit_conflict_image_cleanup' }, level: 'warning' })
-          }
-        }
+        await removeUnclaimedUploads(current.images, accountToken.userId)
         throw error
       }
       loadedUpdatedAt.value = current.updated_at

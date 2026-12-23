@@ -511,3 +511,25 @@ for (const fate of ['before', 'after']) {
     }
   })
 }
+
+// The listing is sold or deleted elsewhere while a lost Save's photos wait for an answer. The page
+// stops trying; the photo the listing never took has no owner left, and the one it took stays.
+for (const status of ['sold', 'deleted']) {
+  test(`a listing ${status} elsewhere after a lost Save keeps none of its unused photos`, bounded, async () => {
+    const h = await open(listing())
+    h.pick('blob:second')
+    h.server.lose.push('after')
+    await h.save()
+    h.pick('blob:third')
+    h.server.lose.push('before')
+    await h.save()
+    const [second, third] = h.server.created
+    assert.deepEqual(h.server.row.images, [stored('first.jpg'), second], 'the first lost Save was stored')
+    h.server.elsewhere({ status })
+
+    await h.save()
+    assert.equal(h.said().at(-1), 'publish.itemNotEditable')
+    assert.deepEqual(h.server.removed.map(publicUrl), [third], 'the photo the listing never used is removed')
+    assert.deepEqual(h.stranded(), [])
+  })
+}
