@@ -59,6 +59,7 @@
           <view class="cx-ib" role="button" :aria-label="messagesLabel" @click="goTab('/pages/messages/index')">
             <UIcon name="messages" size="sm" color="ink-soft" />
             <text v-if="unreadCount > 0" class="cx-num">{{ unreadCount > 99 ? '99+' : unreadCount }}</text>
+            <view v-else-if="hasMutedUnread" class="cx-dot"></view>
           </view>
           <view class="cx-ib" role="button" :aria-label="notifLabel" @click="goNotifications">
             <UIcon name="bell" size="sm" color="ink-soft" />
@@ -171,11 +172,11 @@ function goEvents() {
 }
 // What only the desktop header holds: the board menu, the search field, messages and the avatar.
 const { currentUser } = useAuth()
-const { unreadCount } = useUnread()
+const { unreadCount, hasMutedUnread } = useUnread()
 const defaultAvatarSrc = computed(() => isDark.value ? '/static/default-avatar-dark.svg' : '/static/default-avatar.svg')
 const messagesLabel = computed(() => unreadCount.value > 0
   ? `${t('nav.messages')}, ${unreadCount.value} ${tc('a11y.unreadCount', unreadCount.value)}`
-  : t('nav.messages'))
+  : hasMutedUnread.value ? `${t('nav.messages')}, ${t('a11y.unread')}` : t('nav.messages'))
 const searchModel = computed({ get: () => props.search, set: value => emit('update:search', value) })
 const menuOpen = ref(false)
 function pick(go: () => void) {

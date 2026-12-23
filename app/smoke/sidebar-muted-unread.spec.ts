@@ -111,3 +111,15 @@ test('nothing unread is neither a dot nor a number, in both bars', async ({ page
   await expect(tab).toHaveAttribute('aria-label', bare!)
   await expect(sidebar).toHaveAttribute('aria-label', bare!)
 })
+
+test('the community header shares the muted unread dot and accessible name', async ({ page }, testInfo) => {
+  await fixture(page, [MUTED_UNREAD, OPEN_READ])
+  await page.goto('/#/pages/plaza/index')
+  const headerMessages = page.locator('.cx-right .cx-ib').first()
+  const tab = page.locator('.tabbar .tab').nth(3)
+  await expect(tab.locator('.badge-dot-only')).toHaveCount(1)
+  await expect(headerMessages.locator('.cx-dot')).toBeVisible()
+  await expect(headerMessages.locator('.cx-num')).toHaveCount(0)
+  await expect(headerMessages).toHaveAttribute('aria-label', (await tab.getAttribute('aria-label'))!)
+  await page.screenshot({ path: testInfo.outputPath('community-muted-unread.png') })
+})
