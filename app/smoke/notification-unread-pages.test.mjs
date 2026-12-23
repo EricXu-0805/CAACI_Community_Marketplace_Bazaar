@@ -233,6 +233,13 @@ function reads(table, from = 0) {
   return made
 }
 
+function heldResponse() {
+  let entered, release
+  const requested = new Promise(resolve => { entered = resolve })
+  const response = new Promise(resolve => { release = resolve })
+  return { requested, release, respond: () => { entered(); return response } }
+}
+
 // Extract the shipped page handlers, so the red test exercises the existing per-row fan-out
 // rather than failing because a proposed batch API does not exist yet.
 function notificationPage(app) {
@@ -357,7 +364,7 @@ for (const action of ['read', 'delete']) {
     assert.deepEqual(app.pendingTimers(), [])
   })
 
-  test(`a paged snapshot from before a merged ${action} cannot revive rows outside the 512-id memory`, async () => {
+  test(`a paged snapshot continues through a merged ${action} without reviving any of its 1000 rows`, async () => {
     const table = notificationTable()
     table.seed(1200)
     const app = loadApp(table)
@@ -369,11 +376,11 @@ for (const action of ['read', 'delete']) {
     const held = new Promise(resolve => { release = resolve })
     const entered = new Promise(resolve => { started = resolve })
     table.during('unread-page', table.count('unread-page') + 2, async () => { started(); await held })
-    const stale = app.fetchNotifications()
+    const reading = app.fetchNotifications()
     await entered
     await operate(page, line)
     release()
-    await stale
+    assert.equal(await reading, true, 'the batch discarded the in-flight pages')
     // The action-sheet callback starts the delete but does not return its
     // promise. Let its sequential writes settle before firing their repair.
     await table.idle()
@@ -382,6 +389,111 @@ for (const action of ['read', 'delete']) {
     assert.deepEqual(app.ids(), table.expectedList())
     assert.equal(app.unreadNotifCount.value, 199)
     assert.equal(app.notifications.value.some(row => line.rows.some(old => old.id === row.id) && !row.is_read), false)
+  })
+
+  test(`600 unread: a merged ${action} during page two keeps the cursor and the listener reconcile succeeds`, async () => {
+    const table = notificationTable()
+    table.seed(601)
+    for (const row of table.rows) {
+      const inGroup = row.id >= id(202) && row.id <= id(401)
+      row.body = `followed_post_reply:${inGroup ? TOPIC : OTHER}`
+    }
+    const app = loadApp(table)
+    await app.start()
+    // One read elsewhere leaves 600 unread and makes the cached older rows need a scan.
+    table.rows.find(row => row.id === id(1)).is_read = true
+    const line = app.lines.notificationLines(app.notifications.value)
+      .find(line => line.head.body === `followed_post_reply:${TOPIC}`)
+    assert.equal(line.rows.length, 200)
+    const page = heldResponse(), write = heldResponse()
+    table.during('unread-page', table.count('unread-page') + 2, page.respond)
+    table.during(kind, 1, write.respond)
+    const from = table.log.length
+    const flight = app.transport.onReady()
+    let settled = false
+    const outcome = flight.then(
+      () => { settled = true; return null },
+      error => { settled = true; return error },
+    )
+    await page.requested
+    const ids = line.rows.map(row => row.id)
+    const mutation = action === 'read' ? app.markReadMany(ids) : app.deleteNotifications(ids)
+    await write.requested
+    assert.equal(app.transport.onReady(), flight, 'a second readiness check did not join the paging flight')
+    page.release()
+    // Dispatch the released promise replies while the write remains explicitly held.
+    await new Promise(resolve => setImmediate(resolve))
+    const settledDuringWrite = settled
+    const readsDuringWrite = reads(table, from).filter(kind => kind !== 'update' && kind !== 'delete')
+    write.release()
+    await mutation
+    assert.ifError(await outcome)
+    assert.equal(settledDuringWrite, false, 'paging settled before the whole batch')
+    assert.deepEqual(readsDuringWrite, ['newest', 'older', 'older'])
+    assert.deepEqual(app.ids(), table.expectedList())
+    assert.equal(app.unreadNotifCount.value, 400)
+    assert.equal(table.count(kind), 4)
+    assert.equal(table.peakWrites, 1)
+    const older = table.log.slice(from).filter(entry => entry.kind === 'unread-page')
+    assert.equal(older.length, 3)
+    assert.equal(new Set(older.map(entry => entry.or)).size, 3, 'an older page was read twice')
+    assert.equal(table.log.slice(from).filter(entry => entry.kind === 'first-page').length, 2)
+    assert.equal(table.log.slice(from).filter(entry => entry.kind === 'count').length, 2)
+
+    // The batch asks for one later repair; it reuses the older rows already obtained.
+    assert.deepEqual(app.pendingTimers(), [0])
+    const after = table.log.length
+    app.runTimers()
+    await table.idle()
+    assert.deepEqual(reads(table, after), ['newest'])
+    assert.deepEqual(app.pendingTimers(), [], 'notification_reconcile_failed left a retry behind')
+  })
+
+  test(`a 12-chunk ${action} holds an already-started head read without spending its three-restart budget`, async () => {
+    const table = notificationTable()
+    table.seed(600)
+    const app = loadApp(table)
+    await app.start()
+    const head = heldResponse()
+    table.during('first-page', table.count('first-page') + 1, head.respond)
+    const chunks = Array.from({ length: 12 }, () => heldResponse())
+    chunks.forEach((chunk, index) => table.during(kind, index + 1, chunk.respond))
+    const from = table.log.length
+    let settled = false
+    const outcome = app.transport.onReady().then(
+      () => { settled = true; return null },
+      error => { settled = true; return error },
+    )
+    await head.requested
+    const ids = app.ids()
+    const mutation = action === 'read' ? app.markReadMany(ids) : app.deleteNotifications(ids)
+    await chunks[0].requested
+    chunks[0].release()
+    await chunks[1].requested
+    head.release()
+    let settledDuringWrite = false
+    let partialHeads = 0
+    for (const chunk of chunks.slice(1)) {
+      await chunk.requested
+      await new Promise(resolve => setImmediate(resolve))
+      settledDuringWrite ||= settled
+      partialHeads = Math.max(partialHeads,
+        table.log.slice(from).filter(entry => entry.kind === 'first-page').length)
+      chunk.release()
+    }
+    await mutation
+    assert.ifError(await outcome)
+    assert.equal(settledDuringWrite, false, 'a partial batch settled the snapshot')
+    assert.equal(partialHeads, 1, 'acknowledged chunks made the head restart')
+    assert.equal(table.count(kind), 12)
+    assert.equal(table.peakWrites, 1)
+    assert.deepEqual(reads(table, from).filter(kind => kind !== 'update' && kind !== 'delete'), ['newest', 'newest'])
+    assert.deepEqual(app.ids(), table.expectedList())
+    assert.equal(app.unreadNotifCount.value, 0)
+    assert.deepEqual(app.pendingTimers(), [0])
+    app.runTimers()
+    await table.idle()
+    assert.deepEqual(app.pendingTimers(), [])
   })
 }
 
@@ -402,7 +514,7 @@ test('51 unread replies in one watched topic are one line that opens at the earl
   )
 
   // What tapping the line does: every notice it stands for is read.
-  await Promise.all(lines[0].rows.map(row => app.markRead(row.id)))
+  await app.markReadMany(lines[0].rows.map(row => row.id))
   assert.equal(table.rows.filter(row => !row.is_read).length, 0, 'an unread notice is left that no line could reach')
 
   app = loadApp(table)
@@ -603,7 +715,7 @@ test('a notice read while older pages are in flight is not brought back as unrea
   const app = loadApp(table)
   app.signIn()
   // id(300) came back unread on the first older page; it is read here while the second is in flight.
-  table.during('unread-page', 2, async () => { await app.markRead(id(300)) })
+  table.during('unread-page', 2, async () => { await app.markReadMany([id(300)]) })
   assert.equal(await app.fetchNotifications(), true)
 
   assert.deepEqual(app.ids(), table.expectedList())
@@ -619,7 +731,7 @@ test('a notice deleted while older pages are in flight does not come back', asyn
   table.seed(451)
   const app = loadApp(table)
   app.signIn()
-  table.during('unread-page', 2, async () => { await app.deleteNotification(id(300)) })
+  table.during('unread-page', 2, async () => { await app.deleteNotifications([id(300)]) })
   assert.equal(await app.fetchNotifications(), true)
 
   assert.deepEqual(app.ids(), table.expectedList())
@@ -711,7 +823,7 @@ test('a full list stays exact through an arrival, a read made elsewhere, and rea
   assert.equal(app.unreadNotifCount.value, 1200)
 
   // Reading here makes room, and the list takes in the unread notices it could not hold before.
-  await Promise.all(app.notifications.value.slice(100, 130).map(row => app.markRead(row.id)))
+  await app.markReadMany(app.notifications.value.slice(100, 130).map(row => row.id))
   app.runTimers()
   await table.idle()
   assert.equal(await app.fetchNotifications(), true)

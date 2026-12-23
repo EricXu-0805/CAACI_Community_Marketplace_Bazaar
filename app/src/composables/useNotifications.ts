@@ -147,8 +147,11 @@ let verifyLiveNotificationsForUserId: string | null = null
 let requestNotificationReconcile: ((userId: string) => void) | null = null
 
 function rememberNotificationId(set: Set<string>, id: string) {
+  // One merged line may cover the whole list. Keep every id just confirmed
+  // by that operation, including ids remembered by an earlier mutation.
+  set.delete(id)
   set.add(id)
-  if (set.size > 512) {
+  if (set.size > MAX_NOTIFICATION_ROWS) {
     const oldest = set.values().next().value
     if (oldest) set.delete(oldest)
   }
@@ -585,6 +588,19 @@ export function useNotifications() {
     if (!session?.user) return false
     const token = captureAccountRequest(session.user.id)
     if (!isAccountRequestCurrent(token)) return false
+    const waitForBatches = async () => {
+      while (
+        ownerIsCurrent()
+        && isAccountRequestCurrent(token)
+        && requestId === latestNotificationFetchId
+      ) {
+        const pending = [...notificationMutationBarriers]
+          .filter(barrier => barrier.userId === token.userId && barrier.blocksSnapshots)
+        if (!pending.length) return true
+        await Promise.all(pending.map(barrier => barrier.promise))
+      }
+      return false
+    }
     let snapshotRestarts = 0
     /*
      * Every unread notice, newest first, once this call has had to read them. They are read one
@@ -600,7 +616,9 @@ export function useNotifications() {
       && isAccountRequestCurrent(token)
       && requestId === latestNotificationFetchId
     ) {
+      if (!await waitForBatches()) return false
       const stateGenerationAtStart = notificationStateGeneration
+      const mutationEpochAtStart = notificationMutationEpoch
       const results = await Promise.all([
         fetchNotificationRowsWithCompatibility<Notification>((fields) => (
           supabase
@@ -637,12 +655,20 @@ export function useNotifications() {
         || requestId !== latestNotificationFetchId
       ) return false
       if (countResult.error) throw countResult.error
-      if (stateGenerationAtStart !== notificationStateGeneration) {
+      if (!await waitForBatches()) return false
+      if (
+        stateGenerationAtStart !== notificationStateGeneration
+        || mutationEpochAtStart !== notificationMutationEpoch
+      ) {
         // Keep the newer live row/toast or successful read/delete mutation and
         // retry this same readiness barrier. A detached recursive fetch would
         // compete with the transport retry and make both requests stale.
-        snapshotRestarts += 1
-        if (snapshotRestarts >= MAX_NOTIFICATION_SNAPSHOT_RESTARTS) return false
+        // A completed batch changes the head once; its acknowledged chunks
+        // must not spend the retry budget for continuously arriving live rows.
+        if (mutationEpochAtStart === notificationMutationEpoch) {
+          snapshotRestarts += 1
+          if (snapshotRestarts >= MAX_NOTIFICATION_SNAPSHOT_RESTARTS) return false
+        }
         continue
       }
 
@@ -685,6 +711,8 @@ export function useNotifications() {
         older = []
       }
       while (unreadRows && !unreadExhausted && older.length < Math.min(missing, room)) {
+        if (!await waitForBatches()) return false
+        if (mutationEpochAtStart !== notificationMutationEpoch) break
         const after = unreadCursor
         const page = await fetchNotificationRowsWithCompatibility<Notification>((fields) => {
           const unread = supabase
@@ -712,16 +740,23 @@ export function useNotifications() {
           || !isAccountRequestCurrent(token)
           || requestId !== latestNotificationFetchId
         ) return false
+        if (!await waitForBatches()) return false
         const rowsBefore = unreadRows.size
         for (const row of page) unreadRows.set(row.id, row)
         unreadCursor = page[page.length - 1]
         // Hosted max_rows may shorten a page, so only a page that adds nothing ends the read.
         unreadExhausted = unreadRows.size === rowsBefore
         older = olderUnread()
+        // Preserve the page and its cursor, then refresh the head/count before
+        // deciding how many more older rows are needed after the mutation.
+        if (mutationEpochAtStart !== notificationMutationEpoch) break
       }
       // A notice arrived, or one was read or deleted, while the older pages were in flight. The
       // first page and the count are from before that: they are read again, the older pages are not.
-      if (stateGenerationAtStart !== notificationStateGeneration) continue
+      if (
+        stateGenerationAtStart !== notificationStateGeneration
+        || mutationEpochAtStart !== notificationMutationEpoch
+      ) continue
 
       older = older.slice(0, room)
       unreadBeyondList = Math.max(0, missing - older.length)
@@ -852,9 +887,8 @@ export function useNotifications() {
     if (!token || !ids.length) return
     const uniqueIds = [...new Set(ids)]
     const releaseMutationBarrier = beginNotificationMutationBarrier(token.userId, true)
-    // In-flight pages must not revive a prefix already written by this group,
-    // including ids that no longer fit in the bounded local-read memory.
-    latestNotificationFetchId += 1
+    // In-flight reads retain their older pages, wait for this barrier and
+    // filter the acknowledged ids before refreshing only the head/count.
     verifyLiveNotificationsForUserId = token.userId
     try {
       for (let offset = 0; offset < uniqueIds.length; offset += 50) {
