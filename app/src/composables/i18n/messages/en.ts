@@ -743,6 +743,8 @@ const en: Record<string, string> = {
   'error.accepted_offer_exists': 'An accepted offer is available. Choose the offer to confirm this sale.',
   'error.sale_already_attributed': 'This sale is already recorded and cannot be changed.',
   'error.meetup_time_passed': 'The agreed time has passed. You can reschedule.',
+  'error.offer_pending_limit': 'You already have 3 offers waiting for a reply in this conversation.',
+  'error.rate_limit_offers_hour': "You're making offers too often; please try again later.",
   'profile.saleOfferRequiredTitle': 'Accept an offer first',
   'profile.saleOfferRequired': 'A sold listing must be linked to the exact accepted offer. Accept one in chat, then confirm the sale there or return here.',
   'profile.chooseAcceptedOffer': 'Choose the accepted offer',

@@ -354,7 +354,10 @@ export function friendlyErrorMessage(err: any, lang: 'en' | 'zh' = 'en'): string
     return CONTENT_MESSAGES[rawMessage][lang]
   }
 
-  if (raw === 'accepted_offer_exists' || raw === 'sale_already_attributed' || raw === 'meetup_time_passed') {
+  if (
+    raw === 'accepted_offer_exists' || raw === 'sale_already_attributed' || raw === 'meetup_time_passed'
+    || raw === 'offer_pending_limit' || raw === 'rate_limit_offers_hour'
+  ) {
     return (messages[lang] || {})[`error.${raw}`]
   }
 
