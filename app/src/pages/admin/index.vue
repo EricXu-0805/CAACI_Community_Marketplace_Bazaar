@@ -850,6 +850,7 @@
       v-if="detailOpen"
       ref="detailDialogEl"
       class="detail-sheet open"
+      :class="{ 'detail-sheet-reports': detailReports.length > 1 }"
       role="dialog"
       aria-modal="true"
       aria-labelledby="admin-detail-title"
@@ -877,6 +878,21 @@
           <image v-if="detailRow.target_image" :src="detailRow.target_image" :alt="t('a11y.previewImage')" :aria-label="t('a11y.previewImage')" class="d-thumb" mode="aspectFill" role="button" tabindex="0" @click="previewThumb(detailRow.target_image)" />
           <text class="d-row"><text class="d-key">{{ t('admin.dReason') }}</text>{{ detailRow.reason }}</text>
           <text v-if="detailRow.note" class="d-row"><text class="d-key">{{ t('admin.dNote') }}</text>{{ detailRow.note }}</text>
+          <text v-if="detailReportsError" class="d-row report-list-error" role="status">{{ t('admin.reportListFailed') }}</text>
+          <view v-else-if="detailReports.length > 1" class="target-reports">
+            <text class="d-row">
+              <text class="d-key">{{ t(detailReportsTotal > detailReports.length ? 'admin.reportShownReasons' : 'admin.reportReasons') }}</text>
+              <text v-for="(entry, index) in detailReportReasons" :key="entry.reason" class="report-reason-count" :data-count="entry.count">{{ index ? '; ' : '' }}{{ entry.reason }}: {{ entry.count }}</text>
+            </text>
+            <text v-if="detailReportsTotal > detailReports.length" class="d-row report-list-capped" :data-shown="detailReports.length" :data-total="detailReportsTotal">{{ t('admin.reportListCapped', { n: detailReports.length, total: detailReportsTotal }) }}</text>
+            <view v-for="report in detailReports" :key="report.id" class="target-report" :data-report-id="report.id">
+              <text class="d-row target-report-reporter"><text class="d-key">{{ t('admin.dReporter') }}</text>{{ report.reporter_nickname }}</text>
+              <text class="d-row target-report-reason"><text class="d-key">{{ t('admin.dReason') }}</text>{{ report.reason }}</text>
+              <text v-if="report.note" class="d-row target-report-note"><text class="d-key">{{ t('admin.dNote') }}</text>{{ report.note }}</text>
+              <text class="d-row target-report-status"><text class="d-key">{{ t('admin.dStatus') }}</text>{{ report.status }}</text>
+              <text class="d-row target-report-time"><text class="d-key">{{ t('admin.dFiled') }}</text>{{ fmtTime(report.created_at) }}</text>
+            </view>
+          </view>
           <text class="d-row"><text class="d-key">{{ t('admin.dStatus') }}</text>{{ detailRow.status }}</text>
           <text class="d-row"><text class="d-key">{{ t('admin.dFiled') }}</text>{{ fmtTime(detailRow.created_at) }}</text>
           <view class="d-actions">
@@ -985,6 +1001,10 @@ interface ReportRow {
   id: string; reporter_id: string; reporter_nickname: string
   target_type: string; target_id: string
   reason: string; note: string; status: string; created_at: string
+}
+interface TargetReportRow {
+  id: string; reporter_nickname: string; reason: string; note: string | null
+  status: string; created_at: string; total_count: number
 }
 interface ReportGroup {
   target_type: string; target_id: string
@@ -1677,6 +1697,19 @@ function isAdminPlainObject(value: unknown): value is Record<string, unknown> {
 
 function isStrictAdminRows<T>(value: unknown, guard: (row: unknown) => row is T): value is T[] {
   return Array.isArray(value) && value.every(guard)
+}
+
+function isStrictTargetReportRow(value: unknown): value is TargetReportRow {
+  if (!hasExactAdminKeys(value, [
+    'id', 'reporter_nickname', 'reason', 'note', 'status', 'created_at', 'total_count',
+  ])) return false
+  return isAdminUuid(value.id)
+    && typeof value.reporter_nickname === 'string'
+    && typeof value.reason === 'string'
+    && isNullableAdminString(value.note)
+    && ['pending', 'reviewed', 'resolved', 'dismissed'].includes(String(value.status))
+    && isAdminIsoTimestamp(value.created_at)
+    && isAdminSafeInteger(value.total_count, 1)
 }
 
 function isStrictReportGroup(value: unknown): value is ReportGroup {
@@ -2877,6 +2910,14 @@ const detailLoading = ref(false)
 const detailKind = ref<'report' | 'suspension' | ''>('')
 const detailRow = ref<any>(null)
 const detailError = ref(false)
+const detailReports = ref<TargetReportRow[]>([])
+const detailReportsError = ref(false)
+const detailReportsTotal = computed(() => detailReports.value[0]?.total_count || 0)
+const detailReportReasons = computed(() => {
+  const counts = new Map<string, number>()
+  for (const report of detailReports.value) counts.set(report.reason, (counts.get(report.reason) || 0) + 1)
+  return Array.from(counts, ([reason, count]) => ({ reason, count }))
+})
 const detailTargetId = ref('')
 let detailDialogOpener: HTMLElement | null = null
 const detailTitle = computed(() =>
@@ -2902,6 +2943,8 @@ function closeDetail(restoreFocus = true) {
   detailOpen.value = false
   detailLoading.value = false
   detailError.value = false
+  detailReports.value = []
+  detailReportsError.value = false
   detailTargetId.value = ''
   detailDialogOpener = null
   if (!restoreFocus || !opener || typeof opener.focus !== 'function') return
@@ -3729,6 +3772,8 @@ function resetAdminPrivateState() {
   detailKind.value = ''
   detailRow.value = null
   detailError.value = false
+  detailReports.value = []
+  detailReportsError.value = false
   detailTargetId.value = ''
   detailDialogOpener = null
   loading.value = false
@@ -4234,6 +4279,8 @@ async function loadAdminDetail(
   detailTargetId.value = id
   detailRow.value = null
   detailError.value = false
+  detailReports.value = []
+  detailReportsError.value = false
   detailLoading.value = true
   detailOpen.value = true
   try {
@@ -4247,6 +4294,17 @@ async function loadAdminDetail(
     }
   } finally {
     if (requestIsCurrent()) detailLoading.value = false
+  }
+  if (kind !== 'report' || !requestIsCurrent() || !detailRow.value) return
+  const row = detailRow.value
+  try {
+    const rows = await apiGet<unknown>({
+      resource: 'target_reports', target_type: row.target_type, target_id: row.target_id, limit: '100',
+    }, request)
+    if (!isStrictAdminRows(rows, isStrictTargetReportRow)) throw new Error('admin_response_invalid')
+    if (requestIsCurrent()) detailReports.value = rows
+  } catch {
+    if (requestIsCurrent()) detailReportsError.value = true
   }
 }
 
@@ -5455,6 +5513,7 @@ function isExpired(endsAt: string | null): boolean {
   display: flex; flex-direction: column;
   &.open { transform: translate(-50%, 0); }
 }
+.detail-sheet-reports { height: 80vh; }
 .detail-head {
   display: flex; align-items: center; justify-content: space-between;
   padding: 16px 18px; border-bottom: 0.5px solid var(--line-hair);
@@ -5466,9 +5525,11 @@ function isExpired(endsAt: string | null): boolean {
   color: var(--text-secondary);
   &:active { background: var(--bg-inset); }
 }
-.detail-body { flex: 1; padding: 16px 18px 30px; }
+.detail-body { flex: 1; min-height: 0; box-sizing: border-box; padding: 16px 18px 30px; }
 .detail-error { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; color: var(--text-primary); }
 .d-row { display: block; font-size: 13px; color: var(--text-primary); line-height: 1.6; margin-bottom: 6px; }
+.target-reports { margin: 12px 0; }
+.target-report { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 10px; }
 .d-key { color: var(--text-secondary); font-weight: 600; }
 .d-preview { background: var(--bg-subtle); padding: 8px 10px; border-radius: 6px; margin: 8px 0; font-style: italic; }
 .d-thumb { width: 120px; height: 120px; border-radius: 8px; margin: 4px 0 10px; background: var(--bg-inset); cursor: pointer; }
