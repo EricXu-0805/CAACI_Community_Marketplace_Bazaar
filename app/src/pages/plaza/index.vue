@@ -2331,8 +2331,10 @@ function onCommentKeydown(e: KeyboardEvent) {
   onSubmitComment()
 }
 
-async function onSubmitComment() {
+async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
   await awaitAuthReady()
+  if (retry && (failedReply !== retry || !isAccountRequestCurrent(retry.token)
+    || commentText.value !== retry.typed || (replyTo.value?.id ?? null) !== retry.replyToId)) return
   if (!requireAuth() || !currentUser.value) return
   if (replyRestricted.value) return
   if (!hasVisibleText(commentText.value) || !commentingPost.value) return
@@ -2345,6 +2347,7 @@ async function onSubmitComment() {
   const postId = commentingPost.value.id
   const sheetEpoch = commentSheetEpoch
   const reply = replyTo.value
+  const knownIds = comments.value.map(comment => comment.id)
   const rawText = commentText.value
   let text = rawText
   if (reply) {
@@ -2414,7 +2417,10 @@ async function onSubmitComment() {
       // connection, a 5xx, a lost response. The reply is back in the box with
       // the line that tries again. A refusal with a reason is not this, and
       // keeps its own message; so does a reply whose place a newer draft took.
-      failedReply = { text: text.trim(), typed: rawText, token: commentAccountToken }
+      failedReply = {
+        text: text.trim(), typed: rawText, token: commentAccountToken,
+        replyToId: replyToId ?? null, parentId: parentId ?? null, knownIds,
+      }
       replyFailed.value = true
     } else {
       uni.showToast({
@@ -2436,12 +2442,14 @@ async function retryReply() {
   if (!failed || !target || commentSubmitting.value || !isAccountRequestCurrent(failed.token)) return
   const sheetEpoch = commentSheetEpoch
   const shown = () => isAccountRequestCurrent(failed.token) && sheetEpoch === commentSheetEpoch
+  const listEpoch = commentListEpoch
   commentSubmitting.value = true
   try {
     // The failed send may have been written after all, its answer lost on the
     // way back. The thread says which: a reply that is there is shown, and only
     // one that is not is sent again.
-    const found = await findFailedReply(failed, target, { comments, commentsError, commentText, replyTo }, fetchComments, shown)
+    const found = await findFailedReply(failed, target, { comments, commentsError, commentText, replyTo }, fetchComments,
+      () => shown() && listEpoch === commentListEpoch)
     if (found === null) return
     if (found) {
       failedReply = null
@@ -2455,7 +2463,7 @@ async function retryReply() {
   } finally {
     if (shown()) commentSubmitting.value = false
   }
-  await onSubmitComment()
+  await onSubmitComment(undefined, failed)
 }
 
 // Reply is an explicit action instead of overloading the avatar/body click.

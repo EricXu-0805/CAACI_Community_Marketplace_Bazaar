@@ -1166,8 +1166,10 @@ function promptReport(targetType: 'post' | 'user' | 'item' | 'comment', targetId
   })
 }
 
-async function onSubmitComment() {
+async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
   await awaitAuthReady()
+  if (retry && (failedReply !== retry || !isAccountRequestCurrent(retry.token)
+    || commentText.value !== retry.typed || (replyTo.value?.id ?? null) !== retry.replyToId)) return
   if (!requireAuth() || !currentUser.value) return
   if (replyRestricted.value) return
   if (!hasVisibleText(commentText.value) || !post.value) return
@@ -1175,6 +1177,7 @@ async function onSubmitComment() {
   const commentAccountToken = captureAccountRequest(currentUser.value.id)
   const submittedText = commentText.value
   const submittedReply = replyTo.value
+  const knownIds = comments.value.map(comment => comment.id)
   submitting.value = true
   replyFailed.value = false
   let text = submittedText
@@ -1212,7 +1215,12 @@ async function onSubmitComment() {
       // The request went out and no answer says what became of it: a dropped
       // connection, a 5xx, a lost response. A refusal with a reason (a rule the
       // text broke, a rejected write) is not this, and keeps its own message.
-      failedReply = { text: text.trim(), typed: submittedText, token: commentAccountToken }
+      failedReply = {
+        text: text.trim(), typed: submittedText, token: commentAccountToken,
+        replyToId: submittedReply?.id ?? null,
+        parentId: submittedReply ? (submittedReply.parent_comment_id ?? submittedReply.id) : null,
+        knownIds,
+      }
       replyFailed.value = true
     } else {
       uni.showToast({
@@ -1232,13 +1240,14 @@ async function retryReply() {
   const failed = failedReply
   const target = post.value
   if (!failed || !target || submitting.value || !isAccountRequestCurrent(failed.token)) return
+  const listEpoch = commentListEpoch
   submitting.value = true
   try {
     // The failed send may have been written after all, its answer lost on the
     // way back. The thread says which: a reply that is there is shown, and only
     // one that is not is sent again.
     const found = await findFailedReply(failed, target, { comments, commentsError, commentText, replyTo }, fetchComments,
-      () => isAccountRequestCurrent(failed.token) && post.value?.id === target.id)
+      () => isAccountRequestCurrent(failed.token) && post.value?.id === target.id && listEpoch === commentListEpoch)
     if (found === null) return
     if (found) {
       failedReply = null
@@ -1252,7 +1261,7 @@ async function retryReply() {
   } finally {
     if (isAccountRequestCurrent(failed.token)) submitting.value = false
   }
-  await onSubmitComment()
+  await onSubmitComment(undefined, failed)
 }
 </script>
 

@@ -238,6 +238,9 @@ export interface FailedReply {
   text: string
   typed: string
   token: AccountRequestToken
+  replyToId: string | null
+  parentId: string | null
+  knownIds: readonly string[]
 }
 
 /** A page's reply box: the thread it shows and what is typed into it. */
@@ -254,9 +257,9 @@ export interface ReplyBox {
  *
  * `shown` is the page's test that the answer still belongs to the account and the thread that
  * asked. When it does not, nothing is touched and the result is null. Otherwise the thread is
- * shown as read. A reply of this account with that text is the one that was sent: the box it was
- * typed in is emptied, the count catches up, and the result is true. When there is none the result
- * is false, and the hold createComment keeps on the text is released, so that sending it again is
+ * shown as read. A new reply with the submitted author, text and parent can recover the send:
+ * the unchanged composer is emptied, the count catches up, and the result is true. Otherwise the
+ * result is false, and the hold createComment keeps on the text is released, so sending it again is
  * not refused as a duplicate.
  */
 export async function findFailedReply(
@@ -271,11 +274,14 @@ export async function findFailedReply(
   if (!shown()) return null
   box.comments.value = rows
   box.commentsError.value = false
-  if (!rows.some(row => row.user_id === accountToken.userId && row.content === text)) {
+  if (!rows.some(row => row.user_id === accountToken.userId
+    && row.content === text
+    && (row.parent_comment_id ?? null) === failed.parentId
+    && !failed.knownIds.includes(row.id))) {
     clearLocalDuplicate(accountToken, `comment:${target.id}`, text)
     return false
   }
-  if (box.commentText.value === failed.typed) {
+  if (box.commentText.value === failed.typed && (box.replyTo.value?.id ?? null) === failed.replyToId) {
     box.commentText.value = ''
     box.replyTo.value = null
   }

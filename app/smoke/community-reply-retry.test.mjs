@@ -127,7 +127,7 @@ function page(path) {
     ...api, ...account, ...mutation, currentUser, lang: Vue.ref('en'), t: key => key,
     awaitAuthReady: async () => {}, requireAuth: () => true,
     post: Vue.ref(post()), commentingPost: Vue.ref(api.posts.value[0]),
-    plazaAccountEpoch: 0, commentSheetEpoch: 0, commentListEpoch: 0,
+    plazaAccountEpoch: 0, commentSheetEpoch: 0, commentListEpoch: 0, postLoadEpoch: 0,
     comments: Vue.ref([]), commentsError: Vue.ref(false), loadingComments: Vue.ref(false),
     expandedReplies: Vue.ref(new Set()), commentText: Vue.ref(''), replyTo: Vue.ref(null),
     hasVisibleText: text => text.trim() !== '', replyRestricted: Vue.ref(false), inputFocused: Vue.ref(false),
@@ -135,7 +135,12 @@ function page(path) {
     commentSubmitting: Vue.ref(false), submitting: Vue.ref(false), replyFailed: Vue.ref(false), failedReply: null,
     // A page shows what friendlyErrorMessage makes of an error. Here that is the error's own message.
     friendlyErrorMessage: error => String(error?.message),
-    uni: { showToast: toast => { h.toasts.push(toast.title) } },
+    uni: {
+      showToast: toast => { h.toasts.push(toast.title) },
+      showActionSheet: menu => menu.success({ tapIndex: menu.itemList.indexOf('plaza.delete') }),
+      showModal: modal => { h.deleteDone = Promise.resolve(modal.success({ confirm: true })) },
+    },
+    DIALOG_DANGER: '', isPendingComment: comment => comment.id.startsWith('temp-'),
     // What opening the sheet and changing the account touch besides the reply box.
     commentDialogOpener: null, activeElement: () => null, addPostToHistory() {},
     translationEpoch: 0, originalPosts: new Map(), resetComposer() {}, myActiveItems: Vue.ref([]),
@@ -143,7 +148,7 @@ function page(path) {
     translations: {}, reportLoading: { cancel() {} }, clearHome() {},
   }
   // The page's own handlers, in one scope, so that they share what the page keeps between them.
-  const names = ['onSubmitComment', ...(cut.retryLine ? [cut.retryLine.tap] : []),
+  const names = ['onSubmitComment', 'onCommentLongPress', ...(cut.retryLine ? [cut.retryLine.tap] : []),
     ...(sheet ? ['closeComments', 'openComments', 'loadCommentSheet', 'resetPlazaAccountState'] : [])]
   const handlers = new Function(...Object.keys(scope),
     `${names.map(name => compile(cut.fn(name))).join('\n')}\nreturn { ${names.join(', ')}, kept: () => failedReply }`)(...Object.values(scope))
@@ -172,6 +177,9 @@ function page(path) {
     offersRetry: scope.replyFailed.value, busy: scope.commentSubmitting.value || scope.submitting.value,
   })
   h.kept = handlers.kept
+  h.edit = (text, reply = null) => { scope.commentText.value = text; scope.replyTo.value = reply }
+  h.seed = rows => { scope.comments.value = rows }
+  h.remove = async comment => { await handlers.onCommentLongPress(comment); await h.deleteDone }
   return h
 }
 const EMPTY_BOX = { typed: '', replyTo: null, offersRetry: false, busy: false }
@@ -295,3 +303,69 @@ test('pages/plaza/index.vue: a change of account leaves nothing of it, whether t
   assert.deepEqual([after.box(), after.kept()], [EMPTY_BOX, null])
   assert.deepEqual([after.shown(), after.toasts], [[], []])
 })
+
+for (const path of ['pages/post/index.vue', 'pages/plaza/index.vue']) {
+  for (const found of [false, true]) {
+    test(`${path}: retry ${found ? 'recovery' : 'absence'} preserves a draft edited during its read`, bounded, async () => {
+      const h = page(path)
+      const read = held()
+      h.db.reset({ post_comments: [lost(), read.answer, ok(row('unexpected', 'New draft'))] })
+      await h.send('On my way')
+      const retry = h.retry()
+      await read.asked
+      h.edit('New draft', row('new-target', 'Another reply'))
+      read.give(ok(found ? [row('saved', 'On my way')] : []))
+      await retry
+
+      assert.equal(h.writes().length, 1, 'retry must not publish an unsent draft')
+      assert.deepEqual([h.box().typed, h.box().replyTo, h.box().busy], ['New draft', 'new-target', false])
+    })
+  }
+
+  test(`${path}: recovery does not clear a newly selected reply with unchanged text`, bounded, async () => {
+    const h = page(path)
+    const read = held()
+    h.db.reset({ post_comments: [lost(), read.answer] })
+    await h.send('On my way')
+    const retry = h.retry()
+    await read.asked
+    h.edit('On my way', row('new-target', 'Another reply'))
+    read.give(ok([row('saved', 'On my way')]))
+    await retry
+
+    assert.deepEqual([h.box().typed, h.box().replyTo], ['On my way', 'new-target'])
+    assert.equal(h.writes().length, 1)
+  })
+
+  test(`${path}: an older identical reply does not stand in for a new unanswered send`, bounded, async () => {
+    const h = page(path)
+    const old = row('old', 'On my way')
+    h.seed([old])
+    h.db.reset({ post_comments: [lost(), ok([old]), ok(row('new', 'On my way'))] })
+    await h.send('On my way')
+    await h.retry()
+
+    assert.equal(h.writes().length, 2)
+    assert.deepEqual(h.shown(), ['old', 'new'])
+    assert.deepEqual(h.box(), EMPTY_BOX)
+  })
+
+  test(`${path}: a recovery read cannot restore a reply deleted after the read started`, bounded, async () => {
+    const h = page(path)
+    const old = row('old', 'Delete this')
+    const read = held()
+    h.seed([old])
+    h.db.reset({ post_comments: [lost(), read.answer, ok(null), ok([])], posts_visible: [ok(post())] })
+    await h.send('On my way')
+    const retry = h.retry()
+    await read.asked
+    await h.remove(old)
+    assert.deepEqual(h.shown(), [])
+    read.give(ok([old, row('saved', 'On my way')]))
+    await retry
+
+    assert.deepEqual(h.shown(), [])
+    assert.equal(h.box().busy, false, 'an invalidated read releases its own busy flag')
+    assert.equal(h.writes().length, 1)
+  })
+}
