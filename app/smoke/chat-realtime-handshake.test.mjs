@@ -4082,6 +4082,142 @@ test('an authoritative snapshot confirms a message even if its retry failed afte
   assert.deepEqual(api.messages.value, [row])
 })
 
+// Run the shipped picker and optimistic-message functions with the real session outbox.
+// Only the native picker, deferred upload and database are controlled here.
+async function deferredMediaSend() {
+  const owner = '11111111-1111-4111-8111-111111111111'
+  const peer = '22222222-2222-4222-8222-222222222222'
+  const convId = '44444444-4444-4444-8444-444444444444'
+  const messageId = '66666666-6666-4666-8666-666666666666'
+  let userId = owner, generation = 1
+  const transitions = [], rows = [], writes = [], ui = []
+  const uploaded = deferred(), uploadStarted = deferred()
+  let failSend = false
+  const account = {
+    getActiveAccountId: () => userId,
+    captureAccountRequest: id => ({ userId: id, generation }),
+    captureActiveAccountRequest: () => ({ userId, generation }),
+    isAccountRequestCurrent: token => token?.userId === userId && token?.generation === generation,
+    onAccountTransition: listener => { transitions.push(listener); return () => {} },
+  }
+  const module = await loadUseMessagesConsumer({
+    from(table) {
+      assert.equal(table, 'messages')
+      let payload, conversation
+      const query = {
+        insert(value) { payload = value; writes.push(value); return query },
+        select() { return query },
+        eq(key, value) { if (key === 'conversation_id') conversation = value; return query },
+        order() { return query },
+        limit: async () => ({ data: rows.filter(row => row.conversation_id === conversation), error: null }),
+        maybeSingle: async () => ({ data: null, error: null }),
+        single: async () => {
+          if (failSend) return { data: null, error: { status: 503 } }
+          const row = { ...payload, is_read: false, created_at: new Date().toISOString() }
+          rows.push(row)
+          return { data: row, error: null }
+        },
+      }
+      return query
+    },
+  }, account)
+  const api = module.useMessages()
+  await api.fetchMessages(convId)
+  const input = source('src/components/ChatThread.vue').match(/<script setup[^>]*>([\s\S]*?)<\/script>/)[1]
+  const ast = ts.createSourceFile('ChatThread.ts', input, ts.ScriptTarget.Latest, true)
+  const names = ['isThreadEpochCurrent', 'createOptimisticMessage', 'chooseChatMedia']
+  const functions = names.map(name => {
+    const node = ast.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name)
+    assert.ok(node, `missing shipped function ${name}`)
+    return node.getText(ast)
+  }).join('\n')
+  const runtime = {
+    ...account, addPendingMessage: api.addPendingMessage, sendMessage: api.sendMessage,
+    createClientMessageId: () => messageId,
+    uploadChatMedia: async () => { uploadStarted.resolve(); return uploaded.promise },
+    stopIfRestricted: () => false, parseSuspensionRefusal: () => null,
+    t: key => key, lang: { value: 'en' }, friendlyErrorMessage: () => 'error',
+    nextTick: callback => callback(), scrollToBottom: () => ui.push('scroll'),
+    reconcileSentMessage: () => ui.push('reconcile'), failOptimisticMessage: () => ui.push('fail'),
+    uni: {
+      chooseImage: options => options.success({ tempFilePaths: ['picked-photo'] }),
+      chooseVideo: options => options.success({ tempFilePath: 'picked-video' }),
+      showToast: () => ui.push('toast'),
+    },
+  }
+  const compiled = ts.transpileModule(functions, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+  const thread = new Function('runtime', 'convId', 'owner', `
+    const { ${Object.keys(runtime).join(', ')} } = runtime
+    let mounted = true, threadEpoch = 1
+    const conversationAccessReady = {value:true}, conversationUnavailable = {value:false}
+    const conversationId = {value:convId}, currentUser = {value:{id:owner}}, sending = {value:false}
+    ${compiled}
+    return { chooseChatMedia, leave() { mounted = false; threadEpoch++ } }
+  `)(runtime, convId, owner)
+  return {
+    api, rows, writes, ui, owner, peer, convId, messageId, uploadStarted,
+    start: type => thread.chooseChatMedia(type),
+    leave() { thread.leave(); api.clearMessages() },
+    resolve(type) { uploaded.resolve(`items/${owner}/${convId}/${messageId}.${type === 'image' ? 'jpg' : 'mp4'}`) },
+    switchTo(id) { userId = id; generation++; transitions.forEach(listener => listener()) },
+    failSend() { failSend = true },
+  }
+}
+
+for (const type of ['image', 'video']) {
+  test(`${type} upload completed after leaving sends once through the session outbox without reconciling the old view`, async () => {
+    const h = await deferredMediaSend()
+    const send = h.start(type)
+    await h.uploadStarted.promise
+    h.leave()
+    await h.api.fetchMessages('different-thread')
+    h.resolve(type)
+    await send
+    assert.equal(h.writes.length, 1, 'leaving silently dropped the uploaded attachment')
+    assert.equal(h.rows.length, 1)
+    assert.equal(h.rows[0].id, h.messageId)
+    assert.deepEqual(h.ui, [], 'an unmounted thread performed UI work')
+    assert.deepEqual(h.api.messages.value, [], 'the previous send reached another thread')
+    await h.api.fetchMessages(h.convId)
+    assert.equal(h.api.messages.value.length, 1)
+    assert.equal(h.api.messages.value[0].id, h.messageId)
+    assert.ok(!h.api.messages.value[0]._pending && !h.api.messages.value[0]._failed)
+  })
+}
+
+test('a media send that fails after leaving remains retryable in the original conversation', async () => {
+  const h = await deferredMediaSend()
+  h.failSend()
+  const send = h.start('image')
+  await h.uploadStarted.promise
+  h.leave()
+  h.resolve('image')
+  await send
+  assert.equal(h.writes.length, 1)
+  assert.deepEqual(h.ui, [])
+  await h.api.fetchMessages(h.convId)
+  assert.equal(h.api.messages.value.length, 1, 'the failed attachment disappeared with its view')
+  assert.equal(h.api.messages.value[0].id, h.messageId)
+  assert.equal(h.api.messages.value[0]._failed, true)
+})
+
+for (const returnToOwner of [false, true]) {
+  test(`an upload finishing after account change${returnToOwner ? ' and back' : ''} never sends or restores the old outbox`, async () => {
+    const h = await deferredMediaSend()
+    const send = h.start('video')
+    await h.uploadStarted.promise
+    h.leave()
+    h.switchTo(h.peer)
+    if (returnToOwner) h.switchTo(h.owner)
+    h.resolve('video')
+    await send
+    assert.deepEqual(h.writes, [])
+    assert.deepEqual(h.ui, [])
+    await h.api.fetchMessages(h.convId)
+    assert.deepEqual(h.api.messages.value, [])
+  })
+}
+
 test('same-id message retries reconcile BEFORE INSERT rejections without claiming an unknown send failed', async () => {
   // Hosted staging returns P0001 duplicate_message before checking the PK.
   // Use the real commit classifier: the general consumer harness intentionally

@@ -765,7 +765,8 @@ function createOptimisticMessage(
   // This is both the optimistic key and the eventual database primary key.
   // Reusing it across retries makes a response-lost send idempotent.
   const tempId = id
-  if (!mounted || conversationId.value !== convId) return tempId
+  // An upload can finish after this view leaves. The account-scoped outbox,
+  // rather than the mounted view, owns the pending send and any later retry.
   addPendingMessage({
     id: tempId,
     conversation_id: convId,
@@ -776,7 +777,9 @@ function createOptimisticMessage(
     created_at: new Date().toISOString(),
     _pending: true,
   })
-  nextTick(() => scrollToBottom())
+  nextTick(() => {
+    if (mounted && conversationId.value === convId) scrollToBottom()
+  })
   return tempId
 }
 
@@ -1422,12 +1425,17 @@ async function chooseChatMedia(type: 'image'|'video') {
     if(!isThreadEpochCurrent(epoch)||!isAccountRequestCurrent(token))return
     const id=createClientMessageId()
     const path=await uploadChatMedia(file,type,convId,id,token)
-    if(!isThreadEpochCurrent(epoch)||!isAccountRequestCurrent(token))return
+    if(!isAccountRequestCurrent(token))return
     createOptimisticMessage(convId,token.userId!,path,type,id)
     try {
       const sent=await sendMessage(convId,token.userId!,path,type,{messageId:id,accountToken:token})
       if(isThreadEpochCurrent(epoch)) {reconcileSentMessage(sent,id);nextTick(()=>scrollToBottom())}
-    } catch(error) {failOptimisticMessage(id,error);throw error}
+    } catch(error) {
+      // sendMessage retains a failed send in the session outbox even when
+      // another view owns the shared timeline now.
+      if(isThreadEpochCurrent(epoch)&&isAccountRequestCurrent(token))failOptimisticMessage(id,error)
+      throw error
+    }
   } catch(error:any) {
     if(!isThreadEpochCurrent(epoch)||!isAccountRequestCurrent(token))return
     if(String(error?.errMsg||'').includes('cancel'))return
