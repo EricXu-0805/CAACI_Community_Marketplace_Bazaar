@@ -1,0 +1,182 @@
+import { test, expect, type Page } from '@playwright/test'
+import { supabaseRefForBuild } from './supabase-ref'
+import { CURRENT_CONSENT_VERSION } from '../src/legal'
+import en from '../src/composables/i18n/messages/en'
+import zh from '../src/composables/i18n/messages/zh'
+
+// Mocked HTTP sessions must never reach the hosted Realtime service.
+test.beforeEach(async ({ page }) => {
+  await page.routeWebSocket(/\.supabase\.co(?:[:/]|$)/, socket => socket.close())
+})
+
+/**
+ * A meetup proposal can be answered for 24 hours, whatever time it names.
+ *
+ * One sent in the morning for the same morning still offered "Confirm" that
+ * evening, and confirming it told both people a meetup was set for a time
+ * that had already gone by. The server now refuses to accept once the time is
+ * more than two hours past (meetup_time_passed, the grace a rescheduled time
+ * already gets). The card stops offering the one answer that can no longer
+ * succeed and says why; declining and rescheduling stay as they were, and so
+ * does a proposal that is still inside the two hours.
+ *
+ * The sentence the card shows and the sentence a refusal from the server
+ * turns into are one catalog entry, so they cannot drift apart.
+ */
+
+const REF = supabaseRefForBuild()
+const ME = '11111111-1111-4111-8111-111111111111'
+const SELLER = '22222222-2222-4222-8222-222222222222'
+const CONV = '33333333-3333-4333-8333-333333333333'
+const ITEM = '44444444-4444-4444-8444-444444444444'
+const MEETUP = '55555555-5555-4555-8555-555555555555'
+const GEN = 'chat-meetup-generation-0001'
+const HOUR = 3_600_000
+const catalogs = { en, zh }
+type Lang = keyof typeof catalogs
+
+const ME_PROFILE = {
+  id: ME, nickname: 'Me', avatar_url: null, tos_version: CURRENT_CONSENT_VERSION,
+  suspension_level: 0, suspended_until: null, is_illini_verified: true, bio: '', location: 'UIUC',
+}
+const SELLER_PROFILE = { id: SELLER, nickname: 'Seller', avatar_url: null }
+const CONVERSATION = {
+  id: CONV, item_id: ITEM, buyer_id: ME, seller_id: SELLER,
+  last_message_at: '2026-08-18T00:00:00Z', created_at: '2026-08-18T00:00:00Z',
+  is_pinned_buyer: false, is_pinned_seller: false, is_muted_buyer: false, is_muted_seller: false,
+  item: {
+    id: ITEM, title: 'Desk lamp', title_i18n: null, images: [], price: 15,
+    status: 'active', negotiable: true, user_id: SELLER,
+    category: 'other', listing_type: 'sell', location: 'UIUC',
+  },
+  buyer: ME_PROFILE, seller: SELLER_PROFILE,
+}
+
+type Thread = { answers: string[] }
+
+/* The seller proposed a meetup twelve hours ago for a time `hoursPast` hours
+   before now; the reply window has twelve hours left. */
+async function openThread(page: Page, hoursPast: number, lang: Lang = 'en', refuseAccept = false): Promise<Thread> {
+  const now = Date.now()
+  const proposed = new Date(now - 12 * HOUR).toISOString()
+  const meetup = {
+    id: MEETUP, conversation_id: CONV, item_id: ITEM, from_user: SELLER, to_user: ME,
+    spot: 'Main Library', meet_at: new Date(now - hoursPast * HOUR).toISOString(), status: 'pending',
+    parent_meetup_id: null, note: null, expires_at: new Date(now + 12 * HOUR).toISOString(),
+    created_at: proposed, updated_at: proposed,
+  }
+  const answers: string[] = []
+
+  await page.addInitScript(([ref, uid, gen, language]) => {
+    localStorage.setItem('welcomed', '1')
+    localStorage.setItem('lang', language)
+    localStorage.setItem('theme_pref', 'light')
+    localStorage.setItem(`sb-${ref}-auth-token`, JSON.stringify({
+      tag: 'caaci-auth-value-v2', generation: gen,
+      value: JSON.stringify({
+        access_token: 'stub', token_type: 'bearer', expires_in: 3600,
+        expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'r',
+        user: { id: uid, email: 'member@example.test', aud: 'authenticated', role: 'authenticated' },
+      }),
+    }))
+    localStorage.setItem(`sb-${ref}-auth-token-auth-boundary-v2`, JSON.stringify({
+      v: 2, mode: 'allowed', generation: gen,
+    }))
+  }, [REF, ME, GEN, lang] as const)
+
+  // The instant email after an answer is best-effort and not under test.
+  await page.route('**/api/meetup-notify', route => route.fulfill({
+    status: 200, contentType: 'application/json', body: '{}',
+  }))
+  await page.route('**/*.supabase.co/**', async route => {
+    const url = new URL(route.request().url())
+    const path = url.pathname + url.search
+    if (path.includes('/rpc/respond_to_meetup')) {
+      const action = String((route.request().postDataJSON() as { p_action?: unknown }).p_action)
+      answers.push(action)
+      if (action === 'accept' && refuseAccept) {
+        return route.fulfill({
+          status: 400, contentType: 'application/json',
+          body: JSON.stringify({ code: '55000', message: 'meetup_time_passed' }),
+        })
+      }
+      meetup.status = action === 'accept' ? 'accepted' : 'declined'
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(meetup) })
+    }
+    let body: unknown = []
+    if (path.includes('/rpc/get_my_profile')) body = ME_PROFILE
+    else if (path.includes('/rest/v1/conversations')) body = CONVERSATION
+    else if (path.includes('/rest/v1/profiles')) body = [ME_PROFILE]
+    else if (path.includes('/rest/v1/meetups')) body = [meetup]
+    await route.fulfill({
+      status: 200, contentType: 'application/json',
+      headers: { 'content-range': '0-0/1' }, body: JSON.stringify(body),
+    })
+  })
+
+  await page.goto(`/#/pages/chat/index?id=${CONV}`, { waitUntil: 'networkidle' })
+  await expect(page.locator('.meetup-card')).toBeVisible({ timeout: 15_000 })
+  return { answers }
+}
+
+const answered = (page: Page) => page.waitForRequest(request => request.url().includes('/rpc/respond_to_meetup'))
+
+for (const lang of ['en', 'zh'] as const) {
+  test(`a proposal long past its time offers no confirm and says why (${lang})`, async ({ page }) => {
+    await openThread(page, 3, lang)
+    const card = page.locator('.meetup-card')
+
+    await expect(card.locator('.oc-accept'), 'the card still offers to confirm a meetup three hours gone')
+      .toHaveCount(0)
+    await expect(card.locator('.oc-decline')).toBeVisible()
+    await expect(card.locator('.oc-counter')).toBeVisible()
+    await expect(card.locator('.oc-meta')).toHaveText(catalogs[lang]['error.meetup_time_passed'])
+  })
+}
+
+test('a proposal long past its time can still be rescheduled or declined', async ({ page }) => {
+  const thread = await openThread(page, 3)
+  const card = page.locator('.meetup-card')
+
+  await card.locator('.oc-counter').click()
+  const sheet = page.locator('.offer-sheet.open')
+  await expect(sheet.locator('.os-title')).toHaveText(en['chat.meetupRescheduleTitle'])
+  await sheet.locator('.os-close').click()
+  await expect(sheet).toHaveCount(0)
+
+  const sent = answered(page)
+  await card.locator('.oc-decline').click()
+  expect(((await sent).postDataJSON() as { p_action: string }).p_action).toBe('decline')
+  await expect(card.locator('.oc-actions'), 'the declined proposal still shows its buttons').toHaveCount(0)
+  expect(thread.answers).toEqual(['decline'])
+})
+
+test('a proposal inside the two hours can still be confirmed', async ({ page }) => {
+  // The control: without it, a card that never offers confirm passes everything above.
+  const thread = await openThread(page, 1)
+  const card = page.locator('.meetup-card')
+
+  await expect(card.locator('.oc-meta'), 'the card explains a refusal that does not apply yet').toHaveCount(0)
+  const sent = answered(page)
+  await card.locator('.oc-accept').click()
+  expect(((await sent).postDataJSON() as { p_action: string }).p_action).toBe('accept')
+  await expect(card.locator('.oc-actions'), 'the confirmed proposal still shows its buttons').toHaveCount(0)
+  expect(thread.answers).toEqual(['accept'])
+})
+
+for (const lang of ['en', 'zh'] as const) {
+  test(`a refusal that comes from the server reads the same sentence (${lang})`, async ({ page }) => {
+    // The card was drawn inside the two hours and tapped after them, so only the server can refuse.
+    const thread = await openThread(page, 1, lang, true)
+    const card = page.locator('.meetup-card')
+
+    const sent = answered(page)
+    await card.locator('.oc-accept').click()
+    await sent
+    const toast = page.locator('uni-toast')
+    await expect(toast).toContainText(/\S/)
+    expect((await toast.innerText()).trim()).toBe(catalogs[lang]['error.meetup_time_passed'])
+    expect(thread.answers).toEqual(['accept'])
+    await expect(card.locator('.oc-decline'), 'the refused proposal can no longer be answered').toBeVisible()
+  })
+}

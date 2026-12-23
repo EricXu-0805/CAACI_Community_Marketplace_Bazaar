@@ -742,6 +742,7 @@ const en: Record<string, string> = {
   'profile.markSoldWithoutBuyerHint': 'This item has no accepted offer. Marking it sold will remove it from the home page and notify favoriters. Neither party can rate the other. This cannot be undone, and the item cannot be edited or deleted.',
   'error.accepted_offer_exists': 'An accepted offer is available. Choose the offer to confirm this sale.',
   'error.sale_already_attributed': 'This sale is already recorded and cannot be changed.',
+  'error.meetup_time_passed': 'The agreed time has passed. You can reschedule.',
   'profile.saleOfferRequiredTitle': 'Accept an offer first',
   'profile.saleOfferRequired': 'A sold listing must be linked to the exact accepted offer. Accept one in chat, then confirm the sale there or return here.',
   'profile.chooseAcceptedOffer': 'Choose the accepted offer',

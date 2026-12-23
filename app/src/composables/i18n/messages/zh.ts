@@ -736,6 +736,7 @@ const zh: Record<string, string> = {
   'profile.markSoldWithoutBuyerHint': '此商品没有已接受的报价。标记已售后将从首页下架，收藏者会收到通知。交易双方不能互相评价。此标记无法撤销，商品也不能再编辑或删除。',
   'error.accepted_offer_exists': '已有可选的已接受报价，请选择对应报价确认成交。',
   'error.sale_already_attributed': '此商品的成交已记录，无法再更改。',
+  'error.meetup_time_passed': '约定的时间已经过了，可以改约',
   'profile.saleOfferRequiredTitle': '请先接受一个报价',
   'profile.saleOfferRequired': '标记已售必须绑定准确的已接受报价。请先在聊天中接受报价，再从该聊天或返回这里确认成交。',
   'profile.chooseAcceptedOffer': '选择实际成交报价',

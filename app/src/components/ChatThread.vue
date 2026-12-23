@@ -174,12 +174,13 @@
               <view v-if="entry.meetup.status === 'pending' && meetupIncoming(entry.meetup) && !meetupExpired(entry.meetup) && itemAllowsTransaction" class="oc-actions">
                 <view class="oc-btn oc-decline" role="button" :aria-label="t('chat.meetupDecline')" @click="declineMeetup(entry.meetup)"><text class="oc-btn-label">{{ t('chat.meetupDecline') }}</text></view>
                 <view class="oc-btn oc-counter" role="button" :aria-label="t('chat.meetupReschedule')" @click="openReschedule(entry.meetup)"><text class="oc-btn-label">{{ t('chat.meetupReschedule') }}</text></view>
-                <view class="oc-btn oc-accept" role="button" :aria-label="t('chat.meetupAccept')" @click="acceptMeetup(entry.meetup)"><text class="oc-btn-label">{{ t('chat.meetupAccept') }}</text></view>
+                <view v-if="!meetupTimePassed(entry.meetup)" class="oc-btn oc-accept" role="button" :aria-label="t('chat.meetupAccept')" @click="acceptMeetup(entry.meetup)"><text class="oc-btn-label">{{ t('chat.meetupAccept') }}</text></view>
               </view>
               <text v-else-if="entry.meetup.status === 'pending' && !meetupExpired(entry.meetup) && !itemAllowsTransaction" class="oc-meta">{{ t('chat.itemClosed') }}</text>
               <text v-else-if="entry.meetup.status === 'pending'" class="oc-meta">
                 {{ meetupExpired(entry.meetup) ? t('chat.meetupExpired') : t('chat.meetupWaiting') }}
               </text>
+              <text v-if="entry.meetup.status === 'pending' && meetupIncoming(entry.meetup) && !meetupExpired(entry.meetup) && itemAllowsTransaction && meetupTimePassed(entry.meetup)" class="oc-meta">{{ t('error.meetup_time_passed') }}</text>
               <text v-if="entry.meetup.status === 'pending' && !meetupExpired(entry.meetup)" class="oc-expiry">{{ t('chat.meetupExpiry') }}</text>
             </view>
           </view>
@@ -1964,6 +1965,11 @@ async function respondOffer(o: Offer, action: 'accept' | 'decline') {
 function pad2(n: number): string { return n < 10 ? '0' + n : String(n) }
 function meetupIncoming(m: Meetup): boolean { return m.to_user === currentUser.value?.id }
 function meetupExpired(m: Meetup): boolean { return new Date(m.expires_at).getTime() <= Date.now() }
+/* A proposal can be answered until it expires, whatever time it names, but
+   respond_to_meetup refuses to accept one whose time is more than two hours
+   past (meetup_time_passed). Declining and rescheduling stay open, so only
+   the accept button goes. */
+function meetupTimePassed(m: Meetup): boolean { return new Date(m.meet_at).getTime() < Date.now() - 2 * 60 * 60 * 1000 }
 function meetupStatusLabel(m: Meetup): string {
   if (m.status === 'pending' && meetupExpired(m)) return t('chat.meetupStatus.expired')
   return t('chat.meetupStatus.' + m.status)
