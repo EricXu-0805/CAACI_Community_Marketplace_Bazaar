@@ -6,7 +6,9 @@
  * held as parsed route descriptors so a first-run reLaunch cannot become an
  * open redirect. Login targets use the same descriptor model plus an opaque
  * nonce; only that bounded record is mirrored to H5 sessionStorage so Google
- * OAuth can survive a full-page trip to the provider.
+ * OAuth can survive a full-page trip to the provider. The record may also say
+ * what the visitor was doing when the sign-in page opened. That is checked like
+ * the target, and handed once to the page the return opens.
  */
 
 export interface NavigationIntentOwner {
@@ -67,6 +69,20 @@ export function consumePublishNavigationIntent(owner: NavigationIntentOwner): Pu
   return pending && sameOwner(pending.owner, cleanOwner(owner)) ? pending.value : null
 }
 
+/**
+ * What a signed-out visitor was doing when the sign-in page opened. It travels on the login-return
+ * record and is handed over once, to the page that return opens, for the account that signed in.
+ */
+export type LoginReturnAction = {
+  /** A reply typed into a topic's reply box, or into the reply sheet of an update in the list. */
+  readonly kind: 'reply'
+  /** The topic, or the update the sheet was opened on. */
+  readonly postId: string
+  readonly text: string
+  /** The reply being answered, or null for a reply to the topic itself. */
+  readonly replyToId: string | null
+}
+
 interface LoginReturnRecord {
   readonly version: 1
   readonly nonce: string
@@ -76,6 +92,7 @@ interface LoginReturnRecord {
   readonly state: 'staged' | 'authorized'
   readonly authorizedUserId?: string
   readonly authorizedIdentityGeneration?: number
+  readonly action?: LoginReturnAction
 }
 
 interface TimedOptions {
@@ -84,6 +101,8 @@ interface TimedOptions {
 
 interface StageOptions extends TimedOptions {
   readonly nonce?: string
+  /** Kept only when it passes the same checks as a stored one; a malformed one is left out. */
+  readonly action?: unknown
 }
 
 interface LaunchOptions {
@@ -96,6 +115,8 @@ const NONCE_RE = /^[A-Za-z0-9_-]{12,80}$/
 const MAX_RETURN_TARGET_LENGTH = 1024
 const MAX_LOGIN_INTENT_AGE_MS = 30 * 60 * 1000
 const LOGIN_SESSION_KEY = 'caaci.login-return.v1'
+// What the reply boxes take (maxlength on the topic page and on the reply sheet).
+const MAX_REPLY_DRAFT_LENGTH = 1000
 
 const ITEM_CATEGORIES = new Set<ItemCategoryIntent>([
   'electronics',
@@ -145,7 +166,7 @@ const OPTIONAL_ROUTE_PARAMS = new Map<string, ReadonlyMap<string, OptionalParamR
   ])],
   // A link to one reply names it by id. A reply notice names the instant it was written.
   ['/pages/post/index', new Map<string, OptionalParamRule>([
-    ['comment', value => (UUID_RE.test(value) ? value.toLowerCase() : null)],
+    ['comment', canonicalUuid],
     ['reply_at', value => (
       value.length <= MAX_INSTANT_LENGTH && ISO_INSTANT_RE.test(value) && Number.isFinite(Date.parse(value))
         ? value
@@ -181,6 +202,13 @@ const LOGIN_UUID_ROUTES = new Set([
 let pendingHomeNavigationIntent: OwnedHomeNavigationIntent | null = null
 let pendingWelcomeReturnIntent: { nonce: string; route: ReturnRouteDescriptor } | null = null
 let pendingLoginReturnIntent: LoginReturnRecord | null = null
+// What a consumed login return carried, until the page it opened collects it.
+let pendingLoginReturnAction: {
+  owner: NavigationIntentOwner
+  path: string
+  action: LoginReturnAction
+  expiresAt: number
+} | null = null
 
 function sameOwner(a: NavigationIntentOwner, b: NavigationIntentOwner): boolean {
   return a.userId === b.userId && a.identityGeneration === b.identityGeneration
@@ -435,14 +463,39 @@ function persistLoginRecord(record: LoginReturnRecord | null): void {
   }
 }
 
+function canonicalUuid(value: unknown): string | null {
+  return typeof value === 'string' && UUID_RE.test(value) ? value.toLowerCase() : null
+}
+
+function parseLoginReturnAction(value: unknown, route: ReturnRouteDescriptor): LoginReturnAction | null {
+  if (!value || typeof value !== 'object') return null
+  const { kind, postId, text, replyToId } = value as Record<string, unknown>
+  const topic = canonicalUuid(postId)
+  const answered = canonicalUuid(replyToId)
+  if (
+    kind !== 'reply'
+    || !topic
+    || typeof text !== 'string'
+    || text.length > MAX_REPLY_DRAFT_LENGTH
+    || (replyToId !== null && !answered)
+  ) return null
+  // A topic page takes the reply written under that topic. The community page opens the sheet of
+  // the update the draft names. No other page has a reply box.
+  if (route.path === '/pages/post/index' ? route.params.id !== topic : route.path !== '/pages/plaza/index') return null
+  return { kind: 'reply', postId: topic, text, replyToId: answered }
+}
+
 function validLoginRecord(value: unknown, now: number): value is LoginReturnRecord {
   if (!value || typeof value !== 'object') return false
   const row = value as Partial<LoginReturnRecord>
+  const route = parseStoredRouteDescriptor(row.route, 'login')
   if (
     row.version !== 1
     || typeof row.nonce !== 'string'
     || !NONCE_RE.test(row.nonce)
-    || !parseStoredRouteDescriptor(row.route, 'login')
+    || !route
+    // What the record carries for its page is held to the checks it passed when it was staged.
+    || (row.action !== undefined && !parseLoginReturnAction(row.action, route))
     || typeof row.createdAt !== 'number'
     || !Number.isFinite(row.createdAt)
     || now < row.createdAt
@@ -490,6 +543,7 @@ export function stageLoginReturnIntent(
   const nonce = options.nonce || randomNonce()
   const now = options.now ?? Date.now()
   if (!route || !NONCE_RE.test(nonce) || !Number.isFinite(now)) return null
+  const action = parseLoginReturnAction(options.action, route)
   persistLoginRecord({
     version: 1,
     nonce,
@@ -497,6 +551,7 @@ export function stageLoginReturnIntent(
     createdAt: now,
     originIdentityGeneration: clean.identityGeneration,
     state: 'staged',
+    ...(action ? { action } : {}),
   })
   return nonce
 }
@@ -541,11 +596,11 @@ export function authorizeLoginReturnIntent(
   return true
 }
 
-function authorizedTarget(
+function authorizedRecord(
   rawNonce: unknown,
   ownerInput: NavigationIntentOwner,
   options: TimedOptions,
-): string | null {
+): LoginReturnRecord | null {
   const nonce = readLoginIntentNonce(rawNonce)
   const owner = cleanOwner(ownerInput)
   const record = loadLoginRecord(options.now ?? Date.now())
@@ -559,7 +614,16 @@ function authorizedTarget(
     persistLoginRecord(null)
     return null
   }
-  return canonicalReturnRoute(parseStoredRouteDescriptor(record.route, 'login'))
+  return record
+}
+
+function authorizedTarget(
+  rawNonce: unknown,
+  owner: NavigationIntentOwner,
+  options: TimedOptions,
+): string | null {
+  const record = authorizedRecord(rawNonce, owner, options)
+  return record ? canonicalReturnRoute(parseStoredRouteDescriptor(record.route, 'login')) : null
 }
 
 export function peekAuthorizedLoginReturnIntent(
@@ -575,9 +639,54 @@ export function consumeAuthorizedLoginReturnIntent(
   owner: NavigationIntentOwner,
   options: TimedOptions = {},
 ): string | null {
-  const target = authorizedTarget(rawNonce, owner, options)
-  if (target) persistLoginRecord(null)
-  return target
+  const record = authorizedRecord(rawNonce, owner, options)
+  const route = record && parseStoredRouteDescriptor(record.route, 'login')
+  if (!record || !route) return null
+  // The record is gone after this call. What it carried for the page it opens is handed over first.
+  const action = parseLoginReturnAction(record.action, route)
+  pendingLoginReturnAction = action
+    ? { owner: cleanOwner(owner), path: route.path, action, expiresAt: record.createdAt + MAX_LOGIN_INTENT_AGE_MS }
+    : null
+  persistLoginRecord(null)
+  return canonicalReturnRoute(route)
+}
+
+/**
+ * The page a sign-in returned to collects what its visitor was doing. Whoever asks first ends it:
+ * another page, another account or a late call never brings it back.
+ */
+export function consumeLoginReturnAction(
+  path: string,
+  owner: NavigationIntentOwner,
+  options: TimedOptions = {},
+): LoginReturnAction | null {
+  const pending = pendingLoginReturnAction
+  pendingLoginReturnAction = null
+  if (
+    !pending
+    || pending.path !== path
+    || (options.now ?? Date.now()) > pending.expiresAt
+    || !sameOwner(pending.owner, cleanOwner(owner))
+  ) return null
+  return pending.action
+}
+
+/**
+ * The sign-in page was left without a sign-in: what was waiting for the account is void. The
+ * return itself stays, as it did before the record carried anything else.
+ */
+export function discardStagedLoginReturnAction(rawNonce: unknown, options: TimedOptions = {}): void {
+  const nonce = readLoginIntentNonce(rawNonce)
+  const record = loadLoginRecord(options.now ?? Date.now())
+  if (!nonce || !record || record.nonce !== nonce || record.state !== 'staged' || !record.action) return
+  persistLoginRecord({
+    version: 1,
+    nonce: record.nonce,
+    route: record.route,
+    createdAt: record.createdAt,
+    originIdentityGeneration: record.originIdentityGeneration,
+    state: 'staged',
+  })
 }
 
 export function peekActiveAuthorizedLoginReturnIntent(
@@ -600,4 +709,5 @@ export function consumeActiveAuthorizedLoginReturnIntent(
 
 export function clearLoginReturnIntent(): void {
   persistLoginRecord(null)
+  pendingLoginReturnAction = null
 }

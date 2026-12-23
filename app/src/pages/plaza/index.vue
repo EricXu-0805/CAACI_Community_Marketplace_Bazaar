@@ -775,6 +775,7 @@ import { useVisualViewportBounds } from '../../composables/useVisualViewportInse
 import { createOwnedLoading } from '../../composables/ownedLoading'
 import { createClientMessageId } from '../../api/clientMessageId'
 import { communityNavigation } from '../../api/communityNavigation'
+import { consumeLoginReturnAction, type LoginReturnAction } from '../../api/navigationIntent'
 import { readAccountPrivateStorage, writeAccountPrivateStorage, removeAccountPrivateStorage } from '../../api/accountLocalPrivacy'
 import type { Post, PostComment, Item } from '../../types'
 import { POST_CATEGORIES, POST_TITLE_MAX, normalizePostTopic, type PostCategory } from '../../utils/communityPost'
@@ -808,7 +809,9 @@ import {
   shouldCompensateMutationFailure,
 } from '../../api/mutationCommit'
 import {
+  captureAccountIdentityGeneration,
   captureAccountRequest,
+  getActiveAccountId,
   isAccountRequestCurrent,
   onAccountTransition,
   type AccountRequestToken,
@@ -991,10 +994,11 @@ function syncAddress() {
 /*
  * This tab is kept alive and rewrites its own address, so the page the router remembers is the
  * view it was first opened on, and the mini program has no address at all. A sign-in that starts
- * here names the view being shown, and comes back to it (D-70 V3).
+ * here names the view being shown, and comes back to it (D-70 V3). What the reader was doing goes
+ * with it, and is handed back when they return (D-70 V4).
  */
-function requireAuth() {
-  return requireSignIn(viewAddress())
+function requireAuth(action?: LoginReturnAction) {
+  return requireSignIn(viewAddress(), 'navigateTo', action)
 }
 /*
  * This tab page is kept alive, so an address that names a view can arrive
@@ -1691,7 +1695,16 @@ async function togglePostTranslate(post: Post) {
   }
 }
 
-onMounted(() => { void reloadPlazaAndSettle() })
+onMounted(() => {
+  // What a signed-out reader was doing here when they went to sign in. It is collected as the
+  // page opens, whether or not it can be picked up again, so that nothing waits for a later visit.
+  const returned = consumeLoginReturnAction('/pages/plaza/index', {
+    userId: getActiveAccountId(), identityGeneration: captureAccountIdentityGeneration(),
+  })
+  const firstRead = reloadPlazaAndSettle()
+  // The sheet's update is looked for in the list this read brings, so the sheet waits for it.
+  if (returned?.kind === 'reply') void firstRead.then(() => reopenReplySheet(returned), () => reopenReplySheet(returned))
+})
 
 async function onRefresh() {
   if (refreshing.value) return
@@ -2313,7 +2326,61 @@ async function loadCommentSheet(post: Post) {
 function retryComments() {
   const post = commentingPost.value
   if (!post || loadingComments.value) return
-  void loadCommentSheet(post)
+  void loadCommentSheet(post).then(restoreReplyTarget)
+}
+
+// D-70 V4: the reply a returning reader was answering, until the sheet's replies have been read.
+// `sheet` is the opening of the sheet it belongs to: closing the sheet, opening another one or
+// changing the account moves on from it, and nothing has to reset this.
+let returnedReplyTo: { id: string; sheet: number } | null = null
+function restoreReplyTarget() {
+  const returned = returnedReplyTo
+  if (!returned || loadingComments.value || commentsError.value) return
+  returnedReplyTo = null
+  // Restricted, or closed meanwhile: the notice stands where the box would be.
+  if (returned.sheet !== commentSheetEpoch || replyRestricted.value || commentingPost.value?.locked_at) return
+  const answered = comments.value.find(comment => comment.id === returned.id)
+  if (answered) replyTo.value = answered
+  // Removed since, or older than the replies the sheet loads. The text stays, as a reply to the update.
+  else uni.showToast({ title: t('plaza.replyTargetGone'), icon: 'none', duration: 3500 })
+}
+
+/*
+ * D-70 V4: a signed-out reader's reply, back with the account that signed in. The sheet it was
+ * typed in belongs to one update. That update is looked for in the list that was just read and,
+ * when it is not there, read once by its id. Nothing is sent: the box is filled and waits.
+ */
+async function reopenReplySheet(draft: Extract<LoginReturnAction, { kind: 'reply' }>) {
+  const accountEpoch = plazaAccountEpoch
+  let update = posts.value.find(post => post.id === draft.postId) ?? null
+  let unread = false
+  if (!update) {
+    try { update = await fetchPost(draft.postId) } catch { unread = true }
+    if (accountEpoch !== plazaAccountEpoch) return
+  }
+  if (!update) {
+    // Hidden or deleted since, or not readable just now. The sheet cannot open, so the reader is
+    // told why and is shown what they wrote, with a way to take it along.
+    const title = t(unread ? 'error.loadFailed' : 'plaza.replyDraftPostGone')
+    if (!draft.text) {
+      uni.showToast({ title, icon: 'none', duration: 3000 })
+      return
+    }
+    uni.showModal({
+      title,
+      content: draft.text,
+      confirmText: t('chat.copy'),
+      cancelText: t('a11y.close'),
+      success: result => { if (result.confirm) uni.setClipboardData({ data: draft.text }) },
+    })
+    return
+  }
+  // openComments closes a sheet that is already open on the same update.
+  if (commentingPost.value?.id !== update.id) await openComments(update)
+  if (accountEpoch !== plazaAccountEpoch || commentingPost.value?.id !== update.id) return
+  commentText.value = draft.text
+  returnedReplyTo = draft.replyToId ? { id: draft.replyToId, sheet: commentSheetEpoch } : null
+  restoreReplyTarget()
 }
 
 function closeComments() {
@@ -2347,7 +2414,9 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
   await awaitAuthReady()
   if (retry && (failedReply !== retry || !isAccountRequestCurrent(retry.token)
     || commentText.value !== retry.typed || (replyTo.value?.id ?? null) !== retry.replyToId)) return
-  if (!requireAuth() || !currentUser.value) return
+  if (!requireAuth({
+    kind: 'reply', postId: commentingPost.value?.id ?? '', text: commentText.value, replyToId: replyTo.value?.id ?? null,
+  }) || !currentUser.value) return
   if (replyRestricted.value) return
   if (!hasVisibleText(commentText.value) || !commentingPost.value) return
   if (commentSubmitting.value) return
@@ -2482,7 +2551,10 @@ async function retryReply() {
 // This keeps comment reading and keyboard action semantics unambiguous.
 async function onCommentTap(c: PostComment) {
   await awaitAuthReady()
-  if (!requireAuth() || !currentUser.value) return
+  // A signed-out reader signs in first. What is in the box, and the reply tapped, go with them (D-70 V4).
+  if (!requireAuth({
+    kind: 'reply', postId: commentingPost.value?.id ?? '', text: commentText.value, replyToId: c.id,
+  }) || !currentUser.value) return
   if (replyRestricted.value || commentingPost.value?.locked_at || isPendingComment(c)) return
   replyTo.value = c
   inputFocused.value = true

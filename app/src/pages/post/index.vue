@@ -391,8 +391,11 @@ import { useKeyboardHeight } from '../../composables/useKeyboardHeight'
 import { useVisualViewportBounds } from '../../composables/useVisualViewportInset'
 import { createOwnedLoading } from '../../composables/ownedLoading'
 import { openCommunityBoard } from '../../api/communityNavigation'
+import { consumeLoginReturnAction } from '../../api/navigationIntent'
 import {
+  captureAccountIdentityGeneration,
   captureAccountRequest,
+  getActiveAccountId,
   isAccountRequestCurrent,
   onAccountTransition,
 } from '../../composables/accountScope'
@@ -615,6 +618,9 @@ const loadError = ref(false)
 const commentsError = ref(false)
 const commentText = ref('')
 const replyTo = ref<PostComment | null>(null)
+// D-70 V4: the reply a returning reader was answering when they went to sign in, by its id,
+// until the replies have been read and it can be looked up in them.
+let returnedReplyToId = ''
 const submitting = ref(false)
 // SPEC 6.4: a reply whose send failed stays in the box, with a line under it to
 // send it again. failedReply is what that send carried, so the retry can tell
@@ -639,6 +645,7 @@ function resetPostAccountState() {
   commentsLoadEpoch += 1
   commentText.value = ''
   replyTo.value = null
+  returnedReplyToId = ''
   submitting.value = false
   replyFailed.value = false
   failedReply = null
@@ -667,9 +674,23 @@ watch(() => currentUser.value?.id ?? null, (userId, previousUserId) => {
   // render. Never expose the previous account's in-progress comment draft.
   commentText.value = ''
   replyTo.value = null
+  returnedReplyToId = ''
   attachPendingIds.value = []
   attachNotice.value = ''
   if (postId.value) void loadPostForCurrentAccount()
+})
+
+// The replies arrive after the page opens, and again from "retry". Whenever they do, the reply a
+// returning reader was answering is looked up in them, once.
+watch(comments, rows => {
+  if (!returnedReplyToId) return
+  const answered = rows.find(comment => comment.id === returnedReplyToId)
+  returnedReplyToId = ''
+  // Restricted, or closed meanwhile: the notice stands where the box would be.
+  if (replyRestricted.value || post.value?.locked_at) return
+  if (answered) replyTo.value = answered
+  // Removed since, or older than the replies this page loads. The text stays, as a reply to the topic.
+  else uni.showToast({ title: t('plaza.replyTargetGone'), icon: 'none', duration: 3500 })
 })
 
 // Per-thread expand state. Stores top-level comment ids whose >3 replies
@@ -788,6 +809,15 @@ onLoad((options) => {
     anchorQuery.at = ''
   }
   anchorQuery.id = options?.comment ? String(options.comment) : ''
+  // D-70 V4: what a signed-out reader had in the box when they went to sign in is put back, for
+  // the account that signed in and under the topic it was written for. Nothing is sent.
+  const draft = consumeLoginReturnAction('/pages/post/index', {
+    userId: getActiveAccountId(), identityGeneration: captureAccountIdentityGeneration(),
+  })
+  if (draft?.kind === 'reply' && draft.postId === postId.value) {
+    commentText.value = draft.text
+    returnedReplyToId = draft.replyToId ?? ''
+  }
 })
 
 onUnload(() => {
@@ -1007,7 +1037,10 @@ function onDelete() {
 
 async function onCommentTap(c: PostComment) {
   await awaitAuthReady()
-  if (!requireAuth() || !currentUser.value) return
+  // A signed-out reader signs in first. What is in the box, and the reply tapped, go with them (D-70 V4).
+  if (!requireAuth(undefined, 'navigateTo', {
+    kind: 'reply', postId: post.value?.id ?? '', text: commentText.value, replyToId: c.id,
+  }) || !currentUser.value) return
   if (replyRestricted.value || post.value?.locked_at) return
   replyTo.value = c
 }
@@ -1170,7 +1203,9 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
   await awaitAuthReady()
   if (retry && (failedReply !== retry || !isAccountRequestCurrent(retry.token)
     || commentText.value !== retry.typed || (replyTo.value?.id ?? null) !== retry.replyToId)) return
-  if (!requireAuth() || !currentUser.value) return
+  if (!requireAuth(undefined, 'navigateTo', {
+    kind: 'reply', postId: post.value?.id ?? '', text: commentText.value, replyToId: replyTo.value?.id ?? null,
+  }) || !currentUser.value) return
   if (replyRestricted.value) return
   if (!hasVisibleText(commentText.value) || !post.value) return
   if (submitting.value) return

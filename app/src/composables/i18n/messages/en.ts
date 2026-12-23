@@ -1043,6 +1043,8 @@ const en: Record<string, string> = {
   'profile.noSavedTopics': 'No saved topics yet',
   'plaza.marksFailed': 'Could not load your watch and save status. Tap a button to retry.',
   'plaza.replyNotFound': 'That reply could not be found. It may have been removed.',
+  'plaza.replyTargetGone': 'That reply is gone. Your text is kept as a reply to the topic.',
+  'plaza.replyDraftPostGone': 'This update is gone. Your reply was not sent.',
   'home.unansweredAbove': 'The unanswered topics are all in the boards above.',
   'plaza.boardDesc.campus-life': 'Classes, exams, campus life',
   'plaza.boardDesc.settling-market': 'Housing, banks, licenses, buses',
