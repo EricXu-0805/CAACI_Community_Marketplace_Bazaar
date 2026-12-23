@@ -1195,10 +1195,15 @@ const emptyText = computed(() => {
   return selectedCategory.value ? t('plaza.emptyBoard') : t('plaza.empty')
 })
 // SPEC 6.2: a search that found nothing becomes the title of the topic that asks it.
-async function composeFromEmpty() {
-  const question = searchText.value.trim()
-  await openComposer()
-  if (question && showComposer.value) composerTitle.value = Array.from(question).slice(0, POST_TITLE_MAX).join('')
+function composeFromEmpty() {
+  return composeTitled(undefined, searchText.value.trim())
+}
+// Opens the editor on `board` with `question` as its title. The title is set once the editor is
+// open, over whatever a saved draft restored. A signed-out reader takes it along to the sign-in.
+async function composeTitled(board: unknown, question: string) {
+  const title = Array.from(question).slice(0, POST_TITLE_MAX).join('')
+  await openComposer(board, title)
+  if (title && showComposer.value) composerTitle.value = title
 }
 function clearSearch() {
   searchText.value = ''
@@ -1429,9 +1434,13 @@ const { uploadImagesWithDims, removeOwnedItemImages } = useItems()
 const { translateContentToAll } = useTranslate()
 const { addPostToHistory } = useHistory()
 
-async function openComposer(board?: unknown) {
+async function openComposer(board?: unknown, title = '') {
   await awaitAuthReady()
-  if (!requireAuth() || !currentUser.value) return
+  // Opened from a board (a home card's filler, or the board filter is set): that
+  // board is preselected. A click passes its event here, which names no board.
+  const preselected = POST_CATEGORIES.find(category => category === board) ?? selectedCategory.value
+  // D-70 V5: a signed-out reader signs in first, and the editor opens when they are back.
+  if (!requireAuth({ kind: 'compose', board: preselected, title }) || !currentUser.value) return
   if (isSuspensionActive(currentUser.value)) {
     if (currentUser.value.suspension_level === 5) {
       uni.reLaunch({ url: '/pages/suspended/index' })
@@ -1453,9 +1462,7 @@ async function openComposer(board?: unknown) {
   draftRestored.value = false
   composerMode.value = 'topic'
   composerTitle.value = ''
-  // Opened from a board (a home card's filler, or the board filter is set): that
-  // board is preselected. A click passes its event here, which names no board.
-  composerCategory.value = POST_CATEGORIES.find(category => category === board) ?? selectedCategory.value
+  composerCategory.value = preselected
   composerErrors.value = {}
   composerText.value = ''
   composerImages.value = []
@@ -1702,8 +1709,14 @@ onMounted(() => {
     userId: getActiveAccountId(), identityGeneration: captureAccountIdentityGeneration(),
   })
   const firstRead = reloadPlazaAndSettle()
-  // The sheet's update is looked for in the list this read brings, so the sheet waits for it.
-  if (returned?.kind === 'reply') void firstRead.then(() => reopenReplySheet(returned), () => reopenReplySheet(returned))
+  if (returned?.kind === 'reply') {
+    // The sheet's update is looked for in the list this read brings, so the sheet waits for it.
+    void firstRead.then(() => reopenReplySheet(returned), () => reopenReplySheet(returned))
+  } else if (returned?.kind === 'compose') {
+    // D-70 V5: "New topic" was what sent them to sign in. The editor opens as it does for a
+    // member: the same restriction checks, the same saved draft.
+    void composeTitled(returned.board, returned.title)
+  }
 })
 
 async function onRefresh() {

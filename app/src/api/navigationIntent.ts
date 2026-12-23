@@ -81,6 +81,13 @@ export type LoginReturnAction = {
   readonly text: string
   /** The reply being answered, or null for a reply to the topic itself. */
   readonly replyToId: string | null
+} | {
+  /** "New topic" on the community page: the editor opens when the visitor is back. */
+  readonly kind: 'compose'
+  /** The board they were on, or null on the community home and in all discussions. */
+  readonly board: string | null
+  /** The search that found nothing, which becomes the title. Empty from anywhere else. */
+  readonly title: string
 }
 
 interface LoginReturnRecord {
@@ -117,6 +124,8 @@ const MAX_LOGIN_INTENT_AGE_MS = 30 * 60 * 1000
 const LOGIN_SESSION_KEY = 'caaci.login-return.v1'
 // What the reply boxes take (maxlength on the topic page and on the reply sheet).
 const MAX_REPLY_DRAFT_LENGTH = 1000
+// What a topic title takes, in characters as the editor counts them (POST_TITLE_MAX).
+const MAX_TOPIC_TITLE_LENGTH = 120
 
 const ITEM_CATEGORIES = new Set<ItemCategoryIntent>([
   'electronics',
@@ -469,7 +478,18 @@ function canonicalUuid(value: unknown): string | null {
 
 function parseLoginReturnAction(value: unknown, route: ReturnRouteDescriptor): LoginReturnAction | null {
   if (!value || typeof value !== 'object') return null
-  const { kind, postId, text, replyToId } = value as Record<string, unknown>
+  const { kind, postId, text, replyToId, board, title } = value as Record<string, unknown>
+  if (kind === 'compose') {
+    // Only the community page has the editor. The board is one it knows, or none.
+    const chosen = typeof board === 'string' && COMMUNITY_BOARDS.has(board) ? board : null
+    if (
+      route.path !== '/pages/plaza/index'
+      || (board !== null && !chosen)
+      || typeof title !== 'string'
+      || Array.from(title).length > MAX_TOPIC_TITLE_LENGTH
+    ) return null
+    return { kind: 'compose', board: chosen, title }
+  }
   const topic = canonicalUuid(postId)
   const answered = canonicalUuid(replyToId)
   if (

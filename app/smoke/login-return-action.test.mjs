@@ -213,3 +213,58 @@ test('a full-page trip to a sign-in provider keeps the draft with the record, an
     delete globalThis.window
   }
 })
+
+/*
+ * D-70 V5: "New topic" for a signed-out reader. The same record carries "open the editor", with the
+ * board the reader was on and, from a search that found nothing, the words that become the title.
+ * It ends the way a reply draft ends. The page side is in new-topic-continues-after-sign-in.spec.ts.
+ */
+const { POST_CATEGORIES, POST_TITLE_MAX } = await import(await moduleUrl('../src/utils/communityPost.ts'))
+const compose = (extra = {}) => ({ kind: 'compose', board: 'campus-life', title: '', ...extra })
+const editorFor = action => returned(COMMUNITY_PAGE, action, COMMUNITY_PAGE)
+
+test('"New topic" comes back with the return, once, with its board and its title', () => {
+  assert.ok(POST_CATEGORIES.length > 0, 'the boards the page knows were read')
+  for (const board of [null, ...POST_CATEGORIES]) {
+    const action = compose({ board, title: 'Where to park near campus' })
+    assert.deepEqual(returned(`${COMMUNITY_PAGE}?view=all`, action, COMMUNITY_PAGE), action)
+  }
+  signIn(`${COMMUNITY_PAGE}?board=campus-life`, compose())
+  assert.equal(intent.consumeActiveAuthorizedLoginReturnIntent(accountA, { now: 300 }), `${COMMUNITY_PAGE}?board=campus-life`)
+  assert.deepEqual(intent.consumeLoginReturnAction(COMMUNITY_PAGE, accountA, { now: 301 }), compose())
+  assert.equal(intent.consumeLoginReturnAction(COMMUNITY_PAGE, accountA, { now: 302 }), null, 'the editor opens once')
+})
+
+test('only the community page opens the editor, on a board it knows, with a title a topic can have', () => {
+  // The editor counts a title in characters, so a title of the longest length is kept whatever its characters.
+  const longest = '\u{1f33d}'.repeat(POST_TITLE_MAX)
+  assert.deepEqual(editorFor(compose({ title: longest })), compose({ title: longest }))
+  for (const malformed of [
+    compose({ title: `${longest}a` }), compose({ title: null }), compose({ title: undefined }),
+    compose({ board: 'unknown' }), compose({ board: undefined }), compose({ board: 7 }),
+  ]) assert.equal(editorFor(malformed), null, JSON.stringify(malformed))
+  // Nothing but the three fields is carried.
+  assert.deepEqual(editorFor(compose({ text: 'body', images: ['x'] })), compose())
+  // No other page has the editor, and no other page is handed it.
+  assert.equal(returned(TOPIC, compose(), TOPIC_PAGE), null)
+  assert.equal(returned('/pages/events/index', compose(), '/pages/events/index'), null)
+  assert.equal(returned(COMMUNITY_PAGE, compose(), TOPIC_PAGE), null)
+})
+
+test('leaving the sign-in page, thirty minutes and another account end "New topic" as they end a reply draft', () => {
+  intent.clearLoginReturnIntent()
+  intent.stageLoginReturnIntent(COMMUNITY_PAGE, guest, { nonce: NONCE, now: 100, action: compose() })
+  intent.discardStagedLoginReturnAction(NONCE, { now: 150 })
+  assert.equal(intent.authorizeLoginReturnIntent(NONCE, accountA, { now: 200 }), true)
+  assert.equal(intent.consumeActiveAuthorizedLoginReturnIntent(accountA, { now: 300 }), COMMUNITY_PAGE)
+  assert.equal(intent.consumeLoginReturnAction(COMMUNITY_PAGE, accountA, { now: 301 }), null)
+
+  signIn(COMMUNITY_PAGE, compose())
+  assert.equal(intent.consumeActiveAuthorizedLoginReturnIntent(accountA, { now: 100 + THIRTY_MINUTES + 1 }), null)
+  assert.equal(intent.consumeLoginReturnAction(COMMUNITY_PAGE, accountA, { now: 100 + THIRTY_MINUTES + 2 }), null)
+
+  signIn(COMMUNITY_PAGE, compose())
+  assert.equal(intent.consumeActiveAuthorizedLoginReturnIntent(accountB, { now: 300 }), null)
+  assert.equal(intent.consumeActiveAuthorizedLoginReturnIntent(accountA, { now: 301 }), null)
+  assert.equal(intent.consumeLoginReturnAction(COMMUNITY_PAGE, accountA, { now: 302 }), null)
+})
