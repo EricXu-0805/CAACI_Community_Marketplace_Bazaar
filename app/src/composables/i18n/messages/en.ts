@@ -1057,6 +1057,7 @@ const en: Record<string, string> = {
   'plaza.replyNotFound': 'That reply could not be found.',
   'plaza.replyTargetGone': 'That reply is gone. Your text is kept as a reply to the topic.',
   'plaza.replyDraftPostGone': 'This update is gone. Your reply was not sent.',
+  'plaza.replyDraftUnsent': 'Your reply was not sent',
   'home.unansweredAbove': 'The unanswered topics are all in the boards above.',
   'plaza.boardDesc.campus-life': 'Classes, exams, campus life',
   'plaza.boardDesc.settling-market': 'Housing, banks, licenses, buses',

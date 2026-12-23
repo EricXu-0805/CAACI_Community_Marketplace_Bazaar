@@ -303,9 +303,9 @@ function topicPage(server) {
     translated: Vue.ref(false), originalShown: Vue.ref(false), translationEpoch: 0, translatedContent: Vue.ref(''),
     marks: Vue.ref({ watch: false, save: false }),
   }
-  const page = cut.assemble(scope, ['authorBlocked', 'replyTargetPending', 'commentThreads'], [
+  const page = cut.assemble(scope, ['authorBlocked', 'replyTargetPending', 'returnedDraftWaits', 'commentThreads'], [
     'loadPostForCurrentAccount', 'retryComments', 'applyReplyAnchor', 'restoreReplyTarget', 'findNamedReplies',
-    'repliesShown', 'findEarlierReply', cut.earlier?.tap, 'onCommentLongPress', 'onSubmitComment', 'retryReply', 'resetPostAccountState',
+    'repliesShown', 'findEarlierReply', 'offerReturnedDraft', cut.earlier?.tap, 'onCommentLongPress', 'onSubmitComment', 'retryReply', 'resetPostAccountState',
   ].filter(Boolean))
   return Object.assign(controls(h, scope, page, cut, path), {
     open: () => page.loadPostForCurrentAccount(),

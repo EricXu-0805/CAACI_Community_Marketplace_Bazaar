@@ -1049,6 +1049,7 @@ const zh: Record<string, string> = {
   'plaza.replyNotFound': '没找到这条回复',
   'plaza.replyTargetGone': '要回复的那条已经不在了，写好的内容还在，会直接回复话题',
   'plaza.replyDraftPostGone': '这条动态已经看不到了，回复没有发出去',
+  'plaza.replyDraftUnsent': '回复没有发出去',
   'home.unansweredAbove': '待回答的话题都在上面的板块里了',
   'plaza.boardDesc.campus-life': '课程、考试、校园里的事',
   'plaza.boardDesc.settling-market': '租房、银行卡、驾照、公交',

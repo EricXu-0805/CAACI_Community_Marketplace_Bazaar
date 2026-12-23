@@ -82,6 +82,8 @@ function topicPage() {
     // the whole list), and then looks for the reply a link or a returned draft names.
     earlierComments: Vue.ref('end'), showNewestComments: (list, rows) => { list.comments.value = rows },
     findNamedReplies: async () => {},
+    // What the page does about a draft that came back with a sign-in, once it knows the topic (D-71 W6 f).
+    offerReturnedDraft() {},
     friendlyErrorMessage: error => String(error?.message),
     uni: { showToast: toast => { h.toasts.push(toast) } },
   }

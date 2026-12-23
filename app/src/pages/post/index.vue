@@ -647,6 +647,23 @@ const returnedReplyToId = ref('')
 // read to reach it. A failed seek keeps Send waiting for its retry.
 const replyTargetPending = computed(() => !!returnedReplyToId.value
   && (loadingComments.value || earlierComments.value === 'loading' || earlierComments.value === 'failed'))
+// D-71 W6 f: onLoad has put a returned draft's text in the box. Where the page has no box (the
+// topic is not there, takes no replies, is by someone the reader has blocked, or the account is
+// restricted) the text is shown once with a way to copy it, as the list's reply sheet shows it.
+let returnedDraftWaits = false
+function offerReturnedDraft() {
+  if (!returnedDraftWaits) return
+  returnedDraftWaits = false
+  const text = commentText.value
+  if (!text || (post.value && !post.value.locked_at && !authorBlocked.value && !replyRestricted.value)) return
+  uni.showModal({
+    title: t('plaza.replyDraftUnsent'),
+    content: text,
+    confirmText: t('chat.copy'),
+    cancelText: t('a11y.close'),
+    success: result => { if (result.confirm) uni.setClipboardData({ data: text }) },
+  })
+}
 const submitting = ref(false)
 // SPEC 6.4: a reply whose send failed stays in the box, with a line under it to
 // send it again. failedReply is what that send carried, so the retry can tell
@@ -899,6 +916,7 @@ onLoad((options) => {
   if (draft?.kind === 'reply' && draft.postId === postId.value) {
     commentText.value = draft.text
     returnedReplyToId.value = draft.replyToId ?? ''
+    returnedDraftWaits = true
   }
 })
 
@@ -1014,6 +1032,8 @@ async function loadPostForCurrentAccount() {
     if (pageMounted && requestEpoch === postLoadEpoch) {
       loading.value = false
       if (commentsRequestEpoch === commentsLoadEpoch) loadingComments.value = false
+      // The page knows now whether it has a reply box. A read that failed keeps the text for the retry.
+      if (!loadError.value) offerReturnedDraft()
     }
   }
 }
