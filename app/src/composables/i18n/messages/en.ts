@@ -667,6 +667,8 @@ const en: Record<string, string> = {
   'chat.videoTooLarge': 'Video too large (max 20MB)',
   'chat.videoUploadFailed': 'Video upload failed — please retry',
   'chat.yesterday': 'Yesterday',
+  'chat.earlierMessages': 'View earlier messages',
+  'chat.earlierMessagesFailed': "Couldn't load earlier messages. Tap to retry.",
   'chat.blockUser': 'Block User',
 
   'profile.signInHint': 'Sign in to manage your listings',

@@ -1,0 +1,695 @@
+import { test, expect, type Locator, type Page, type WebSocketRoute } from '@playwright/test'
+import { CURRENT_CONSENT_VERSION } from '../src/legal'
+import { supabaseRefForBuild } from './supabase-ref'
+
+/*
+ * A conversation longer than one page can be read back to its first message.
+ *
+ * The thread opens on its latest 200 messages. Scrolling up to the top, or
+ * using the row at the top, reads the 200 before them, and the message being
+ * read stays where it is while they go in above it. Offers and meetups are
+ * read for the whole conversation: one from a page that has not been read yet
+ * waits for that page, unless there is still something to do on it.
+ *
+ * Everything here is synthetic. The database answers PostgREST's own filters,
+ * order, limit and count, so each read gets exactly the rows it asked for, and a
+ * message arrives the way the hosted service delivers it: as a Postgres
+ * Changes frame on a socket that completes the SDK's handshake. A case can
+ * keep the answer to an earlier page back, so it decides what happens while
+ * that page is on its way.
+ */
+const ME = '11111111-1111-4111-8111-111111111111'
+const PEER = '22222222-2222-4222-8222-222222222222'
+const OTHER_PEER = '55555555-5555-4555-8555-555555555555'
+const OTHER_ACCOUNT = '77777777-7777-4777-8777-777777777777'
+const CONV = '44444444-4444-4444-8444-444444444444'
+const OTHER_CONV = '99999999-9999-4999-8999-999999999999'
+const ITEM = '88888888-8888-4888-8888-888888888888'
+const THREAD_TOPIC = `realtime:messages:${CONV}`
+const MINUTE = 60_000
+const DAY = 24 * 60 * MINUTE
+
+const messageId = (n: number, conversation = CONV) => `${conversation.slice(0, 8)}-6666-4666-8666-${String(n).padStart(12, '0')}`
+const cardId = (n: number) => `aaaaaaaa-aaaa-4aaa-8aaa-${String(n).padStart(12, '0')}`
+const NEXT_WEEK_MEETUP = cardId(1)
+const WAITING_OFFER = cardId(2)
+const DECLINED_OFFER = cardId(3)
+const COUNTERED_OFFER = cardId(4)
+const NEW_PROPOSAL = cardId(5)
+
+interface Binding { id: number; event: string; table: string; filter?: string }
+interface Message {
+  id: string; conversation_id: string; sender_id: string; content: string
+  message_type: string; is_read: boolean; created_at: string
+}
+type Card = Record<string, unknown> & { id: string; conversation_id: string; status: string; created_at: string }
+
+async function within<T>(signal: Promise<T>, label: string): Promise<T> {
+  let timeout!: ReturnType<typeof setTimeout>
+  try {
+    return await Promise.race([
+      signal,
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => reject(new Error(`No ${label} signal`)), 10_000)
+      }),
+    ])
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
+async function conversation(page: Page, options: { count: number; other?: number; cards?: boolean }) {
+  const profile = {
+    id: ME, nickname: 'Buyer', avatar_url: null, tos_version: CURRENT_CONSENT_VERSION,
+    suspension_level: 0, suspended_until: null,
+  }
+  const peer = { id: PEER, nickname: 'Long thread', avatar_url: null }
+  const otherPeer = { id: OTHER_PEER, nickname: 'Short thread', avatar_url: null }
+  const otherProfile = { ...profile, id: OTHER_ACCOUNT, nickname: 'Second reader' }
+  let signedInAs = ME
+
+  // One message a minute, the last of them a few minutes ago.
+  const opened = Date.now()
+  const start = opened - (options.count + 5) * MINUTE
+  const at = (n: number, seconds = 0) => new Date(start + n * MINUTE + seconds * 1000).toISOString()
+  const messages: Message[] = []
+  for (let n = 1; n <= options.count; n++) {
+    messages.push({
+      id: messageId(n), conversation_id: CONV, sender_id: n % 2 ? PEER : ME, content: `Message ${n}`,
+      message_type: 'text', is_read: true, created_at: at(n),
+    })
+  }
+  for (let n = 1; n <= (options.other || 0); n++) {
+    messages.push({
+      id: messageId(n, OTHER_CONV), conversation_id: OTHER_CONV, sender_id: OTHER_PEER, content: `Other ${n}`,
+      message_type: 'text', is_read: true, created_at: at(n),
+    })
+  }
+  const inConversation = (id: string) => messages.filter(message => message.conversation_id === id)
+
+  // Cards sit half a minute after the message they are numbered by.
+  const card = (id: string, n: number, status: string, extra: Record<string, unknown>): Card => ({
+    id, conversation_id: CONV, item_id: ITEM, from_user: PEER, to_user: ME, status, note: null,
+    expires_at: new Date(opened + 12 * 60 * MINUTE).toISOString(), created_at: at(n, 30), updated_at: at(n, 30),
+    ...extra,
+  })
+  const meetups: Card[] = options.cards ? [
+    card(NEXT_WEEK_MEETUP, 10, 'accepted', {
+      spot: 'Main Library', meet_at: new Date(opened + 7 * DAY).toISOString(), parent_meetup_id: null,
+    }),
+  ] : []
+  const offers: Card[] = options.cards ? [
+    card(WAITING_OFFER, 40, 'pending', { price: 12, parent_offer_id: null }),
+    card(DECLINED_OFFER, 30, 'declined', { price: 5, parent_offer_id: null }),
+    card(COUNTERED_OFFER, 120, 'countered', { price: 8, parent_offer_id: null }),
+  ] : []
+
+  const conversationRow = (id: string, counterpart: typeof peer) => {
+    const latest = inConversation(id).at(-1)
+    return {
+      id, buyer_id: ME, seller_id: counterpart.id, is_direct: false, item_id: ITEM,
+      item: {
+        id: ITEM, title: 'Desk lamp', title_i18n: null, images: [], price: 15, status: 'active',
+        negotiable: true, user_id: counterpart.id, category: 'other', listing_type: 'sell', location: 'UIUC',
+      },
+      buyer: profile, seller: counterpart, created_at: at(0), last_message_at: latest?.created_at ?? at(0),
+      is_pinned_buyer: false, is_pinned_seller: false, is_muted_buyer: false, is_muted_seller: false,
+      is_unread_buyer: false, is_unread_seller: false, latest_messages: latest ? [latest] : [], unread_messages: [],
+    }
+  }
+  const conversations = () => [
+    conversationRow(CONV, peer),
+    ...(options.other ? [conversationRow(OTHER_CONV, otherPeer)] : []),
+  ]
+
+  // PostgREST's own predicates: the cursor, the order and the limit each read asked for.
+  const pageCursor = (url: URL) => url.searchParams.get('or')
+    ?.match(/^\(created_at\.(gt|lt)\.([^,]+),and\(created_at\.eq\.[^,]+,id\.(?:gt|lt)\.([^)]+)\)\)$/)
+  const messageRows = (url: URL) => {
+    const params = url.searchParams
+    const eq = (key: string) => params.get(key)?.match(/^eq\.(.+)$/)?.[1]
+    const cursor = pageCursor(url)
+    const order = (params.get('order') || 'created_at.desc,id.desc').split(',')
+    const matching = messages.filter((m) => {
+      if (eq('conversation_id') && m.conversation_id !== eq('conversation_id')) return false
+      if (eq('id') && m.id !== eq('id')) return false
+      if (cursor) {
+        const delta = Date.parse(m.created_at) - Date.parse(cursor[2]) || m.id.localeCompare(cursor[3])
+        if (cursor[1] === 'gt' ? delta <= 0 : delta >= 0) return false
+      }
+      return true
+    }).sort((a, b) => {
+      for (const clause of order) {
+        const [field, direction] = clause.split('.')
+        const delta = field === 'id' ? a.id.localeCompare(b.id) : a.created_at.localeCompare(b.created_at)
+        if (delta) return direction === 'desc' ? -delta : delta
+      }
+      return 0
+    })
+    return {
+      total: matching.length,
+      rows: matching.slice(0, Number(params.get('limit') || 200))
+        .map(m => ({ ...m, sender: m.sender_id === ME ? profile : m.sender_id === PEER ? peer : otherPeer })),
+    }
+  }
+
+  // Reads of an earlier page, in the order they were asked for.
+  const earlierReads: Array<{ before: string; limit: number }> = []
+  let gate: { waiting: boolean; reached: () => void; released: Promise<void>; answered: () => void } | null = null
+  let earlierUnavailable = false
+  const reschedules: Array<Record<string, unknown>> = []
+  const sockets = new Set<{ route: WebSocketRoute; joined: Map<string, Binding[]> }>()
+  let channelJoined!: () => void
+  const joinedThread = new Promise<void>(resolve => { channelJoined = resolve })
+
+  await page.addInitScript(([ref, id]) => {
+    localStorage.setItem('welcomed', '1'); localStorage.setItem('lang', 'en'); localStorage.setItem('theme_pref', 'light')
+    const generation = 'chat-earlier-messages-fixture-01'
+    localStorage.setItem(`sb-${ref}-auth-token`, JSON.stringify({ tag: 'caaci-auth-value-v2', generation,
+      value: JSON.stringify({ access_token: 'stub', refresh_token: 'stub', token_type: 'bearer', expires_in: 3600,
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+        user: { id, email: 'fixture@example.invalid', aud: 'authenticated', role: 'authenticated' } }) }))
+    localStorage.setItem(`sb-${ref}-auth-token-auth-boundary-v2`, JSON.stringify({ v: 2, mode: 'allowed', generation }))
+  }, [supabaseRefForBuild(), ME] as const)
+  // The SDK's Phoenix v2 handshake: every join, leave and heartbeat is acknowledged.
+  await page.routeWebSocket(/supabase\.co/, (route) => {
+    const socket = { route, joined: new Map<string, Binding[]>() }
+    sockets.add(socket)
+    route.onMessage((message) => {
+      if (typeof message !== 'string') return
+      const [joinRef, ref, topic, event, payload] = JSON.parse(message)
+      let response: object = {}
+      if (event === 'phx_join') {
+        const bindings = (payload.config?.postgres_changes || [])
+          .map((filter: object, index: number) => ({ ...filter, id: index + 1 }))
+        socket.joined.set(topic, bindings)
+        response = { postgres_changes: bindings }
+        if (topic === THREAD_TOPIC) channelJoined()
+      } else if (event === 'phx_leave') {
+        socket.joined.delete(topic)
+      }
+      route.send(JSON.stringify([joinRef, ref, topic, 'phx_reply', { status: 'ok', response }]))
+    })
+  })
+  await page.route(url => url.pathname.startsWith('/api/'), route => route.fulfill({ contentType: 'application/json',
+    body: JSON.stringify({ flagged: false, categories: [], messages: [], events: [] }) }))
+  await page.route('**/*.supabase.co/**', async (route) => {
+    const request = route.request(), url = new URL(request.url()), path = url.pathname
+    const eq = (key: string) => url.searchParams.get(key)?.match(/^eq\.(.+)$/)?.[1]
+    if (request.method() === 'HEAD') {
+      return route.fulfill({ status: 200, body: '',
+        headers: { 'content-range': '*/0', 'access-control-expose-headers': 'content-range' } })
+    }
+    let data: unknown = []
+    let headers: Record<string, string> | undefined
+    if (path.endsWith('/rpc/get_my_profile')) data = signedInAs === ME ? profile : otherProfile
+    else if (path.endsWith('/rpc/reschedule_accepted_meetup')) {
+      const body = request.postDataJSON() as Record<string, unknown>
+      reschedules.push(body)
+      const previous = meetups.find(meetup => meetup.id === body.p_meetup_id)!
+      previous.status = 'rescheduled'
+      const now = new Date().toISOString()
+      const proposal: Card = {
+        ...previous, id: NEW_PROPOSAL, status: 'pending', from_user: ME, to_user: PEER, spot: body.p_new_spot,
+        meet_at: body.p_new_meet_at, parent_meetup_id: previous.id, created_at: now, updated_at: now,
+        expires_at: new Date(Date.now() + DAY).toISOString(),
+      }
+      meetups.push(proposal)
+      data = proposal
+    } else if (path.includes('/rpc/')) data = null
+    else if (path.endsWith('/profiles')) data = [profile, peer, otherPeer]
+    else if (path.endsWith('/conversations')) {
+      const mine = signedInAs === ME ? conversations() : []
+      const id = eq('id')
+      data = id ? mine.filter(row => row.id === id) : url.searchParams.get('id')?.startsWith('gt.') ? [] : mine
+    } else if (path.endsWith('/meetups')) {
+      data = signedInAs === ME ? meetups.filter(meetup => meetup.conversation_id === eq('conversation_id')) : []
+    } else if (path.endsWith('/offers')) {
+      data = signedInAs === ME ? offers.filter(offer => offer.conversation_id === eq('conversation_id')) : []
+    } else if (path.endsWith('/messages') && request.method() === 'GET') {
+      // The answer is what the table held when the read was asked for.
+      const read = signedInAs === ME ? messageRows(url) : { total: 0, rows: [] }
+      data = read.rows
+      // A counted read is also told how many rows matched in all, the way PostgREST tells it.
+      if (request.headers().prefer?.includes('count=exact')) {
+        headers = {
+          'content-range': `${read.rows.length ? `0-${read.rows.length - 1}` : '*'}/${read.total}`,
+          'access-control-expose-headers': 'content-range',
+        }
+      }
+      const cursor = pageCursor(url)
+      if (cursor?.[1] === 'lt' && url.searchParams.get('select')?.includes('sender:profiles')) {
+        earlierReads.push({ before: cursor[3], limit: Number(url.searchParams.get('limit')) })
+        const held = gate
+        if (held) {
+          held.waiting = true
+          held.reached()
+          await held.released
+        }
+        if (earlierUnavailable) {
+          await route.fulfill({ status: 503, contentType: 'application/json',
+            body: JSON.stringify({ code: '503', message: 'unavailable' }) })
+        } else {
+          await route.fulfill({ contentType: 'application/json', headers, body: JSON.stringify(data) })
+        }
+        held?.answered()
+        return
+      }
+    }
+    if (request.headers().accept?.includes('vnd.pgrst.object') && Array.isArray(data)) data = data[0] ?? null
+    return route.fulfill({ contentType: 'application/json', headers, body: JSON.stringify(data) })
+  })
+
+  return {
+    messages: () => inConversation(CONV),
+    earlierReads: () => [...earlierReads],
+    reschedules: () => [...reschedules],
+    joined: () => within(joinedThread, 'thread channel join'),
+    failEarlier(unavailable: boolean) { earlierUnavailable = unavailable },
+    /** Keeps the answer to every earlier page back until release(). */
+    holdEarlier() {
+      let release!: () => void, answered!: () => void, reached!: () => void
+      const released = new Promise<void>((resolve) => { release = resolve })
+      const done = new Promise<void>((resolve) => { answered = resolve })
+      const asked = new Promise<void>((resolve) => { reached = resolve })
+      const held = { waiting: false, reached, released, answered }
+      gate = held
+      return {
+        asked: () => within(asked, 'earlier-page request'),
+        /** Answers the held request; callers await the resulting state on screen. */
+        async release() {
+          gate = null
+          release()
+          if (held.waiting) await within(done, 'earlier-page response')
+        },
+      }
+    },
+    /** The other person sends a message: stored, then pushed to every channel that subscribed to it. */
+    deliver(n: number): Message {
+      const row: Message = {
+        id: messageId(n), conversation_id: CONV, sender_id: PEER, content: `Message ${n}`,
+        message_type: 'text', is_read: false, created_at: new Date().toISOString(),
+      }
+      messages.push(row)
+      const matches = (filter = '') => {
+        const [, column, operator, value] = /^(\w+)=(eq|neq)\.(.+)$/.exec(filter) || []
+        const actual = (row as unknown as Record<string, string>)[column]
+        return operator === 'eq' ? actual === value : operator === 'neq' ? actual !== value : false
+      }
+      for (const socket of sockets) {
+        for (const [topic, bindings] of socket.joined) {
+          const ids = bindings
+            .filter(binding => binding.table === 'messages' && binding.event === 'INSERT' && matches(binding.filter))
+            .map(binding => binding.id)
+          if (!ids.length) continue
+          socket.route.send(JSON.stringify([null, null, topic, 'postgres_changes', { ids, data: {
+            schema: 'public', table: 'messages', commit_timestamp: row.created_at, type: 'INSERT',
+            columns: [], record: row, errors: null,
+          } }]))
+        }
+      }
+      return row
+    },
+    async signInAsOther() {
+      signedInAs = OTHER_ACCOUNT
+      // Another tab installs the second account's session, then broadcasts the same event as auth-js.
+      await page.evaluate(([ref, id]) => {
+        const key = `sb-${ref}-auth-token`
+        const stored = JSON.parse(localStorage.getItem(key) || '{}')
+        const previous = JSON.parse(stored.value || '{}')
+        const session = { ...previous, access_token: 'stub-second', refresh_token: 'stub-second',
+          token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600,
+          user: { ...previous.user, id, aud: 'authenticated', role: 'authenticated' } }
+        localStorage.setItem(key, JSON.stringify({ ...stored, value: JSON.stringify(session) }))
+        const channel = new BroadcastChannel(key)
+        channel.postMessage({ event: 'SIGNED_IN', session })
+        channel.close()
+      }, [supabaseRefForBuild(), OTHER_ACCOUNT] as const)
+    },
+  }
+}
+
+type Thread = Awaited<ReturnType<typeof conversation>>
+
+const rows = (page: Page) => page.locator('.message-list .msg-row')
+const earlierRow = (page: Page) => page.locator('.message-list .earlier-row')
+// The element that scrolls inside uni's scroll-view.
+const scroller = (page: Page) => page.locator('.message-list .uni-scroll-view-scrollbar-hidden')
+const drawnMessages = (page: Page) => rows(page).evaluateAll(nodes => nodes.map(node => node.id))
+const expectedMessages = (state: Thread, from = 1) => state.messages().slice(from - 1).map(message => `m-${message.id}`)
+// Every message and card, top to bottom.
+const drawnEntries = (page: Page) => page.locator('.message-list').locator('.msg-row, .offer-entry')
+  .evaluateAll(nodes => nodes.map(node => node.id))
+
+/** Subscribe to scroll changes, including the current position if the opening scroll has finished. */
+async function atEnd(list: Locator) {
+  await list.evaluate(element => new Promise<void>((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      element.removeEventListener('scroll', changed)
+      reject(new Error('The opening scroll did not reach the end'))
+    }, 10_000)
+    function changed() {
+      if (element.scrollHeight - element.clientHeight - element.scrollTop > 1) return
+      clearTimeout(timeout)
+      element.removeEventListener('scroll', changed)
+      resolve()
+    }
+    element.addEventListener('scroll', changed)
+    changed()
+  }))
+}
+
+/** Opens the thread on its own page and waits until it rests at its end, subscribed. */
+async function openThread(page: Page, state: Thread, expectedRows = 200, chooseReadingPosition = false) {
+  await page.goto(`/#/pages/chat/index?id=${CONV}`)
+  await expect(page.locator('.msg-input textarea')).toBeVisible()
+  await expect(rows(page)).toHaveCount(expectedRows)
+  await state.joined()
+  await expect(page.locator('.message-list')).toHaveAttribute('aria-live', 'polite')
+  if (chooseReadingPosition) {
+    // Cards and messages load independently. Choose the reading position once
+    // uni's opening transform has ended, before testing a user scroll upwards.
+    await scroller(page).evaluate(element => new Promise<void>((resolve, reject) => {
+      const content = element.querySelector<HTMLElement>('.uni-scroll-view-content')!
+      const observer = new MutationObserver(changed)
+      const timeout = setTimeout(() => {
+        observer.disconnect()
+        reject(new Error('The opening transform did not settle'))
+      }, 10_000)
+      function changed() {
+        if (content.style.transform) return
+        clearTimeout(timeout)
+        observer.disconnect()
+        element.scrollTop = element.scrollHeight
+        resolve()
+      }
+      observer.observe(content, { attributes: true, attributeFilter: ['style'] })
+      changed()
+    }))
+  }
+  await atEnd(scroller(page))
+}
+
+const scrollToTop = (page: Page) => scroller(page).evaluate((element) => { element.scrollTop = 0 })
+
+// The log announces again only when an earlier page has gone in and been drawn.
+const readSettled = (page: Page) => expect(page.locator('.message-list')).toHaveAttribute('aria-live', 'polite')
+
+/** The first message with any part of it inside the list, and how far it is from the list's top edge. */
+function firstMessageInView(page: Page) {
+  return scroller(page).evaluate((element) => {
+    const box = element.getBoundingClientRect()
+    for (const row of element.querySelectorAll<HTMLElement>('.msg-row')) {
+      const rect = row.getBoundingClientRect()
+      if (rect.bottom > box.top + 1) return { id: row.id, top: rect.top - box.top }
+    }
+    throw new Error('no message in view')
+  })
+}
+
+const topOf = (page: Page, id: string) => scroller(page).evaluate((element, rowId) => (
+  document.getElementById(rowId)!.getBoundingClientRect().top - element.getBoundingClientRect().top
+), id)
+
+/** Lets an earlier page land and checks the message that was being read has not moved. */
+async function landHolding(page: Page, held: ReturnType<Thread['holdEarlier']>, expectedRows: number) {
+  const reading = await firstMessageInView(page)
+  await held.release()
+  await expect(rows(page)).toHaveCount(expectedRows)
+  const moved = Math.abs(await topOf(page, reading.id) - reading.top)
+  expect(moved, `the message being read moved ${moved}px when the earlier page went in`).toBeLessThanOrEqual(8)
+  await readSettled(page)
+}
+
+test('450 messages are read in three pages, each landing without moving the message being read', async ({ page }, testInfo) => {
+  const state = await conversation(page, { count: 450 })
+  await openThread(page, state)
+  expect(await drawnMessages(page)).toEqual(expectedMessages(state, 251))
+  await expect(page.locator(`#m-${messageId(450)}`)).toBeInViewport()
+
+  // Scrolling up to the top asks for the page before.
+  let held = state.holdEarlier()
+  await scrollToTop(page)
+  await held.asked()
+  await landHolding(page, held, 400)
+  expect(await drawnMessages(page)).toEqual(expectedMessages(state, 51))
+  await page.screenshot({ path: testInfo.outputPath('phone-history.png') })
+
+  // The row at the top asks for the next one, from wherever the list is.
+  await expect(earlierRow(page)).toHaveAttribute('tabindex', '0')
+  held = state.holdEarlier()
+  await earlierRow(page).evaluate(row => (row as HTMLElement).focus({ preventScroll: true }))
+  await page.keyboard.press('Enter')
+  await held.asked()
+  await landHolding(page, held, 450)
+
+  expect(await drawnMessages(page)).toEqual(expectedMessages(state))
+  expect(new Set(await drawnMessages(page)).size).toBe(450)
+  await expect(earlierRow(page)).toHaveCount(0)
+  expect(state.earlierReads()).toEqual([
+    { before: messageId(251), limit: 200 },
+    { before: messageId(51), limit: 200 },
+  ])
+})
+
+test('a conversation of exactly 200 messages shows no way further back and asks for nothing more', async ({ page }) => {
+  const state = await conversation(page, { count: 200 })
+  await openThread(page, state)
+  expect(await drawnMessages(page)).toEqual(expectedMessages(state))
+  await expect(earlierRow(page)).toHaveCount(0)
+
+  await scrollToTop(page)
+  // A later read of the thread comes and goes: anything the scroll asked for was sent before it.
+  const refreshed = page.waitForResponse((response) => {
+    const url = new URL(response.url())
+    return url.pathname.endsWith('/messages') && !!url.searchParams.get('select')?.includes('sender:profiles')
+  })
+  await page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')) })
+  await refreshed
+  expect(state.earlierReads()).toEqual([])
+  await expect(earlierRow(page)).toHaveCount(0)
+  await expect(rows(page)).toHaveCount(200)
+})
+
+test('a message that arrives while an earlier page is on its way is kept, and the page still goes in', async ({ page }) => {
+  const state = await conversation(page, { count: 450 })
+  await openThread(page, state)
+  const held = state.holdEarlier()
+  await scrollToTop(page)
+  await held.asked()
+
+  const arrived = state.deliver(451)
+  // A new message brings the thread to its end, as it always has.
+  await expect(page.locator(`#m-${arrived.id}`)).toBeInViewport()
+  await held.release()
+  await expect(rows(page)).toHaveCount(401)
+  expect(await drawnMessages(page)).toEqual(expectedMessages(state, 51))
+  await expect(page.locator(`#m-${arrived.id}`)).toBeInViewport()
+  await expect(earlierRow(page)).toHaveCount(1)
+})
+
+test('an earlier page that could not be read can be asked for again from the row', async ({ page }) => {
+  const state = await conversation(page, { count: 450 })
+  await openThread(page, state)
+  // Keep the outage in place through the SDK's automatic GET retries.
+  state.failEarlier(true)
+  await scrollToTop(page)
+  await expect(earlierRow(page)).toHaveClass(/(^|\s)failed(\s|$)/, { timeout: 20_000 })
+  await readSettled(page)
+  await expect(rows(page)).toHaveCount(200)
+  const failedReads = state.earlierReads().length
+  expect(failedReads).toBeGreaterThan(0)
+
+  // The list is already at its top, so this is the row and nothing else.
+  state.failEarlier(false)
+  await earlierRow(page).click()
+  await expect(rows(page)).toHaveCount(400)
+  await expect(earlierRow(page)).not.toHaveClass(/(^|\s)failed(\s|$)/)
+  expect(await drawnMessages(page)).toEqual(expectedMessages(state, 51))
+  expect(state.earlierReads()).toHaveLength(failedReads + 1)
+})
+
+test('earlier messages go in while the log is not announcing, and it announces again afterwards', async ({ page }) => {
+  const state = await conversation(page, { count: 450 })
+  await openThread(page, state)
+  const log = page.locator('.message-list')
+  // What the log said about itself each time rows were added to it, and on which frame.
+  await log.evaluate((element) => {
+    const record: Array<{ what: 'rows' | 'live'; live: string | null; frame: number }> = []
+    ;(window as unknown as { __log: typeof record }).__log = record
+    let frame = 0
+    const count = () => { frame += 1; requestAnimationFrame(count) }
+    requestAnimationFrame(count)
+    new MutationObserver((mutations) => {
+      const live = element.getAttribute('aria-live')
+      if (mutations.some(mutation => mutation.type === 'attributes')) record.push({ what: 'live', live, frame })
+      if (mutations.some(mutation => [...mutation.addedNodes].some(node => (
+        node instanceof HTMLElement && node.classList.contains('msg-row')
+      )))) record.push({ what: 'rows', live, frame })
+    }).observe(element, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-live'] })
+  })
+
+  const held = state.holdEarlier()
+  await scrollToTop(page)
+  await held.asked()
+  await expect(log).toHaveAttribute('aria-live', 'off')
+  await held.release()
+  await expect(rows(page)).toHaveCount(400)
+  await expect(log).toHaveAttribute('aria-live', 'polite')
+
+  const record = await page.evaluate(() => (
+    (window as unknown as { __log: Array<{ what: string; live: string | null; frame: number }> }).__log
+  ))
+  const added = record.filter(entry => entry.what === 'rows')
+  expect(added.length).toBeGreaterThan(0)
+  expect(added.map(entry => entry.live), 'rows from an earlier page were added to a log that was announcing')
+    .toEqual(added.map(() => 'off'))
+  const resumed = record.filter(entry => entry.what === 'live' && entry.live === 'polite').at(-1)!
+  expect(resumed.frame, 'the log started announcing again before the rows had been drawn')
+    .toBeGreaterThan(Math.max(...added.map(entry => entry.frame)))
+})
+
+test('cards from pages not read yet wait for them unless they can still be acted on', async ({ page }, testInfo) => {
+  const state = await conversation(page, { count: 450, cards: true })
+  await openThread(page, state, 200, true)
+
+  // Before any earlier page: the two cards that still need an answer lead the list, oldest first,
+  // each under its own time divider, and the finished ones are not drawn at all.
+  const entries = await drawnEntries(page)
+  expect(entries.slice(0, 3)).toEqual([`mt-${NEXT_WEEK_MEETUP}`, `o-${WAITING_OFFER}`, `m-${messageId(251)}`])
+  expect(entries).toHaveLength(202)
+  for (const id of [`mt-${NEXT_WEEK_MEETUP}`, `o-${WAITING_OFFER}`]) {
+    expect(await page.locator(`#${id}`).evaluate(entry => entry.previousElementSibling?.className))
+      .toContain('time-divider')
+  }
+  await expect(page.locator(`#o-${WAITING_OFFER} .oc-accept`)).toHaveCount(1)
+
+  const neighbours = async (id: string) => {
+    const all = await drawnEntries(page)
+    const index = all.indexOf(id)
+    return index < 0 ? null : [all[index - 1], all[index + 1]]
+  }
+
+  // The second page brings the card made during it; the one from the first page still waits.
+  let held = state.holdEarlier()
+  await scrollToTop(page)
+  await held.asked()
+  await page.screenshot({ path: testInfo.outputPath('actionable-history-cards.png') })
+  await landHolding(page, held, 400)
+  expect(await neighbours(`o-${COUNTERED_OFFER}`)).toEqual([`m-${messageId(120)}`, `m-${messageId(121)}`])
+  expect(await neighbours(`o-${DECLINED_OFFER}`)).toBeNull()
+  expect((await drawnEntries(page)).slice(0, 3))
+    .toEqual([`mt-${NEXT_WEEK_MEETUP}`, `o-${WAITING_OFFER}`, `m-${messageId(51)}`])
+
+  // The first page puts every card where it happened.
+  held = state.holdEarlier()
+  await scrollToTop(page)
+  await held.asked()
+  await landHolding(page, held, 450)
+  expect(await neighbours(`mt-${NEXT_WEEK_MEETUP}`)).toEqual([`m-${messageId(10)}`, `m-${messageId(11)}`])
+  expect(await neighbours(`o-${DECLINED_OFFER}`)).toEqual([`m-${messageId(30)}`, `m-${messageId(31)}`])
+  expect(await neighbours(`o-${WAITING_OFFER}`)).toEqual([`m-${messageId(40)}`, `m-${messageId(41)}`])
+  expect(await drawnEntries(page)).toHaveLength(454)
+})
+
+test.describe('with the device clock on UTC', () => {
+  // A picker opens on the device's own date and time. Read as campus time, that is hours from now,
+  // so the composer accepts it as it stands.
+  test.use({ timezoneId: 'UTC' })
+
+  async function confirmPicker(page: Page, control: Locator) {
+    await control.click()
+    const wheel = page.locator('.uni-picker-toggle')
+    await expect(wheel).toBeVisible()
+    await wheel.locator('.uni-picker-action-confirm').click()
+    await expect(wheel).toHaveCount(0)
+  }
+
+  test('a meetup confirmed in the first page for next week can be rescheduled with only the latest page read', async ({ page }) => {
+    const state = await conversation(page, { count: 450, cards: true })
+    await openThread(page, state)
+    // Nothing earlier lands in this case: the card is reached while only the latest page is on screen.
+    const held = state.holdEarlier()
+    const confirmed = page.locator(`#mt-${NEXT_WEEK_MEETUP}`)
+    await expect(confirmed).toHaveCount(1)
+
+    await page.locator('.message-list .deal-reschedule').click()
+    const sheet = page.locator('.offer-sheet.open')
+    await expect(sheet).toBeVisible()
+    await confirmPicker(page, sheet.locator('.mt-picker').nth(0))
+    await confirmPicker(page, sheet.locator('.mt-picker').nth(1))
+    const sent = page.waitForRequest(request => request.url().includes('/rpc/reschedule_accepted_meetup'))
+    await sheet.locator('.os-submit').click()
+    const body = (await sent).postDataJSON() as { p_meetup_id: string; p_new_meet_at: string }
+    expect(body.p_meetup_id).toBe(NEXT_WEEK_MEETUP)
+    expect(Date.parse(body.p_new_meet_at)).toBeGreaterThan(Date.now())
+
+    // The new proposal is the latest entry; the one it replaced now waits for its page like any finished card.
+    await expect(page.locator(`#mt-${NEW_PROPOSAL}`)).toBeVisible()
+    await expect(confirmed).toHaveCount(0)
+    await expect(rows(page)).toHaveCount(200)
+    expect(state.reschedules()).toHaveLength(1)
+    await held.release()
+  })
+})
+
+test.describe('desktop two-pane', () => {
+  test.use({ viewport: { width: 1440, height: 900 }, screen: { width: 1440, height: 900 }, isMobile: false, hasTouch: false })
+
+  test('a page still on its way when the account changes never reaches the next account', async ({ page }) => {
+    const state = await conversation(page, { count: 450 })
+    await page.goto('/#/pages/messages/index')
+    await page.locator('.conv-item').filter({ hasText: 'Long thread' }).click()
+    await expect(rows(page)).toHaveCount(200)
+    await state.joined()
+    await atEnd(scroller(page))
+    const held = state.holdEarlier()
+    await scrollToTop(page)
+    await held.asked()
+
+    // The pane stays in the same document, so the late response is delivered
+    // after the second account's profile and empty inbox have appeared.
+    await state.signInAsOther()
+    await expect(page.locator('.app-sidebar .asb-me-nm')).toHaveText('Second reader')
+    await expect(page.locator('.chat-thread')).toHaveCount(0)
+    await held.release()
+    await expect(page.locator('.msg-row')).toHaveCount(0)
+    await expect(page.locator('.conv-item')).toHaveCount(0)
+    expect(state.earlierReads()).toHaveLength(1)
+  })
+
+  test('a page still on its way when another conversation is opened stays out of it', async ({ page }, testInfo) => {
+    const state = await conversation(page, { count: 450, other: 3 })
+    await page.goto('/#/pages/messages/index')
+    const pane = page.locator('.msg-thread-pane .chat-thread')
+    const paneRows = pane.locator('.message-list .msg-row')
+    const paneScroller = pane.locator('.message-list .uni-scroll-view-scrollbar-hidden')
+    const open = (name: string) => page.locator('.conv-item').filter({ hasText: name }).click()
+
+    await open('Long thread')
+    await expect(paneRows).toHaveCount(200)
+    await state.joined()
+    await atEnd(paneScroller)
+    const held = state.holdEarlier()
+    await paneScroller.evaluate((element) => { element.scrollTop = 0 })
+    await held.asked()
+
+    await open('Short thread')
+    await expect(paneRows).toHaveCount(3)
+    await held.release()
+    await expect(paneRows).toHaveCount(3)
+    expect(await paneRows.evaluateAll(nodes => nodes.map(node => node.id)))
+      .toEqual([1, 2, 3].map(n => `m-${messageId(n, OTHER_CONV)}`))
+    await expect(pane.locator('.earlier-row')).toHaveCount(0)
+
+    // Coming back starts from the latest page again, and the way back still works.
+    await open('Long thread')
+    await expect(paneRows).toHaveCount(200)
+    await expect(pane.locator('.earlier-row')).toHaveCount(1)
+    await atEnd(paneScroller)
+    await paneScroller.evaluate((element) => { element.scrollTop = 0 })
+    await expect(paneRows).toHaveCount(400)
+    expect(await paneRows.evaluateAll(nodes => nodes.map(node => node.id))).toEqual(expectedMessages(state, 51))
+    await page.screenshot({ path: testInfo.outputPath('desktop-history.png') })
+  })
+})

@@ -664,6 +664,8 @@ const zh: Record<string, string> = {
   'chat.videoTooLarge': '视频太大（最多 20MB）',
   'chat.videoUploadFailed': '视频上传失败 — 请重试',
   'chat.yesterday': '昨天',
+  'chat.earlierMessages': '查看更早的消息',
+  'chat.earlierMessagesFailed': '更早的消息加载失败，点这里重试',
   'chat.blockUser': '拉黑用户',
 
   'profile.signInHint': '登录后体验完整功能',

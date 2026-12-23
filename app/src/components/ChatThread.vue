@@ -101,21 +101,33 @@
       role="log" is the transcript role: it announces additions only, which is
       what a chat needs. aria-live stays off until the history has painted —
       a live region announces its initial population too, so switching it on
-      up front would read the entire back-catalogue aloud on open.
+      up front would read the entire back-catalogue aloud on open. It goes off
+      again while an earlier page is read in: those rows are history too.
     -->
     <scroll-view
+      ref="messageListEl"
       class="message-list"
       scroll-y
       :show-scrollbar="false"
       :scroll-into-view="scrollTarget"
-      scroll-with-animation
+      :scroll-with-animation="!loadingEarlier"
       role="log"
-      :aria-live="transcriptLive ? 'polite' : 'off'"
+      :aria-live="transcriptLive && !loadingEarlier ? 'polite' : 'off'"
       aria-relevant="additions"
       :aria-label="t('a11y.transcript')"
       @click="onMessageAreaTap"
+      @scrolltoupper="loadEarlierMessages"
     >
-      <template v-for="(entry, idx) in timeline" :key="entry.key">
+      <view
+        v-if="hasEarlierMessages"
+        :class="['earlier-row', { failed: earlierFailed }]"
+        role="button"
+        :aria-label="earlierRowLabel"
+        @click="loadEarlierMessages"
+      >
+        <text class="earlier-row-label">{{ earlierRowLabel }}</text>
+      </view>
+      <template v-for="(entry, idx) in shownTimeline" :key="entry.key">
         <view v-if="shouldShowTimeAt(idx)" class="time-divider">
           <text class="time-divider-label">{{ formatChatTime(entry.created_at) }}</text>
         </view>
@@ -460,6 +472,7 @@ import { useModeration } from '../composables/useModeration'
 import { useLongPress } from '../composables/useLongPress'
 import { useKeyboardHeight } from '../composables/useKeyboardHeight'
 import { useDomKeydown } from '../composables/useDomKeydown'
+import { resolveHtmlElement } from '../utils/domElement'
 import { createOwnedLoading } from '../composables/ownedLoading'
 import { listingPriceLabel, formatPrice, friendlyErrorMessage, navigateBackOr } from '../utils'
 import { campusDateStringNoIntl, campusPartsNoIntl, campusWallClockToInstant } from '../utils/campusTime'
@@ -491,11 +504,15 @@ const props = defineProps<{ conversationId: string; prefill?: string; embedded?:
 const { t, lang, localize } = useI18n()
 
 const { currentUser, requireAuth, awaitAuthReady } = useAuth()
-const { messages, fetchMessages, sendMessage, addPendingMessage, discardPendingMessage, subscribeToMessages, markAsRead, fetchConversationDetail, setConversationPinned, setConversationMuted } = useMessages()
+const { messages, hasEarlierMessages, fetchMessages, fetchEarlierMessages, sendMessage, addPendingMessage, discardPendingMessage, subscribeToMessages, markAsRead, fetchConversationDetail, setConversationPinned, setConversationMuted } = useMessages()
 const { offers, fetchOffers, resetOffers, makeOffer, respondToOffer, subscribeToOffers } = useOffers()
 const { meetups, fetchMeetups, resetMeetups, proposeMeetup, respondToMeetup, rescheduleAccepted, subscribeToMeetups } = useMeetups()
 const { subscribeConversationPresence } = usePresence()
 const transcriptLive = ref(false)
+// Set while an earlier page is being read and until it has been drawn.
+const loadingEarlier = ref(false)
+const earlierFailed = ref(false)
+const messageListEl = ref<unknown>(null)
 const { markItemSold } = useItems()
 const { refreshUnreadCount } = useUnread()
 const {
@@ -668,6 +685,8 @@ function resetThreadPrivateState() {
   conversationAccessReady.value = false
   draftAccountToken = null
   transcriptLive.value = false
+  loadingEarlier.value = false
+  earlierFailed.value = false
   threadEpoch += 1
   reportLoading.cancel()
   conversationSetupStarted = false
@@ -1769,12 +1788,97 @@ const timeline = computed<TimelineEntry[]>(() => {
   return out
 })
 
+/*
+ * Messages are read a page at a time; offers and meetups are read for the
+ * whole conversation. A card made before the oldest message loaded has none
+ * of its conversation around it yet, so it waits for its page. The exception
+ * is a card that still has something to do on it, because accepting,
+ * declining, rescheduling and confirming a sale all happen on the card: those
+ * lead the list under their own time divider. Once nothing earlier is left,
+ * every card is drawn where it happened.
+ */
+function offerStillOpen(o: Offer): boolean {
+  if (o.status === 'pending') return !offerExpired(o)
+  return o.status === 'accepted' && itemAllowsTransaction.value
+}
+function meetupStillOpen(m: Meetup): boolean {
+  if (m.status === 'pending') return !meetupExpired(m)
+  return m.status === 'accepted' && new Date(m.meet_at).getTime() > Date.now()
+}
+const shownTimeline = computed<TimelineEntry[]>(() => {
+  const oldestMessage = timeline.value.find(entry => entry.kind === 'msg')
+  if (!hasEarlierMessages.value || !oldestMessage) return timeline.value
+  return timeline.value.filter(entry => (
+    comparePostgresTimestamps(entry.created_at, oldestMessage.created_at) >= 0
+    || (entry.kind === 'offer' && offerStillOpen(entry.offer))
+    || (entry.kind === 'meetup' && meetupStillOpen(entry.meetup))
+  ))
+})
+
 function shouldShowTimeAt(idx: number): boolean {
   if (idx === 0) return true
-  const curr = new Date(timeline.value[idx].created_at).getTime()
-  const prev = new Date(timeline.value[idx - 1].created_at).getTime()
+  const curr = new Date(shownTimeline.value[idx].created_at).getTime()
+  const prev = new Date(shownTimeline.value[idx - 1].created_at).getTime()
   return curr - prev > 5 * 60 * 1000
 }
+
+const earlierRowLabel = computed(() => (
+  loadingEarlier.value ? t('msg.loading')
+    : earlierFailed.value ? t('chat.earlierMessagesFailed')
+      : t('chat.earlierMessages')
+))
+
+function afterPaint(callback: () => void) {
+  // #ifdef H5
+  requestAnimationFrame(() => requestAnimationFrame(callback))
+  // #endif
+  // #ifndef H5
+  nextTick(callback)
+  // #endif
+}
+
+/* Reads the page before the oldest message loaded: asked for by the row at
+   the top of the list and by scrolling up to it. loadingEarlier stays set
+   until that page has been drawn. While it is set the log does not announce,
+   so rows that are history are not read out one by one as if they had just
+   arrived, and the list does not animate, so a scroll to the end asked for
+   meanwhile is already over when the page goes in. */
+async function loadEarlierMessages() {
+  if (loadingEarlier.value || !hasEarlierMessages.value || !conversationId.value) return
+  const actionEpoch = threadEpoch
+  loadingEarlier.value = true
+  earlierFailed.value = false
+  try {
+    await fetchEarlierMessages(conversationId.value)
+  } catch {
+    if (isThreadEpochCurrent(actionEpoch)) earlierFailed.value = true
+  } finally {
+    afterPaint(() => { if (actionEpoch === threadEpoch) loadingEarlier.value = false })
+  }
+}
+
+/* An earlier page goes in above the message being read; that message stays
+   where it is. H5 moves the scroll offset by exactly the height added above
+   it, measured here before the rows are drawn and applied right after.
+   Elsewhere there is no layout to measure, so the row that led the list is
+   brought back to its top edge in the same update. */
+watch(() => messages.value.find(message => !message._pending && !message._failed), (oldest, previous) => {
+  if (!loadingEarlier.value) return
+  if (!oldest || !previous || oldest.conversation_id !== previous.conversation_id) return
+  if (compareMessagesChronologically(oldest, previous) >= 0) return
+  // #ifdef H5
+  const scroller = resolveHtmlElement(messageListEl.value)
+    ?.querySelector('.uni-scroll-view-content')?.parentElement
+  if (scroller) {
+    const top = scroller.scrollTop
+    const height = scroller.scrollHeight
+    nextTick(() => { scroller.scrollTop = top + scroller.scrollHeight - height })
+  }
+  // #endif
+  // #ifndef H5
+  scrollTarget.value = 'm-' + previous.id
+  // #endif
+}, { flush: 'pre' })
 
 // ---- Offer helpers ----
 /* The listing price directly above these cards renders through formatPrice, so
@@ -2561,6 +2665,14 @@ function scrollToBottom() {
 }
 .os-expiry-hint { display: block; text-align: center; margin-top: 10px; font-size: 11px; color: var(--text-subtle); }
 
+/* The way further back: one quiet line at the top of the list, tall enough to tap. */
+.earlier-row {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 44px; cursor: pointer;
+  .earlier-row-label { font-size: 12px; color: var(--text-subtle); }
+  &.failed .earlier-row-label { color: var(--accent-danger); }
+  &:active { opacity: 0.5; }
+}
 .time-divider {
   text-align: center; padding: 12px 0 6px;
   .time-divider-label { font-size: 11px; color: var(--text-subtle); background: var(--bg-subtle); padding: 2px 10px; border-radius: 8px; }
