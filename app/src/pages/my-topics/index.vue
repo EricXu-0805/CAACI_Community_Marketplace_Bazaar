@@ -42,12 +42,12 @@
         class="row"
         role="button"
         tabindex="0"
-        :aria-label="topicRowTitle(row)"
+        :aria-label="rowTitle(row)"
         @click="openTopic(row.id)"
         @keydown.enter.prevent="openTopic(row.id)"
         @keydown.space.prevent="openTopic(row.id)"
       >
-        <text class="row-title">{{ topicRowTitle(row) }}</text>
+        <text class="row-title">{{ rowTitle(row) }}</text>
         <view class="row-meta">
           <text v-if="row.hidden" class="row-tag">{{ t('profile.hiddenTag') }}</text>
           <text v-if="row.category" class="row-meta-t">{{ t(`plaza.category.${row.category}`) }}</text>
@@ -100,6 +100,9 @@ const EMPTY_KEY: Record<View, string> = {
 const { t } = useI18n()
 const { currentUser, awaitAuthReady, requireAuth } = useAuth()
 const { fetchMarkedTopics, fetchOwnTopics } = useTopicLists()
+// A row is named by its title, or by the first words of an update. An update that is only photos
+// or linked items has neither, so its row is named by what it is.
+const rowTitle = (row: TopicListRow) => topicRowTitle(row) || t('plaza.formatUpdate')
 
 const view = ref<View>('mine')
 const rows = ref<TopicListRow[]>([])

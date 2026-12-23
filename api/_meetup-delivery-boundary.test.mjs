@@ -94,7 +94,14 @@ function meetup({
   }
 }
 
-function makeHarness({ meetups, notifications, resendStatuses = [], cachedProfileFields = {} }) {
+function makeHarness({
+  meetups,
+  notifications,
+  notificationTitles = new Map(),
+  notificationReadStatus = 200,
+  resendStatuses = [],
+  cachedProfileFields = {},
+}) {
   const calls = []
   const emailed = new Map()
   const deliveries = new Map()
@@ -184,6 +191,12 @@ function makeHarness({ meetups, notifications, resendStatuses = [], cachedProfil
       const idFilter = url.searchParams.get('id')
       const id = idFilter?.startsWith('eq.') ? idFilter.slice(3) : ''
       return json(meetups.has(id) ? [meetups.get(id)] : [])
+    }
+    if (url.pathname === '/rest/v1/notifications') {
+      if (notificationReadStatus !== 200) return json({ message: 'notification read failed' }, notificationReadStatus)
+      const idFilter = url.searchParams.get('id')
+      const id = idFilter?.startsWith('eq.') ? idFilter.slice(3) : ''
+      return json(notificationTitles.has(id) ? [{ title: notificationTitles.get(id) }] : [])
     }
     if (url.pathname === '/rest/v1/profiles') {
       return json([
@@ -286,6 +299,112 @@ test('a rescheduled parent follows the pending child and cannot stamp an older s
   assert.equal(rpcCalls(harness, 'complete_notification_email_delivery').length, 1)
   assert.equal(harness.emailed.has(NOTIFICATION_OLD), false)
 })
+
+/* D-68 P5: a pending row with a parent is a reschedule, and two RPCs create
+   one. reschedule_accepted_meetup changes a meetup both sides had confirmed and
+   retires it on the spot; respond_to_meetup's reschedule answers a proposal
+   nobody confirmed. Both leave the same two meetup rows, and both used to be
+   mailed as a first proposal. What tells them apart is the title each RPC
+   writes on the in-app notification in the same transaction. The handler
+   matches the first of these exactly, so they are keys here, not copy. */
+const CHANGE_REQUEST_TITLE = '\u6539\u7ea6\u8bf7\u6c42 \u00b7 Meetup change requested'
+const COUNTER_OFFER_TITLE = '\u65b0\u7684\u89c1\u9762\u63d0\u8bae \u00b7 Meetup updated'
+
+// The subject a reader who never chose a language gets for an in-app title:
+// the same two halves, English first.
+function bilingualSubject(notificationTitle) {
+  const [chinese, english] = notificationTitle.split(' \u00b7 ')
+  return `${english} \u00b7 ${chinese}`
+}
+
+// One of the handler's own copy tables. What a mail must say is whatever the
+// handler holds for that case, so no wording is pinned here.
+async function handlerTable(name) {
+  const source = await readFile(new URL('meetup-notify.js', API_ROOT), 'utf8')
+  const start = source.indexOf(`const ${name} = {`)
+  assert.notEqual(start, -1, `meetup-notify.js does not declare ${name}`)
+  return new Function(`${source.slice(start, source.indexOf('\n}\n', start) + 3)}return ${name}`)()
+}
+
+function onlyMail(harness) {
+  const sends = harness.calls.filter(call => call.url.hostname === 'api.resend.com')
+  assert.equal(sends.length, 1)
+  return sends[0].body
+}
+
+function saysVerb(mail, copy) {
+  return mail.html.includes(copy.verbEn) && mail.html.includes(copy.verb)
+}
+
+async function rescheduleMail(notificationTitle, notificationReadStatus = 200) {
+  // Either RPC leaves exactly these two rows.
+  const meetups = new Map([
+    [MEETUP_PARENT, meetup({
+      id: MEETUP_PARENT, conversationId: CONVERSATION_A, fromUser: BUYER_A, toUser: SELLER, status: 'rescheduled',
+    })],
+    [MEETUP_CHILD, meetup({
+      id: MEETUP_CHILD, conversationId: CONVERSATION_A, fromUser: SELLER, toUser: BUYER_A, parentMeetupId: MEETUP_PARENT,
+    })],
+  ])
+  const harness = makeHarness({
+    meetups,
+    notifications: new Map([[`meetup:${MEETUP_CHILD}:pending`, NOTIFICATION_CHILD]]),
+    notificationTitles: new Map([[NOTIFICATION_CHILD, notificationTitle]]),
+    notificationReadStatus,
+  })
+  harness.setCaller(SELLER)
+  globalThis.fetch = harness.fetch
+  const handler = await loadHandler()
+  assert.deepEqual(await (await invoke(handler, MEETUP_CHILD)).json(), { sent: true, mode: 'live' })
+  return onlyMail(harness)
+}
+
+test('a change to a confirmed meetup is mailed as a change request', async () => {
+  const mail = await rescheduleMail(CHANGE_REQUEST_TITLE)
+  assert.equal(mail.subject, bilingualSubject(CHANGE_REQUEST_TITLE))
+  assert.ok(saysVerb(mail, (await handlerTable('RESCHEDULE_KIND')).changeRequested))
+})
+
+test('a counter to an unconfirmed proposal is mailed as an update and never as an agreed meetup', async () => {
+  const mail = await rescheduleMail(COUNTER_OFFER_TITLE)
+  assert.equal(mail.subject, bilingualSubject(COUNTER_OFFER_TITLE))
+  assert.doesNotMatch(mail.html, /\u5df2\u7ecf\u7ea6\u597d|agreed/i)
+  assert.ok(saysVerb(mail, (await handlerTable('RESCHEDULE_KIND')).counterOffer))
+})
+
+test('a reschedule whose notification title cannot be read gets the wording that claims nothing', async () => {
+  const warned = []
+  console.warn = (...args) => warned.push(args)
+  const mail = await rescheduleMail(CHANGE_REQUEST_TITLE, 503)
+  assert.equal(mail.subject, bilingualSubject(COUNTER_OFFER_TITLE))
+  assert.deepEqual(warned, [['meetup_notify_reschedule_title_unavailable']])
+})
+
+for (const [label, row, caller] of [
+  ['a first proposal', meetup({
+    id: MEETUP_A, conversationId: CONVERSATION_A, fromUser: SELLER, toUser: BUYER_A,
+  }), SELLER],
+  ['an accepted reschedule', meetup({
+    id: MEETUP_CHILD, conversationId: CONVERSATION_A, fromUser: SELLER, toUser: BUYER_A,
+    status: 'accepted', parentMeetupId: MEETUP_PARENT,
+  }), BUYER_A],
+]) {
+  test(`${label} keeps its own wording and never consults a notification title`, async () => {
+    const harness = makeHarness({
+      meetups: new Map([[row.id, row]]),
+      notifications: new Map([[`meetup:${row.id}:${row.status}`, NOTIFICATION_A]]),
+    })
+    harness.setCaller(caller)
+    globalThis.fetch = harness.fetch
+    const handler = await loadHandler()
+    assert.deepEqual(await (await invoke(handler, row.id)).json(), { sent: true, mode: 'live' })
+    const mail = onlyMail(harness)
+    const copy = (await handlerTable('KIND'))[row.status]
+    assert.equal(mail.subject, `${copy.titleEn} \u00b7 ${copy.titleZh}`)
+    assert.ok(saysVerb(mail, copy))
+    assert.equal(harness.calls.some(call => call.url.pathname === '/rest/v1/notifications'), false)
+  })
+}
 
 test('provider failure leaves the exact event unstamped; retry reuses one key and later replay stops before Resend', async () => {
   const meetups = new Map([

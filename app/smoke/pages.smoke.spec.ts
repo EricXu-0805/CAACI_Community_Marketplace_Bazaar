@@ -246,7 +246,7 @@ const STUB_READS: Readonly<Record<string, readonly string[]>> = {
   'pages/plaza/index': ['items', 'posts', 'rpc:list_community_events'],
   // The events list reads the upcoming list, CAACI's last successful sync and the members switch on show.
   'pages/events/index': ['community_event_sync_state', 'rpc:community_member_events_open', 'rpc:list_community_events'],
-  // Opened without an id, event detail reads nothing; the sync state is read only once a CAACI row loads and the campus checked-at function only once a campus row loads.
+  // Opened without an id, event detail reads nothing; the sync state is read only once a CAACI row loads, the campus checked-at function only once a campus row loads and a topic's text only once a member row loads.
   'pages/event/detail/index': [],
   // The create page reads the members switch on show; it ships off, so the page stops there.
   'pages/event/create/index': ['rpc:community_member_events_open'],

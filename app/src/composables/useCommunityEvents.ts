@@ -2,6 +2,7 @@ import { onAccountTransition } from './accountScope'
 import { useAuth } from './useAuth'
 import { useModeration } from './useModeration'
 import { useSupabase } from './useSupabase'
+import type { Post } from '../types'
 import type { CommunityEvent } from '../utils/communityEvents'
 import { ACTIVE_REGION } from '../utils/region'
 
@@ -86,6 +87,15 @@ export function useCommunityEvents() {
       }, () => null)
   }
 
+  // D-68: list_community_events gives a member's event no summary; what its organizer wrote is the content of
+  // its discussion topic. The read runs as the reader, as the topic page's does: null for a topic row security
+  // does not return (hidden, deleted), and null when there is no answer.
+  async function memberEventDescription(postId: string): Promise<Pick<Post, 'content' | 'content_i18n'> | null> {
+    return supabase.from('posts').select('content, content_i18n').eq('id', postId).eq('status', 'active').maybeSingle()
+      .then(({ data, error }) => !error && typeof data?.content === 'string'
+        ? { content: data.content, content_i18n: data.content_i18n } : null, () => null)
+  }
+
   async function memberEventsOpen(): Promise<boolean> {
     // D-57 requires every failed prerequisite or RPC response to stay closed.
     const ready = await awaitAuthReady().then(() => true, () => false)
@@ -155,5 +165,5 @@ export function useCommunityEvents() {
     }
   }
 
-  return { listEvents, findEvent, findTopicEvent, memberEventsOpen, caaciLastSuccess, campusCheckedAt, invalidate: invalidateEventLists }
+  return { listEvents, findEvent, findTopicEvent, memberEventsOpen, caaciLastSuccess, campusCheckedAt, memberEventDescription, invalidate: invalidateEventLists }
 }
