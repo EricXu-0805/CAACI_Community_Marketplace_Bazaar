@@ -391,7 +391,7 @@ import { onLoad, onUnload, onShareAppMessage, onShareTimeline } from '@dcloudio/
 import { useI18n } from '../../composables/useI18n'
 import { useAuth } from '../../composables/useAuth'
 import { useTheme } from '../../composables/useTheme'
-import { usePlaza, groupCommentsByParent, findFailedReply, showNewestComments, readPendingPostItems, rememberPendingPostItems, type EarlierComments, type FailedReply } from '../../composables/usePlaza'
+import { usePlaza, groupCommentsByParent, findFailedReply, showNewestComments, removeShownComment, readPendingPostItems, rememberPendingPostItems, type EarlierComments, type FailedReply } from '../../composables/usePlaza'
 import { useSupabase } from '../../composables/useSupabase'
 import { useModeration } from '../../composables/useModeration'
 import { useHistory } from '../../composables/useHistory'
@@ -643,9 +643,10 @@ const replyTo = ref<PostComment | null>(null)
 // D-70 V4: the reply a returning reader was answering when they went to sign in, by its id,
 // until the replies have been read and it can be looked up in them, or until they send.
 const returnedReplyToId = ref('')
-// Keep waiting between earlier-page reads too; an initial failed read keeps its existing manual-send path.
+// Send waits until that reply is found or known to be gone; a read of the replies that failed keeps
+// the existing manual send.
 const replyTargetPending = computed(() => !!returnedReplyToId.value
-  && (loadingComments.value || earlierComments.value !== 'end'))
+  && (loadingComments.value || !commentsError.value))
 // D-71 W6 f: onLoad has put a returned draft's text in the box. Where the page has no box (the
 // topic is not there, takes no replies, is by someone the reader has blocked, or the account is
 // restricted) the text is shown once with a way to copy it, as the list's reply sheet shows it.
@@ -754,7 +755,9 @@ async function restoreReplyTarget(): Promise<boolean> {
     ?? (earlierComments.value === 'end' ? null : await findEarlierReply({ id: returnedId }, shown))
   if (answered === undefined || !shown() || returnedReplyToId.value !== returnedId) return false
   const loaded = comments.value.find(comment => comment.id === returnedId)
-  if (answered && !loaded) return false
+  // Read by its id but further back than the replies read so far. A list read back to the first
+  // reply without it means it is gone.
+  if (answered && !loaded && earlierComments.value !== 'end') return false
   returnedReplyToId.value = ''
   if (loaded) replyTo.value = loaded
   // Not there to read any more. The text stays, as a reply to the topic.
@@ -1211,7 +1214,7 @@ async function onCommentLongPress(c: PostComment) {
       try {
         await deleteComment(c.id, actionPostId)
         if (!actionIsCurrent()) return
-        comments.value = comments.value.filter(x => x.id !== c.id)
+        removeShownComment({ comments, earlierComments }, c.id)
         // Mirror the add path (line ~597) — usePlaza.deleteComment only
         // decrements the feed-list copy, not this detail page's post ref,
         // so the header count would otherwise go stale.

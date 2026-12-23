@@ -321,6 +321,16 @@ export function showNewestComments(list: CommentList, rows: PostComment[], rerea
   list.earlierComments.value = earlier
 }
 
+/**
+ * A reply the reader removed leaves the list at once. A read of earlier replies already out may
+ * still carry it, so that read no longer applies and its interval is offered again.
+ */
+export function removeShownComment(list: CommentList, id: string) {
+  list.comments.value = list.comments.value.filter(comment => comment.id !== id)
+  commentWindows.set(list.comments, { gap: commentWindows.get(list.comments)?.gap ?? null })
+  if (list.earlierComments.value === 'loading') list.earlierComments.value = 'more'
+}
+
 /** What a reply carried when its send got no answer: the text sent, the text typed, the account. */
 export interface FailedReply {
   text: string
@@ -1157,7 +1167,8 @@ export function usePlaza() {
         return undefined
       }
       if (!shown()) return undefined
-      list.earlierComments.value = 'more'
+      // A read of the newest replies meanwhile has already said how far back they go.
+      if (list.earlierComments.value === 'loading') list.earlierComments.value = 'more'
       if (!byId) return null
     }
     for (let pages = 0; pages < COMMENT_SEEK_PAGES; pages += 1) {

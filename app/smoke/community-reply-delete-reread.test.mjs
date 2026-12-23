@@ -53,7 +53,7 @@ function plaza(supabase, currentUser, account) {
   }
   const input = source('composables/usePlaza.ts').replace(/^import[\s\S]*?from ['"][^'"]+['"]\n/gm, '')
   return new Function(...Object.keys(mocks),
-    `${compile(input).replace(/\bexport /g, '')}; return { ...usePlaza(), groupCommentsByParent, showNewestComments }`)(...Object.values(mocks))
+    `${compile(input).replace(/\bexport /g, '')}; return { ...usePlaza(), groupCommentsByParent, showNewestComments, removeShownComment }`)(...Object.values(mocks))
 }
 
 const READER = 'reader'

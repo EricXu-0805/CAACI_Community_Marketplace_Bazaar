@@ -523,20 +523,29 @@ for (const [path, open] of PAGES) {
     assert.deepEqual([h.numbers(), h.liked()], [range(51, 250), []])
   })
 
-  test(`${path}: a reply removed while earlier replies are read stays removed, and nothing else is lost`, bounded, async () => {
-    const h = open(replyServer(thread(250, { 230: { user_id: READER } })))
+  test(`${path}: a reply removed while an earlier read that reaches it is out stays removed, and nothing else is lost`, bounded, async () => {
+    const h = open(replyServer(thread(250, { 200: { user_id: READER } })))
     await h.open()
-    const earlier = h.server.hold('before 151')
+    await h.earlier()
+    await h.earlier()
+    // 220 more arrive and the newest page is read again: replies 251 to 370 have not been read.
+    h.server.rows.push(...range(251, 470).map(n => reply(n)))
+    h.scope.showNewestComments(h.scope, await h.scope.fetchComments(TOPIC), true)
+    await h.earlier()
+    // The next read of that interval reaches back past reply 250, to the shown reply 200.
+    const earlier = h.server.hold('before 271')
     const reading = h.earlier()
-    await within(earlier.asked, 'the read of earlier replies')
-    await h.remove(230)
+    await within(earlier.asked, 'the read of the unread interval')
+    // The reader removes reply 200; the read that was out answers before the newest page is read again.
+    const reread = h.server.hold('newest')
+    const removing = h.remove(200)
+    await within(reread.asked, 'the reread after the removal')
     earlier.release()
     await reading
-    // The read that was out is one page of what is left, wherever the removal moved the pages.
-    await h.earlier()
-    await h.earlier()
-    await h.earlier()
-    assert.deepEqual(h.numbers(), range(1, 250).filter(n => n !== 230))
+    reread.release()
+    await removing
+    for (let reads = 0; reads < 10 && h.offersEarlier(); reads += 1) await h.earlier()
+    assert.deepEqual(h.numbers(), range(1, 470).filter(n => n !== 200))
     assert.equal(h.state(), 'end')
   })
 
@@ -714,6 +723,27 @@ for (const [path, open] of PAGES) {
     await h.earlier()
     await until(() => h.answering() === id(5), 'the reply that was being answered was not put back')
     assert.equal(h.held(), false)
+  })
+
+  test(`${path}: a returned draft keeps Send held when a removal completes the list during the lookup of its reply`, bounded, async () => {
+    const h = open(replyServer(thread(101, { 60: { user_id: READER } })))
+    const byId = h.server.hold('id 1')
+    const returning = h.returnWith('A saved reply', 1)
+    await within(byId.asked, 'the read of the answered reply by its id')
+    // Another reply is removed elsewhere, then the reader removes one: the reread is the whole topic.
+    h.server.rows = h.server.rows.filter(row => row.id !== id(50))
+    await h.remove(60)
+    assert.equal(h.held(), true)
+    await h.send('A saved reply')
+    assert.deepEqual(h.server.writes, [])
+    byId.release()
+    await returning
+    await until(() => h.answering() === id(1), 'the reply that was being answered was not put back')
+    // The list already reached the first reply: nothing earlier is read for it.
+    assert.deepEqual(h.server.reads.filter(read => read.startsWith('before')), [])
+    await h.send('A saved reply')
+    assert.deepEqual(h.server.writes.map(written => [written.parent_comment_id, written.reply_to_comment_id]),
+      [[id(1), id(1)]])
   })
 
   test(`${path}: a returned draft waits after ten pages until its reply is among the rows read`, bounded, async () => {

@@ -771,7 +771,7 @@ import { useI18n } from '../../composables/useI18n'
 import { authoredLang } from '../../composables/i18n/format'
 import { useAuth } from '../../composables/useAuth'
 import { useTheme } from '../../composables/useTheme'
-import { usePlaza, groupCommentsByParent, findFailedReply, showNewestComments, type CreatePostResult, type EarlierComments, type FailedReply, type PlazaSort } from '../../composables/usePlaza'
+import { usePlaza, groupCommentsByParent, findFailedReply, showNewestComments, removeShownComment, type CreatePostResult, type EarlierComments, type FailedReply, type PlazaSort } from '../../composables/usePlaza'
 import { useFollow } from '../../composables/useFollow'
 import { useModeration } from '../../composables/useModeration'
 import { useItems, type UploadAccountToken, type UploadBatchResult } from '../../composables/useItems'
@@ -2294,11 +2294,12 @@ function onSharePost(post: Post) {
 // `sheet` is the opening of the sheet it belongs to: closing the sheet, opening another one or
 // changing the account moves on from it, and nothing has to reset this.
 const returnedReplyTo = ref<{ id: string; sheet: number } | null>(null)
-// Keep the returned target unresolved between page reads too. Opening or closing the sheet
-// updates its reactive post or returned target along with the plain sheet epoch.
+// Send waits until that reply is found or known to be gone; a read of the replies that failed keeps
+// the existing manual send. Opening or closing the sheet updates its reactive post or returned
+// target along with the plain sheet epoch.
 const replyTargetPending = computed(() => !!commentingPost.value
   && returnedReplyTo.value?.sheet === commentSheetEpoch
-  && (loadingComments.value || earlierComments.value !== 'end'))
+  && (loadingComments.value || !commentsError.value))
 
 // `draft` is text to open the box with: a reply that came back with a sign-in (D-70 V4). It is
 // in the box before the replies are asked for, so nothing typed while they load is replaced.
@@ -2421,7 +2422,9 @@ async function restoreReplyTarget() {
     if (answered === undefined || !shown() || returnedReplyTo.value !== returned) return
   }
   const loaded = comments.value.find(comment => comment.id === returned.id)
-  if (answered && !loaded) return
+  // Read by its id but further back than the replies read so far. A list read back to the first
+  // reply without it means it is gone.
+  if (answered && !loaded && earlierComments.value !== 'end') return
   returnedReplyTo.value = null
   if (loaded) replyTo.value = loaded
   // Not there to read any more. The text stays, as a reply to the update.
@@ -2763,7 +2766,7 @@ async function onCommentLongPress(c: PostComment) {
       try {
         await deleteComment(c.id, actionPostId)
         if (!actionIsCurrent()) return
-        comments.value = comments.value.filter(x => x.id !== c.id)
+        removeShownComment({ comments, earlierComments }, c.id)
         // What else changed is the server's to say: the replies under this one are removed with
         // it, or kept as replies to the update. Read the list and the count again and show what
         // the server has. If either cannot be read, the removal above stays as shown and nothing
