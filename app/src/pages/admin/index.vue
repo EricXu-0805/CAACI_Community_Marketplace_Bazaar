@@ -2698,7 +2698,7 @@ function onPickBannerImage() {
         })
       } catch (err: any) {
         if (isAdminRequestCurrent(request)) {
-          showAdminRequestError(err, t('admin.toastLoadFailed'))
+          showAdminRequestError(err, t('admin.toastUpdateFailed'))
         }
       } finally {
         if (isAdminRequestCurrent(request)) bannerUploading.value = false
@@ -2743,7 +2743,7 @@ async function saveBanner() {
     })
     uni.showToast({ title: t('admin.bannerSaved'), icon: 'success' })
   } catch (err: any) {
-    showAdminRequestError(err, t('admin.toastLoadFailed'))
+    showAdminRequestError(err, t('admin.toastUpdateFailed'))
   } finally {
     if (isAdminSessionOwnerCurrent(owner)) bannerSaving.value = false
   }
@@ -2777,7 +2777,7 @@ async function toggleBannerActive(b: BannerRow) {
           },
         )
       } catch (err: any) {
-        showAdminRequestError(err, t('admin.toastLoadFailed'))
+        showAdminRequestError(err, t('admin.toastUpdateFailed'))
         if (isAdminSessionOwnerCurrent(owner)) {
           try { await loadPlaza(owner) } catch {}
         }
@@ -2814,7 +2814,7 @@ function deleteBanner(b: BannerRow) {
           },
         )
       } catch (err: any) {
-        showAdminRequestError(err, t('admin.toastLoadFailed'))
+        showAdminRequestError(err, t('admin.toastUpdateFailed'))
       } finally {
         if (isAdminSessionOwnerCurrent(owner)) {
           bannerMutationIds.value = bannerMutationIds.value.filter(id => id !== bannerId)
