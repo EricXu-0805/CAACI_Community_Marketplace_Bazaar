@@ -110,7 +110,7 @@ function replyFixture(path, user, lang) {
     commentingPost: Vue.ref({ id: 'post-1' }),
     comments: Vue.ref([]), commentSubmitting: Vue.ref(false), submitting: Vue.ref(false),
     replyFailed: Vue.ref(false),
-    inputFocused: Vue.ref(false), commentSheetEpoch: 1,
+    inputFocused: Vue.ref(false), commentSheetEpoch: 1, commentListEpoch: 0,
     captureAccountRequest: () => token, isAccountRequestCurrent: candidate => candidate === token,
     uni: { showToast: toast => state.toasts.push(toast) },
     createComment: async (...args) => {

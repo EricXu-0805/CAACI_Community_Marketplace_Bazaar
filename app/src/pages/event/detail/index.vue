@@ -123,8 +123,8 @@ import {
 import { openExternalLink } from '../../../utils/eventLinks'
 import { formatEventCheckedAt, formatEventDetailTime, formatEventDeviceTime, formatEventPreviousTime } from '../../../utils/eventTime'
 
-const { t, tc, lang } = useI18n()
-const { findEvent, caaciLastSuccess, campusCheckedAt } = useCommunityEvents()
+const { t, tc, lang, localize } = useI18n()
+const { findEvent, caaciLastSuccess, campusCheckedAt, memberEventDescription } = useCommunityEvents()
 const language = computed(() => (lang.value === 'zh' ? 'zh' : 'en'))
 
 const eventId = ref('')
@@ -135,6 +135,8 @@ const loading = ref(true)
 const loadError = ref(false)
 const now = ref(Date.now())
 const lastSuccess = ref<string | null>(null)
+// What the organizer of a member's event wrote: the text of its discussion topic, once this reader has read it.
+const description = ref<Awaited<ReturnType<typeof memberEventDescription>>>(null)
 let epoch = 0
 
 async function load() {
@@ -142,6 +144,7 @@ async function load() {
   loading.value = true
   loadError.value = false
   lastSuccess.value = null
+  description.value = null
   try {
     const row = eventId.value ? await findEvent(eventId.value) : null
     if (mine !== epoch) return
@@ -149,6 +152,10 @@ async function load() {
     event.value = row
     if (row?.source_type === 'caaci') void caaciLastSuccess().then(value => { if (mine === epoch) lastSuccess.value = value })
     else if (row?.source_type === 'campus') void campusCheckedAt(row.id).then(value => { if (mine === epoch) lastSuccess.value = value })
+    // D-68: the list gives a member's event no summary. Its topic is read without holding the page.
+    else if (row?.source_type === 'member' && !row.summary && !row.summary_en && row.discussion_post_id) {
+      void memberEventDescription(row.discussion_post_id).then(value => { if (mine === epoch) description.value = value })
+    }
   } catch {
     if (mine !== epoch) return
     loadError.value = true
@@ -198,7 +205,9 @@ const deviceTime = computed(() => (event.value ? formatEventDeviceTime(event.val
 const summary = computed(() => {
   const row = event.value
   if (!row) return ''
-  return (language.value === 'zh' ? row.summary || row.summary_en : row.summary_en || row.summary) || ''
+  const own = (language.value === 'zh' ? row.summary || row.summary_en : row.summary_en || row.summary) || ''
+  // A member's event: the topic's text in the reader's language, picked as the topic page picks it.
+  return own || (description.value ? localize(description.value.content_i18n, description.value.content) : '')
 })
 const actions = computed(() => (event.value ? eventActions(event.value, state.value) : []))
 

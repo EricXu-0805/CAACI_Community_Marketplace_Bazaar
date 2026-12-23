@@ -455,6 +455,33 @@ test('post share titles a topic with its title and an update with its first line
   }
 })
 
+/**
+ * An update that is only photos or linked items is stored with one space where its text would be.
+ * That space is neither a first line nor a description: the card is the card of an update with no
+ * text at all.
+ */
+test('post share treats a body of one space as an update with no text', async () => {
+  const { default: handler } = await load('share-post.js')
+  async function cardFor(content) {
+    globalThis.fetch = async input => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith('/posts_visible')) {
+        return json([{ id: POST_ID, images: [], user_id: USER_ID, source_lang: 'en', title: null, content }])
+      }
+      return json([{ nickname: 'Campus reader' }])
+    }
+    return metaOf(await (await handler(new Request(`https://illinimarket.com/api/share-post?id=${POST_ID}`))).text())
+  }
+
+  const [space, none] = [await cardFor(' '), await cardFor('')]
+  assert.equal(space.title, none.title, 'the space was taken for the first line')
+  assert.equal(space.description, none.description, 'the space was taken for the description')
+  // Control: the card of an update with no text still names something, so the two are not equal
+  // by both being blank.
+  assert.match(none.title, /^\S/)
+  assert.match(none.description, /^\S/)
+})
+
 test('post share declares the author language and uses English for unknown metadata', async () => {
   const { default: handler } = await load('share-post.js')
   for (const [language, expected] of [['en', 'en'], ['zh', 'zh'], [null, 'en'], ['en" onload="alert(1)', 'en']]) {

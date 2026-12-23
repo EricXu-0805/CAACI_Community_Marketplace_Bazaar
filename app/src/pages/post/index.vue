@@ -422,7 +422,7 @@ const defaultAvatarSrc = computed(() =>
 )
 const { currentUser, requireAuth, awaitAuthReady } = useAuth()
 const replyRestricted = computed(() => isSuspensionActive(currentUser.value))
-const { fetchPost, deletePost, toggleLike, toggleCommentLike, fetchComments, createComment, deleteComment, retryAttachPostItems } = usePlaza()
+const { posts, fetchPost, deletePost, toggleLike, toggleCommentLike, fetchComments, createComment, deleteComment, retryAttachPostItems } = usePlaza()
 const { supabase } = useSupabase()
 // P4.9: the event this topic is the discussion of. Only 找搭子 topics can be one.
 const { findTopicEvent } = useCommunityEvents()
@@ -629,6 +629,10 @@ watch(commentText, typed => {
 })
 let postLoadEpoch = 0
 let commentsLoadEpoch = 0
+// After a reply is removed the list and the count are read again. This moves when such a read
+// starts and when a reply that was being sent is answered, so a read that was out while either
+// happened is known to be older than what is shown.
+let commentListEpoch = 0
 const reportLoading = createOwnedLoading()
 let pageMounted = true
 
@@ -850,6 +854,12 @@ async function loadPostForCurrentAccount() {
     // If it cannot be read the topic still opens: a block hides, it does not gate.
     if (currentUser.value) await ensureBlockedLoaded()
     if (!pageMounted || requestEpoch !== postLoadEpoch) return
+    // The replies are asked for along with the topic, not after it, so opening a topic does not
+    // wait on two requests in a row. Their answer is read further down, under a topic that is
+    // there to show them under. When the topic is missing or could not be read nothing reads it,
+    // so a failure is marked as seen here and is never left unhandled.
+    const repliesRead = fetchComments(postId.value)
+    repliesRead.catch(() => {})
     const p = await fetchPost(postId.value)
     if (!pageMounted || requestEpoch !== postLoadEpoch) return
     if (p) {
@@ -859,7 +869,7 @@ async function loadPostForCurrentAccount() {
       void loadMarks(p)
       loadTopicEvent(p)
       try {
-        const rows = await fetchComments(postId.value)
+        const rows = await repliesRead
         if (!pageMounted || requestEpoch !== postLoadEpoch || commentsRequestEpoch !== commentsLoadEpoch) return
         comments.value = rows
         commentsError.value = false
@@ -956,7 +966,9 @@ function onShare() {
   if (typeof window !== 'undefined' && window.location?.origin) origin = window.location.origin
   // #endif
   const url = `${origin}/share-post/${post.value.id}`
-  const preview = (post.value.title || post.value.content).slice(0, 60).replace(/\n/g, ' ')
+  // An update that is only photos or linked items has one space for its text, so there may be
+  // nothing to quote: the line then falls back the way the share titles above do.
+  const preview = (post.value.title || post.value.content).trim().slice(0, 60).replace(/\n/g, ' ') || t('share.plaza')
   uni.setClipboardData({
     data: `${preview}…\n${url}`,
     success: () => uni.showToast({ title: t('plaza.contentCopied'), icon: 'success' }),
@@ -1061,6 +1073,24 @@ async function onCommentLongPress(c: PostComment) {
         // decrements the feed-list copy, not this detail page's post ref,
         // so the header count would otherwise go stale.
         if (post.value) post.value.comment_count = Math.max(0, (post.value.comment_count || 0) - 1)
+        // What else changed is the server's to say: the replies under this one are removed with
+        // it, or kept as replies to the topic. Read the list and the count again and show what
+        // the server has; the count is the one read, never the larger of it and the local one.
+        // If either cannot be read, the removal above stays as shown and nothing is reported.
+        const reread = ++commentListEpoch
+        const [rows, fresh] = await Promise.all([fetchComments(actionPostId), fetchPost(actionPostId)])
+          .catch(() => [null, null] as const)
+        if (!rows || !fresh || !actionIsCurrent()) return
+        // The two reads are as old as their requests. A reply sent since then, or another one
+        // removed, is not in them, and a reply still being sent may already be: the list is newer
+        // than they are, and the removal above stays as shown.
+        if (reread !== commentListEpoch || submitting.value) return
+        comments.value = rows
+        commentsError.value = false
+        if (post.value) post.value.comment_count = fresh.comment_count
+        // The community list keeps its own copy of this topic, which deleteComment took one off.
+        const listed = posts.value.find(p => p.id === actionPostId)
+        if (listed) listed.comment_count = fresh.comment_count
       } catch (err: any) {
         if (!actionIsCurrent()) return
         uni.showToast({ title: friendlyErrorMessage(err, lang.value as 'en' | 'zh'), icon: 'none' })
@@ -1194,6 +1224,7 @@ async function onSubmitComment() {
       })
     }
   } finally {
+    commentListEpoch += 1
     if (isAccountRequestCurrent(commentAccountToken)) submitting.value = false
   }
 }

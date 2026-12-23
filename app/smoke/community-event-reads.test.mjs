@@ -283,3 +283,29 @@ test('a campus row\'s detail line asks when the campus calendar last matched it,
     assert.deepEqual(calls, [{ name: 'community_campus_event_checked_at', args: { event_id_in: id } }])
   }
 })
+
+test("a member event's description is its topic's text as this reader may read it, and nothing without an answer", async t => {
+  const { state, events } = await world(t)
+  const topic = 'topic-1'
+  const written = { content: 'Bring a racket.', content_i18n: { en: 'Bring a racket.' } }
+  for (const [answer, expected] of [
+    [() => ({ data: { ...written }, error: null }), written],
+    // Row security returns no row for a hidden or deleted topic.
+    [() => ({ data: null, error: null }), null],
+    [() => ({ data: null, error: { message: 'unavailable' } }), null],
+    [() => Promise.reject(new Error('offline')), null],
+  ]) {
+    const asked = []
+    // The answer is made when the row is asked for, so a rejection belongs to that read.
+    state.supabase.from = table => {
+      const query = {
+        select(fields) { asked.push(table, fields); return query },
+        eq(column, value) { asked.push([column, value]); return query },
+        maybeSingle: () => Promise.resolve().then(answer),
+      }
+      return query
+    }
+    assert.deepEqual(await events.memberEventDescription(topic), expected)
+    assert.deepEqual(asked, ['posts', 'content, content_i18n', ['id', topic], ['status', 'active']])
+  }
+})

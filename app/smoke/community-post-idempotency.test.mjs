@@ -122,6 +122,15 @@ test('an unknown write with an absent recovery row stays unknown', async () => {
   assert.equal(h.rows.size, 0)
 })
 
+test('a retry refused for the hourly limit is not submitted once the recovery read finds no such post', async () => {
+  const h = await fixture({ writeError: { code: 'P0001', message: 'rate_limit_posts_hour' } })
+  await assert.rejects(h.plaza.createPost('Body', [], [], { ...topic, retryCreate: true }),
+    { mutationCommitState: 'not_committed', code: 'P0001', message: 'rate_limit_posts_hour' })
+  assert.equal(h.reads.length, 2)
+  assert.equal(h.writes.length, 1)
+  assert.equal(h.rows.size, 0)
+})
+
 test('duplicate_post for a different post id remains a deterministic refusal', async () => {
   const h = await fixture({ writeError: { code: 'P0001', message: 'duplicate_post' } })
   const otherId = '44444444-4444-4444-8444-444444444444'
