@@ -341,7 +341,7 @@ export function usePlaza() {
         // like "50% off" or "size_M" matches the whole feed) and cap length —
         // same sanitization the item search uses (useItems.ts).
         const terms = expandSearch(search)
-          .map(t => t.replace(/[%_]/g, '\\$&').replace(/[.,()]/g, '').slice(0, 100))
+          .map(t => t.replace(/[%_]/g, '\\$&').slice(0, 100))
           .filter(Boolean)
         if (terms.length === 0) { hasMore.value = false; return }
         const res = await supabase.rpc('search_community_posts', {

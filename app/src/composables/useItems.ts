@@ -318,8 +318,11 @@ export function useItems() {
          * matches typical e-commerce behavior; a user searching "desk"
          * who wants the cheapest one will refine via priceMin/Max.
          */
+        // The words reach the RPC as a parameter, never inside a filter string,
+        // so they keep their punctuation ("3.5mm jack"); only the LIKE wildcards
+        // are escaped.
         const sanitized = expandSearch(search)
-          .map(t => t.replace(/[%_]/g, '\\$&').replace(/[.,()]/g, '').slice(0, 100))
+          .map(t => t.replace(/[%_]/g, '\\$&').slice(0, 100))
           .filter(Boolean)
         if (sanitized.length === 0) {
           hasMore.value = false

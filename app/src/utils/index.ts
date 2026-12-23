@@ -845,9 +845,9 @@ const SEARCH_SYNONYMS: [string, string[]][] = [
    * so an EN→EN search ("apple" → MacBook listings) actually finds
    * relevant items even though the title doesn't contain "apple".
    *
-   * Order matters slightly: longer keywords first so "mac mini" matches
-   * before bare "mac" steals the trigger. expandSearch dedupes results
-   * via the Set, so duplication across entries is harmless.
+   * Order does not matter: expandSearch decides which keys a query sets
+   * off (a key inside a longer key that matched is not one of them), and
+   * dedupes results via the Set, so duplication across entries is harmless.
    */
   ['apple', ['macbook', 'iphone', 'ipad', 'airpods', 'imac', 'mac', '苹果', 'apple watch']],
   ['mac', ['macbook', 'imac', 'apple', 'mac mini', 'mac studio']],
@@ -875,15 +875,39 @@ const SEARCH_SYNONYMS: [string, string[]][] = [
   ['jacket', ['coat', 'hoodie', '外套']],
 ]
 
+const WORD_CHARACTER = /[a-z0-9]/
+
+/*
+ * Where a key stands in the query as a term of its own, as [start, end) spans.
+ * A key that begins or ends with a Latin letter or a digit is part of a longer
+ * word when another one touches that end ("book" in "macbook"), and that is
+ * not a match. Chinese is written without spaces, so a Chinese key has no such
+ * edge and matches wherever it is written.
+ */
+function keyMatches(q: string, key: string): Array<[number, number]> {
+  const found: Array<[number, number]> = []
+  for (let at = q.indexOf(key); at !== -1; at = q.indexOf(key, at + 1)) {
+    const end = at + key.length
+    if (WORD_CHARACTER.test(key.charAt(0)) && WORD_CHARACTER.test(q.charAt(at - 1))) continue
+    if (WORD_CHARACTER.test(key.charAt(key.length - 1)) && WORD_CHARACTER.test(q.charAt(end))) continue
+    found.push([at, end])
+  }
+  return found
+}
+
 export function expandSearch(query: string): string[] {
   const q = query.toLowerCase().trim()
   if (!q) return [q]
+  const matches = SEARCH_SYNONYMS.map(([keyword]) => keyMatches(q, keyword.toLowerCase()))
+  const spans = matches.flat()
   const terms = new Set<string>([q])
-  for (const [keyword, synonyms] of SEARCH_SYNONYMS) {
-    if (q.includes(keyword.toLowerCase())) {
-      for (const s of synonyms) terms.add(s.toLowerCase())
-    }
-  }
+  SEARCH_SYNONYMS.forEach(([, synonyms], i) => {
+    // A key written only inside a longer key that also matched is part of that
+    // key's text, not a term of its own: "\u4e66\u684c" asks for desks and not
+    // also for "\u4e66", and "mac mini" not also for "mac".
+    const own = matches[i].some(([from, to]) => !spans.some(([f, t]) => f <= from && to <= t && t - f > to - from))
+    if (own) for (const s of synonyms) terms.add(s.toLowerCase())
+  })
   return Array.from(terms).slice(0, 12)
 }
 
