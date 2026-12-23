@@ -3144,8 +3144,8 @@ FINAL 22 ⑧ 的两条代定及四条 supervisor 裁定，按原编号保留；�
 
 | 分支 | head | PR | CI | 合并后动作 |
 |---|---|---|---|---|
-| V codex/community-audit-fixes-3-20261223 | 1bd2b09ff48212e9a2340d533df155a3245eba2d | #404 | 51346766984：success | 合并后受监督的 H5 |
-| T codex/community-write-retries-20261223 | a408e4c477b05eb76393dd63a2fb8ba6aec6e94c | #405 | 51347647222：success | 先 I、J，再 K 上两库，再合并 |
+| V codex/community-audit-fixes-3-20261223 | d2b8b776171577dad2df8bcfb6a2ebef08a9ca46（8f7f4043 并入 main 798fdf93） | #404（已合并，b8b804f5） | 51383174836：success | 合并后受监督的 H5 |
+| T codex/community-write-retries-20261223 | a408e4c477b05eb76393dd63a2fb8ba6aec6e94c | #405（已合并，798fdf93） | 51347647222：success | K 已上两库，#405 已合并 |
 
 K（20261223073549_write_retries_and_meetup_followups.sql）sha256：473432d2f61d3c8479e5bc9f8832b3c1b0270fe9bfd3e4a5700ff30a0c4cba67。
 PRECHECK ce108e5c1aeafe1e2154591c8c16eb6b1d563ca09bc49dac9c17831cef2a209a；VERIFY 93b1eb9f76bbe9f51678ac734f1737ea21cca5f356489ae602cfee8aaf7588d5；REGRESSION 46d9344cb45cb1a4841675eb68fb670975882480650ecad7026c22ccd2b852c9。
@@ -3238,6 +3238,7 @@ D-70 第 17 项指定的：
 19. 消息页从下推页面返回后会话重载，滚动位置与打开的面板丢失，是“不在前就不挂”的后果（V2）。
 20. H5 现在会删除离开后放弃的媒体上传，包括审稿失败的那一支（FB2 不成立，照记）。
 21. T 的清单测试没有照 J 补预检、文字与已提交行三类断言（TB2 不成立，属覆盖缺口）；admin-target-reports.spec.ts 原先把截图 base64 打进日志，已删。
+22. #404 复审补的四处见 STATUS_LOG L860；K 已上两库，#405、#404 均已合并（main b8b804f5）。supervisor 复审 8f7f4043 没有 major，三条小问题收进下一批；本批只读复审记的两条 minor（并入在途通知读取的调用方共用三次重来上限，通知页查询失败的两条路径没有单测）一并转下一批；本节 ⑥、⑦ 其余各条也由 supervisor 收进下一批。
 
 FINAL 23 ⑦ 的编号去向：
 - ⑦1 举报组只显示最新一条：K 第四节（只读函数、接口、页面）；作者历史处置记录见本节 11。
