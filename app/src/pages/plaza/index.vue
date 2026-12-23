@@ -2274,7 +2274,10 @@ function onSharePost(post: Post) {
   })
 }
 
-async function openComments(post: Post) {
+// `draft` is text to open the box with: a reply that came back with a sign-in (D-70 V4). It is
+// in the box before the replies are asked for, so nothing typed while they load is replaced.
+// Answers with the opening of the sheet it made, or with nothing when it closed one instead.
+async function openComments(post: Post, draft = '') {
   // D1+D4 accordion: same-post tap toggles close; different-post tap auto-collapses
   // current then opens new (closeComments resets all state, including expandedReplies).
   if (commentingPost.value?.id === post.id) {
@@ -2282,8 +2285,8 @@ async function openComments(post: Post) {
     return
   }
   await awaitAuthReady()
-  commentSheetEpoch += 1
-  commentText.value = ''
+  const sheet = ++commentSheetEpoch
+  commentText.value = draft
   replyTo.value = null
   replyFailed.value = false
   failedReply = null
@@ -2296,6 +2299,7 @@ async function openComments(post: Post) {
   comments.value = []
   commentsError.value = false
   await loadCommentSheet(post)
+  return sheet
 }
 
 async function loadCommentSheet(post: Post) {
@@ -2393,11 +2397,20 @@ async function reopenReplySheet(draft: Extract<LoginReturnAction, { kind: 'reply
     })
     return
   }
-  // openComments closes a sheet that is already open on the same update.
-  if (commentingPost.value?.id !== update.id) await openComments(update)
-  if (accountEpoch !== plazaAccountEpoch || !isAccountRequestCurrent(accountToken) || commentingPost.value?.id !== update.id) return
-  commentText.value = draft.text
-  returnedReplyTo = draft.replyToId ? { id: draft.replyToId, sheet: commentSheetEpoch } : null
+  // openComments closes a sheet that is already open on the same update, so that one is filled as
+  // it stands. Otherwise the sheet opens with the text in its box, and only the reply that was
+  // being answered waits for the replies to be read.
+  let sheet: number | undefined = commentSheetEpoch
+  if (commentingPost.value?.id === update.id) commentText.value = draft.text
+  else sheet = await openComments(update, draft.text)
+  // Closed, opened again or on another account meanwhile: that sheet is not this draft's.
+  if (
+    sheet !== commentSheetEpoch
+    || accountEpoch !== plazaAccountEpoch
+    || !isAccountRequestCurrent(accountToken)
+    || commentingPost.value?.id !== update.id
+  ) return
+  returnedReplyTo = draft.replyToId ? { id: draft.replyToId, sheet } : null
   restoreReplyTarget()
 }
 
