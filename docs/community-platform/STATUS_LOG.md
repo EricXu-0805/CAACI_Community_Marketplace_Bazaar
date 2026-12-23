@@ -10914,3 +10914,132 @@ REJECTED | anon posts a topic | 42501 | permission denied for table posts
 - task_id: D-70 记号与第 16 项；规则：D-70「时间戳写文件时按 UTC 生成一次，晚于 J」，第 16 项「T 跑……管理台、会话、搜索订阅三组 smoke」
 - 选择：K 由三个子任务分节起草、一个子任务合成，主会话在派出时生成一次：K = 20261223073549（晚于 J 20261223014707），合成时照这个文件名建文件，不另生成。T 的三组 smoke：管理台（admin-* 四个与 community-report-queue）、会话（chat-item-snapshot-repaints、moderation-chat-gate、private-chat-media、inbox-actions、viewport-inset-consumers）、搜索订阅（community-watch-save、product-publishing-discovery、search-items-compat、search-timeout-recovery），T 新增的 spec 合成时补进。理由：并行起草时各自生成无法保证只生成一次；三组按 spec 名与引用的页面挑。
 - 证据：$EV/K/Kts.txt、$EV/t-smoke-specs.txt。撤回：supervisor 不认时，T 第一次推送之前按写文件的时刻重生成并改名，manifest 一并改；smoke 清单按指示增减。
+### L830 · 2026-12-23 08:21 CT · D-70 第 4 项：K 第四节（K-C，接口与页面）
+- task_id: D-70.4；code_sha: wip/d70-kc-20261223 28ab08d5、103b2031（cherry-pick 到 T 为 a099dd3a、1884a505，复审修正后为 97948e9）；环境: 本地容器（$RC 持 $LOCK）
+- 新只读函数 admin_list_target_reports 以 SQL 片段交 K-A 合成；接口加只读资源，页面按理由分组显示组内每个人的理由，中英文案各一。修前现有详情只返回 1 条（应为 3 条），页面看不到较早的理由；修后 SQL 字段、备注、状态、顺序、service_role、ACL 拒绝、上限、总数均通过，回放 195/195；接口 6 例、页面 8 个浏览器用例先红后绿；12 个既有文件 182 过，type-check 通过。主会话看过 1280/390 两张截图：分布一行在上、三个举报人、无溢出。
+- [OMO自决]（子任务）：总数逐行重复；接口默认 50、页面要 100；封顶时分布只描述显示的行；拒绝用 ACL 检查证明。行号偏差：loadAdminDetail 4206 → 4217（U 带来的基线差异）。作者历史处置记录不在本批（第 4 项 e），转 FINAL ⑦。
+- 执行偏差：首个回合做到 6/9 就结束（接口提交已完成，页面、浏览器、回归、type-check、run.sh 未做），主会话发转向后续跑完成。证据：$EV/K/sec4/REPORT.md、red-sql.log、green-sql.log、green-page-sized.log。下一条: K 第三节
+### L831 · 2026-12-23 08:21 CT · D-70 第 3 项：K 第三节（K-B，报价重发）
+- task_id: D-70.3；code_sha: wip/d70-kb-20261223 c98d4b7e（cherry-pick 到 T 为 fb9357bb）；环境: 本地容器
+- 客户端本来就对：未改动的客户端丢失答复重试 5/5 通过（处理函数会重读列表），所以提交只有 offer-response-loss-retry.test.mjs。SQL 片段 section3.sql（sha256 3ec5e0a98a40c4ad1d54bd8b9593e0e65acbc060e33602fc5f2f80dfe99be66c）：基线上四个具名用例红（重复报价、还价重试被 55000 拒、成交后仍新建报价、删号 40P01 死锁）；修后回放 195 加 66 个确定性用例（重试与拒绝 15、插入竞争 16、先关后到 4、回复与成交 12、删号 19）全绿，死锁用容器里 PostgreSQL 17 的锁等待卡点逼出。
+- 子任务的压力只有 16 轮 × 6 连接 = 96 次，多为 42501，成功报价组 4 个；已在合成后的 K 上加重重跑（见 L845）。[OMO自决]（子任务）：片段用 E 引号写 ASCII 正文；确定性选行；精确的锁等待卡点。
+- 执行偏差：先后四个回合、三次转向（8/14 带进度说明结束；一个回合以“没有助手输出”报错结束，而它的 green-2 仍在跑；第三个回合停在 66/66 确定性用例之后，压力、提交、报告未做）。另有一次它自己调用 task_send，目标不存在、未送达。证据：$EV/K/sec3/REPORT.md、red.log、green.log。下一条: K 第 1、2、5、6 节
+### L832 · 2026-12-23 08:21 CT · D-70 第 1、2、5、6 项：K-A 第一阶段
+- task_id: D-70.1、D-70.2、D-70.5、D-70.6；code_sha: T 6822200（第 2 项 c/d 文案与说明）、d926a560（第 5 项 c 约见页面与 chat-meetup-time-passed.spec.ts）；环境: 本地容器
+- 四节片段换函数体后的 md5：rl_posts_before_insert 7aecc81b、process_listing_notification_job 7e862ef8、respond_to_meetup e57f3634、seed_digest_reminders e73044f1（修前与第 0 项一致）。L-SQL full-1：195/195，钩子 23/23，37 例在整链上 17 红、修后 37 绿；第一节 8/8、第二节 15/15、第五节 8/8 加 9 个浏览器用例、第六节 6/6。冻结 VERIFY 72 份中恰好两份结果改变（VERIFY_20261216021530 → rl_posts_before_insert；VERIFY_20261114015420 → respond_to_meetup，第三节合成后为 make_offer）；15 份旧回归两侧相同；type-check 与 48 个 node 文件 903 条通过。
+- [OMO自决]（子任务）：第一节早返回；第二节在取任务时用 clock_timestamp 等待；按 \s+ 拆词；meetup_time_passed 用 55000，严格大于 2 小时；第六节用 IS DISTINCT FROM；只加一个 i18n 键；2c 与 2d 同一提交。
+- 新发现（转 FINAL ⑦）：只有标题或只有描述需要英文的商品永远存不下翻译（finish_listing_translation 写空映射，写入边界以 item_description_i18n_language_count 拒绝，任务记 invalid_translation；$EV/K/lsql/full-1/hook/probe.txt）；关掉自动翻译时，中文商品要等 10 分钟才回退到现有文字匹配。下一条: [OMO自决] 照抄的非 ASCII 行
+### L833 · 2026-12-23 08:21 CT · [OMO自决] K：照抄的非 ASCII 行保持原字节
+- task_id: D-70 裁定 3；规则：换函数体按现定义逐字照抄
+- 选择：被替换的函数体里原有的中文通知标题，在美元引号的逐字照抄里保持原字节（共 11 行），与 E（20261216021530，1 行）、F（20261216144317，3 行）做法相同；新增行全部 ASCII。K-B 用 E 引号写的第三节在合成时转成美元引号，合成后存储的 prosrc/md5 必须等于 K-B 片段的。理由：裁定 3 要求逐字照抄，与现定义的 diff 才能审。G 至 J 没有照抄中文，非 ASCII 行为 0。
+- 证据：$EV/K/assembly/sec3-identity.txt、sec3-*-body.diff、lsql/k-dev-1/hook/identity.txt。撤回：supervisor 不认时，另起一个提交把这 11 行改为 E 引号转义，重跑合成证明。下一条: V-B
+### L834 · 2026-12-23 08:21 CT · D-70 第 9、13 项：V2 消息页、V6 未读分页（V-B）
+- task_id: D-70.9、D-70.13；code_sha: wip/d70-vb-20261223 1a785a0b、a9041509（cherry-pick 到 V 为 52db0a53、a0e28d7f）；环境: 本地容器
+- V2：messages/index.vue 页面不在前就不挂 ChatThread，选中的会话保留；read-receipts-need-the-messages-page.spec.ts 修前 2/6 红，修后 6/6。V6：useNotifications.ts 与 replyNotices.ts 第一页照旧，未读不全时按 (created_at,id) 游标每页 200 继续取，封顶 1000；新 notification-unread-pages.test.mjs、community-reply-notices.test.mjs +1、spec +1；修前 node 17/29 红且浏览器红，修后 29/29 加 3。回归 35 个 node 文件 641/641，type-check 干净，smoke 79 条。
+- 子任务的 V6 取舍：游标页重叠 200；计数相符时复用已持有的较早未读行；三次重启上限只给第一页（既有测试）；实时到达只丢第一页以外的已读行；回复标题与作者每次查 50 个 id；顺序以服务端为准。
+- 拿不准（转 FINAL ⑦ 或已由复审处理）：从下推页面返回后会话重载（滚动位置与打开的面板丢失，是“不在前就不挂”的后果）；合并行的已读与删除逐条请求（由 VA3 处理）；分页在途时超过 512 次已读可能留旧行（由 FA4 处理）；小程序主包约多 100 行，未量。下一条: [OMO自决] V2 的生命周期钩子
+### L835 · 2026-12-23 08:21 CT · [OMO自决] V2 用 onActivated/onDeactivated，不用 onShow/onHide
+- task_id: D-70.9；规则：第 9 项写“messages/index.vue 用 onShow、onHide 记页面是否在前”；D-68 允许读过代码后定实现，差异记进 STATUS_LOG
+- 选择：用 onActivated/onDeactivated。理由：uni-h5 上 onHide 在浏览器标签页隐藏时也会触发，切到同一页签的 switchTab 之后不再有 onShow；照原文写的版本 2/6 红，破坏“标签页隐藏照旧”和重新选回消息页。以代码为准。
+- 证据：$EV/V2/literal-onshow-onhide.log；第一轮规则审稿 VB2 与反驳认定这是需记录的偏差而非缺陷。撤回：supervisor 要求字面实现时，改回 onShow/onHide 并另补标签页隐藏的处理。下一条: V-C
+### L836 · 2026-12-23 08:21 CT · D-70 第 8、14 项：V1 地址提示、V7a 至 V7i 九处小修（V-C）
+- task_id: D-70.8、D-70.14；code_sha: wip/d70-vc-20261223 十个提交，head 4c51376751e1（cherry-pick 到 V 为 76a6d22f 至 4570cd22）；环境: 本地容器
+- V1 中英文改成同一意思（原样公开，只写街道或大致位置），子任务看过前后截图。V7a 至 V7i 各一个提交：标已售成功后读评价资格、价格区间一端为 0、发布条随窗口宽度、保存按钮不出屏、侧栏的免打扰未读点、品牌底色上的重试字色、未读提醒一句话按读者语言、房屋与拼车分享卡写明价格单位、置顶被拒说“没有改成功”。只改测试的树 caf1478a 上 node 与 smoke 均 rc 1，最终树 2c549a1e 上 node、type-check、smoke rc 0；74 个既有 node 文件 1203 条前后相同；#400 合并预演：#400 测试 25/25，V7a 7/7。
+- 行号偏差：listingPriceLabel 998 → 1038（main）；togglePin 2544 → 2555；edit.vue 打字段 439–456 → 505–523。子任务取舍：V7a 资格读取失败不提示，发现较早成交时也读；V7c 两个方向；V7d 用 70vh；V7f 扫新文档；V7h 单位词与 app 后缀（/月、/周、（整个租期）、/人）由规则审稿判断，无价格不二次读取；V7i 复用 admin.toastUpdateFailed；新增两行非 ASCII（中文词典、摘要邮件句）。
+- 执行偏差：三次运行排在锁后时它就结束了回合（测试已暂存，十处修复在树外备好，尚无红绿），主会话发转向后在回合内等待并完成。CommunityHeader.vue 有与 V7e 相同的缺口，转 FINAL ⑦。下一条: V-D
+### L837 · 2026-12-23 08:21 CT · D-70 第 15 项：V8 三个弹层锁焦点（V-D）
+- task_id: D-70.15；code_sha: wip/d70-vd-20261223 bc246d91（cherry-pick 到 V 为 5c44b3bb）；环境: 本地容器
+- plaza 评论框、ChatThread 报价与约见面板、商品页评价面板改用 useDomKeydown 与 ref，去掉模板监听；新 overlays-keep-keyboard-focus.spec.ts；core-keyboard-a11y.test.mjs 三处钉住模板监听的断言按第 15 项改为钉 useDomKeydown 绑定。修前 4/4 红（Tab 跑出面板；三处面板 querySelectorAll 不是函数，经 uni.onError 抓到），修后 4/4（手机 WebKit，开发服务器）。50 个 node 文件 902 过，type-check rc 0，邻近 15 条过。
+- 清单 $EV/V8/non-overlay-keydown.md：30 个文件 149 个模板监听（V8 后 145）；同因的非弹层 31 个（9 个 Shift+F10 菜单、广场回复的 Shift+Enter 发送、18 个方向键列表、3 个管理台日期选择）未改；聊天消息操作菜单没有键盘路径（.self）、广场帖子卡片菜单，转 FINAL ⑦。
+- 执行偏差：主会话转向要它在打出的 H5 包上重跑，它按自己的规则 4（不构建）拒绝构建，这一拒绝正确；改跑开发服务器 phone-webkit 4/4、mac-chromium 4/4。spec 用了打包产物里没有的 window.uni.onError，主会话另加提交 22a11333 只在 window.uni 存在时挂钩。下一条: V-A
+### L838 · 2026-12-23 08:21 CT · D-70 第 10–12 项：V3、V4、V5 登录返回（V-A）
+- task_id: D-70.10–D-70.12；code_sha: V 821bac96（V3）、1fc07179（V4）、a2823364（V5）；环境: 本地容器
+- V3：欢迎页与登录返回按 SPEC 4.4 放行活动、板块、全部讨论、带回复锚点的话题，参数逐个校验；修前 node 4/20、smoke 14/15 红，修后 20/20、15/15；$EV/V3/guest-pages.md 列 34 个页面。V4：草稿是已有返回记录上的可选动作字段（同 key、同版本、30 分钟、nonce），consumeAuthorizedLoginReturnIntent 删记录前把草稿交给只绑这个账号、页面路径与期限的内存槽，App.vue 不改，登录页卸载即丢弃；修前 13/15 红，修后 32/32 加 15/15，61 个文件 978 条。V5：修前 3/4 红（对照组过），修后 4/4。
+- 转 FINAL ⑦：两次编码的回复通知地址（%25）仍被拒（随后由 VA1 处理复制地址的情形）；搜索与历史页没有 SPEC 地址；真实登录服务商的 code 交换未测；小程序在页签页带参数 reLaunch 未核。
+- 执行偏差：回合二、三以进度说明或“没有助手输出”结束，靠转向续跑（见 L843）。下一条: V 合成
+### L839 · 2026-12-23 08:21 CT · D-70：V 合成
+- task_id: D-70.8–D-70.15；code_sha: 22a11333256903cab3ffa9b5710983756bb9a2f5；环境: 本地
+- V-A 在 V 上的三个提交之后，cherry-pick V-B（52db0a53、a0e28d7f）、V-C（十个，76a6d22f 至 4570cd22）、V-D（bc246d91 → 5c44b3bb）；patch-id 相同，OMO 身份。只有 detail/index.vue 的 import 行冲突：useDomKeydown 与 TransactionRatingEligibility 两个都留，diffstat 不变（5 个文件 +177/-7）。主会话加 22a11333（spec 只在 window.uni 存在时挂 uni.onError，以便在打包产物上跑）。17 个提交、41 个文件，D70_CHECKS_OK V。下一条: V-1 门禁
+### L840 · 2026-12-23 08:21 CT · D-70 第 16 项：V-1 门禁
+- task_id: D-70.16；code_sha: 22a11333；环境: 本地容器
+- gate.sh V：install、typecheck、h5、h5accept、mp、mpci、全量公开 smoke（904 过、1 跳过，39.9 分钟）全部 rc 0；CI 边界 3391 条，3390 过、0 失败、1 跳过。证据：$EV/gate-V-1/full.stdout、full.smoke.log，$EV/ci/gate-V-1.stdout。
+- 同时排的打包产物 V8 运行（v8-bundle.sh）第一次没进到测试发现：桩环境少了 VITE_SUPABASE_URL，夹具去找 app/.env；没读任何凭据，构建本身通过并保留。修好环境后另做对比，见 L842。下一条: V 第一轮审查
+### L841 · 2026-12-23 08:21 CT · D-70 第 16 项：V 第一轮审查（三审一驳）
+- task_id: D-70.16；code_sha: 22a11333；环境: 本地，只读子任务
+- 行为审稿 A 分两份（V3、V4、V5、V2、V6 一份，V1、V7、V8 一份），规则审稿 B 审全分支，第三个独立子任务逐条反驳（$EV/reviews/review-V-A1.md、review-V-A2.md、review-V-B.md、refute-V.md）。
+- 成立：VA1 major（通知生成的地址被 uni-h5 再编码一次，复制出的地址含 %25，被拒后欢迎页送回首页）；VB1 major（第 15 项要“真实 H5 构建里”且“基线上必须红”，当时只有开发服务器证据）；VA2、VA3、VA4、VA5、VA6、VA2-1、VA2-3、VA2-4、VB2、VB3、VB5 minor。不成立：VA2-2（中文输入法 Tab 只是假设，未复现）、VB4（第 14h 项列明的单位词可用，不要求与 app 字面相同）。
+- 处置：VA1、VA4、VA6 由 V-A 修；VA2、VA3、VB3 由 V-B 在 d70-vb 修；VA2-1 由主会话在 d70-vc 修；VB1 见 L842；VB2 记偏差（L835）；VB5 用保留域名 .invalid/example.test 的测试地址，现有 scan17d 已豁免，不是真实地址；VA5、VA2-3、VA2-4 是旧问题、不在指定改动内，转 FINAL ⑦。下一条: [OMO自决] V8 打包证明
+### L842 · 2026-12-23 08:21 CT · [OMO自决] V8：打包证明放在单独的基线工作树
+- task_id: D-70.15（VB1）；规则：第 15 项“真实 H5 构建里”“基线上必须红”
+- 选择：主会话在 3a45256a 上建游离工作树 ~/work/d70-v8-baseline，只加当前的弹层 spec 与临时打包配置，业务源码不动（spec sha256 adbe61ff2d16eee1c8afb5a213925d25b3d590782c6528ea4299312dd5386f5a 与 V 相同）；用原有构建在 app/dist/build/h5、逐字节拷入的 V 构建在 h5-fixed，同一 spec、配置与桩环境，不重新构建。结果：基线打包产物 8/8 红（焦点），V 打包产物 8/8 绿，桌面 Chromium 与手机 WebKit 都跑。理由：V 上不能留基线代码，wip 树也不该混入非本项内容。
+- 清理：只删本批加的 spec 与配置、清掉这两个路径的暂存，再用不带 --force 的 git worktree remove 移除；没改其他工作树。前几次环境缺失的尝试保留，不算缺陷证据。证据：$EV/V8/red-bundle-focus.log、green-bundle-focus.log、bundle-focus-comparison.log；$EV/reviews/v8-built-compare.sh。下一条: 第一轮修复
+### L843 · 2026-12-23 08:21 CT · D-70：V 第一轮修复
+- task_id: D-70.10–D-70.14；环境: 本地容器
+- VA2-1（主会话）：在既有评价测试里加延迟卖家资料的用例，修前新用例红（openRating 变成 null），修后评价 8 条、匿名详情 3 条、商品状态 15 条通过，type-check rc 0；d70-vc 20fd8f34 → V 609cf9fa。红日志由运行器头记录的命令日志恢复（运行器的拷贝命令有坏掉的 shell 展开），没有重跑测试。
+- V-A（第 4 回合，转向四次后完成）：bd9a5a29 VA1（合法 reply_at 后用 replaceState 换成只编码一次的地址；两种语言修前落在 /，修后 20/20，既有 100/100）；6f153245 VA4（先等拉黑名单再按 id 读，拉黑的作者给“动态不在了”对话框，名单读不到给读取失败对话框；19 例红绿，既有 83/83，新 plaza-login-return-guards.test.mjs）；06d177cd VA6（openComments 带初始文字并返回面板代数，回复对象在读完后查并绑到这个面板；修前 3/11 红，修后 11/11，既有 226/226，smoke 25）。只在开发服务器 H5 上验过 VA1。
+- V-B（转向两次后完成）：138f4916 VA2（离开后媒体发送经原账号的待发队列完成，不更新已卸载界面；换账号不发并用原凭据清掉上传；修前 5/74 红，修后 74/74）；03c4995c VA3（合并行的已读/删除：1000 条 = 20 次每次至多 50 的写，并发 1，一次核对，失败或换账号即停、保留已完成批；修前 6/26，修后 26/26）；20020a31 VB3（spec 回来前先登录 B 账号；原 6/6，去掉账号守卫的反例 1 条红，恢复后 6/6；是覆盖缺口，不声称有泄漏）。cherry-pick 到 V：6db155d4、77bbc2bf、19eb7e4e，patch-id 相同。证据：$EV/review-fixes-final-report.md、$EV/V-A-revision/、$EV/reviews/rating-race-*.log。下一条: supervisor 指示一
+### L844 · 2026-12-23 08:21 CT · 【supervisor 指示】G、H 已上两库，#400 已合并
+- task_id: D-70.1、D-70.16；code_sha: main 28d0a810abe4520da4cd5d287ab62af800b5dfdc；环境: 本地，10:35Z 用 fetch/gh 核过
+- 指示要点（照录事实）：G、H 已应用到两库；#400 已 squash，main = 28d0a810（父 3a45256a，只含 #400）；#402 仍为草稿，head a81c583f = 59a11aca 与 28d0a810 的合并；G、H、I、J 与各自 _ops 一个字节没变。V 不重建；复审修复和 V 目录检查之后 `git merge --no-ff origin/main` 并入 V，detail/index.vue 同时留 V7a 与 #400 的标已售；全量公开 smoke 与 CI 边界只在最终 head 上跑一次。T：`git merge --no-ff a81c583f`（已含 main），再跑 K 回放、VERIFY、清单、计数检查。T 的 PR 正文状态写“G、H 已上两库，还剩 I、J”。STATUS/RUNBOOK 登记放进下次材料推送。
+- 执行：r11.sh 改 M0 = 28d0a810、S0 = a81c583f；d70-checks.sh 的 V 基准 28d0a810、T 基准 a81c583f。先用 git merge-tree 试合 V 与 28d0a810：干净（树 e5ab3c73），onMarkSold 保留 #400 的 confirmSale(null)/markItemSoldWithoutBuyer/PGRST202/accepted_offer_exists，V7a 在两种成交之后与重读已售分支里调用 loadRatingEntry。实际合并 1e4de290 见 L849；T 的合并见 L847。下一条: K 合成与证明
+### L845 · 2026-12-23 08:21 CT · D-70 第 7 项：K 合成、发布材料与证明（K-A 第二阶段）
+- task_id: D-70.1–D-70.7；code_sha: T 合成三提交 a3aa1942（迁移与三份 _ops）、358c48a7（RUNBOOK）、08b06d34（登记）；复审修正后为 ceb38b2、284f780、4d56783；环境: 本地容器
+- K = 20261223073549_write_retries_and_meetup_followups.sql，sha256 473432d2f61d3c8479e5bc9f8832b3c1b0270fe9bfd3e4a5700ff30a0c4cba67；PRECHECK ce108e5c1aeafe1e2154591c8c16eb6b1d563ca09bc49dac9c17831cef2a209a；VERIFY 93b1eb9f76bbe9f51678ac734f1737ea21cca5f356489ae602cfee8aaf7588d5；REGRESSION 46d9344cb45cb1a4841675eb68fb670975882480650ecad7026c22ccd2b852c9。一个事务、5 秒锁超时；六个旧函数体、J 的拉黑边界与新函数不存在都有前提检查；签名、属性、所有者、授权不变，只给新函数授权。
+- prosrc md5（前 → 后）：rl_posts_before_insert 9a9c58f8… → 7aecc81b…；process_listing_notification_job bee8499d… → 7e862ef8…；make_offer 1bbf7069… → c8aac436…；respond_to_offer b762965e… → 09ba7920…；respond_to_meetup 353c3c31… → e57f3634…；seed_digest_reminders 00fd09e3… → e73044f1…；admin_list_target_reports 无 → f298ff7c…；admin_get_report_detail、enforce_chat_block_boundary、background_job_status 不变。六个修前值与第 0 项一致（一次性回放上，没查托管库）。
+- 证明：合成首跑 195 + K，52/52（修前 27 红），钩子 37/37；冻结 VERIFY 前后各 72 份，恰两份改变，15 份旧回归不变；最终 head 整链 196/196、52/52，第三、四节运行时与片段一致；第三节原运行器 67/67；第四节全过；加重压力 240 轮 × 8 连接 = 1920 次，成功报价组 180，40P01 为 0，重复对为 0；84 个文件 1317 条，type-check 0；冻结字节审计 471 个文件通过。两条新的首个错误：community_member_events_function_body … 7aecc81b…:unchanged 与 restricted_account_writes_function_body … c8aac436…，已写入 RUNBOOK 与清单测试。RUNBOOK 加 K 节与两个开关节各一句。
+- 执行偏差：K-A 第二阶段一度只留进度说明就结束（final-proofs.sh、final-checks.sh、第三节 run.sh 仍在跑），转向后在回合内等完，未另起运行、未改提交。证据：$EV/K/assembly/REPORT.md、lsql/k-final-assembled/summary.txt、lsql/k-sweep-1/summary.txt、assembly/stress/runs/k-final-stress/summary.log。下一条: T 审查
+### L846 · 2026-12-23 08:21 CT · D-70 第 16 项：T 的两审一驳
+- task_id: D-70.16；code_sha: 08b06d34；环境: 本地，只读子任务
+- 行为审稿：无发现（只做静态审查）。规则审稿：无 blocker/major；TB1 README 的迁移清单没有按 J 的样子列 K（总数 196，分类仍合计 195）；TB2 K 的清单测试少了 J 测试那几条预检/文字/已提交行断言；TB3 admin-target-reports.spec.ts:115 把截图 base64 打进日志；另提 TB-U1（admin_list_target_reports 内连 profiles 可能漏掉已删号举报人的举报）。
+- 反驳：TB1 成立 minor；TB2 不成立（没有规定要逐条同样覆盖，顺序由 PRECHECK 与迁移本身保证）；TB3 不成立（不违反证据位置规定，数据是合成的），日志噪声属实；TB-U1 不成立（删号级联删除 profiles 与 reports.reporter_id，删号人的举报不留）。证据：$EV/reviews/review-T-A.md、review-T-B.md、refute-T.md。下一条: [OMO自决] T 的修正与合并
+### L847 · 2026-12-23 08:21 CT · [OMO自决] T：TB1/TB3 修正自动压进未推送的提交；并入 S 的 head
+- task_id: D-70.7、D-70.16；规则：裁定 1 不 rebase、不 force；T 未推送
+- 选择：K-A 的证明跑完之后（它的脚本核 HEAD），把 TB1（README 补 K 的清单子句、删掉一句英文）与 TB3（删日志那一行）作为 fixup，自动压进未推送的登记提交 08b06d34 与页面提交 1884a505，让登记仍是最后一个提交。改写后 head 4d56783e，只差 README +1/-3、spec -1，supabase 全同，K 的证明仍绑定 K 的 sha256；旧 head 存 $EV/K/pre-rewrite-head.txt。理由：T 没推送过，改写不影响任何远端；TB3 不成立但日志噪声属实，顺手去掉。撤回：supervisor 不认时，改为两个普通修正提交。
+- 执行 L844：`git merge --no-ff a81c583f` → d434e2d508c2ad60a424a73b6c25aa709c66d63d，D70_CHECKS_OK T（基准 a81c583f）。t-merged.sh：第 1、2、5、6 节合成回放与 VERIFY 扫描 rc 0，清单与计数测试 rc 0。
+- T-1 门禁（d434e2d5）：install、typecheck、h5、h5accept、mp、mpci、三组 smoke（L829 选的管理台、会话、搜索订阅，合成时补 chat-meetup-time-passed、admin-target-reports，共 16 个 spec；160 过，6.3 分钟）全部 rc 0，11:17:32Z 结束；CI 边界 3405 条，3404 过、0 失败、1 跳过，11:23:53Z。证据：$EV/gate-T-1/、$EV/ci/gate-T-1.stdout、$EV/t-smoke-specs.txt。下一条: supervisor 指示二
+### L848 · 2026-12-23 08:21 CT · 【supervisor 指示】#402 已合并，I、J 未上任何环境
+- task_id: D-70.1、D-70.16；code_sha: main a96f0f4a0b82c7ea5303bad5316061661c80b405；环境: 本地，11:18Z 核过
+- 指示要点（照录事实）：#402 已 squash，main = a96f0f4a（父 28d0a810），树 dc0de5fa 等于 a81c583f 的树，只带来 README、RUNBOOK、5 个脚本、9 个 supabase 文件，和 V 不重叠。I、J 还没上任何环境；发布负责人决定之前 main 不动。V 在唯一一次最终全量门禁之前再 `merge --no-ff origin/main` 一次；T 用 `merge -s ours --no-ff origin/main` 并核树，K 的证明仍有效；r11 的 M0 = a96f0f4a；T 的 PR 标题写“先 I、J，再 K 上两库，再合并”，不再写叠在 #402 上。
+- 执行：r11 M0 改 a96f0f4a；d70-checks 的 VB = TB = a96f0f4a、S0 = a81c583f。T：`merge -s ours --no-ff origin/main` → a408e4c477b05eb76393dd63a2fb8ba6aec6e94c，树与 d434e2d5 相同，D70_CHECKS_OK T（基准 a96f0f4a），T-1 的结果因此仍对应这棵树。V：`merge --no-ff` a96f0f4a → 7217ef18，合并不动 app/api，D70_CHECKS_OK V。下一条: V 合并 main 与定向检查
+### L849 · 2026-12-23 08:21 CT · D-70：V 并入 main 28d0a810 与定向检查
+- task_id: D-70.16；code_sha: 1e4de290fcef65aaaad7394d9712b2b6f4d84ada；环境: 本地容器
+- 第一轮修复 cherry-pick 完之后 `git merge --no-ff origin/main`（28d0a810）→ 1e4de290，无冲突，OMO 身份，D70_CHECKS_OK V（基准 28d0a810）。
+- 定向检查（reviews/v-targeted.sh）：25 个 node 文件（含 #400 与所有详情读取方、清单、计数）587/587，type-check 0，7 个 spec（含 listing-sold-without-buyer、弹层）58 过。证据：$EV/V-merge/targeted-*.log。
+- 执行偏差：第一次监控没有真正跑起来，因为输出重定向到还不存在的 V-merge/ 目录；建目录后重新登记一次。下一条: V 第二轮审查
+### L850 · 2026-12-23 08:21 CT · D-70 第 16 项：V 第二轮审查（修复增量与合并，两审一驳）与修复
+- task_id: D-70.16；code_sha: 审查于 1e4de290/7217ef18；环境: 本地
+- 规则审稿 FB：七处修复都关掉了各自的发现，合并保留 #400 的标已售（裁定 1 成立）；FB1 major（VA3 的 onTap 先等 markReadMany 再打开，写被拒就打不开，写在途时长按无效），FB2、FB3 minor。行为审稿 FA：FA1（VA1 让 history.state.current 仍是两次编码，离开再回来复制的地址又被拒）、FA2（VA6 回复对象查出前框里已有字，这时点发送会丢对象；话题页自 V4 起同样顺序）、FA3 同 FB1、FA4（VA3 的批量写让在途的分页读作废，违背第 13 项）。反驳：FA1、FA2、FA4 成立 minor，FB2 不成立（清理合理；记下 H5 现在会删放弃的上传），FB1/FA3、FB3 已由修复关闭。证据：$EV/reviews/review-V-fix-A.md、review-V-fix-B.md、refute-V-fix.md。
+- 修复：763fd1ac FB1（不等写就打开，被拒只在列表仍在时提示）：第一次红无效，测试夹具在运行时之外引用 destinations，保留为 $EV/V-merge/invalid-test-bug-*；修正测试后 26/27 红，修后 4 个文件 53/53，type-check 0。edba1d5c FB3（无买家成交后读一次资格、不出入口、只提示成功；34/34，去掉 loadRatingEntry 的变异让新用例红，源码复原）。f8936d29 FA1（replaceState 带上 current；修前中英各红 1，共 2 红 15 过，修后 17/17）。2c465fac FA2（V-A 第 5 回合：两页在对象未定且回复在读时暂缓发送；广场 3/18 红、话题 1/2 红，修后 18/18、18/18，既有 341/341，smoke 26/26）。FA4（V-B 第 3 回合，在 d70-vb 的第二个 wip 分支 wip/d70-vb2-20261223，起点 f8936d29）：c1bac2a5 → V 465ca203，批量写在分页循环里等待，保留已持有的页与游标，只重读第一页与计数；修前 8/31 红，修后 node 215、浏览器 13、type-check；600 条未读中途处理 200 条 = 4 次写，较早页各读一次。下一条: V 第三轮审查
+### L851 · 2026-12-23 08:21 CT · D-70 第 16 项：V 第三轮审查与修复
+- task_id: D-70.16；code_sha: 审查范围 1e4de290..465ca203（app、api）；环境: 本地
+- 定向检查（465ca203）：13 个 node 文件 313/313，type-check 0，5 个 spec 47 过；$EV/V-round3/。
+- 规则审稿 GB：五个提交都关掉了各自发现；GB1 minor（FA2 的 spec 钉住暂缓时 busy 为 false），GB2 minor（单行 markReadById 的在途路径没测；VA3 之后 markRead/deleteNotification 已无人用）。行为审稿 GA：五处关闭；GA1 minor（广场同一更新分支读完后不恢复对象），GA2 minor（读失败加发送后留下旧的待定对象，挡住之后的发送并重新挂上），GA3 minor（暂缓无声，按钮看起来可点）。无 blocker/major。证据：$EV/reviews/review-V-r3-A.md、review-V-r3-B.md。
+- 修复：V-A 第 6 回合 0597f45（GA1、GA2、GA3、GB1：读完恢复对象，真正发送时清待定对象，待定时发送按钮 disabled 与 aria-disabled；修前广场 4/22 与 smoke 3/3 红，修后通过）。V-B 第 4 回合在 wip/d70-vb2-20261223 9904ef32（GB2：经 toast 的 markReadById 走新的单行在途用例，对照 32/32，整页重启的变异让新用例报 notification_reconcile_failed、其余 31 过，源码逐字节复原；再删 markRead/deleteNotification 并把测试移到生产入口，断言不放松；node 216、浏览器 13、type-check）→ V 1bd2b09f。下一条: V 第四轮审查
+### L852 · 2026-12-23 08:21 CT · D-70 第 16 项：V 第四轮合并审查
+- task_id: D-70.16；code_sha: 1bd2b09ff48212e9a2340d533df155a3245eba2d；环境: 本地
+- 一个子任务同时担两个角色，审 465ca203..1bd2b09f：行为与规则都无发现；GA1、GA2、GA3、GB1、GB2 全部关闭，没有新问题；只改 app/src 两页与 useNotifications.ts、app/smoke；新增行全 ASCII、无公开文字问题。定向检查（1bd2b09f）：node 334/334，type-check 0，smoke 31 条，V_TARGETED rc 0。证据：$EV/reviews/review-V-r4.md、$EV/V-round4/。下一条: [OMO自决] 多轮审查
+### L853 · 2026-12-23 08:21 CT · [OMO自决] V 的审查多于一轮
+- task_id: D-70.16；规则：照 D-69 第 13 项，推送前两审一驳
+- 选择：第一轮三审一驳之后，修复增量与 main 合并又各审一轮：第二轮两审一驳（修复增量加合并与 #400 的交互），第三轮两审（只看第二轮修复），第四轮一个子任务兼两角色（只看第三轮修复）。每轮只审上一轮之后的增量，minor 也先红后绿修掉。理由：修复本身改了行为（FB1 就是修复引入的 major），只审第一轮会让修复不经审查进 PR；增量越小，审稿越窄。第三、四轮发现都只有 minor，第四轮为零，于是停。
+- 证据：$EV/reviews/ 全部审稿与反驳。撤回：不适用（只多审，不少审）。下一条: [OMO自决] 执行偏差
+### L854 · 2026-12-23 08:21 CT · [OMO自决] D-70 执行与证据偏差
+- K 的时间戳与 T 的 smoke 组见 L829，一直沿用，未重生成；T 在合成时补两个新 spec，共 16 个。
+- 子任务提前停下：K-B 四个回合三次转向（L831），K-C 一次（L830），V-C 一次（L836），V-A 第 2 至第 4 回合四次转向（含一次“没有助手输出”报错，L843），V-B 两次（L843），K-A 第二阶段一次（L845）；每次都只在回合内等原有运行，没有重复派跑。K-B 曾自己调用 task_send 与 create_goal，task_send 目标不存在、未送达。
+- V-D 按自己的规则拒绝构建（L837），这一拒绝正确，打包证明由主会话在单独工作树完成（L842）。FB1 第一次红是测试夹具的问题，保留为 invalid-test-bug-*，不算证据（L850）。定向检查监控第一次因输出目录不存在没有起来（L849）。评价竞态红日志由运行器头记录恢复，未重跑（L843）。
+- V 第一轮规则审稿（st_01a2a22e）在 /tmp 写过一份 diff 副本，主会话已删；第三轮行为审稿在它自己的会话存储里写过一个临时文件，第四轮审稿的工具宿主自动把三段被截断的输出存进它自己的会话存储；都不在任何仓库里。没有托管库操作，没有账号或模型操作。下一条: V-2 最终门禁
+### L855 · 2026-12-23 08:21 CT · D-70 第 16 项：V-2 最终门禁
+- task_id: D-70.16；code_sha: 1bd2b09ff48212e9a2340d533df155a3245eba2d；环境: 本地容器
+- gate.sh V 在最终 head 上只跑一次：全部 rc 0；h5accept 52/52，全量公开 smoke 918 过、1 既有跳过，小程序主包 1,487,226 字节；CI 边界 3489 条，3488 过、0 失败、1 跳过（install、typecheck、h5、h5accept、mp、mpci、全量公开 smoke 与 CI 边界）。证据：$EV/gate-V-2/full.stdout、$EV/ci/gate-V-2.stdout。下一条: V 推送与草稿 PR
+### L856 · 2026-12-23 08:21 CT · D-70：V 推送与草稿 PR
+- task_id: D-70.16；code_sha: 1bd2b09ff48212e9a2340d533df155a3245eba2d；环境: 本地
+- 2026-12-23T13:41:51Z 首推 1bd2b09ff48212e9a2340d533df155a3245eba2d，pre-push 通过；17d 代码扫描与标题/正文扫描都 exit 0（33 个提交、5554 行新增；标题与正文 23 行。第一次正文扫描以分支起点为基准，范围含两次 main 合并而未带 diff-base，报 missing_diff_base 停下、PR 未建；改以已推送 head 为基准只扫标题与正文后通过，第一次的日志留档）；草稿 PR #404，base main，正文写明“合并后受监督的 H5”，并记 V2 生命周期钩子的偏差与 H5 现在会删放弃的上传；正文回读一致。推送预算 1/4。下一条: T 推送与草稿 PR
+### L857 · 2026-12-23 08:21 CT · D-70：T 推送与草稿 PR
+- task_id: D-70.16；code_sha: a408e4c477b05eb76393dd63a2fb8ba6aec6e94c；环境: 本地
+- 2026-12-23T13:46:25Z 首推 a408e4c4，pre-push 通过；17d 代码扫描与标题/正文扫描都 exit 0（11 个提交、3797 行新增，三次合并带 diff-base；标题与正文 27 行，以已推送 head 为基准）；草稿 PR #405，base main，标题写“先 I、J，再 K 上两库，再合并”，正文状态“G、H 已上两库，还剩 I、J”；正文回读一致。推送预算 1/4。下一条: 两个 PR 的 CI
+### L858 · 2026-12-23 08:21 CT · D-70：两个 PR 的 CI
+- V CI：run 51346766984（head 1bd2b09ff48212e9a2340d533df155a3245eba2d），第 1 次 success；Build H5、Build mp-weixin、Type-check、Smoke (public page sweep)、Boundary regressions 均 success；Smoke (protected staging account) 与 Production release readiness 为 skipped。
+- T CI：run 51347647222（head a408e4c4），第 1 次 success；Build H5、Build mp-weixin、Type-check、Smoke (public page sweep)、Boundary regressions 均 success；Smoke (protected staging account) 与 Production release readiness 为 skipped。下一条: 收尾
+### L859 · 2026-12-23 08:21 CT · D-70 收尾
+- 本批不碰托管库、不执行合并或发布；K 的 sha256、两条分支、两个 PR 与各 job 结论写入 FINAL 第二十四批。
+- 临时工作树 ~/work/d70-vb（同时承载第二个 wip 分支 wip/d70-vb2-20261223）、~/work/d70-vc、~/work/d70-vd、~/work/d70-kb、~/work/d70-kc 工作区均干净，已用不带 --force 的 git worktree remove 移除；六个 wip 本地分支保留，不推送。临时基线树 ~/work/d70-v8-baseline 在 L842 已移除。V、T 两个工作树保留。
+- 两个 PR 都有 CI 结论之后照第 17 项收尾：STATUS、STATUS_LOG L830 至 L859、FINAL 第二十四批与材料 RUNBOOK 分支表同一提交（材料推送 2/4，docs_sha 95caf2f4（追加前材料 HEAD））；续跑提醒 sch_505e8e2589ed 已取消；本批停下，等 supervisor 复审两个 PR，不从 BACKLOG 往下接。
