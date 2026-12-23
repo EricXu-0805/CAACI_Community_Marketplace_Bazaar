@@ -407,13 +407,7 @@ import { readAccountPrivateStorage } from '../../api/accountLocalPrivacy'
 
 const { t, lang, localize } = useI18n()
 
-/*
- * Every action an owner takes on their own listing used to end at the same
- * fixed sentence — 'Failed to update' — whatever had actually gone wrong, and
- * none of them told anybody. Marking sold is the write that creates the deal
- * row every rating hangs off and can fail ten distinct ways; a delete that
- * fails is not an update at all.
- */
+// Keep owner-action failures visible to both the seller and diagnostics.
 function reportOwnerActionFailure(source: string, error: unknown): void {
   // #ifdef H5
   captureException(error, { tags: { source }, level: 'warning' })
@@ -437,6 +431,7 @@ const {
   updateItemStatus,
   fetchItemSaleCandidates,
   markItemSold,
+  markItemSoldWithoutBuyer,
   deleteItem,
 } = useItems()
 const { loadMyFavorites, fetchMyFavoriteItems } = useFavorites()
@@ -776,16 +771,19 @@ async function markAsSold(id: string, actionRequest: AccountPageRequest) {
     if (candidates.length === 0) {
       // If the RPC response was lost after commit, the next candidate lookup
       // is intentionally empty because the item is terminal. Refresh once and
-      // surface the committed outcome instead of asking for another offer.
+      // surface the committed outcome instead of offering another confirmation.
       const uid = actionRequest.accountToken.userId
       if ((await loadMine(uid, { forceItems: true })).itemsOk && isCurrent()) {
         if (myItems.value.some(item => item.id === id && item.status === 'sold')) {
           uni.showToast({ title: t('profile.markedSold'), icon: 'success' })
           return
         }
+      } else {
+        // A reread that failed has not shown the listing is still unsold, and
+        // loadMine has already reported the failure, so stop here.
+        return
       }
-      if (!isCurrent()) return
-      uni.showModal({ title: t('profile.saleOfferRequiredTitle'), content: t('profile.saleOfferRequired'), showCancel: false })
+      confirmSale(null)
       return
     }
     if (candidates.length > 6) {
@@ -797,21 +795,25 @@ async function markAsSold(id: string, actionRequest: AccountPageRequest) {
       })
       return
     }
-    const confirmCandidate = (candidate: typeof candidates[number]) => {
+    function confirmSale(candidate: typeof candidates[number] | null) {
       if (!isCurrent()) return
       uni.showModal({
         title: t('profile.markSoldTitle'),
-        content: t('profile.confirmDealWith')
-          .replace('{name}', candidate.counterparty_name || t('app.user'))
-          .replace('{price}', formatPrice(candidate.agreed_price, t('home.free'))),
+        content: candidate
+          ? t('profile.confirmDealWith')
+            .replace('{name}', candidate.counterparty_name || t('app.user'))
+            .replace('{price}', formatPrice(candidate.agreed_price, t('home.free')))
+          : t('profile.markSoldWithoutBuyerHint'),
         confirmText: t('profile.markSoldConfirm'),
         success: async (res) => {
           if (!res.confirm || !isCurrent()) return
           const uid = actionRequest.accountToken.userId
           try {
-            await markItemSold(id, candidate.offer_id, {
-              accountToken: actionRequest.accountToken,
-            })
+            if (candidate) {
+              await markItemSold(id, candidate.offer_id, { accountToken: actionRequest.accountToken })
+            } else {
+              await markItemSoldWithoutBuyer(id, { accountToken: actionRequest.accountToken })
+            }
             if (!isCurrent()) return
             homeItems.value = homeItems.value.filter(i => i.id !== id)
             if (!(await loadMine(uid, { forceItems: true })).itemsOk) return
@@ -819,6 +821,14 @@ async function markAsSold(id: string, actionRequest: AccountPageRequest) {
             uni.showToast({ title: t('profile.markedSold'), icon: 'success' })
           } catch (error: any) {
             if (!isCurrent()) return
+            if (!candidate && error?.code === 'PGRST202') {
+              uni.showModal({ title: t('profile.saleOfferRequiredTitle'), content: t('profile.saleOfferRequired'), showCancel: false })
+              return
+            }
+            if (!candidate && error?.message === 'accepted_offer_exists') {
+              await markAsSold(id, actionRequest)
+              return
+            }
             reportOwnerActionFailure('profile.mark_item_sold', error)
             uni.showToast({
               title: friendlyErrorMessage(error, lang.value as 'en' | 'zh') || t('profile.markFail'),
@@ -830,14 +840,14 @@ async function markAsSold(id: string, actionRequest: AccountPageRequest) {
       })
     }
     if (candidates.length === 1) {
-      confirmCandidate(candidates[0])
+      confirmSale(candidates[0])
       return
     }
     uni.showActionSheet({
       itemList: candidates.map(candidate => `${candidate.counterparty_name} · ${formatPrice(candidate.agreed_price, t('home.free'))}`),
       success: (res) => {
         const candidate = candidates[res.tapIndex]
-        if (candidate) confirmCandidate(candidate)
+        if (candidate) confirmSale(candidate)
       },
     })
   } catch (error: any) {
