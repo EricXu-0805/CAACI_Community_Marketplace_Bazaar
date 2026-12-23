@@ -1488,6 +1488,24 @@ async function handleGet(request, auth) {
     const data = await rpc('admin_get_report_detail', { report_id_in: id })
     const detail = Array.isArray(data) ? data[0] : data
     if (!detail || typeof detail !== 'object') return json({ error: 'admin_detail_not_found' }, 404)
+    if (detail.target_type === 'item') {
+      const { response: r, text } = await adminFetch(
+        `${SUPABASE_URL}/rest/v1/reports?id=eq.${id}&select=target_snapshot&limit=1`,
+        { headers: supabaseHeaders(SERVICE_KEY) },
+      )
+      if (!r.ok) return json({ error: 'report_snapshot_read_failed' }, 500)
+      const rows = parseUpstreamArray(text)
+      if (rows.length !== 1) throw codedError('admin_upstream_malformed')
+      const snapshot = rows[0]?.target_snapshot
+      if (snapshot !== null && (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot))) {
+        throw codedError('admin_upstream_malformed')
+      }
+      detail.target_snapshot = snapshot === null ? null : Object.fromEntries(
+        ['title', 'description', 'title_i18n', 'description_i18n']
+          .filter(key => Object.prototype.hasOwnProperty.call(snapshot, key))
+          .map(key => [key, snapshot[key]]),
+      )
+    }
     return json({ data: detail })
   }
 

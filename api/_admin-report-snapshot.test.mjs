@@ -1,0 +1,144 @@
+// Leading underscore prevents this test from becoming an API Function.
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { afterEach, test } from 'node:test'
+import { inlineSharedApiImports } from './_test-module-loader.mjs'
+
+const ID = '71510000-0000-4000-8000-000000000001'
+const ADMIN = `iam_admin_${'a'.repeat(43)}`
+const ENV_KEYS = [
+  'SUPABASE_URL', 'VITE_SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY',
+  'SUPABASE_SECRET_KEY', 'SENTRY_DSN', 'VITE_SENTRY_DSN',
+]
+const originalEnv = new Map(ENV_KEYS.map(key => [key, process.env[key]]))
+const originalFetch = globalThis.fetch
+const capabilities = {
+  operator: ['apply_ban', 'lift_suspension', 'decide_appeal', 'update_report_status', 'resolve_target_reports', 'takedown_content'],
+  security_admin: ['revoke_admin_tokens', 'revoke_token'],
+  owner: [
+    'apply_ban', 'lift_suspension', 'decide_appeal', 'update_report_status', 'resolve_target_reports',
+    'takedown_content', 'set_post_pinned', 'upsert_banner', 'delete_banner',
+    'upload_banner', 'issue_token', 'revoke_admin_tokens', 'revoke_token',
+  ],
+}
+const detail = { id: ID, target_type: 'item', target_id: ID, target_preview: 'Edited desk' }
+const snapshot = {
+  title: '\u4e66\u684c', description: '\u6728\u5236',
+  title_i18n: { zh: '\u4e66\u684c', en: 'Original desk' },
+  description_i18n: { zh: '\u6728\u5236', en: 'Original wooden desk' },
+}
+let nonce = 0
+afterEach(() => {
+  globalThis.fetch = originalFetch
+  for (const [key, value] of originalEnv) {
+    if (value == null) delete process.env[key]
+    else process.env[key] = value
+  }
+})
+
+async function setup({ role = 'operator', rate = true, row = detail, stored = snapshot, status = 200 } = {}) {
+  for (const key of ENV_KEYS) delete process.env[key]
+  Object.assign(process.env, {
+    SUPABASE_URL: 'https://supabase.test',
+    SUPABASE_SERVICE_ROLE_KEY: 'synthetic-service-key',
+  })
+  const calls = []
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(input instanceof Request ? input.url : String(input))
+    const name = url.pathname.split('/').at(-1)
+    calls.push({ name, url, method: init.method || 'GET', body: JSON.parse(init.body || '{}') })
+    let data
+    let responseStatus = 200
+    if (name === 'edge_rate_hit') data = rate
+    else if (name === 'record_audit') data = null
+    else if (name === 'admin_token_authorization_v2') data = role === null ? [] : [{
+      token_id: ID, admin_id: ID, admin_name: 'Moderator', admin_email: 'moderator@example.test',
+      role, expires_at: null, server_now: '2026-12-23T00:00:00Z', capabilities: capabilities[role],
+    }]
+    else if (name === 'admin_get_report_detail') data = row ? [row] : []
+    else {
+      assert.equal(name, 'reports')
+      data = [{ target_snapshot: stored }]
+      responseStatus = status
+    }
+    return new Response(JSON.stringify(data), {
+      status: responseStatus, headers: { 'Content-Type': 'application/json' },
+    })
+  }
+  const source = inlineSharedApiImports(await readFile(new URL('./admin/index.js', import.meta.url), 'utf8'))
+  const handler = (await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}#snapshot-${nonce++}`)).default
+  return { handler, calls }
+}
+
+function request(query = `id=${ID}`, authorized = true) {
+  return new Request(`https://app.test/api/admin?resource=report&${query}`, {
+    headers: authorized ? { Authorization: `Bearer ${ADMIN}` } : {},
+  })
+}
+
+test('listing report detail includes the stored originals and language maps', async () => {
+  for (const role of ['operator', 'owner']) {
+    const { handler, calls } = await setup({ role, stored: { ...snapshot, extra_field: 'private metadata' } })
+    const response = await handler(request())
+    assert.equal(response.status, 200)
+    assert.deepEqual(await response.json(), { data: { ...detail, target_snapshot: snapshot } })
+    assert.equal(response.headers.get('cache-control'), 'no-store')
+    assert.deepEqual(calls.map(call => call.name), [
+      'edge_rate_hit', 'admin_token_authorization_v2', 'admin_get_report_detail', 'reports',
+    ])
+    assert.equal(calls.at(-1).method, 'GET')
+    assert.equal(calls.at(-1).url.searchParams.get('id'), `eq.${ID}`)
+    assert.equal(calls.at(-1).url.searchParams.get('select'), 'target_snapshot')
+    assert.equal(calls.at(-1).url.searchParams.get('limit'), '1')
+  }
+})
+
+test('legacy listing snapshots preserve absent maps and full stored text', async () => {
+  for (const stored of [
+    { title: 'Original desk', description: '' },
+    { title: 'Original desk', description: null, title_i18n: null, description_i18n: null },
+    { title: 'A'.repeat(200), description: 'B'.repeat(2000), title_i18n: { en: 'C'.repeat(200) }, description_i18n: { en: 'D'.repeat(2000) } },
+    null,
+  ]) {
+    const { handler } = await setup({ stored })
+    const response = await handler(request())
+    assert.equal(response.status, 200)
+    assert.deepEqual((await response.json()).data.target_snapshot, stored)
+  }
+})
+
+test('other report kinds keep their existing detail response', async () => {
+  for (const target_type of ['post', 'comment', 'message', 'user']) {
+    const row = { ...detail, target_type }
+    const { handler, calls } = await setup({ row })
+    const response = await handler(request())
+    assert.equal(response.status, 200)
+    assert.deepEqual(await response.json(), { data: row })
+    assert.equal(calls.some(call => call.name === 'reports'), false)
+  }
+})
+
+test('snapshot reads require moderator authorization and the normal rate allowance', async () => {
+  for (const [options, authorized, status] of [
+    [{}, false, 401], [{ role: null }, true, 401],
+    [{ role: 'security_admin' }, true, 403], [{ rate: false }, true, 429],
+  ]) {
+    const { handler, calls } = await setup(options)
+    assert.equal((await handler(request(undefined, authorized))).status, status)
+    assert.equal(calls.some(call => call.name === 'reports'), false)
+    if (options.rate === false) assert.deepEqual(calls.map(call => call.name), ['edge_rate_hit'])
+  }
+})
+
+test('invalid or absent reports never read snapshots', async () => {
+  for (const [query, row, status] of [['', detail, 400], ['id=invalid', detail, 400], [`id=${ID}`, null, 404]]) {
+    const { handler, calls } = await setup({ row })
+    assert.equal((await handler(request(query))).status, status)
+    assert.equal(calls.some(call => call.name === 'reports'), false)
+  }
+})
+
+test('a failed snapshot read stays a report read failure', async () => {
+  const { handler } = await setup({ status: 503 })
+  assert.ok((await handler(request())).status >= 500)
+})

@@ -1631,6 +1631,7 @@ const zh: Record<string, string> = {
   'admin.reportShownReasons': '已显示举报的原因分布：',
   'admin.reportListCapped': '只显示最近 {n} 条，共 {total} 条。',
   'admin.reportListFailed': '没能读到其他举报，仍可查看这条举报并进行处理。',
+  'admin.reportSnapshot': '举报时的文字',
   'admin.dUser':            '用户:',
   'admin.dLevel':           '等级:',
   'admin.dCategory':        '分类:',

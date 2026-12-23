@@ -1639,6 +1639,7 @@ const en: Record<string, string> = {
   'admin.reportShownReasons': 'Reasons in the reports shown: ',
   'admin.reportListCapped': 'Showing the latest {n} of {total} reports.',
   'admin.reportListFailed': 'Could not load the other reports. You can still review this report and take action.',
+  'admin.reportSnapshot': 'Text at report time',
   'admin.dUser':            'User: ',
   'admin.dLevel':           'Level: ',
   'admin.dCategory':        'Category: ',

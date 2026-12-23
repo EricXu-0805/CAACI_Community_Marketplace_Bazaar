@@ -871,7 +871,15 @@
           <text class="d-row"><text class="d-key">{{ t('admin.dReporter') }}</text>{{ detailRow.reporter_nickname }} ({{ detailRow.reporter_email || '—' }})</text>
           <text class="d-row"><text class="d-key">{{ t('admin.dTarget') }}</text>{{ detailRow.target_type }} {{ detailRow.target_id }}</text>
           <text class="d-row"><text class="d-key">{{ t('admin.dAuthor') }}</text>{{ detailRow.target_user_nickname || detailRow.target_user_id || '—' }}</text>
-          <text v-if="detailRow.target_preview" class="d-row d-preview">“{{ detailRow.target_preview }}”</text>
+          <view v-if="detailSnapshotFields.length" class="report-snapshot">
+            <text class="d-row d-key">{{ t('admin.reportSnapshot') }}</text>
+            <view v-for="field in detailSnapshotFields" :key="field.name" :data-snapshot-field="field.name" class="d-row">
+              <text class="d-key">{{ t(field.name === 'title' ? 'publish.titleLabel' : 'publish.descriptionLabel') }}</text>
+              <text class="snapshot-original">{{ field.original }}</text>
+              <text v-for="translation in field.translations" :key="translation.language" class="snapshot-translation" :data-language="translation.language">{{ translation.language }}: {{ translation.text }}</text>
+            </view>
+          </view>
+          <text v-else-if="detailRow.target_preview" class="d-row d-preview">&ldquo;{{ detailRow.target_preview }}&rdquo;</text>
           <!-- uni compiles <image> to a custom element, so alt is not an
                accessible name; role="button" then has nothing to fall back to.
                Mirrored into aria-label exactly as UAvatar does. -->
@@ -2912,6 +2920,19 @@ const detailRow = ref<any>(null)
 const detailError = ref(false)
 const detailReports = ref<TargetReportRow[]>([])
 const detailReportsError = ref(false)
+const detailSnapshotFields = computed(() => {
+  const snapshot = detailRow.value?.target_type === 'item' ? detailRow.value.target_snapshot : null
+  if (!snapshot) return []
+  return (['title', 'description'] as const).map(name => {
+    const original = typeof snapshot[name] === 'string' ? snapshot[name] : ''
+    return {
+      name,
+      original,
+      translations: Object.entries(snapshot[`${name}_i18n`] || {}).flatMap(([language, value]) =>
+        typeof value === 'string' && value !== original ? [{ language, text: value }] : []),
+    }
+  })
+})
 const detailReportsTotal = computed(() => detailReports.value[0]?.total_count || 0)
 const detailReportReasons = computed(() => {
   const counts = new Map<string, number>()
@@ -5528,6 +5549,7 @@ function isExpired(endsAt: string | null): boolean {
 .detail-body { flex: 1; min-height: 0; box-sizing: border-box; padding: 16px 18px 30px; }
 .detail-error { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; color: var(--text-primary); }
 .d-row { display: block; font-size: 13px; color: var(--text-primary); line-height: 1.6; margin-bottom: 6px; }
+.snapshot-original, .snapshot-translation { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
 .target-reports { margin: 12px 0; }
 .target-report { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 10px; }
 .d-key { color: var(--text-secondary); font-weight: 600; }
