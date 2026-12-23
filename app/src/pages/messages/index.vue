@@ -207,7 +207,7 @@
          full thread so the navigation rail cannot squeeze the composer. -->
     <view class="msg-thread-pane">
       <ChatThread
-        v-if="authState === 'authenticated' && selectedConvId"
+        v-if="authState === 'authenticated' && selectedConvId && pageInFront"
         :key="selectedConvId"
         :conversation-id="selectedConvId"
         embedded
@@ -231,7 +231,7 @@ const mpChrome = mpChromeVars()
 // #ifndef H5
 import AppToast from '../../components/AppToast.vue'
 // #endif
-import { ref, reactive, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
+import { ref, reactive, computed, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, watch } from 'vue'
 import { onShow, onPullDownRefresh, onUnload } from '@dcloudio/uni-app'
 import { useAuth } from '../../composables/useAuth'
 import { useI18n } from '../../composables/useI18n'
@@ -341,6 +341,20 @@ function onMessageFilterKeydown(event: KeyboardEvent, current: MsgFilterKey) {
 // breakpoint switches behaviour live.
 const selectedConvId = ref('')
 const isWide = ref(false)
+/*
+ * H5 keeps a tab page alive while another page is on screen, and everything in it
+ * keeps running. The thread in the right pane then went on marking arriving messages
+ * read with nobody looking at them, and still counted as "being read", so the reader
+ * got no notice either. A page that is not in front does not mount the thread; the
+ * selection stays, so coming back opens it again.
+ *
+ * These are the keep-alive hooks, not onShow/onHide: uni-h5 also calls onHide when the
+ * browser tab is hidden and when the tab that is already open is chosen again (with no
+ * onShow after it), and in neither case has this page left the screen.
+ */
+const pageInFront = ref(true)
+onActivated(() => { pageInFront.value = true })
+onDeactivated(() => { pageInFront.value = false })
 function detectWide() {
   // #ifdef H5
   try { isWide.value = uni.getSystemInfoSync().windowWidth >= 1100 } catch {}
