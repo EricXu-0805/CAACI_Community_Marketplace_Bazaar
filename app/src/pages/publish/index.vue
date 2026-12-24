@@ -420,7 +420,7 @@ watch(() => form.description, () => { delete fieldErrors.value.description })
 watch(() => form.price, () => { delete fieldErrors.value.price })
 watch(() => form.category, () => {
   delete fieldErrors.value.category
-  delete fieldErrors.value.condition
+  if (!form.category || hasCategoryDetails(form.category)) delete fieldErrors.value.condition
   delete fieldErrors.value.details
 })
 watch(() => form.condition, () => { delete fieldErrors.value.condition })

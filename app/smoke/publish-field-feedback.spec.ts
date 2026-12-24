@@ -101,6 +101,20 @@ test('title and description checks each keep their own line', async ({ page }) =
   await expect(page.locator('#publish-title-error')).toBeVisible()
 })
 
+test('the condition line stays while another category without details is chosen', async ({ page }) => {
+  await openPublishForm(page)
+  const words = publishWords.en
+  await page.getByRole('textbox', { name: words['publish.titlePlaceholder'], exact: true }).fill('Desk lamp')
+  await page.getByRole('spinbutton', { name: words['publish.price'], exact: true }).fill('25')
+  await page.getByRole('button', { name: words['cat.electronics'], exact: true }).click()
+  await submit(page, words['publish.submit'])
+  await expect(page.locator('#publish-condition-error')).toHaveText(words['publish.needCondition'])
+  await page.getByRole('button', { name: words['publish.category'], exact: true }).click()
+  await page.getByRole('button', { name: words['cat.furniture'], exact: true }).click()
+  await expect(page.getByRole('button', { name: words['publish.category'], exact: true })).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.locator('#publish-condition-error')).toHaveText(words['publish.needCondition'])
+})
+
 test('the price advisory still asks for confirmation', async ({ page }) => {
   const writes = await openPublishForm(page)
   await page.getByRole('textbox', { name: 'Title (required)', exact: true }).fill('Desk lamp')
