@@ -302,10 +302,12 @@ function topicPage(server) {
     loadAttachPending: async () => {}, loadMarks: async () => {}, loadTopicEvent() {},
     translated: Vue.ref(false), originalShown: Vue.ref(false), translationEpoch: 0, translatedContent: Vue.ref(''),
     marks: Vue.ref({ watch: false, save: false }),
+    unblocking: Vue.ref(false),
+    unblockUser: async userId => { scope.blockedIds.value.delete(userId) },
   }
   const page = cut.assemble(scope, ['authorBlocked', 'replyTargetPending', 'returnedDraftWaits', 'commentThreads'], [
     'loadPostForCurrentAccount', 'retryComments', 'applyReplyAnchor', 'restoreReplyTarget', 'findNamedReplies',
-    'repliesShown', 'findEarlierReply', 'offerReturnedDraft', cut.earlier?.tap, 'onCommentLongPress', 'onSubmitComment', 'retryReply', 'resetPostAccountState',
+    'repliesShown', 'findEarlierReply', 'offerReturnedDraft', 'onUnblockAuthor', cut.earlier?.tap, 'onCommentLongPress', 'onSubmitComment', 'retryReply', 'resetPostAccountState',
   ].filter(Boolean))
   return Object.assign(controls(h, scope, page, cut, path), {
     open: () => page.loadPostForCurrentAccount(),
@@ -328,6 +330,7 @@ function topicPage(server) {
       return page.loadPostForCurrentAccount()
     },
     block() { scope.blockedIds.value = new Set([AUTHOR]) },
+    unblock: () => page.onUnblockAuthor(),
   })
 }
 
@@ -880,4 +883,86 @@ test('pages/post/index.vue: nothing earlier is read for a topic whose author the
   await turn()
   assert.deepEqual(h.server.reads, ['newest'])
   assert.deepEqual([h.landedOn(), h.told(), h.numbers()], ['', [], range(151, 250)])
+})
+
+test('pages/post/index.vue: unblocking restores an earlier draft target and its link, then permits sending', bounded, async () => {
+  const h = topicPage(replyServer(thread(250)))
+  h.block()
+  h.scope.anchorQuery.id = id(5)
+  await h.returnWith('A saved reply', 5)
+  assert.deepEqual([h.answering(), h.held(), h.server.reads], [null, true, ['newest']])
+
+  await h.unblock()
+  await until(() => h.answering() === id(5) && h.landedOn() === id(5), 'the draft target and link after unblocking')
+  assert.equal(h.held(), false)
+  assert.deepEqual(h.server.reads, ['newest', 'id 5', 'before 151', 'before 51'])
+  assert.deepEqual(h.told(), [])
+  await h.send('A saved reply')
+  assert.deepEqual(h.server.writes.map(row => [row.parent_comment_id, row.reply_to_comment_id]), [[id(5), id(5)]])
+})
+
+test('pages/post/index.vue: unblocking resolves a removed draft target, tells the reader and permits sending', bounded, async () => {
+  const h = topicPage(replyServer(thread(250)))
+  h.block()
+  await h.returnWith('A saved reply', 5)
+  h.server.rows = h.server.rows.filter(row => row.id !== id(5))
+
+  await h.unblock()
+  await until(() => !h.held(), 'the removed draft target after unblocking')
+  assert.deepEqual(h.told(), ['plaza.replyTargetGone'])
+  assert.deepEqual(h.server.reads, ['newest', 'id 5'])
+  assert.equal(h.scope.commentText.value, 'A saved reply')
+  await h.send('A saved reply')
+  assert.deepEqual(h.server.writes.map(row => [row.parent_comment_id, row.reply_to_comment_id]), [[null, null]])
+})
+
+test('pages/post/index.vue: unblocking resumes an earlier reply link without a returned draft', bounded, async () => {
+  const h = topicPage(replyServer(thread(250)))
+  h.block()
+  await h.openLink({ id: id(5) })
+  await h.unblock()
+  await until(() => h.landedOn() === id(5), 'the linked reply after unblocking')
+  assert.deepEqual(h.server.reads, ['newest', 'id 5', 'before 151', 'before 51'])
+  assert.deepEqual(h.told(), [])
+})
+
+test('pages/post/index.vue: unblocking leaves an outstanding first-page retry to resume the target lookup', bounded, async () => {
+  const h = topicPage(replyServer(thread(250)))
+  h.block()
+  await h.returnWith('A saved reply', 5)
+  const firstPage = h.server.hold('newest')
+  const retrying = h.page.retryComments()
+  await within(firstPage.asked, 'the first-page retry')
+  await h.unblock()
+  assert.deepEqual(h.server.reads, ['newest', 'newest'])
+  assert.equal(h.held(), true)
+  firstPage.release()
+  await retrying
+  await until(() => h.answering() === id(5), 'the target after the first-page retry')
+  assert.equal(h.held(), false)
+})
+
+test('pages/post/index.vue: unblocking after a failed first read keeps the target for the reply-list retry', bounded, async () => {
+  const h = topicPage(replyServer(thread(250)))
+  h.block()
+  h.server.failOnce.add('newest')
+  await h.returnWith('A saved reply', 5)
+  await h.unblock()
+  assert.equal(h.scope.returnedReplyToId.value, id(5))
+  assert.equal(h.told().includes('plaza.replyTargetGone'), false)
+  await h.page.retryComments()
+  await until(() => h.answering() === id(5), 'the target after retrying the failed first read')
+  assert.equal(h.held(), false)
+})
+
+test('pages/post/index.vue: unblocking completed for a previous account does not start another target lookup', bounded, async () => {
+  const h = topicPage(replyServer(thread(250)))
+  h.block()
+  await h.openLink({ id: id(5) })
+  const unblocking = h.unblock()
+  h.signInAs(OTHER_READER)
+  h.page.resetPostAccountState()
+  await unblocking
+  assert.deepEqual(h.server.reads, ['newest'])
+  assert.equal(h.landedOn(), '')
 })

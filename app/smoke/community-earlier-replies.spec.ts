@@ -99,6 +99,17 @@ async function serveReplyPages(page: Page, rows: Reply[]): Promise<ReplyServer> 
   return server
 }
 
+async function serveBlockedAuthor(page: Page) {
+  let blocked = true
+  await page.route('**/rest/v1/blocks?**', route => {
+    if (route.request().method() === 'DELETE') blocked = false
+    return route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify(blocked ? [{ blocked_id: AUTHOR }] : []),
+    })
+  })
+}
+
 // What the rows the page draws say, top to bottom, when it has read the replies from `oldest` on:
 // replies to the topic oldest first, each followed by the replies under it. A reply whose thread
 // has not been read yet stands on its own.
@@ -314,6 +325,72 @@ test('a reply written to the fifth of 250 replies before signing in still answer
     post_id: TOPIC.id, user_id: READER, parent_comment_id: replyId(5), reply_to_comment_id: replyId(5),
   })
   expect(String(server.writes[0].content)).toContain(TYPED)
+})
+
+for (const removed of [false, true]) {
+  test(`unblocking resolves a returned draft whose earlier target is ${removed ? 'removed' : 'available'} and permits sending`, async ({ page }, testInfo) => {
+    const width = removed ? 1280 : 390
+    await page.setViewportSize({ width, height: 844 })
+    await installTopicFixture(page, { user: null })
+    const server = await serveReplyPages(page, replies(TOPIC.id, 250))
+    await serveSignIn(page)
+    await serveBlockedAuthor(page)
+    await page.goto(topicUrl(), { waitUntil: 'networkidle' })
+    const earlier = page.locator('[data-test=earlier-replies]')
+    for (const count of [200, 250]) {
+      await earlier.getByRole('button').click()
+      await expect(page.locator('.comments-section .cs-item')).toHaveCount(count)
+    }
+    const input = page.locator('.input-wrapper input')
+    const typed = 'A reply kept while its author was blocked'
+    await input.fill(typed)
+    await page.locator(`[id="reply-${replyId(5)}"] .cs-reply-btn`).click()
+    await expect(page).toHaveURL(/pages\/login\/index\?intent=[A-Za-z0-9_-]{12,80}$/)
+    await signInWithPassword(page)
+    await expect(page).toHaveURL(new RegExp(`pages/post/index\\?id=${TOPIC.id}$`))
+    const notice = page.locator('uni-modal')
+    await expect(notice.locator('.uni-modal__bd')).toHaveText(typed)
+    await notice.getByText(text('a11y.close'), { exact: true }).click()
+    await expect(notice).not.toBeVisible()
+    if (removed) server.rows = server.rows.filter(row => row.id !== replyId(5))
+
+    await page.getByRole('button', { name: text('plaza.unblock'), exact: true }).click()
+    if (removed) {
+      await expect.poll(() => announced(page)).toContain(text('plaza.replyTargetGone'))
+      await expect(page.locator('.reply-bar')).toHaveCount(0)
+    } else {
+      await expect(page.locator('.reply-bar')).toContainText(FIFTH)
+      expect(await announced(page)).not.toContain(text('plaza.replyTargetGone'))
+    }
+    const send = page.locator('.send-btn')
+    await expect(send).toHaveAttribute('aria-disabled', 'false')
+    await expect(input).toHaveValue(typed)
+    expect(server.writes).toEqual([])
+    await page.screenshot({ path: testInfo.outputPath(`unblocked-draft-${removed ? 'removed' : 'found'}-${width}.png`), animations: 'disabled' })
+    await send.click()
+    await expect.poll(() => server.writes.length).toBe(1)
+    expect(server.writes[0]).toMatchObject({
+      post_id: TOPIC.id, user_id: READER,
+      parent_comment_id: removed ? null : replyId(5),
+      reply_to_comment_id: removed ? null : replyId(5),
+    })
+    expect(String(server.writes[0].content)).toContain(typed)
+  })
+}
+
+test('unblocking resumes a comment link to an earlier reply', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await installTopicFixture(page)
+  const server = await serveReplyPages(page, replies(TOPIC.id, 250))
+  await serveBlockedAuthor(page)
+  await page.goto(topicUrl(`&comment=${replyId(5)}`), { waitUntil: 'networkidle' })
+  await page.getByRole('button', { name: text('plaza.unblock'), exact: true }).click()
+  const target = page.locator(`[id="reply-${replyId(5)}"]`)
+  await expect(target).toHaveClass(/cs-item--anchor/)
+  await expect(target).toBeInViewport()
+  expect(await announced(page)).not.toContain(text('plaza.replyNotFound'))
+  expect(server.reads).toEqual(['newest', 'id 5', 'before 151', 'before 51'])
+  await page.screenshot({ path: testInfo.outputPath('unblocked-link-390.png'), animations: 'disabled' })
 })
 
 for (const inSheet of [false, true]) {

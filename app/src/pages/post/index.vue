@@ -558,9 +558,13 @@ const unblocking = ref(false)
 async function onUnblockAuthor() {
   const blocked = post.value
   if (!blocked || unblocking.value) return
+  const shown = repliesShown()
   unblocking.value = true
   try {
     await unblockUser(blocked.user_id)
+    // Resume the draft target and link for this page. An outstanding or failed first read
+    // is resolved by its existing loader or retry.
+    if (shown() && !loadingComments.value && !commentsError.value) await findNamedReplies()
   } catch (err: any) {
     uni.showToast({ title: friendlyErrorMessage(err, lang.value as 'en' | 'zh') || t('msg.actionFailed'), icon: 'none' })
   } finally {
