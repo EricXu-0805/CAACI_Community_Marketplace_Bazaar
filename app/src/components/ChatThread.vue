@@ -2345,6 +2345,19 @@ function onMsgLongPress(msg: any) {
 function scrollToBottom() {
   const tl = timeline.value
   if (tl.length === 0) return
+  // #ifdef H5
+  // Keep the destination in the scroller's own coordinates while independently
+  // loaded messages and cards settle, including a scroll already in progress.
+  nextTick(() => {
+    const scroller = resolveHtmlElement(messageListEl.value)
+      ?.querySelector('.uni-scroll-view-content')?.parentElement
+    scroller?.scrollTo({
+      top: scroller.scrollHeight,
+      behavior: loadingEarlier.value ? 'auto' : 'smooth',
+    })
+  })
+  // #endif
+  // #ifndef H5
   // Target the true last TIMELINE entry (msg / offer / meetup), not just the
   // last message — a trailing offer/meetup card sits below the last bubble.
   // scroll-into-view is edge-triggered: an unchanged bound value is a no-op,
@@ -2353,6 +2366,7 @@ function scrollToBottom() {
   const last = tl[tl.length - 1].key
   scrollTarget.value = ''
   nextTick(() => { scrollTarget.value = last })
+  // #endif
 }
 </script>
 

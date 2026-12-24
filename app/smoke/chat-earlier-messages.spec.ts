@@ -28,6 +28,7 @@ const ITEM = '88888888-8888-4888-8888-888888888888'
 const THREAD_TOPIC = `realtime:messages:${CONV}`
 const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE
+const NOW = Date.parse('2026-12-24T00:10:00Z')
 
 const messageId = (n: number, conversation = CONV) => `${conversation.slice(0, 8)}-6666-4666-8666-${String(n).padStart(12, '0')}`
 const cardId = (n: number) => `aaaaaaaa-aaaa-4aaa-8aaa-${String(n).padStart(12, '0')}`
@@ -59,6 +60,7 @@ async function within<T>(signal: Promise<T>, label: string): Promise<T> {
 }
 
 async function conversation(page: Page, options: { count: number; other?: number; cards?: boolean }) {
+  await page.clock.setFixedTime(new Date(NOW))
   const profile = {
     id: ME, nickname: 'Buyer', avatar_url: null, tos_version: CURRENT_CONSENT_VERSION,
     suspension_level: 0, suspended_until: null,
@@ -69,7 +71,7 @@ async function conversation(page: Page, options: { count: number; other?: number
   let signedInAs = ME
 
   // One message a minute, the last of them a few minutes ago.
-  const opened = Date.now()
+  const opened = NOW
   const start = opened - (options.count + 5) * MINUTE
   const at = (n: number, seconds = 0) => new Date(start + n * MINUTE + seconds * 1000).toISOString()
   const messages: Message[] = []
@@ -208,11 +210,11 @@ async function conversation(page: Page, options: { count: number; other?: number
       reschedules.push(body)
       const previous = meetups.find(meetup => meetup.id === body.p_meetup_id)!
       previous.status = 'rescheduled'
-      const now = new Date().toISOString()
+      const now = new Date(opened).toISOString()
       const proposal: Card = {
         ...previous, id: NEW_PROPOSAL, status: 'pending', from_user: ME, to_user: PEER, spot: body.p_new_spot,
         meet_at: body.p_new_meet_at, parent_meetup_id: previous.id, created_at: now, updated_at: now,
-        expires_at: new Date(Date.now() + DAY).toISOString(),
+        expires_at: new Date(opened + DAY).toISOString(),
       }
       meetups.push(proposal)
       data = proposal
@@ -288,7 +290,7 @@ async function conversation(page: Page, options: { count: number; other?: number
     deliver(n: number): Message {
       const row: Message = {
         id: messageId(n), conversation_id: CONV, sender_id: PEER, content: `Message ${n}`,
-        message_type: 'text', is_read: false, created_at: new Date().toISOString(),
+        message_type: 'text', is_read: false, created_at: new Date(opened).toISOString(),
       }
       messages.push(row)
       const matches = (filter = '') => {
@@ -344,49 +346,62 @@ const drawnEntries = (page: Page) => page.locator('.message-list').locator('.msg
 /** Subscribe to scroll changes, including the current position if the opening scroll has finished. */
 async function atEnd(list: Locator) {
   await list.evaluate(element => new Promise<void>((resolve, reject) => {
+    const content = element.querySelector<HTMLElement>('.uni-scroll-view-content')!
+    const changes: Array<{ event: string; top: number; transform: string }> = []
+    let frame: number | undefined
+    function record(event: string) {
+      changes.push({ event, top: element.scrollTop, transform: content.style.transform })
+      if (changes.length > 20) changes.shift()
+    }
+    const observer = new MutationObserver(() => { record('style'); check() })
+    observer.observe(content, { attributes: true, attributeFilter: ['style'] })
     const timeout = setTimeout(() => {
+      if (frame !== undefined) cancelAnimationFrame(frame)
+      observer.disconnect()
       element.removeEventListener('scroll', changed)
-      reject(new Error('The opening scroll did not reach the end'))
+      const last = [...element.querySelectorAll<HTMLElement>('.msg-row, .offer-entry')].at(-1)!
+      reject(new Error('The opening scroll did not reach the end: ' + JSON.stringify({
+        top: element.scrollTop, height: element.scrollHeight,
+        clientHeight: element.clientHeight, offsetHeight: (element as HTMLElement).offsetHeight,
+        transform: content.style.transform, overflow: (element as HTMLElement).style.overflowY,
+        last: last.id, lastTop: last.getBoundingClientRect().top - element.getBoundingClientRect().top,
+        changes,
+      })))
     }, 10_000)
     function changed() {
-      if (element.scrollHeight - element.clientHeight - element.scrollTop > 1) return
-      clearTimeout(timeout)
-      element.removeEventListener('scroll', changed)
-      resolve()
+      record('scroll')
+      check()
+    }
+    function atRest() {
+      return element.scrollHeight - element.clientHeight - element.scrollTop <= 1
+        && !content.style.transform
+    }
+    function check() {
+      if (!atRest() || frame !== undefined) return
+      // A rendered boundary lets the native scroll event reach uni before the
+      // case performs its next upward scroll, including an already-resting list.
+      frame = requestAnimationFrame(() => {
+        frame = undefined
+        if (!atRest()) return
+        clearTimeout(timeout)
+        observer.disconnect()
+        element.removeEventListener('scroll', changed)
+        resolve()
+      })
     }
     element.addEventListener('scroll', changed)
-    changed()
+    record('initial')
+    check()
   }))
 }
 
 /** Opens the thread on its own page and waits until it rests at its end, subscribed. */
-async function openThread(page: Page, state: Thread, expectedRows = 200, chooseReadingPosition = false) {
+async function openThread(page: Page, state: Thread, expectedRows = 200) {
   await page.goto(`/#/pages/chat/index?id=${CONV}`)
   await expect(page.locator('.msg-input textarea')).toBeVisible()
   await expect(rows(page)).toHaveCount(expectedRows)
   await state.joined()
   await expect(page.locator('.message-list')).toHaveAttribute('aria-live', 'polite')
-  if (chooseReadingPosition) {
-    // Cards and messages load independently. Choose the reading position once
-    // uni's opening transform has ended, before testing a user scroll upwards.
-    await scroller(page).evaluate(element => new Promise<void>((resolve, reject) => {
-      const content = element.querySelector<HTMLElement>('.uni-scroll-view-content')!
-      const observer = new MutationObserver(changed)
-      const timeout = setTimeout(() => {
-        observer.disconnect()
-        reject(new Error('The opening transform did not settle'))
-      }, 10_000)
-      function changed() {
-        if (content.style.transform) return
-        clearTimeout(timeout)
-        observer.disconnect()
-        element.scrollTop = element.scrollHeight
-        resolve()
-      }
-      observer.observe(content, { attributes: true, attributeFilter: ['style'] })
-      changed()
-    }))
-  }
   await atEnd(scroller(page))
 }
 
@@ -552,7 +567,7 @@ test('earlier messages go in while the log is not announcing, and it announces a
 
 test('cards from pages not read yet wait for them unless they can still be acted on', async ({ page }, testInfo) => {
   const state = await conversation(page, { count: 450, cards: true })
-  await openThread(page, state, 200, true)
+  await openThread(page, state)
 
   // Before any earlier page: the two cards that still need an answer lead the list, oldest first,
   // each under its own time divider, and the finished ones are not drawn at all.
@@ -606,9 +621,10 @@ test.describe('with the device clock on UTC', () => {
     await expect(wheel).toHaveCount(0)
   }
 
-  test('a meetup confirmed in the first page for next week can be rescheduled with only the latest page read', async ({ page }) => {
+  test('a meetup confirmed in the first page for next week can be rescheduled with only the latest page read', async ({ page }, testInfo) => {
     const state = await conversation(page, { count: 450, cards: true })
     await openThread(page, state)
+    await page.screenshot({ path: testInfo.outputPath('meetup-thread-at-end.png') })
     // Nothing earlier lands in this case: the card is reached while only the latest page is on screen.
     const held = state.holdEarlier()
     const confirmed = page.locator(`#mt-${NEXT_WEEK_MEETUP}`)
@@ -623,7 +639,7 @@ test.describe('with the device clock on UTC', () => {
     await sheet.locator('.os-submit').click()
     const body = (await sent).postDataJSON() as { p_meetup_id: string; p_new_meet_at: string }
     expect(body.p_meetup_id).toBe(NEXT_WEEK_MEETUP)
-    expect(Date.parse(body.p_new_meet_at)).toBeGreaterThan(Date.now())
+    expect(Date.parse(body.p_new_meet_at)).toBeGreaterThan(NOW)
 
     // The new proposal is the latest entry; the one it replaced now waits for its page like any finished card.
     await expect(page.locator(`#mt-${NEW_PROPOSAL}`)).toBeVisible()
@@ -688,7 +704,10 @@ test.describe('desktop two-pane', () => {
     await expect(paneRows).toHaveCount(200)
     await expect(pane.locator('.earlier-row')).toHaveCount(1)
     await atEnd(paneScroller)
+    const reopened = state.holdEarlier()
     await paneScroller.evaluate((element) => { element.scrollTop = 0 })
+    await reopened.asked()
+    await reopened.release()
     await expect(paneRows).toHaveCount(400)
     expect(await paneRows.evaluateAll(nodes => nodes.map(node => node.id))).toEqual(expectedMessages(state, 51))
     await page.screenshot({ path: testInfo.outputPath('desktop-history.png') })
