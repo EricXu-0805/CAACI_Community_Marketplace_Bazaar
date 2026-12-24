@@ -272,9 +272,9 @@
         <image :src="isFav ? '/static/heart-filled.svg' : '/static/heart.svg'" alt="" class="icon-img" />
         <text class="fav-label">{{ isFav ? t('detail.saved') : t('detail.save') }}</text>
       </view>
-      <view class="fav-btn" role="button" :aria-label="reported ? t('report.thanks') : t('detail.report')" @click="onReport">
+      <view class="fav-btn" role="button" :aria-label="reported ? t('report.reported') : t('detail.report')" @click="onReport">
         <UIcon name="flag" :color="reported ? 'accent-good' : 'text-secondary'" />
-        <text class="fav-label">{{ reported ? t('report.thanks') : t('detail.report') }}</text>
+        <text class="fav-label">{{ reported ? t('report.reported') : t('detail.report') }}</text>
       </view>
       <view v-if="item.status === 'sold' && canRate && !alreadyRated" class="chat-btn chat-btn-rate" role="button" :aria-label="t('rating.rateCounterparty')" @click="openRating">
         <text>{{ t('rating.rateCounterparty') }}</text>
@@ -1189,7 +1189,7 @@ async function onReport() {
         reportLoading.hide(loadingOwner)
         if (!actionIsCurrent()) return
         reported.value = true
-        uni.showToast({ title: t('report.thanks'), icon: 'success' })
+        uni.showToast({ title: t('report.thanks'), icon: 'none', duration: 2500 })
       } catch (err: any) {
         reportLoading.hide(loadingOwner)
         if (!actionIsCurrent()) return

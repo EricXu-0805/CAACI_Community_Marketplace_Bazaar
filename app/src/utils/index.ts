@@ -239,7 +239,7 @@ const THROWN_ENGLISH_MESSAGES: Record<string, { en: string; zh: string }> = {
   'too many files':             { en: 'Too many files selected.',                 zh: '选择的文件太多' },
   'too many images':            { en: 'Too many images selected.',                zh: '选择的图片太多' },
   'cannot follow yourself':     { en: "You can't follow yourself.",               zh: '不能关注自己' },
-  'cannot block yourself':      { en: "You can't block yourself.",                zh: '不能拉黑自己' },
+  'cannot block yourself':      { en: "You can't block yourself.",                zh: '不能屏蔽自己' },
   'title too long':             { en: 'That title is too long.',                  zh: '标题太长' },
   'description too long':       { en: 'That description is too long.',            zh: '描述太长' },
   'location too long':          { en: 'That location is too long.',               zh: '地点太长' },

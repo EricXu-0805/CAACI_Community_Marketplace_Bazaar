@@ -10,7 +10,7 @@
     <view class="header">
       <view class="back-btn" role="button" :aria-label="t('a11y.back')" @click="goBack"><UIcon name="chevron-left" size="xs" color="accent-primary" /></view>
       <text class="header-title" role="heading" aria-level="1">{{ t('plaza.title') }}</text>
-      <view v-if="post && currentUser?.id === post.user_id" class="more-btn" role="button" :aria-label="t('a11y.more')" @click="onDelete">
+      <view v-if="post && currentUser && !authorBlocked" class="more-btn" role="button" :aria-label="t('a11y.more')" @click="currentUser.id === post.user_id ? onDelete() : onPostLongPress()">
         <view class="mb-dot"></view><view class="mb-dot"></view><view class="mb-dot"></view>
       </view>
       <view v-else style="width: 32px;"></view>
@@ -221,6 +221,9 @@
                   <text v-if="(thread.parent.like_count ?? 0) > 0" :class="['cs-like-num', { active: thread.parent.liked_by_me }]">{{ thread.parent.like_count }}</text>
                 </view>
                 <text v-if="!post.locked_at" class="cs-reply-btn hit-target" role="button" @click.stop="onCommentTap(thread.parent)">{{ t('plaza.reply') }}</text>
+                <view v-if="currentUser" class="cs-more hit-target" role="button" tabindex="0" :aria-label="t('a11y.more')" @click.stop="onCommentLongPress(thread.parent)" @touchstart.stop @touchend.stop>
+                  <UIcon name="more-horizontal" size="xs" color="currentColor" />
+                </view>
               </view>
             </view>
           </view>
@@ -262,6 +265,9 @@
                     <text v-if="(child.like_count ?? 0) > 0" :class="['cs-like-num', { active: child.liked_by_me }]">{{ child.like_count }}</text>
                   </view>
                   <text v-if="!post.locked_at" class="cs-reply-btn hit-target" role="button" @click.stop="onCommentTap(child)">{{ t('plaza.reply') }}</text>
+                  <view v-if="currentUser" class="cs-more hit-target" role="button" tabindex="0" :aria-label="t('a11y.more')" @click.stop="onCommentLongPress(child)" @touchstart.stop @touchend.stop>
+                    <UIcon name="more-horizontal" size="xs" color="currentColor" />
+                  </view>
                 </view>
               </view>
             </view>
@@ -1315,7 +1321,7 @@ function promptReport(targetType: 'post' | 'user' | 'item' | 'comment', targetId
         if (!actionIsCurrent()) return
         // SPEC 6.10: a report on a topic or a reply says when it will be looked at.
         if (targetType === 'post' || targetType === 'comment') uni.showToast({ title: t('report.thanksCommunity'), icon: 'none', duration: 2500 })
-        else uni.showToast({ title: t('report.thanks'), icon: 'success' })
+        else uni.showToast({ title: t('report.thanks'), icon: 'none', duration: 2500 })
       } catch (err: any) {
         reportLoading.hide(loadingOwner)
         if (!actionIsCurrent()) return
@@ -1627,6 +1633,7 @@ async function retryReply() {
   padding: 2px 0;
   &:active { opacity: 0.6; }
 }
+.cs-more { display: inline-flex; align-items: center; justify-content: center; color: var(--text-subtle); cursor: pointer; }
 .cs-heart-img {
   width: 14px;
   height: 14px;

@@ -520,6 +520,7 @@ const { refreshUnreadCount } = useUnread()
 const {
   reportTarget,
   blockUser,
+  blockedIds,
   ensureLoaded: ensureBlocksLoaded,
   isBlocked,
 } = useModeration()
@@ -725,6 +726,19 @@ function resetThreadPrivateState() {
   composerSheetReturnFocus = null
   try { uni.hideKeyboard?.() } catch {}
 }
+
+function showBlockedConversation() {
+  blockedByCurrentUser.value = true
+  conversationUnavailable.value = true
+  conversationAccessReady.value = false
+  teardownThreadSubscriptions()
+  peerTyping.value = false
+  peerOnline.value = false
+}
+
+watch(() => !!otherUserId.value && blockedIds.value.has(otherUserId.value), blocked => {
+  if (blocked) showBlockedConversation()
+})
 
 function isThreadEpochCurrent(expectedEpoch: number): boolean {
   return mounted
@@ -990,7 +1004,8 @@ async function initializeConversationAfterGate() {
     setupThreadEpoch === threadEpoch &&
     conversationId.value === options.id &&
     currentUser.value?.id === setupAccountToken.userId &&
-    isAccountRequestCurrent(setupAccountToken)
+    isAccountRequestCurrent(setupAccountToken) &&
+    !blockedByCurrentUser.value
   )
 
   if (options?.id) {
@@ -1154,7 +1169,7 @@ async function initializeConversationAfterGate() {
     }
 
     // Torn down during the awaits above? The early subscription was already
-    // removed by onUnmounted; do not wire the remaining listeners.
+    // removed by unmount or blocking; do not wire the remaining listeners.
     if (!isCurrentThreadSetup()) return
 
     // Presence + typing share one conversation-scoped private channel. Only
@@ -1721,20 +1736,14 @@ function doBlock() {
       if (!r.confirm || !isThreadEpochCurrent(actionEpoch)) return
       try {
         await blockUser(targetUserId)
-        if (!isThreadEpochCurrent(actionEpoch)) return
-        blockedByCurrentUser.value = true
-        conversationUnavailable.value = true
-        conversationAccessReady.value = false
-        if (unsubscribe) { unsubscribe(); unsubscribe = null }
-        if (offersUnsub) { offersUnsub(); offersUnsub = null }
-        if (meetupsUnsub) { meetupsUnsub(); meetupsUnsub = null }
-        if (typingApi) { typingApi.unsubscribe(); typingApi = null }
+        if (!mounted || actionEpoch !== threadEpoch) return
+        showBlockedConversation()
         uni.showToast({ title: t('block.success'), icon: 'success' })
         setTimeout(() => {
           if (mounted && actionEpoch === threadEpoch) goBack()
         }, 800)
       } catch (err: any) {
-        if (!isThreadEpochCurrent(actionEpoch)) return
+        if (!mounted || actionEpoch !== threadEpoch) return
         uni.showToast({ title: friendlyErrorMessage(err, lang.value as 'en' | 'zh') || t('block.failed'), icon: 'none' })
       }
     },
@@ -1761,7 +1770,7 @@ function doReport(targetType: 'user' | 'message' = 'user', targetId?: string) {
         await reportTarget(targetType, resolvedTargetId, reason)
         reportLoading.hide(loadingOwner)
         if (!isThreadEpochCurrent(actionEpoch)) return
-        uni.showToast({ title: t('report.thanks'), icon: 'success' })
+        uni.showToast({ title: t('report.thanks'), icon: 'none', duration: 2500 })
       } catch (err: any) {
         reportLoading.hide(loadingOwner)
         if (!isThreadEpochCurrent(actionEpoch)) return

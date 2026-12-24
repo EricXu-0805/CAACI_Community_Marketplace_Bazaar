@@ -1357,7 +1357,7 @@ async function promptReportItem(itemId: string) {
         await reportTarget('item', itemId, reason)
         reportLoading.hide(loadingOwner)
         if (!actionIsCurrent()) return
-        uni.showToast({ title: t('report.thanks'), icon: 'success' })
+        uni.showToast({ title: t('report.thanks'), icon: 'none', duration: 2500 })
       } catch (err: any) {
         reportLoading.hide(loadingOwner)
         if (!actionIsCurrent()) return

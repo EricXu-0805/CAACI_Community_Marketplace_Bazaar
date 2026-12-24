@@ -58,6 +58,9 @@
           <UIcon name="chat-bubble" size="xs" color="currentColor" />
           <text>{{ contactingSeller ? t('login.wait') : t('seller.message') }}</text>
         </view>
+        <view class="seller-more" role="button" tabindex="0" :aria-label="t('a11y.more')" @click="onMoreActions">
+          <UIcon name="more-horizontal" size="sm" color="currentColor" />
+        </view>
       </view>
 
       <view class="trust-row">
@@ -221,7 +224,7 @@ const mpChrome = mpChromeVars()
 // #ifndef H5
 import AppToast from '../../components/AppToast.vue'
 // #endif
-import { ref, computed, nextTick, onUnmounted } from 'vue'
+import { ref, computed, nextTick, onUnmounted, watch } from 'vue'
 import { onLoad, onHide, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import { useSupabase } from '../../composables/useSupabase'
 import { useI18n } from '../../composables/useI18n'
@@ -231,10 +234,12 @@ import { useAuth } from '../../composables/useAuth'
 import { useMessages } from '../../composables/useMessages'
 import { useFollow } from '../../composables/useFollow'
 import { usePlaza } from '../../composables/usePlaza'
+import { createOwnedLoading } from '../../composables/ownedLoading'
 import { localizeLocation, pickupTier } from '../../composables/useCampusSpots'
 import type { Profile, Item, Post } from '../../types'
 import { listingPriceLabel, formatTime, formatJoinMonth, thumbUrl, friendlyErrorMessage, navigateBackOr } from '../../utils'
 import { listingPastNote } from '../../utils/listingDetails'
+import { DIALOG_DANGER } from '../../utils/dialogColors'
 import { safeAvatarThumbUrl, sanitizeItemResources, sanitizeProfileResource } from '../../utils/publicResource'
 import UAvatar from '../../components/UAvatar.vue'
 import UBadge from '../../components/UBadge.vue'
@@ -253,7 +258,7 @@ const defaultAvatarSrc = computed(() =>
   isDark.value ? '/static/default-avatar-dark.svg' : '/static/default-avatar.svg'
 )
 const { supabase } = useSupabase()
-const { ensureLoaded, isBlocked } = useModeration()
+const { ensureLoaded, isBlocked, blockedIds, reportTarget, blockUser } = useModeration()
 const { currentUser, requireAuth, awaitAuthReady } = useAuth()
 const { getOrCreateDirectConversation } = useMessages()
 const { isFollowing, toggleFollow, loadMyFollowing } = useFollow()
@@ -280,6 +285,7 @@ let sellerLoadEpoch = 0
 let sellerPageMounted = true
 const followingActionActive = ref(false)
 let followingActionEpoch = 0
+const reportLoading = createOwnedLoading()
 
 /* 商品 (default) / 动态 tabs. Posts load lazily on first switch so the
    common path (browsing listings) costs no extra query. ?tab=posts
@@ -291,6 +297,9 @@ const sellerTabs = computed<{ key: SellerTabKey; label: string }[]>(() => [
   { key: 'posts', label: t('seller.tabPosts') },
 ])
 const sellerId = ref('')
+watch(() => blockedIds.value.has(sellerId.value), nowBlocked => {
+  if (nowBlocked) blocked.value = true
+})
 const userPosts = ref<Post[]>([])
 const postsLoading = ref(false)
 const postsError = ref(false)
@@ -349,6 +358,73 @@ function goPost(id: string) {
 
 const isOwnProfile = computed(() => currentUser.value?.id && seller.value?.id === currentUser.value.id)
 const activeCount = computed(() => sellerItems.value.length)
+
+async function onMoreActions() {
+  const actionEpoch = sellerLoadEpoch
+  await awaitAuthReady()
+  if (!sellerPageMounted || actionEpoch !== sellerLoadEpoch || !requireAuth() || !currentUser.value || !seller.value || isOwnProfile.value || blocked.value) return
+  const accountToken = captureAccountRequest(currentUser.value.id)
+  const targetUserId = seller.value.id
+  uni.showActionSheet({
+    itemList: [t('report.reportUser'), t('chat.blockUser')],
+    success: (res) => {
+      if (!sellerRequestIsCurrent(accountToken, actionEpoch) || seller.value?.id !== targetUserId) return
+      if (res.tapIndex === 0) promptReportUser()
+      else if (res.tapIndex === 1) promptBlockUser()
+    },
+  })
+}
+
+function promptReportUser() {
+  if (!currentUser.value || !seller.value) return
+  const accountToken = captureAccountRequest(currentUser.value.id)
+  const actionEpoch = sellerLoadEpoch
+  const targetUserId = seller.value.id
+  const actionIsCurrent = () => sellerRequestIsCurrent(accountToken, actionEpoch) && seller.value?.id === targetUserId
+  const reasons = [t('report.reasonSpam'), t('report.reasonAbuse'), t('report.reasonMisleading'), t('report.reasonOther')]
+  uni.showActionSheet({
+    itemList: reasons,
+    success: async (res) => {
+      if (!actionIsCurrent()) return
+      const reason = reasons[res.tapIndex]
+      const loadingOwner = reportLoading.show(t('report.submitting') || t('login.wait'))
+      try {
+        await reportTarget('user', targetUserId, reason)
+        reportLoading.hide(loadingOwner)
+        if (!actionIsCurrent()) return
+        uni.showToast({ title: t('report.thanks'), icon: 'none', duration: 2500 })
+      } catch (err: any) {
+        reportLoading.hide(loadingOwner)
+        if (!actionIsCurrent()) return
+        uni.showToast({ title: friendlyErrorMessage(err, lang.value as 'en' | 'zh') || t('report.failed'), icon: 'none' })
+      }
+    },
+  })
+}
+
+function promptBlockUser() {
+  if (!currentUser.value || !seller.value) return
+  const accountToken = captureAccountRequest(currentUser.value.id)
+  const actionEpoch = sellerLoadEpoch
+  const targetUserId = seller.value.id
+  const actionIsCurrent = () => sellerRequestIsCurrent(accountToken, actionEpoch) && seller.value?.id === targetUserId
+  uni.showModal({
+    title: t('block.confirm'),
+    content: t('block.hint'),
+    confirmColor: DIALOG_DANGER,
+    success: async (res) => {
+      if (!res.confirm || !actionIsCurrent()) return
+      try {
+        await blockUser(targetUserId)
+        if (!actionIsCurrent()) return
+        uni.showToast({ title: t('block.success'), icon: 'success' })
+      } catch (err: any) {
+        if (!actionIsCurrent()) return
+        uni.showToast({ title: friendlyErrorMessage(err, lang.value as 'en' | 'zh') || t('block.failed'), icon: 'none' })
+      }
+    },
+  })
+}
 
 onShareAppMessage(() => {
   const s = seller.value
@@ -542,6 +618,7 @@ async function loadSellerWithModerationGate() {
 
 const stopAccountTransitionListener = onAccountTransition(() => {
   sellerLoadEpoch += 1
+  reportLoading.cancel()
   contactEpoch += 1
   contactingSeller.value = false
   followingActionEpoch += 1
@@ -561,6 +638,7 @@ const stopAccountTransitionListener = onAccountTransition(() => {
 onUnmounted(() => {
   sellerPageMounted = false
   sellerLoadEpoch += 1
+  reportLoading.cancel()
   contactEpoch += 1
   contactingSeller.value = false
   followingActionEpoch += 1
@@ -690,12 +768,13 @@ function goDetail(id: string) { uni.navigateTo({ url: `/pages/detail/index?id=${
 }
 .sp-stat { display: inline-flex; align-items: center; gap: 2px; }
 
-.seller-actions { display: flex; justify-content: center; gap: 10px; margin-top: 12px; width: 100%; }
-.message-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 0 20px; border: 1px solid var(--border-strong); border-radius: 24px; color: var(--text-primary); font-size: 13px; font-weight: 600; cursor: pointer; box-sizing: border-box; }
+.seller-actions { display: flex; justify-content: center; gap: 8px; margin-top: 12px; width: 100%; }
+.seller-more { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 40px; height: 40px; border: 1px solid var(--border-strong); border-radius: 50%; box-sizing: border-box; color: var(--text-primary); cursor: pointer; }
+.message-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 0 16px; border: 1px solid var(--border-strong); border-radius: 24px; color: var(--text-primary); font-size: 13px; font-weight: 600; cursor: pointer; box-sizing: border-box; white-space: nowrap; }
 .message-btn.disabled { opacity: .5; pointer-events: none; }
 .follow-btn {
   min-height: 40px; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
-  padding: 8px 22px; border-radius: 20px;
+  padding: 8px 16px; border-radius: 20px; white-space: nowrap;
   background: var(--accent-primary); color: var(--ink-inverse);
   font-size: 13px; font-weight: 600;
   cursor: pointer;
