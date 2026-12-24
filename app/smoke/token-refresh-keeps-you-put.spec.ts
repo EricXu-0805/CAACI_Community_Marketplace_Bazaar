@@ -105,7 +105,7 @@ async function browseAcrossARefresh(
     })
   })
 
-  await page.goto('/#/pages/index/index', { waitUntil: 'networkidle' })
+  await page.goto('/#/pages/index/index', { waitUntil: 'networkidle', timeout: 20_000 })
   expect(new URL(page.url()).hash, 'the first load never reached the feed').toContain('pages/index/index')
 
   // Watch across the refresh. A negative assertion needs a hold window: the
