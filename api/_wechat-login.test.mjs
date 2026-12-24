@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFile } from 'node:fs/promises'
 import { inlineSharedApiImports } from './_test-module-loader.mjs'
+import { reservedCases } from '../scripts/fixtures/reserved-nickname-cases.mjs'
 
 const MODULE_URL = new URL('./auth/wechat-login.js', import.meta.url)
 const ENV_KEYS = [
@@ -902,4 +903,54 @@ test('wechat-login nickname seed respects posting restrictions', async (t) => {
       wechat_unionid: UNIONID,
     })
   })
+})
+
+test('wechat-login completes identity binding when the nickname is reserved', async t => {
+  const originalFetch = globalThis.fetch
+  const originalConsoleError = console.error
+  t.after(() => {
+    globalThis.fetch = originalFetch
+    console.error = originalConsoleError
+    restoreEnv()
+  })
+  const handler = await loadHandler()
+  console.error = () => {}
+  for (const [index, nickname] of reservedCases.entries()) {
+    const calls = [], patches = []
+    const transport = successfulFetch(calls)
+    globalThis.fetch = async (input, init = {}) => {
+      const url = new URL(String(input))
+      if (url.pathname === '/rest/v1/profiles' && init.method === 'PATCH') {
+        const body = JSON.parse(init.body)
+        patches.push({ url: url.toString(), body })
+        if (Object.hasOwn(body, 'nickname')) return response({ code: '22023', message: 'nickname_reserved' }, 400)
+      }
+      return transport(input, init)
+    }
+    const result = await handler(request({ js_code: 'reserved-name-case', nickname }))
+    assert.equal(result.status, 200, `case ${index}`)
+    assert.equal((await result.json()).user.id, USER_ID)
+    assert.equal(patches.length, 2)
+    assert.equal(patches[0].body.nickname, nickname)
+    assert.deepEqual(patches[1].body, { wechat_openid: OPENID, wechat_unionid: UNIONID })
+    assert.equal(patches[1].url, patches[0].url)
+    assert.equal(calls.filter(call => call.url.pathname === '/auth/v1/verify').length, 1)
+  }
+})
+
+test('wechat-login preserves the signup default nickname during the first identity bind', async t => {
+  const originalFetch = globalThis.fetch
+  t.after(() => { globalThis.fetch = originalFetch; restoreEnv() })
+  const handler = await loadHandler()
+  for (const [index, nickname] of reservedCases.entries()) {
+    const calls = []
+    globalThis.fetch = successfulFetch(calls, { profile: { nickname: 'Illini User' } })
+    const result = await handler(request({ js_code: 'signup-default-case', nickname }))
+    assert.equal(result.status, 200, `case ${index}`)
+    assert.equal((await result.json()).user.id, USER_ID)
+    const creation = calls.find(call => call.url.pathname === '/auth/v1/admin/generate_link')
+    assert.equal(creation.body.data.nickname, nickname)
+    const patch = calls.find(call => call.method === 'PATCH')
+    assert.deepEqual(patch.body, { wechat_openid: OPENID, wechat_unionid: UNIONID })
+  }
 })

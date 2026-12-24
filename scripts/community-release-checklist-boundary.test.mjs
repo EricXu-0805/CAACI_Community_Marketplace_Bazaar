@@ -64,6 +64,10 @@ const FROZEN = {
   'PRECHECK_20261223172050_post_translation_server_owned.sql': ['c10ec566d6ec036c35448922a5c4b9f18138c1186303a555dd561cc0cc80c30f', '0c932ead8c04cd0f91b389c4d50a01893c7a7690a51c23b3eec11a970f77037c'],
   'VERIFY_20261223172050_post_translation_server_owned.sql': ['bfec3c8e92e1353116fa2703a870a04b3a7f74557dfc2d7a388120cb0d1ec810', 'aa00b75b155b7440468417bfaece288a21ed13338f9ccf64dc306e1eb34be537'],
   'REGRESSION_20261223172050_post_translation_server_owned.sql': ['b0593ed59bbfebdb5141699bbcc0b2fbf756b17eda55fce91ef38b20d43a8d77', 'fb9a334779888c57e1f1ef031d040f1035d0d4bd7464cc5042972ac9ee56758b'],
+  '20261223172052_write_limits_and_moderation.sql': ['6f75b5f894f27071e80bf60fdc75a2bd7c34aff041337f0ff6f6635be68e7af2', '913c579037eea686dd768c0b177cf46d7afb1eeca1282de476f10100d5fc4706'],
+  'PRECHECK_20261223172052_write_limits_and_moderation.sql': ['ac00deefbe99a97abf56c788558368cfb8973a92dc77f48f210a43a8ac821be7', '15895456f5cddc3a31cc49dd590ebda536098e80b7cad4c97dc64baf389780b3'],
+  'VERIFY_20261223172052_write_limits_and_moderation.sql': ['6c6b0300f347c9c531a3af7777c497a6e3d4b7c612d418142cd5ed689711c4b5', '566d4ecce888d310e78f8cd4071874c0b33bf79aa8072b61fac6974c654ae210'],
+  'REGRESSION_20261223172052_write_limits_and_moderation.sql': ['f7561c7521114d7cb17b93785d946188481063fa348ecdba28cf8f57011267df', '543526beb37ca58359abb032790e22aa678d8fcd454408d80fc7444c04825e46'],
   [CAP]: ['9100124c52d6c9524b4a28ce24a9bf7b67f0dfc460f8e5f458fc2c4729b36f5d', 'f73ce24d57fc8fa638e82ef66de6efe21e163883afa0e51bbfcc95032851d1e7'],
   [MEMBER]: ['ad6068460143fac194a4e7438e6882a76d4562c3281b8d3e8e088867cef9b223', '3b0a2f6ce4d6ec7314f8edd81d0b4429cf2be58a1e2b145b5e36acc9057e2566'],
   [REPLY]: ['5b07b7308f7c825273af387ad15749eac8fc98947730a4bbeb0d67e5e88caa82', '201b50abd79e145736d32e2ff3682da2d61578f1fca129ef4c80208b5d8c6ebe'],
@@ -618,6 +622,72 @@ test('L is in the post translation server-owned release', async () => {
   assert.deepEqual(tables[4].split('\n').slice(2).map(cells), [['`' + stem + '` absent', '1'], [stem, String(verified)]])
 })
 
+test('N is in the write limits and moderation release', async () => {
+  const pending = (await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH)
+  const migration = pending.find(file => file.endsWith('_write_limits_and_moderation.sql'))
+  assert.ok(migration, 'migration N is waiting for its release section')
+  const verifyN = 'VERIFY_' + migration
+  const regressionN = 'REGRESSION_' + migration
+  const regression = await readFile(new URL('supabase/_ops/' + regressionN, root), 'utf8')
+  assert.deepEqual([sha256(regression), sha256(regression.split('\n').filter(line => line !== '\\set ON_ERROR_STOP on').join('\n'))],
+    FROZEN[regressionN], 'N: regression bytes')
+  const source = await readFile(new URL('RUNBOOK.md', root), 'utf8')
+  const { section, tables, steps } = await checkRelease(source, {
+    heading: '### Write limits and moderation release', files: [migration],
+    rechecks: ['VERIFY_20261223014707_block_boundary_allows_closing.sql',
+      'VERIFY_20261223014705_moderation_latin_word_start.sql',
+      'VERIFY_20261222182610_listing_sold_without_buyer.sql',
+      'VERIFY_20261222180810_community_reply_survives_parent.sql', VERIFY_D, CAP, REPLY],
+    suffix: ' (N).', hashed: true,
+    firstErrors: [[migration.slice(0, 14), '20261223172050'], [migration.slice(0, 14), '20261223073549'],
+      [migration.slice(0, 14), '20261216144317'], [migration.slice(0, 14), '20261114015420']],
+    switches: { [verifyN]: 't', [REPLY]: 't' },
+  })
+  const handovers = [...section.matchAll(/^- After `\d{14}`, VERIFY_(\d{14}):\n {2}`([^`]+)`\.$/gm)]
+    .map(match => [match[1], ...match[2].split(':').slice(0, 2)])
+  assert.deepEqual(handovers, [
+    ['20261223172050', 'write_retries_and_meetup_followups_function_body', 'public.make_offer(uuid,numeric,uuid,text)'],
+    ['20261223073549', 'write_retries_and_meetup_followups_function_body', 'public.make_offer(uuid,numeric,uuid,text)'],
+    ['20261216144317', 'community_public_content_invisible_function_body', 'private.enforce_public_write_payload_boundary()'],
+    ['20261114015420', 'restricted_account_writes_function_body', 'public.make_offer(uuid,numeric,uuid,text)'],
+  ])
+  const verifySql = await readFile(new URL('supabase/_ops/' + verifyN, root), 'utf8')
+  const verifyL = await readFile(new URL('supabase/_ops/VERIFY_20261223172050_post_translation_server_owned.sql', root), 'utf8')
+  const carried = verifySql.slice(verifySql.indexOf('DO $verify$', verifySql.indexOf('$verify$;') + '$verify$;'.length))
+  const lChecks = verifyL.slice(verifyL.indexOf('DO $verify$'))
+  let expectedChecks = lChecks
+  for (const [before, after] of [
+    ['c8aac4363588760326680d528cb6fc33', '862d3e864331357710ae9b9aa16c4def'],
+    ['09ba7920ed5fa6d9900e7e0c8b66f2ce', '3586a1e4cece3a3fd00e793d25a0b7e1'],
+    ['e57f36342fa8fdb810c5b9ec6c3b9b09', '7eea381bc74d1820851b29882e603071'],
+    ['69c9510d4a9a8d0d4ec7f90d549b9e7a', '4dcb398473a5b2a2afa69433b9e53f38'],
+    ['fc9a21ef09f6d6bbaa292d72a79a3ddd', 'fda6d11208e98d2486cbf034bde43fd0'],
+  ]) expectedChecks = expectedChecks.replaceAll(before, after)
+  assert.equal(carried, expectedChecks, 'N carries every check from L')
+  for (const heading of ['## Reply notice switch', '## Member events switch']) {
+    assert.ok(sectionOf(source, heading)?.includes('supabase/_ops/' + verifyN), heading + ' names VERIFY of N')
+  }
+  const before = section.indexOf('#### Before every run\n')
+  const application = section.indexOf('#### Application steps\n')
+  assert.ok(before >= 0 && before < application)
+  const preflight = section.slice(before, application).split('\n').filter(line => line.startsWith('- '))
+  assert.equal(preflight.length, 4)
+  for (const line of preflight) assert.ok(line.endsWith('; otherwise stop.'))
+  assert.ok(preflight[1].includes('`20261223172050_post_translation_server_owned`'))
+  const verified = steps.findIndex(row => row[2] === verifyN) + 1
+  const failures = tables[3].split('\n')
+  assert.deepEqual(cells(failures[0]), ['Failure', 'State of the database', 'Next'])
+  assert.deepEqual(failures.slice(2).map(line => cells(line)[0]), ['No answer to a PRECHECK, VERIFY or switch read', 'PRECHECK fails', 'APPLY: committed', 'APPLY: absent',
+    'APPLY: unknown', 'VERIFY of N fails', 'Steps ' + (verified + 1) + '-' + steps.length + ' or a switch read fail'])
+  const precheck = await readFile(new URL('supabase/_ops/PRECHECK_' + migration, root), 'utf8')
+  for (const refusal of ['write_limits_and_moderation_precheck_already_applied', 'write_limits_and_moderation_precheck_missing_l']) {
+    assert.ok(cells(failures.find(line => line.startsWith('| PRECHECK fails ')))[1].includes('`' + refusal + '`'))
+    assert.ok(precheck.includes("RAISE EXCEPTION '" + refusal + "'"))
+  }
+  const stem = migration.replace(/\.sql$/, '')
+  assert.deepEqual(tables[4].split('\n').slice(2).map(cells), [['`' + stem + '` absent', '1'], [stem, String(verified)]])
+})
+
 test('neither switch turns on before the campus checks release has passed step 9 on both databases', async () => {
   const source = await readFile(new URL('RUNBOOK.md', root), 'utf8')
   for (const heading of ['## Reply notice switch', '## Member events switch']) {
@@ -635,7 +705,7 @@ test('neither switch turns on before the campus checks release has passed step 9
 })
 
 test('no migration after the released sections is waiting without a release section', async () => {
-  assert.deepEqual((await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH), ['20261222180810_community_reply_survives_parent.sql', '20261222182610_listing_sold_without_buyer.sql', '20261223014705_moderation_latin_word_start.sql', '20261223014707_block_boundary_allows_closing.sql', '20261223073549_write_retries_and_meetup_followups.sql', '20261223172050_post_translation_server_owned.sql'],
+  assert.deepEqual((await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH), ['20261222180810_community_reply_survives_parent.sql', '20261222182610_listing_sold_without_buyer.sql', '20261223014705_moderation_latin_word_start.sql', '20261223014707_block_boundary_allows_closing.sql', '20261223073549_write_retries_and_meetup_followups.sql', '20261223172050_post_translation_server_owned.sql', '20261223172052_write_limits_and_moderation.sql'],
     'a migration after F needs its own release section in RUNBOOK.md and in this test')
 })
 

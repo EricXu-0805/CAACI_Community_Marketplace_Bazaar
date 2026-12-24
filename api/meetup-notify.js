@@ -1,4 +1,5 @@
 import { deploymentBoundaryResponse, evaluateDeploymentBoundary } from './_deployment-boundary.js'
+import { reportToSentry } from './_sentry-report.js'
 
 export const config = { runtime: 'edge' }
 
@@ -8,10 +9,11 @@ export const config = { runtime: 'edge' }
  * daily digest — a 约见/确认/婉拒/改约 sat invisible for up to 23h. The client
  * fire-and-forgets a POST here right after a successful meetup RPC; this
  * endpoint derives the recipient from DB state and emails them immediately.
- * The daily digest stays the fallback: if this call never lands, the
- * notification row still rides the next digest. After a successful send we
- * stamp the recipient's fresh meetup notification rows emailed_at so the
- * digest doesn't re-deliver them.
+ * The daily digest handles rows with no provider attempt and rows returned
+ * after every attempt was explicitly refused (4xx except 408 and 409) and
+ * requeue was confirmed.
+ * A timeout, connection failure, or 5xx keeps delivery on the immediate path.
+ * Successful sends stamp emailed_at so the digest does not deliver them again.
  *
  * Security posture:
  *   · JWT verified against /auth/v1/user BEFORE any work (ADM-SEC-07).
@@ -290,13 +292,17 @@ async function callerRestriction(bearer, callerId) {
 }
 
 async function sbGet(path) {
-  const r = await fetchWithTimeout(`${SUPABASE_URL}/rest/v1/${path}`, {
-    headers: supabaseHeaders(SERVICE_KEY),
-  }, SUPABASE_TIMEOUT_MS)
-  if (!r.ok) throw new Error(`supabase read ${r.status}`)
-  const rows = await r.json().catch(() => null)
-  if (!Array.isArray(rows)) throw new Error('invalid supabase response')
-  return rows
+  try {
+    const r = await fetchWithTimeout(`${SUPABASE_URL}/rest/v1/${path}`, {
+      headers: supabaseHeaders(SERVICE_KEY),
+    }, SUPABASE_TIMEOUT_MS)
+    if (!r.ok) throw new Error('supabase_read_failed')
+    const rows = await r.json()
+    if (!Array.isArray(rows)) throw new Error('supabase_read_failed')
+    return rows
+  } catch {
+    throw new Error('supabase_read_failed')
+  }
 }
 
 async function pairIsBlocked(userA, userB) {
@@ -513,21 +519,23 @@ function mailHtml({ actorName, verb, verbEn, spot, whenLabel, note, itemTitle, u
 function failureCode(error) {
   const message = String((error && error.message) || '')
   if (/^resend \d{3}$/.test(message)) return message.replace(' ', '_')
-  if (/^(upstream_timeout|upstream_redirect|upstream_response_too_large|delivery acknowledgement rejected|invalid reminder seed response)$/.test(message)) {
+  if (/^(upstream_timeout|upstream_redirect|upstream_response_too_large|delivery acknowledgement rejected|delivery claim expired|invalid reminder seed response|requeue_failed|supabase_read_failed)$/.test(message)) {
     return message.replace(/ /g, '_')
   }
   return (error && error.name) || 'unknown'
 }
 
-async function resendSend(to, subject, html, idempotencyKey = '') {
+async function resendSend(to, subject, html, idempotencyKey = '', timeoutMs = RESEND_TIMEOUT_MS) {
   const headers = { Authorization: `Bearer ${RESEND_API_KEY}`, 'Content-Type': 'application/json' }
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey
   const r = await fetchWithTimeout('https://api.resend.com/emails', {
     method: 'POST',
     headers,
     body: JSON.stringify({ from: FROM, to: [to], subject, html }),
-  }, RESEND_TIMEOUT_MS)
-  if (!r.ok) throw new Error(`resend ${r.status}`)
+  }, timeoutMs)
+  if (!r.ok) throw Object.assign(new Error(`resend ${r.status}`), {
+    status: r.status, retryAfter: r.headers.get('retry-after'),
+  })
 }
 
 export default async function handler(req) {
@@ -583,6 +591,7 @@ export default async function handler(req) {
     return json({ error: 'rate_limit_unavailable' }, 503)
   }
 
+  let deliveryOutcome = 'not_attempted'
   try {
     const meetupSelect = TEST_EMAIL ? TEST_MEETUP_SELECT : LIVE_MEETUP_SELECT
     let rows = await sbGet(`meetups?id=eq.${encodeURIComponent(meetupId)}&select=${meetupSelect}&limit=1`)
@@ -650,6 +659,7 @@ export default async function handler(req) {
         itemTitle: 'Sample listing',
         unsubToken: '',
       })
+      deliveryOutcome = 'test_mail'
       await resendSend(
         TEST_EMAIL,
         '合成邮件链路测试 · Synthetic meetup preview',
@@ -729,26 +739,84 @@ export default async function handler(req) {
       return json({ error: 'delivery_guard_unavailable' }, 503)
     }
 
+    // Read under the claim lease, before begin stamps this request's attempt.
+    let noPriorAttempt = false
     try {
+      const history = await sbGet(
+        `notifications?id=eq.${encodeURIComponent(eventNotification.id)}&select=email_provider_attempted_at&limit=1`,
+      )
+      noPriorAttempt = history.length === 1 && history[0]?.email_provider_attempted_at === null
+    } catch { /* Unreadable history retains immediate ownership. */ }
+
+    let explicitlyRefused = false
+    try {
+      deliveryOutcome = 'immediate'
       const began = await beginNotificationEmailDelivery(deliveryClaim)
-      if (began !== 1) throw new Error('delivery claim expired')
+      if (began !== 1) {
+        if (began === 0 && noPriorAttempt) deliveryOutcome = 'not_attempted'
+        throw new Error('delivery claim expired')
+      }
       // No brand prefix: FROM already renders as "玉米地 Cornfield" in the
       // recipient's inbox, and a phone truncates the subject around 35-40
       // characters — a redundant prefix was cutting the English half of every
       // bilingual title ("...· Meetup proposed") off the end.
-      await resendSend(to, copyFor(lang).subject(copy), html, deliveryClaim.key)
+      const deadline = Date.now() + RESEND_TIMEOUT_MS
+      explicitlyRefused = noPriorAttempt
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          await resendSend(
+            to, copyFor(lang).subject(copy), html, deliveryClaim.key,
+            deadline - Date.now(),
+          )
+          explicitlyRefused = false
+          break
+        } catch (error) {
+          const status = error?.status
+          explicitlyRefused = explicitlyRefused
+            && status >= 400 && status < 500 && status !== 408 && status !== 409
+          const timedOut = error?.message === 'upstream_timeout'
+            || error?.name === 'TimeoutError' || error?.name === 'AbortError'
+          const retryable = status === 429 || (status >= 500 && status < 600) || timedOut
+          if (attempt === 1 || !retryable || deadline - Date.now() < 2_000) throw error
+          if (status === 429) {
+            const retryAfter = error.retryAfter || ''
+            let delay = 1_000
+            if (/^\d+$/.test(retryAfter)) {
+              delay = Number(retryAfter) * 1_000
+            } else {
+              const retryAt = Date.parse(retryAfter)
+              if (Number.isFinite(retryAt)) delay = Math.max(0, retryAt - Date.now())
+            }
+            if (deadline - Date.now() - delay < 2_000) throw error
+            if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay))
+            if (deadline - Date.now() < 2_000) throw error
+          }
+        }
+      }
       const completed = await completeNotificationEmailDelivery(deliveryClaim)
       if (completed !== 1) throw new Error('delivery acknowledgement rejected')
     } catch (error) {
-      // Before begin this clears the assignment. After begin it clears only the
-      // lease while preserving the sticky owner/key for an ambiguity-safe retry.
-      await releaseNotificationEmailDelivery(deliveryClaim).catch(() => {})
+      if (explicitlyRefused) {
+        const requeued = await sbRpc('requeue_notification_email_delivery', {
+          claim_token_in: deliveryClaim.token,
+          delivery_key_in: deliveryClaim.key,
+        }).catch(() => {
+          deliveryOutcome = 'unknown'
+          throw new Error('requeue_failed')
+        })
+        if (requeued === 1) deliveryOutcome = 'requeued'
+      } else {
+        // An ambiguous send keeps its immediate delivery kind and provider key.
+        await releaseNotificationEmailDelivery(deliveryClaim).catch(() => {})
+      }
       throw error
     }
 
     return json({ sent: true, mode: 'live' })
   } catch (e) {
-    console.error('meetup_notify_failed', failureCode(e))
+    const code = failureCode(e)
+    console.error('meetup_notify_failed', code)
+    await reportToSentry('api/meetup-notify', 'meetup notification: delivery failed', { code, outcome: deliveryOutcome })
     return json({ error: 'internal' }, 500)
   }
 }

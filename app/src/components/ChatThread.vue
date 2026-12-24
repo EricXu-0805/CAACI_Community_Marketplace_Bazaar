@@ -380,6 +380,7 @@
         </view>
       </scroll-view>
       <input v-model="offerNoteInput" :disabled="offerSheetBusy" class="os-note" :placeholder="t('chat.offerNotePh')" :aria-label="t('chat.offerNotePh')" maxlength="300" />
+      <text v-if="offerSheet.error" class="os-error" role="alert">{{ offerSheet.error }}</text>
       <view
         :class="['os-submit', { disabled: !Number(offerPriceInput) || offerSubmitting }]"
         role="button"
@@ -1996,7 +1997,7 @@ function onComposerSheetKeydown(event: KeyboardEvent, kind: 'offer' | 'meetup') 
   }
 }
 
-const offerSheet = ref<{ open: boolean; mode: 'new' | 'counter'; targetId: string }>({ open: false, mode: 'new', targetId: '' })
+const offerSheet = ref<{ open: boolean; mode: 'new' | 'counter'; targetId: string; error?: string }>({ open: false, mode: 'new', targetId: '' })
 const offerSheetEl = ref<unknown>(null)
 useDomKeydown(offerSheetEl, event => onComposerSheetKeydown(event, 'offer'))
 const offerPriceInput = ref('')
@@ -2038,6 +2039,7 @@ async function submitOfferSheet() {
   const actionEpoch = threadEpoch
   const actionConversationId = conversationId.value
   const actionSheet = offerSheet.value
+  actionSheet.error = ''
   offerPendingSheet.value = actionSheet
   offerSubmitting.value = true
   try {
@@ -2057,9 +2059,15 @@ async function submitOfferSheet() {
     }
   } catch (err: any) {
     if (!isThreadEpochCurrent(actionEpoch)) return
-    captureException(err, { tags: { source: 'chat.offer' } })
+    const identifier = String(err?.message || '')
+    if (!identifier.startsWith('moderation_block:')
+      && identifier !== 'offer_pending_limit' && identifier !== 'rate_limit_offers_hour') {
+      captureException(err, { tags: { source: 'chat.offer' } })
+    }
     if (itemClosedUnderneath(err)) void refreshItemSnapshot(actionConversationId)
-    uni.showToast({ title: friendlyErrorMessage(err, lang.value as 'en' | 'zh'), icon: 'none', duration: 2500 })
+    const message = friendlyErrorMessage(err, lang.value as 'en' | 'zh')
+    if (offerSheet.value === actionSheet && actionSheet.open) actionSheet.error = message
+    uni.showToast({ title: message, icon: 'none', duration: 2500 })
   } finally {
     if (actionEpoch === threadEpoch) offerSubmitting.value = false
   }
@@ -2249,7 +2257,11 @@ async function submitMeetupSheet() {
     }
   } catch (err: any) {
     if (!isThreadEpochCurrent(actionEpoch)) return
-    captureException(err, { tags: { source: 'chat.meetup' } })
+    const identifier = String(err?.message || '')
+    if (!identifier.startsWith('moderation_block:')
+      && identifier !== 'offer_pending_limit' && identifier !== 'rate_limit_offers_hour') {
+      captureException(err, { tags: { source: 'chat.meetup' } })
+    }
     if (itemClosedUnderneath(err)) void refreshItemSnapshot(actionConversationId)
     uni.showToast({ title: friendlyErrorMessage(err, lang.value as 'en' | 'zh'), icon: 'none', duration: 2500 })
   } finally {
@@ -2689,6 +2701,7 @@ function scrollToBottom() {
   &.disabled { background: var(--ink-faint); box-shadow: none; pointer-events: none; }
 }
 .os-expiry-hint { display: block; text-align: center; margin-top: 10px; font-size: 11px; color: var(--text-subtle); }
+.os-error { display: block; margin-top: 12px; font-size: 14px; line-height: 1.4; color: var(--ink); }
 
 /* The way further back: one quiet line at the top of the list, tall enough to tap. */
 .earlier-row {

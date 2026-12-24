@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
+import { checkContent } from './proposal-content-test-runtime.mjs'
 
 const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const source = relativePath => readFileSync(resolve(appRoot, relativePath), 'utf8')
@@ -82,6 +83,7 @@ async function loadWithRuntime(relativePath, replacements, runtime, transform = 
     return close
   }
   globalThis[runtimeKey] = {
+    checkContent,
     readBoundedJson: response => response.json(),
     readBoundedText: response => response.text(),
     // These tests exercise each composable's event/readiness behavior. The
@@ -107,6 +109,10 @@ async function loadWithRuntime(relativePath, replacements, runtime, transform = 
   }
   let input = transform(source(relativePath))
   input = input
+    .replace(
+      "import { checkContent } from '../utils/contentSafety'",
+      'const { checkContent } = globalThis.__RUNTIME_KEY__',
+    )
     .replace(
       "import { readBoundedJson } from '../api/responseBody'",
       'const { readBoundedJson } = globalThis.__RUNTIME_KEY__',

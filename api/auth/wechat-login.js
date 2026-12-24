@@ -606,20 +606,29 @@ async function bindWechatIdentityOnProfile(userId, openid, unionid, nickname) {
   url.searchParams.set('select', 'id,wechat_openid,wechat_unionid')
 
   let response
-  try {
-    response = await fetchWithTimeout(url.toString(), {
-      method: 'PATCH',
-      headers: supabaseHeaders(SUPABASE_SERVICE, '', {
-        'Content-Type': 'application/json',
-        Prefer: 'return=representation',
-      }),
-      body: JSON.stringify(patch),
-    })
-  } catch {
-    throw endpointError('profile_bind_unavailable', 'profile_bind', 503)
+  let body
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      response = await fetchWithTimeout(url.toString(), {
+        method: 'PATCH',
+        headers: supabaseHeaders(SUPABASE_SERVICE, '', {
+          'Content-Type': 'application/json',
+          Prefer: 'return=representation',
+        }),
+        body: JSON.stringify(patch),
+      })
+    } catch {
+      throw endpointError('profile_bind_unavailable', 'profile_bind', 503)
+    }
+    body = await response.json().catch(() => null)
+    if (!response.ok && body?.code === '22023' && body?.message === 'nickname_reserved'
+      && Object.hasOwn(patch, 'nickname')) {
+      delete patch.nickname
+      continue
+    }
+    break
   }
 
-  const body = await response.json().catch(() => null)
   if (!response.ok) {
     const error = endpointError(
       'profile_bind_failed',
