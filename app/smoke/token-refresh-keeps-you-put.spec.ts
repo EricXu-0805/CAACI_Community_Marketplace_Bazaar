@@ -33,6 +33,9 @@ test.beforeEach(async ({ page }) => {
  * no second applySession to observe.
  */
 
+// Watching across the refresh takes 50 s of it.
+test.setTimeout(120_000)
+
 const REF = supabaseRefForBuild()
 const UID = '11111111-1111-4111-8111-111111111111'
 const GEN = 'token-refresh-generation-0001'
@@ -102,7 +105,7 @@ async function browseAcrossARefresh(
     })
   })
 
-  await page.goto('/#/pages/index/index', { waitUntil: 'networkidle' })
+  await page.goto('/#/pages/index/index', { waitUntil: 'networkidle', timeout: 20_000 })
   expect(new URL(page.url()).hash, 'the first load never reached the feed').toContain('pages/index/index')
 
   // Watch across the refresh. A negative assertion needs a hold window: the
