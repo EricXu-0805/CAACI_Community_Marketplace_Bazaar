@@ -260,9 +260,16 @@ for (const index of [0, 1]) {
     }
     await picker.focus()
     await expect(picker).toBeFocused()
-    await page.keyboard.press('Enter')
+    await page.keyboard.down('Enter')
     if (await native.count()) await expect(native).toHaveAttribute('data-picker-opened', 'true', { timeout: 1500 })
-    else await expect(page.locator('.uni-picker-toggle')).toBeVisible({ timeout: 1500 })
+    else {
+      // Let go only once uni's wheel is up. The end of the press must not answer it.
+      const wheel = page.locator('.uni-picker-toggle')
+      await expect(wheel).toBeVisible({ timeout: 1500 })
+      await page.keyboard.up('Enter')
+      await page.waitForTimeout(500)
+      await expect(wheel).toBeVisible()
+    }
   })
 }
 
