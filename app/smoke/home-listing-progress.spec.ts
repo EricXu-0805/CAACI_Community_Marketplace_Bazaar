@@ -132,20 +132,26 @@ for (const width of [390, 1280]) {
             return /(auto|scroll)/.test(getComputedStyle(element).overflowY)
               && element.scrollHeight > element.clientHeight + 4
           }) as HTMLElement)
+        // uni's scroll-view drops a "reached the bottom" that comes within 200 ms of the last one, and
+        // this fixture answers faster than that; no later scroll would then ask for the next page.
+        const scrollToEnd = async () => {
+          await page.waitForTimeout(250)
+          await scroller.evaluate(element => { element.scrollTop = element.scrollHeight })
+        }
         for (let load = 0; await cards.count() < 100 && load < 10; load++) {
           const before = await cards.count()
-          await scroller.evaluate(element => { element.scrollTop = element.scrollHeight })
+          await scrollToEnd()
           await expect.poll(() => cards.count()).toBeGreaterThan(before)
         }
         await expect(cards).toHaveCount(100)
-        await scroller.evaluate(element => { element.scrollTop = element.scrollHeight })
+        await scrollToEnd()
         const end = page.locator('.feed .tip').filter({ hasText: text('home.endOf') })
         await expect(end).toContainText('100')
         const shown = await cards.evaluateAll(elements => elements.map(element => element.getAttribute('aria-label')).sort())
         expect(shown).toEqual(rows.slice(900).map(row => row.title).sort())
         expect(new Set(shown).size).toBe(100)
         expect(server.reads.length).toBeLessThanOrEqual(retry ? 40 : 36)
-        await scroller.evaluate(element => { element.scrollTop = element.scrollHeight })
+        await scrollToEnd()
         await expect(end).toBeVisible()
       } finally {
         await page.screenshot({ path: testInfo.outputPath(`prefix-end-${retry}-${width}.png`), animations: 'disabled' })
