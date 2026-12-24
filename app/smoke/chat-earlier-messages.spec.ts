@@ -464,6 +464,19 @@ test('450 messages are read in three pages, each landing without moving the mess
 })
 
 test('450 messages keep the reading position while older photo and video addresses arrive', async ({ page, browserName }, testInfo) => {
+  // Exercise the app's position preservation without browser scroll anchoring.
+  await page.addInitScript(() => {
+    const style = document.createElement('style')
+    style.textContent = '.message-list, .message-list * { overflow-anchor: none !important; }'
+    const attach = () => {
+      if (!document.head) return
+      document.head.appendChild(style)
+      observer.disconnect()
+    }
+    const observer = new MutationObserver(attach)
+    observer.observe(document, { childList: true, subtree: true })
+    attach()
+  })
   const state = await conversation(page, { count: 450 })
   const media = [state.messages()[199], state.messages()[200]]
   media.forEach((message, index) => {
@@ -542,12 +555,10 @@ test('450 messages keep the reading position while older photo and video address
     video.addEventListener('error', () => reject(new Error('The video did not load')), { once: true })
   })), 'video metadata')
   const loaded = await slotSizes()
-  expect(await slots.evaluateAll(nodes => nodes.map(node => (
-    node.closest('[aria-live]')?.getAttribute('aria-live')
-  ))), 'media from an earlier page stays quiet when its address arrives').toEqual(['off', 'off'])
   const moved = Math.abs(await topOf(page, reading.id) - reading.top)
   console.log(JSON.stringify({ browser: browserName, loading, retry, reloading, loaded, moved }))
   await page.screenshot({ path: testInfo.outputPath('earlier-media-reading-position.png') })
+  expect(moved, `the message being read moved ${moved}px when media became ready`).toBeLessThanOrEqual(8)
   for (const phase of [loading, retry, reloading]) {
     expect(phase).toHaveLength(2)
     phase.forEach((slot, index) => {
@@ -555,7 +566,9 @@ test('450 messages keep the reading position while older photo and video address
       expect.soft(Math.abs(slot.width - loaded[index].width), 'valid media reserves its final width').toBeLessThanOrEqual(1)
     })
   }
-  expect(moved, `the message being read moved ${moved}px when media became ready`).toBeLessThanOrEqual(8)
+  expect(await slots.evaluateAll(nodes => nodes.map(node => (
+    node.closest('[aria-live]')?.getAttribute('aria-live')
+  ))), 'media from an earlier page stays quiet when its address arrives').toEqual(['off', 'off'])
   expect(await drawnMessages(page)).toEqual(expectedMessages(state, 51))
 })
 
