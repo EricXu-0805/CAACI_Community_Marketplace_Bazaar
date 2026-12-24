@@ -33,6 +33,9 @@ test.beforeEach(async ({ page }) => {
  * no second applySession to observe.
  */
 
+// Watching across the refresh takes 50 s of it.
+test.setTimeout(120_000)
+
 const REF = supabaseRefForBuild()
 const UID = '11111111-1111-4111-8111-111111111111'
 const GEN = 'token-refresh-generation-0001'
