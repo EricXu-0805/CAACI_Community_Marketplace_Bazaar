@@ -259,6 +259,8 @@ interface CommentGap {
 }
 // A newest-page reread can leave an unread interval before it. Each read belongs to one window.
 const commentWindows = new WeakMap<Ref<PostComment[]>, { readonly gap: CommentGap | null }>()
+// The latest lookup of a named reply in a list is the one that counts; an earlier one still out stops.
+const commentLookups = new WeakMap<Ref<PostComment[]>, number>()
 
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 // What a timestamp carries after its seconds, to the microsecond the server keeps.
@@ -1157,6 +1159,9 @@ export function usePlaza() {
     shown: () => boolean,
   ): Promise<PostComment | null | undefined> {
     if (list.earlierComments.value === 'loading') return undefined
+    const lookup = (commentLookups.get(list.comments) ?? 0) + 1
+    commentLookups.set(list.comments, lookup)
+    const current = () => shown() && commentLookups.get(list.comments) === lookup
     let byId: PostComment | null = null
     if (named.id) {
       list.earlierComments.value = 'loading'
@@ -1164,10 +1169,10 @@ export function usePlaza() {
         byId = await fetchComment(postId, named.id)
       } catch {
         // Only this read failed: a read of the newest replies meanwhile has already said how far back they go.
-        if (shown() && list.earlierComments.value === 'loading') list.earlierComments.value = 'failed'
+        if (current() && list.earlierComments.value === 'loading') list.earlierComments.value = 'failed'
         return undefined
       }
-      if (!shown()) return undefined
+      if (!current()) return undefined
       // A read of the newest replies meanwhile has already said how far back they go.
       if (list.earlierComments.value === 'loading') list.earlierComments.value = 'more'
       if (!byId) return null
@@ -1177,7 +1182,7 @@ export function usePlaza() {
       // Named by its instant alone: once the replies reach further back than that, it is not there.
       if (!named.id && (!oldest || Date.parse(oldest.created_at) < named.at!)) return null
       const read = await loadEarlierComments(list, postId, shown)
-      if (read === false || !shown()) return undefined
+      if (read === false || !current()) return undefined
       const found = list.comments.value.find(comment => comment.id === named.id || Date.parse(comment.created_at) === named.at)
       if (found) return found
       if (list.earlierComments.value === 'end') return null

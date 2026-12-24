@@ -746,6 +746,24 @@ for (const [path, open] of PAGES) {
     assert.equal(h.server.writes.length, 1)
   })
 
+  test(`${path}: a reply looked up again after a removal is looked for once: the lookup it replaced reads nothing more`, bounded, async () => {
+    const h = open(replyServer(thread(250, { 200: { user_id: READER } })))
+    const byId = h.server.hold('id 5')
+    const returning = h.returnWith('A saved reply', 5)
+    await within(byId.asked, 'the read of the answered reply by its id')
+    // The reader removes a reply while that read is out: the reread is a full page without the reply answered.
+    await h.remove(200)
+    const page = h.server.hold('before 150')
+    byId.release()
+    await within(page.asked, 'the read of earlier replies')
+    await turn()
+    assert.deepEqual([h.state(), h.server.reads.filter(read => read === 'before 150').length], ['loading', 1])
+    page.release()
+    await returning
+    await until(() => h.answering() === id(5), 'the reply that was being answered was not put back')
+    assert.equal(h.server.reads.filter(read => read === 'before 150').length, 1)
+  })
+
   test(`${path}: a returned draft whose reply could not be read by its id is answered once a removal completes the list`, bounded, async () => {
     const h = open(replyServer(thread(101, { 60: { user_id: READER } })))
     h.server.failOnce.add('id 1')
