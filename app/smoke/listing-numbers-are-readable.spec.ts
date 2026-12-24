@@ -57,7 +57,7 @@ const HOME_ROWS = [
 ]
 
 async function stub(page: Page, { lang = 'en', rows = HOME_ROWS }: { lang?: string; rows?: unknown[] } = {}) {
-  // The home semester banner shows during move-in, finals, winter break and move-out. While it
+  // The home semester banner shows during move-in, finals and move-out. While it
   // shows, the 390px feed is shorter and this card's rating row stays out of view, so pin a
   // fall_session date, when no banner shows.
   await page.clock.setFixedTime(new Date('2026-11-27T16:00:00Z'))

@@ -445,22 +445,24 @@ test('a seller link with no id reaches a terminal state', async ({ page }) => {
   await expect(page.locator('.load-error'), 'retry left the page hanging again').toBeVisible()
 })
 
+async function serveSingleListing(page: Page) {
+  await page.route('**/rest/v1/items?**', route => route.fulfill({
+    status: 200, contentType: 'application/json', headers: { 'content-range': '0-0/1' },
+    body: JSON.stringify([{
+      id: '77777777-7777-4777-8777-777777777777',
+      user_id: '11111111-1111-4111-8111-111111111111',
+      title: 'Pet carrier XL', description: 'Campus pickup', source_lang: 'en',
+      price: 120, category: 'other', condition: 'new', status: 'active', listing_type: 'sell',
+      location: 'Illini Union', images: [], view_count: 4, favorite_count: 0,
+      created_at: '2026-08-31T05:27:44Z', profile: { nickname: 'Fixture seller' },
+    }]),
+  }))
+}
+
 /** The first-visit hint must reserve space even with only one short card. */
 for (const dataset of ['live', 'single listing'] as const) {
 test(`the install hint covers none of the home page controls (${dataset})`, async ({ page }) => {
-  if (dataset === 'single listing') {
-    await page.route('**/rest/v1/items?**', route => route.fulfill({
-      status: 200, contentType: 'application/json', headers: { 'content-range': '0-0/1' },
-      body: JSON.stringify([{
-        id: '77777777-7777-4777-8777-777777777777',
-        user_id: '11111111-1111-4111-8111-111111111111',
-        title: 'Pet carrier XL', description: 'Campus pickup', source_lang: 'en',
-        price: 120, category: 'other', condition: 'new', status: 'active', listing_type: 'sell',
-        location: 'Illini Union', images: [], view_count: 4, favorite_count: 0,
-        created_at: '2026-08-31T05:27:44Z', profile: { nickname: 'Fixture seller' },
-      }]),
-    }))
-  }
+  if (dataset === 'single listing') await serveSingleListing(page)
   await page.addInitScript(() => {
     localStorage.setItem('welcomed', '1')
     localStorage.setItem('lang', 'en')
@@ -570,6 +572,33 @@ test(`the install hint covers none of the home page controls (${dataset})`, asyn
   await page.waitForTimeout(1500)
   await expect(hint, 'dismissal must survive reload').toHaveCount(0)
 })
+}
+
+/**
+ * WeChat's built-in browser has no Add to Home Screen, so there the hint has
+ * nothing to point at.
+ */
+for (const token of ['MicroMessenger', 'micromessenger']) {
+  test.describe(`inside WeChat (${token})`, () => {
+    test.use({ userAgent: `Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 ${token}/8.0.50 NetType/WIFI Language/zh_CN` })
+    test('the install hint is not offered', async ({ page }) => {
+      await page.clock.install()
+      await serveSingleListing(page)
+      await page.addInitScript(() => {
+        localStorage.setItem('welcomed', '1')
+        localStorage.setItem('lang', 'en')
+      })
+      await page.goto('/#/pages/index/index', { waitUntil: 'networkidle' })
+
+      // The hint is mounted together with the first card, so the card marks
+      // the moment it would have appeared. From there the page's own clock
+      // runs on for more than 1.5 s, which also fires any reveal timer.
+      await expect(page.locator('.waterfall .card')).toHaveCount(1)
+      await page.clock.runFor(1600)
+      await expect(page.locator('.a2hs'), 'WeChat has no Add to Home Screen to point at').toHaveCount(0)
+      expect(await page.evaluate(() => localStorage.getItem('a2hs_dismissed_v1'))).toBeNull()
+    })
+  })
 }
 
 /**

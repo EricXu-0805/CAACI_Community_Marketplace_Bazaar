@@ -611,6 +611,7 @@ try { semesterDismissed.value = !!uni.getStorageSync(`semester_dismissed_${semes
 const showSemesterBanner = computed(() =>
   !semesterDismissed.value
   && semesterPhase.value !== 'fall_session'
+  && semesterPhase.value !== 'winter_break'
   && semesterPhase.value !== 'spring_session'
   && semesterPhase.value !== 'summer'
   && !selectedCategory.value,
