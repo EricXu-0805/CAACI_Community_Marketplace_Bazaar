@@ -73,7 +73,7 @@ function photoOfSize(w: number, h: number): Buffer {
   ])
 }
 
-async function publishWith(page: Page, title: string, photo: Buffer | Buffer[] = PNG) {
+async function publishWith(page: Page, title: string, photo: Buffer | Buffer[] = PNG, fieldError = false) {
   const uploads: string[] = []
   const listingWrites: string[] = []
   await page.addInitScript(([ref, uid, gen]) => {
@@ -134,19 +134,24 @@ async function publishWith(page: Page, title: string, photo: Buffer | Buffer[] =
     await page.locator('.pill-grid .sel-pill').first().click()
   }
 
+  const result = fieldError
+    ? expect(page.locator('.field-error')).toBeVisible()
+    : page.waitForResponse(response => response.request().method() === 'POST'
+      && new URL(response.url()).pathname === '/rest/v1/items', { timeout: 15_000 })
   await page.locator('uni-view.u-btn-primary:has-text("Post Item")').first().click()
-  await page.waitForTimeout(3_000)
+  await result
 
   const toast = await page.evaluate(() =>
     [...document.querySelectorAll('uni-toast, .uni-toast')].map(e => e.textContent!.trim()).filter(Boolean).join(' | '))
-  return { uploads: uploads.length, listingWrites: listingWrites.length, toast }
+  const error = await page.locator('.field-error').allTextContents()
+  return { uploads: uploads.length, listingWrites: listingWrites.length, toast, error: error.join(' ') }
 }
 
 test('a title too short to publish costs no photo upload', async ({ page }) => {
-  const { uploads, toast } = await publishWith(page, '桌')
+  const { uploads, error } = await publishWith(page, '\u684c', PNG, true)
 
   expect(uploads, 'the photo was uploaded before the title was checked').toBe(0)
-  expect(toast, 'the refusal must name the field, not just say "content"').toMatch(/Title/i)
+  expect(error, 'the field carries its validation feedback').toMatch(/Title/i)
 })
 
 /**

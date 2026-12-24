@@ -49,6 +49,10 @@
         </view>
       </view>
 
+      <view class="ask-community" role="button" :aria-disabled="submitting ? 'true' : 'false'" @click="askCommunity">
+        <text>{{ t('publish.askCommunity') }}</text>
+      </view>
+
       <view class="image-section">
         <text class="section-title">{{ t('publish.photosHeading') }}</text>
         <view class="image-list">
@@ -81,25 +85,22 @@
         <text class="upload-text">{{ t('publish.uploading') }} {{ uploadProgress }}%</text>
       </view>
 
-      <view class="form-group title-group">
+      <view id="publish-title-field" class="form-group title-group">
         <text class="field-label">{{ t('publish.titleLabel') }}</text>
-        <input :disabled="submitting" v-model="form.title" :placeholder="t(form.listingType === 'wanted' ? 'publish.wantedTitleExample' : 'publish.titleExample')" :aria-label="form.listingType === 'wanted' ? t('publish.wantedTitlePlaceholder') : t('publish.titlePlaceholder')" maxlength="50" class="form-input title-input" @focus="onFieldFocus" @blur="onFieldBlur" />
+        <input :disabled="submitting" v-model="form.title" :focus="focusedField === 'title'" :aria-describedby="fieldErrors.title ? 'publish-title-error' : undefined" :aria-invalid="fieldErrors.title ? 'true' : 'false'" :placeholder="t(form.listingType === 'wanted' ? 'publish.wantedTitleExample' : 'publish.titleExample')" :aria-label="form.listingType === 'wanted' ? t('publish.wantedTitlePlaceholder') : t('publish.titlePlaceholder')" maxlength="50" class="form-input title-input" @focus="onFieldFocus" @blur="onFieldBlur" />
+        <text v-if="fieldErrors.title" id="publish-title-error" class="field-error" role="alert">{{ fieldErrors.title }}</text>
         <text class="char-count">{{ form.title.length }}/50</text>
       </view>
 
-      <view class="form-group description-group">
-        <text class="field-label">{{ t('publish.descriptionLabel') }}</text>
-        <textarea :disabled="submitting" v-model="form.description" :placeholder="t(form.listingType === 'wanted' ? 'publish.wantedDescPlaceholder' : 'publish.descPlaceholder')" :aria-label="t(form.listingType === 'wanted' ? 'publish.wantedDescPlaceholder' : 'publish.descPlaceholder')" maxlength="500" class="form-textarea" @focus="onFieldFocus" @blur="onFieldBlur" />
-        <text class="field-guidance">{{ t('publish.guide.' + (form.listingType === 'wanted' ? 'wanted' : form.category || 'general')) }}</text>
-        <text class="char-count">{{ form.description.length }}/500</text>
-      </view>
-
-      <view class="form-group row">
-        <text class="label">{{ form.listingType === 'wanted' ? t('publish.budget') : t('publish.price') }}</text>
-        <view class="price-input">
-          <text class="currency">$</text>
-          <input :disabled="submitting" v-model="form.price" type="digit" :placeholder="form.listingType === 'wanted' ? t('publish.budgetPlaceholder') : '0.00'" :aria-label="form.listingType === 'wanted' ? t('publish.budget') : t('publish.price')" class="form-input" @focus="onFieldFocus" @blur="onFieldBlur" />
+      <view id="publish-price-field" class="form-group">
+        <view class="price-row">
+          <text class="label">{{ form.listingType === 'wanted' ? t('publish.budget') : t('publish.price') }}</text>
+          <view class="price-input">
+            <text class="currency">$</text>
+            <input :disabled="submitting" v-model="form.price" :focus="focusedField === 'price'" :aria-describedby="fieldErrors.price ? 'publish-price-error' : undefined" :aria-invalid="fieldErrors.price ? 'true' : 'false'" type="digit" :placeholder="form.listingType === 'wanted' ? t('publish.budgetPlaceholder') : '0.00'" :aria-label="form.listingType === 'wanted' ? t('publish.budget') : t('publish.price')" class="form-input" @focus="onFieldFocus" @blur="onFieldBlur" />
+          </view>
         </view>
+        <text v-if="fieldErrors.price" id="publish-price-error" class="field-error" role="alert">{{ fieldErrors.price }}</text>
       </view>
 
 
@@ -109,10 +110,12 @@
       <!-- Category: inline pill selector -->
       <view class="form-group">
         <view
+          id="publish-category-field"
           class="field-header"
-          role="button" :aria-disabled="submitting ? 'true' : 'false'"
+          role="button" tabindex="0" :aria-disabled="submitting ? 'true' : 'false'"
           :aria-label="t('publish.category')"
-          :aria-expanded="showCat ? 'true' : 'false'"
+          :aria-describedby="fieldErrors.category ? 'publish-category-error' : undefined"
+          :aria-expanded="categoryOpen ? 'true' : 'false'"
           aria-controls="publish-category-options"
           @click="!submitting && (showCat = !showCat)"
         >
@@ -120,9 +123,10 @@
           <text :class="['field-value', { placeholder: !form.category }]">
             {{ form.category ? t('cat.' + form.category) : t('publish.categorySelect') }}
           </text>
-          <view :class="['chevron', { open: showCat }]"><UIcon name="chevron-right" size="xs" color="text-faint" /></view>
+          <view :class="['chevron', { open: categoryOpen }]"><UIcon name="chevron-right" size="xs" color="text-faint" /></view>
         </view>
-        <view v-if="showCat" id="publish-category-options" class="pill-grid">
+        <text v-if="fieldErrors.category" id="publish-category-error" class="field-error" role="alert">{{ fieldErrors.category }}</text>
+        <view v-if="categoryOpen" id="publish-category-options" class="pill-grid">
           <view
             v-for="cat in categoryKeys"
             :key="cat"
@@ -141,10 +145,12 @@
       <!-- Condition: inline pill selector (sell only — N/A for a wanted post) -->
       <view v-if="form.listingType !== 'wanted' && !hasCategoryDetails(form.category)" class="form-group">
         <view
+          id="publish-condition-field"
           class="field-header"
-          role="button" :aria-disabled="submitting ? 'true' : 'false'"
+          role="button" tabindex="0" :aria-disabled="submitting ? 'true' : 'false'"
           :aria-label="t('publish.condition')"
-          :aria-expanded="showCond ? 'true' : 'false'"
+          :aria-describedby="fieldErrors.condition ? 'publish-condition-error' : undefined"
+          :aria-expanded="conditionOpen ? 'true' : 'false'"
           aria-controls="publish-condition-options"
           @click="!submitting && (showCond = !showCond)"
         >
@@ -152,9 +158,10 @@
           <text :class="['field-value', { placeholder: !form.condition }]">
             {{ form.condition ? t('condition.' + form.condition) : t('publish.conditionSelect') }}
           </text>
-          <view :class="['chevron', { open: showCond }]"><UIcon name="chevron-right" size="xs" color="text-faint" /></view>
+          <view :class="['chevron', { open: conditionOpen }]"><UIcon name="chevron-right" size="xs" color="text-faint" /></view>
         </view>
-        <view v-if="showCond" id="publish-condition-options" class="pill-grid">
+        <text v-if="fieldErrors.condition" id="publish-condition-error" class="field-error" role="alert">{{ fieldErrors.condition }}</text>
+        <view v-if="conditionOpen" id="publish-condition-options" class="pill-grid">
           <view
             v-for="cond in conditionKeys"
             :key="cond"
@@ -171,7 +178,18 @@
         </view>
       </view>
 
-      <ListingCategoryFields v-model="form.details" :category="form.category" :listing-type="form.listingType" :disabled="submitting" @focus="onFieldFocus" @blur="onFieldBlur" />
+      <view v-if="hasCategoryDetails(form.category)" id="publish-details-field" role="group" :aria-describedby="fieldErrors.details ? 'publish-details-error' : undefined">
+        <ListingCategoryFields v-model="form.details" :category="form.category" :listing-type="form.listingType" :disabled="submitting" @focus="onFieldFocus" @blur="onFieldBlur" />
+        <text v-if="fieldErrors.details" id="publish-details-error" class="field-error details-error" role="alert">{{ fieldErrors.details }}</text>
+      </view>
+
+      <view id="publish-description-field" class="form-group description-group">
+        <text class="field-label">{{ t('publish.descriptionOptional') }}</text>
+        <textarea :disabled="submitting" v-model="form.description" :focus="focusedField === 'description'" :aria-describedby="fieldErrors.description ? 'publish-description-error' : undefined" :aria-invalid="fieldErrors.description ? 'true' : 'false'" :placeholder="t(form.listingType === 'wanted' ? 'publish.wantedDescPlaceholder' : 'publish.descPlaceholder')" :aria-label="t(form.listingType === 'wanted' ? 'publish.wantedDescPlaceholder' : 'publish.descPlaceholder')" maxlength="500" class="form-textarea" @focus="onFieldFocus" @blur="onFieldBlur" />
+        <text v-if="fieldErrors.description" id="publish-description-error" class="field-error" role="alert">{{ fieldErrors.description }}</text>
+        <text class="field-guidance">{{ t('publish.guide.' + (form.listingType === 'wanted' ? 'wanted' : form.category || 'general')) }}</text>
+        <text class="char-count">{{ form.description.length }}/500</text>
+      </view>
 
       <PickupLocationField
         v-model="form.location"
@@ -229,7 +247,7 @@ const mpChrome = mpChromeVars()
 // #ifndef H5
 import AppToast from '../../components/AppToast.vue'
 // #endif
-import { watch, ref, reactive, computed, onUnmounted } from 'vue'
+import { watch, ref, reactive, computed, onUnmounted, nextTick } from 'vue'
 import { onLoad, onShow, onHide, onUnload } from '@dcloudio/uni-app'
 import { useAuth } from '../../composables/useAuth'
 import { useI18n } from '../../composables/useI18n'
@@ -392,6 +410,47 @@ const form = reactive({
   details: emptyListingDetailForm(),
 })
 
+const categoryOpen = computed(() => showCat.value || !form.category)
+const conditionOpen = computed(() => showCond.value || (!!form.category && !form.condition))
+type PublishField = 'title' | 'description' | 'price' | 'category' | 'condition' | 'details'
+const fieldErrors = ref<Partial<Record<PublishField, string>>>({})
+const focusedField = ref<PublishField | ''>('')
+watch(() => form.title, () => { delete fieldErrors.value.title })
+watch(() => form.description, () => { delete fieldErrors.value.description })
+watch(() => form.price, () => { delete fieldErrors.value.price })
+watch(() => form.category, () => {
+  delete fieldErrors.value.category
+  delete fieldErrors.value.condition
+  delete fieldErrors.value.details
+})
+watch(() => form.condition, () => { delete fieldErrors.value.condition })
+watch(() => form.details, () => { delete fieldErrors.value.details }, { deep: true })
+watch(() => form.listingType, () => { fieldErrors.value = {} })
+
+async function focusPublishField(field: PublishField) {
+  focusedField.value = ''
+  await nextTick()
+  if (field === 'title' || field === 'description' || field === 'price') focusedField.value = field
+  await nextTick()
+  const selector = `#publish-${field}-field`
+  // #ifdef H5
+  const target = document.querySelector<HTMLElement>(selector)
+  if (field === 'category' || field === 'condition') target?.focus({ preventScroll: true })
+  target?.scrollIntoView({
+    block: 'center',
+    behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+  })
+  // #endif
+  // #ifndef H5
+  uni.pageScrollTo({ selector, duration: 250 })
+  // #endif
+}
+
+function askCommunity() {
+  if (submitting.value) return
+  uni.switchTab({ url: '/pages/plaza/index' })
+}
+
 /*
  * Phase 1b: permission_denied now opens a modal (LocationPermission
  * DeniedModal) instead of a fleeting toast. The modal teaches users
@@ -416,8 +475,8 @@ watch(() => form.location, value => {
  * lets users escape the "I picked a category by mistake, now the form
  * is permanently dirty" trap. The pill's active style adds a × hint
  * (see .sel-pill.active::after in the scoped styles) to advertise
- * that re-tapping unselects. Sheet auto-closes on either path so the
- * user immediately sees the field returning to its placeholder state.
+ * that re-tapping unselects. Choices collapse after a selection; clearing
+ * a required choice opens its options again.
  */
 function onCategoryTap(cat: ItemCategory) {
   if (submitting.value) return
@@ -560,6 +619,8 @@ function applyDraft(draft: PublishDraft) {
  */
 function resetForm() {
   invalidateDraftDecision()
+  fieldErrors.value = {}
+  focusedField.value = ''
   cancelDetection()
   initialContext.category = ''
   initialContext.listingType = 'sell'
@@ -1005,33 +1066,27 @@ async function onSubmit() {
   await awaitAuthReady()
   if (!operationStillCurrent()) return
   if (!requireAuth()) return
-  // Required-field hard blocks — order matches form visual top-to-bottom flow
-  if (!hasVisibleText(form.title)) { uni.showToast({ title: t('publish.needTitle'), icon: 'none' }); return }
-  /*
-   * Pre-flight the same checks createItem runs. Without this they fire only
-   * after every photo has finished uploading, so a one-character title costs a
-   * full nine-image upload over campus wifi before saying "Content is too
-   * short" — a message that never names the field. createItem keeps its own
-   * copy; it is the gate for every other caller.
-   */
-  const titleSafety = checkContent(form.title, { kind: 'item_title', judgeCopy: true, requireVisible: true })
-  if (!titleSafety.ok) {
-    uni.showToast({
-      title: titleSafety.category === 'too_short'
+  const errors: Partial<Record<PublishField, string>> = {}
+  if (!hasVisibleText(form.title)) { errors.title = t('publish.needTitle') }
+  else {
+    /*
+     * Pre-flight the same checks createItem runs. Without this they fire only
+     * after every photo has finished uploading, so a one-character title costs a
+     * full nine-image upload over campus wifi before saying "Content is too
+     * short" -- a message that never names the field. createItem keeps its own
+     * copy; it is the gate for every other caller.
+     */
+    const titleSafety = checkContent(form.title, { kind: 'item_title', judgeCopy: true, requireVisible: true })
+    if (!titleSafety.ok) {
+      errors.title = titleSafety.category === 'too_short'
         ? t('publish.titleTooShort')
-        : friendlyErrorMessage(new Error(`moderation_block:${titleSafety.category}`), lang.value as 'en' | 'zh'),
-      icon: 'none',
-    })
-    return
+        : friendlyErrorMessage(new Error(`moderation_block:${titleSafety.category}`), lang.value as 'en' | 'zh')
+    }
   }
   if (form.description.trim()) {
     const descSafety = checkContent(form.description, { kind: 'item_desc', judgeCopy: true })
     if (!descSafety.ok) {
-      uni.showToast({
-        title: friendlyErrorMessage(new Error(`moderation_block:${descSafety.category}`), lang.value as 'en' | 'zh'),
-        icon: 'none',
-      })
-      return
+      errors.description = friendlyErrorMessage(new Error(`moderation_block:${descSafety.category}`), lang.value as 'en' | 'zh')
     }
   }
   // A wanted post relaxes price (budget optional → 0) and condition (N/A).
@@ -1041,12 +1096,18 @@ async function onSubmit() {
     : /^\d+(?:\.\d{1,2})?$/.test(rawPrice)
       ? Number(rawPrice)
       : Number.NaN
-  if (!Number.isFinite(price) || price < 0) { uni.showToast({ title: t('publish.needPrice'), icon: 'none' }); return }
-  if (!form.category) { uni.showToast({ title: t('publish.needCategory'), icon: 'none' }); return }
-  if (form.listingType !== 'wanted' && !hasCategoryDetails(form.category) && !form.condition) { uni.showToast({ title: t('publish.needCondition'), icon: 'none' }); return }
+  if (!Number.isFinite(price) || price < 0) errors.price = t('publish.needPrice')
+  if (!form.category) errors.category = t('publish.needCategory')
+  if (form.category && form.listingType !== 'wanted' && !hasCategoryDetails(form.category) && !form.condition) errors.condition = t('publish.needCondition')
   const details = listingDetailsFromForm(form.category, form.details)
   const detailError = listingDetailsError(form.category, details) || departureError(details)
-  if (detailError) { uni.showToast({ title: t(detailError), icon: 'none' }); return }
+  if (detailError) errors.details = t(detailError)
+  fieldErrors.value = errors
+  const first = (['title', 'price', 'category', 'condition', 'details', 'description'] as const).find(field => errors[field])
+  if (first) {
+    await focusPublishField(first)
+    return
+  }
   // Soft gating — price advisory uses modal confirm so user must ack but can continue.
   // 100,000 is a soft ceiling; 99% of trips above it are unit/decimal mistakes,
   // and user actively confirming is cheap insurance.
@@ -1324,6 +1385,7 @@ async function onSubmit() {
 .listing-type-seg {
   display: flex; gap: 8px; padding: 14px 16px 0;
 }
+.ask-community { display: flex; align-items: center; min-height: 44px; padding: 0 16px; font-size: 13px; line-height: 1.5; color: var(--text-secondary); cursor: pointer; }
 .lt-seg {
   flex: 1; height: 38px;
   display: flex; align-items: center; justify-content: center;
@@ -1359,6 +1421,8 @@ async function onSubmit() {
 .cover-select { position: absolute; bottom: 0; left: 0; right: 0; min-height: 32px; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.72); color: #fff; font-size: 11px; border-radius: 0 0 9px 9px; cursor: pointer; }
 .field-guidance, .price-guidance, .location-guidance { display: block; font-size: 12px; line-height: 1.6; color: var(--text-subtle); }
 .field-guidance { margin-top: 8px; }
+.field-error { display: block; margin-top: 8px; font-size: 13px; line-height: 1.5; color: var(--danger); }
+.details-error { margin: 8px 16px 12px; }
 .price-guidance, .location-guidance { padding: 8px 16px; }
 .image-add {
   width: 96px; height: 96px;
@@ -1408,6 +1472,7 @@ async function onSubmit() {
   display: flex; align-items: center; flex: 1;
   .currency { font-size: 17px; color: var(--text-primary); font-weight: 700; margin-right: 4px; }
 }
+.price-row { display: flex; align-items: center; }
 .flex-input { flex: 1; }
 .char-count { display: block; text-align: right; font-size: 11px; color: var(--text-subtle); margin-top: 4px; }
 

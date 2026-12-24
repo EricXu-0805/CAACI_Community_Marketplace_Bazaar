@@ -395,7 +395,7 @@ for(const [name,width,height,mobile] of [['mac',1440,900,false],['ipad',820,1180
    await page.getByRole('button',{name:'Category',exact:true}).click();await page.getByRole('button',{name:'Housing',exact:true}).click()
    await expect(page.getByRole('button',{name:'Condition',exact:true})).toHaveCount(0)
    await page.getByRole('button',{name:'Post Item',exact:true}).click()
-   await expect(page.locator('uni-toast')).toContainText('dates')
+   await expect(page.locator('.field-error')).toContainText('dates')
    expect(requests.filter(r=>r.method==='POST'&&r.url.pathname==='/rest/v1/items')).toHaveLength(0)
    const start=await chooseDate(page,'Available from','2026-09-15'),end=await chooseDate(page,'Available until','2026-12-31')
    await page.getByRole('button',{name:'Per month',exact:true}).press('Enter');await page.getByRole('button',{name:'Private room',exact:true}).click()
