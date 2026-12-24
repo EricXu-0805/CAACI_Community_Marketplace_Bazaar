@@ -125,10 +125,10 @@ test('official-five-posts fixture admits only the newest three on the entire pag
   for (const viewport of ['desktop', 'phone']) {
     const fixture = official.map((post, i) => ({ ...post, is_pinned: i === 4, is_featured: i === 1 }))
     const result = build(fixture, viewport)
-    const shown = allRows(result).filter(row => row.post.is_official)
+    const shown = allRows(result).filter(row => row.post.is_official && !row.post.is_pinned)
     assert.equal(shown.length, 3)
     assert.deepEqual(ids(shown).sort(), official.slice(0, 3).map(p => p.id).sort())
-    assert.ok(!ids(shown).includes(official[4].id), 'an older pin cannot bypass the newest-three official cap')
+    assert.ok(ids(allRows(result)).includes(official[4].id), 'a pinned official topic is let through whatever the cap says')
     assert.equal(result.newHere.length, 1)
   }
 })
@@ -403,6 +403,26 @@ test('with six guides, start here lists the newest five and the sixth is not on 
     const result = build(guides(6), viewport)
     assert.deepEqual(ids(result.newHere || []), ['guide-0', 'guide-1', 'guide-2', 'guide-3', 'guide-4'])
     assert.deepEqual(ids(officialRows(result)), ['guide-0', 'guide-1', 'guide-2', 'guide-3', 'guide-4'])
+  }
+})
+
+const olderEventTopic = (id, pinned) => makePost(id, {
+  user_id: 'official-account', category: 'events-social', is_official: true, is_pinned: pinned, created_at: atAge(30 * day),
+})
+
+test('a pinned official event topic older than three guides stands first in its board card', () => {
+  for (const viewport of ['desktop', 'phone']) {
+    const result = build([...guides(3), olderEventTopic('event-pinned', true)], viewport)
+    const card = boards(result).find(card => card.category === 'events-social')
+    assert.equal(ids(postRows(card))[0], 'event-pinned', viewport)
+    assert.deepEqual(ids(result.newHere || []), ['guide-0', 'guide-1', 'guide-2'])
+  }
+})
+
+test('control: the same official event topic without its pin is not on the home beside three guides', () => {
+  for (const viewport of ['desktop', 'phone']) {
+    const result = build([...guides(3), olderEventTopic('event-unpinned', false)], viewport)
+    assert.ok(!ids(allRows(result)).includes('event-unpinned'), viewport)
   }
 })
 
