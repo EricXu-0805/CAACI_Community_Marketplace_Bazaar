@@ -11065,3 +11065,112 @@ REJECTED | anon posts a topic | 42501 | permission denied for table posts
 - task_id: D-71 记号与第 15 项；规则：D-71「时间戳写文件时按 UTC 各生成一次，L 晚于 K，N 晚于 L」，第 15 项「P 加广场与活动两组 smoke，M 加会话、管理台、个人资料、登录四组」
 - 选择：主会话在派出时各生成一次：L = 20261223172050（晚于 K 20261223073549），N = 20261223172052，写文件时照这两个文件名，不另生成。P 的两组：community-* 与 plaza-* 共 22 个，加 guest-reply-draft-survives-sign-in、new-topic-continues-after-sign-in、viewport-inset-consumers；M 的四组：会话 7 个（chat-* 两个、moderation-chat-gate、private-chat-media、read-receipts-need-the-messages-page、inbox-actions、overlays-keep-keyboard-focus）、管理台 7 个（admin-* 五个、community-report-queue、community-report-views）、个人资料 5 个（avatar-upload-failure、default-avatar-paints-in-both-themes、restricted-account-notice、seller-publish-responsive、a11y-authenticated）、登录 7 个（auth-init-timeout-recovery、login-cancel-navigation、protected-page-auth-startup、shared-links-return-after-welcome-and-sign-in、otp-cooldown-follows-the-clock、token-refresh-keeps-you-put、gate-survives-hash-navigation），加 viewport-inset-consumers；本批新增的 spec 合成时补进。理由：并行起草时各自生成无法保证只生成一次；分组按 spec 名与引用的页面挑。
 - 证据：$EV/L/Lts.txt、$EV/N/Nts.txt、$EV/p-smoke-specs.txt、$EV/m-smoke-specs.txt。撤回：supervisor 不认时，各分支第一次推送之前按写文件的时刻重生成并改名，manifest 一并改；smoke 清单按指示增减。
+
+### L865 · 2026-12-24 10:40 CT · 【OMO自决】L 上库后冻结的枚举守卫回归变红：两次报告未获答复，照最佳判断继续
+- task_id: D-71.1、D-71 裁定 4；规则：裁定 4「别的冻结 REGRESSION 或测试因 L、N 变红，仍照 D-69 裁定 3 停下报告」
+- 事实：supabase/_ops/20260717143200_fix_moderation_status_enum_guard_regression.sql 第 69-71 行以成员身份写 posts.content_i18n，L 上库后在该处报 42501（permission denied for table posts），其后的断言不再执行。L 不改 guard_moderation_status，没有掩盖缺陷。
+- 报告：两次经 ask_user_question 报告并给出建议，各 30 分钟未获答复，宿主指示按最佳判断继续。P 的两路审查与反驳均判 major（PA1/PB2）。
+- 处理：冻结文件一字不改；L-SQL 钩子照 D-68/H 生命周期副本的先例，另跑一份副本（第 69-71 行换成「authenticated 不能更新 posts.content_i18n」的目录事实，副本自核该事实），其后断言在 L 上库后照跑并通过；RUNBOOK L 节保留该文件新首个报错一段；supervisor 已裁定准许（见 L871）。下一条: P 的审查
+### L866 · 2026-12-24 10:40 CT · D-71 P：两路审查、反驳与修改
+- task_id: D-71.1、D-71.15；code_sha: de1acc10（审查时 head）→ d94bdc5a（审查修改与 supervisor 复审的四处小改合为一个提交）
+- 发现与处理：PB1（清单测试公共函数 checkRelease 里加了跳过，反驳维持 major）——逐字节撤回，L 的三条「列表型」接替行改写完整 VERIFY 文件名、由 L 自己的测试逐行钉住，此写法经 supervisor 裁定准许（L871）；PA1/PB2 见 L865；PA5/PB3（L 的 PRECHECK 只核第 0 项 10 个 md5 中的 5 个）——补齐；PA2/PB4（D49 postgres 补充矩阵只在 L 之后运行）——改为前后都运行，补充的一遍两边都在本地测试镜像上没跑完，照 L871 只记证据；PA3、PA4 驳回（useTranslate 仍在用；旧页面证明只留在证据里，PR 写明）。
+- 证据：$EV/reviews/review-P-A.md、review-P-B.md、refute-P.md；$EV/L/lsql/full-3、full-4。下一条: W 的审查
+### L867 · 2026-12-24 10:40 CT · D-71 W：四轮审查与修改
+- task_id: D-71.8–D-71.14、D-71.15
+- 整条分支（5c5bfa27）：两路审查加反驳。RA2 major（离开会话期间来了一页以上的消息，中间一段读不到）修；RA3、RA4、RA6 minor 修；RA1、RA5 列入 ⑦；RB1 驳回；RB2 保留【OMO自决】（逐字断言是唯一核对发给服务端的 id 次序的地方）。
+- 修复增量一（5faa2160）：RF1 major（裁剪旧行时在途的往前翻未作废）修；RF3、RF4 minor 修；RF2 作为取舍保留（健康连接下 200 条以上实时消息之后，已翻出的历史从最新一页重来，不丢数据）。
+- 修复增量二（db4cd118）：RG1（补红）、RG2（同一列表只认最新一次查找）、RG4（删除排查遗留）修；RG3 写进 PR 正文与本条：H5 上所有「滚到底部」的调用改为按列表自身高度原生滚动（见 L868），小程序不变。
+- 每处先红后绿；一次红色作废重做（RG2 第一次断言写错，「查看更早」一行在加载时本来就显示）。证据：$EV/reviews/review-W-*.md、refute-W.md；W8、W9 的 checks。下一条: 聊天打开位置
+### L868 · 2026-12-24 10:40 CT · D-71 W：聊天会话在网页上打开时停在半中间（第 9 项代码缺陷）
+- task_id: D-71.9
+- 现象：第 9 项两个浏览器用例时过时不过；对照实验（每组每例 5 遍、不重试）证明与 RA2、RF1 无关，RA2 之前同样失败（5/5）。
+- 根因：uni-h5 的 scroll-into-view 用 CSS 位移做动画、动画结束前不更新滚动位置；消息、报价、约见各自加载完都要求滚到底，后一次按动画中的位置算错目的地。
+- 修改：H5 上滚到底部改用列表自身高度的原生滚动；用例改用固定时钟、等位移结束，删去原来手动把位置拨到底的变通办法。固定时钟下先红（3/3 停在半中间），修后两例各连跑 10 遍不重试全过。证据：$EV/W9/opening-root-cause.md、opening-red.log、checks/opening-green-1。下一条: M 的合成
+### L869 · 2026-12-24 10:40 CT · D-71 M：N 的合成与回放（执行记录）
+- task_id: D-71.2–D-71.7、D-71.15
+- M 从 P 的 head de1acc10 建（$EV/m-base-p.txt）；六个客户端提交摘入，M-D2 的提交作者少了「(tony-ws)」，合入时以原信息、规定身份重新提交。
+- 回放：full-1 上库前后两段扫描共用一个库，一份冻结回归留下的会话读取策略让三份聊天拉黑文件变红（N 不含策略语句）——改为每段用干净库副本；full-2 重建库副本时终止范围过宽、本地测试库被重置——改为只终止客户端连接、可安全重做；full-3 复制库副本时源库仍有连接而失败，full-4 的外层进程中途退出、留下一个容器（主会话停止并移除）——此后子任务只写无参数脚本、由主会话在锁内起跑，full-5 全部通过（L881）。四份冻结 VERIFY 换了首个报出的函数体（裁定 4 预言的 make_offer、enforce_public_write_payload_boundary），接替行照 D-69 的写法。下一条: M 的两路审查与反驳（L876）
+### L870 · 2026-12-24 10:40 CT · 执行偏差（照实）
+- 门禁 W-2、W-3 在随后修复前已启动，主会话中途停掉并清理遗留容器；停 W-3 时容器晚几秒才清掉，M 的回放脚本拿锁后按规定以 95 退出（无损失，已重排）。
+- L 的 full-3 有一项证据计数核对得 -7（证据脚本统计口径），按进程号精确归属后重跑 full-4。
+- 多个子任务提前停下靠转向续跑；W-B 一次浏览器阶段被来源不明的 SIGTERM 中断；W8 一次浏览器批次被监视器默认 300 秒期限中断。
+- 主会话第一次把发送等待改得过宽，碰到三个「首次读取失败可照原样发送」的既有用例，收窄后断言不变。
+### L871 · 2026-12-24 10:40 CT · 【supervisor 指示】D-71 裁定：冻结枚举守卫回归、七月 VERIFY 计数、D49、接替行写法与推送次序
+- task_id: D-71.1、D-71.2、D-71.15；全文逐字存 $EV/supervisor-ruling-20261224.md
+- 要点：supervisor 在 PostgreSQL 17 上用 L（e9e9925c…）从头回放，L 前后各跑全部 73 份冻结 VERIFY 与 64 份冻结 REGRESSION，与 full-1 一致；停下报告是对的。① 20260717143200 枚举守卫回归在 L 后停在第 69-71 行，准许：文件一字不改，门禁只放过这一份、这一处、这一个错误，回放另跑只换第 69-71 行的副本、其后断言全过，RUNBOOK L 节留说明，M 同样处理；② 两份七月 VERIFY 计数加一，准许；③ D49 主跑 3390 条齐全、恰好 30 条预期失败即算数，补充那一遍的问题作为测试镜像已知问题只记证据，公开文字不写；④ checkRelease 一字不改、三条接替行用完整文件名另加断言，准许；⑤ PR 正文改为已确认，各一句；⑥ 推送次序放开，W 现在推，P、M 各自过门禁再推，M 仍叠在 P 上；⑦ 每小时 30 条上限的跨会话并发写进 FINAL ⑥。以后停下报告而无回音，照旧不推送、先做别的分支。
+- 落实：P 的 PR 正文已改；P-A、M-A 已收到各自的条件（转向 #20261224020142、#20261224020144）；L865、L866 的待确认处改记为已准许。下一条: W 推送
+### L872 · 2026-12-24 10:40 CT · D-71 W：推送与草稿 PR #406
+- task_id: D-71.8–D-71.15；code_sha: ea5469f5960bed5d86ac7bbc336c38e7090b3521
+- 门禁 W-4（同一 head）：install、类型检查、H5 构建、打包后验收 124/124、两个小程序构建（主包 1,502,271 字节，上限 1,572,864）、全量公开 smoke 1010 通过加 1 个既有跳过；CI 边界 3646 个测试，3645 通过、0 失败、1 个既有跳过。
+- 推送：r11 通过（main 仍是 b8b804f5），冻结检查与 17d 扫描 exit 0，pre-push 钩子通过，远端 = 本地 = ea5469f5（02:04:55Z），推送 1/4。草稿 PR #406，base main，回读确认草稿与 head。第一次开 PR 传了相对路径，在扫描处停下、未创建任何东西，改绝对路径后成功。
+- CI：run 51488219467（ea5469f5）全部通过（公开 smoke、类型检查、H5、Boundary、mp-weixin；受保护账号 smoke 与发布就绪按规定跳过），已被第二次推送取代。下一条: #406 复审
+### L873 · 2026-12-24 10:40 CT · 【supervisor 指示】#406 复审：两条 major、四条 minor
+- task_id: D-71.8–D-71.10；全文逐字存 $EV/supervisor-review-406.md
+- major 1 聊天往前翻时更早一页的图片与视频占位 80 px、到位 240 px，推走阅读位置（WebKit 无滚动锚定，须补用例、基线要红）；major 2 话题页取回草稿后拉黑作者，解除后要找回回复对象与 ?comment= 目标；minor 3 删除成功后重读失败不报失败；minor 4 往前翻时新消息照常播报；minor 5 一份列表一个校园日期；minor 6 换读取路径时 offset 接得上。「重读最新一页留空档」不改，记 FINAL ⑦9。
+- 处理：分三个工作树从 ea5469f5 修，逐条先红后绿，六个提交摘入 W；一个子任务审本轮 diff（reviews/review-W-406.md）：无 blocker、major，三条 minor（RH1 major 1 的红来自尺寸检查而非位置本身，改为在用例里关掉浏览器滚动锚定，位置检查在两种浏览器 base 上偏 319.375 px 变红、head 0.625 px；RH2 两例补跑 base；RH3 minor 6 只修了一个方向，改为走过 browse 后一直走到重置或换筛选）全修。最终 W head db079bd1（自 ea5469f5 起 8 个提交）。下一条: N 复审
+### L874 · 2026-12-24 10:40 CT · 【supervisor 指示】N 复审：注册按存下的值查保留名
+- task_id: D-71.7、D-71.15；全文逐字存 $EV/supervisor-review-N.md
+- handle_new_user 查保留名用的是未截断原文、存的是截到 30 字的值；改查 candidate_nickname。从插 auth.users 开始测：在旧 N（2a3cda52）上 4 例全红（RED_EXPECTED cases=4 failed=4），改后 N = 82f00d10。公开文字只写中性目标。下一条: P 复审
+### L875 · 2026-12-24 10:40 CT · 【supervisor 指示】P 复审与 P 推送、草稿 PR #407
+- task_id: D-71.1、D-71.15；全文 $EV/supervisor-review-P-1.md、supervisor-review-P-2.md
+- 复审：SQL 零发现；四处小改（L 触发器注释、RUNBOOK original_only 说法、枚举守卫文件写全路径、usePlaza 注释），已暂存的 checkRelease 撤回经 supervisor 逐行看过。提交 d94bdc5a，L = 599d84af…。full-5：supervisor 各条件全过、release 测试 98/98、四份冻结扫描与 full-3 逐字相同；不 ok 的两项是崩溃计数证据（裁定 3 只记证据）。
+- 门禁 P-1（d94bdc5a）：install、类型检查、H5、两个小程序构建、冒烟 397 通过；打包后验收一次因编译后服务 30 秒未起而没跑任何用例（环境）。P-1r 同一 head 只重跑 H5、打包后验收（60 通过）与 CI 边界（3517：3516 通过、0 失败、1 既有跳过）。
+- 推送 1/4（04:12:13Z，扫描以 b8b804f5 为起点 exit 0）。开 PR 第一次把扫描起点误传为本地 main（7b18f205，旧），37 个提交 30 条发现（都在 P 之前），脚本停下未开；改 b8b804f5 后 0 条，草稿 PR #407。下一条: M 审查
+### L876 · 2026-12-24 10:40 CT · D-71 M：两路审查、反驳与修改
+- task_id: D-71.2–D-71.7、D-71.15；审查对象：暂存树 28e2f8f5 的快照提交 a690491e（不移动任何引用），base = P 的 d94bdc5a
+- reviews/review-M-A.md、review-M-B.md、refute-M.md：无 blocker、major。成立的 minor 全修：NA1 新手引导拦账号原有保留昵称（7c）、NA2 一半（requeue 失败被吞，告警现单列）、NB1=NA3 RUNBOOK 设昵称一句放错节、NB2 README 清单句没列 N、NB3 商品举报有快照时原预览被替换（6b 另显示）；NA4（pg_c_utf8 只在 PG17 起有）驳为缺陷，作为加固在 VERIFY 加一条只读调用断言。页面与接口三条在 parent 会话里逐条先红后绿并提交（88376859、676ccfe9、e736c191）。
+- 【OMO自决】缺陷审查者把 N 写到 /tmp/N.sql（越过只读要求，所有仓库之外），与 N 逐字节相同，主会话删除。因 NA4 改 VERIFY 字节，排队中、尚未开始的 M full-5 被停。下一条: supervisor 04:30Z
+### L877 · 2026-12-24 10:40 CT · 【supervisor 指示】04:30Z：L 与 N 的失败表加「读取没有回答」一行；M 含 P 的发布提交
+- task_id: D-71.1、D-71.15；全文 $EV/supervisor-0430-P-M.md
+- P：L 节失败表首行与清单测试 L 列表首项，提交 8a30750f（只改 RUNBOOK 与该测试）；清单测试 13/13、CI 边界 3517（3516 通过、0 失败、1 既有跳过）、d71-checks、扫描以 b8b804f5 为起点，推送 2/4（04:35:37Z）。第一次推送因 M 的红绿拿锁起了容器而按规定停下，改在锁内推送。#407 正文已更新（回读只差末尾一个换行，内容逐字相同；pr-edit.sh 比对改为忽略末尾换行）。P 不再推送。
+- M：合入 8a30750f（af20b6af，父 e736c191 + 8a30750f），N 节加同一行，清单测试新增「N is in the write limits and moderation release」，红（缺行时失败）后绿 17/17。下一条: supervisor 04:32Z
+### L878 · 2026-12-24 10:40 CT · 【supervisor 指示】04:32Z：N 的 REGRESSION 第 6 节期望值
+- task_id: D-71.7、D-71.15；全文 $EV/supervisor-0432-N-regression.md
+- supervisor 在 PG17 上回放：N 不变；REGRESSION（042996d0）第 6 节 963/967，四例 33 字昵称按存下的 30 字判断应照存。只改 REGRESSION 两处期望值，REGRESSION = e66c5bdb…；不带 N 时第 6 节红例 837 → 833。VERIFY = 8e1ef5fe…（含 NA4 断言）。下一条: supervisor 04:50Z
+### L879 · 2026-12-24 10:40 CT · 【supervisor 指示】04:50Z：无人值守期间的三件事
+- task_id: D-71.16；全文 $EV/supervisor-0450-unattended.md
+- W 第二次推送、M 第一次推送后各有号池复审自动开始；W2.done / M.done 出现后逐条核对代码路径，成立的一次修并推送（W 3/4、M 2/4），驳回的写理由与 file:line；sup-d72 的产品审计只读运行，门禁需要时可停并记录。P 不再推送。下一条: M 的 full-5 与门禁
+### L880 · 2026-12-24 10:40 CT · 执行偏差（第二段，照实）
+- 门禁 W-5（02258c80）在 RH 三条修复前已启动，只跑完类型检查与 H5 即作废停掉，无遗留容器；M full-5 在排队中、开始前被停（NA4 要改 VERIFY）。
+- 主会话的转向函数一度因后来的单元重定义同名辅助函数而失效（报 check 失败），重建后照常每次 check 9 600。
+- 开 #407 时扫描起点传错一次（见 L875）；P 第二次推送撞上他人容器一次（见 L877）。
+### L881 · 2026-12-24 10:40 CT · D-71 M：full-5、合入 main 与门禁
+- task_id: D-71.2–D-71.7、D-71.15；supervisor 05:40Z（全文 $EV/supervisor-0540-main-moved.md）：#407 已合并、main = fedb9dae、L 已在两库，M 首推前合入 main、树不得变，N 的哈希写进 INFLIGHT。
+- full-5（af20b6af，树 a11a18e1，06:22:07Z）：回放与扫描 rc=0（枚举守卫只停在第 69-71 行、D49 3390/30、七月 VERIFY 37/18 前后不变）；142 份冻结文件中只有裁定 4 预言的 4 份 VERIFY 换了首个报错，冻结回归无一变化；N 的 REGRESSION 1167 例通过，从新建账号开始的 4 例通过；不带 N 时第 6 节 833 例失败、意外 0；PRECHECK 在没有 L 的库上拒绝；死锁对跑 68 例、压力 1920 次操作，均无死锁。
+- N 提交为 44cfca47；合入 main 时 README、RUNBOOK、两份清单测试与 manifest 冲突（main 上的 P 是压缩合并，不在 M 的历史里，两侧在同一处都加了 L 的行）；取 M 一侧后树仍为 a11a18e1，未变，合并提交 5963d759。
+- 门禁 M-1（5963d759）：安装、类型检查、H5、打包后验收、两个小程序构建、四组 smoke 全过；CI 边界 3576 例中 1 例失败：数据库操作测试要求只回滚的 REGRESSION 以 ROLLBACK 结尾，而 N 的 REGRESSION 把通过标记放在 ROLLBACK 之后（full-5 与 supervisor 回放只验 SQL，未覆盖这条仓库规则）。修法：标记移到 ROLLBACK 之前，其余不动，清单测试钉的两个哈希随之重算（af77ec9e，REGRESSION = 2fcaf212…，迁移、PRECHECK、VERIFY 与 RUNBOOK N 节不变，已写进 INFLIGHT 供 supervisor 重放）。PG17 上整链回放后跑新 REGRESSION：1167 例通过，合成数据全部回滚。
+- CI 边界 M-2（af77ec9e）：上一条已通过，另 1 例失败：索引搜索测试在 libc 下「并发屏障未到达」（按时间等待的测试，本批其余五次 CI 边界均通过，与本次改动的文件无关），作为既有的偶发问题记入 ⑦，未改、未跳过，重跑一次为 M-2b：3576 例，3575 通过、0 失败、1 个既有跳过。推送 1/4（07:07:47Z，远端 = af77ec9e）：第一次在 17d 扫描处因合并提交未声明比较基点（missing_diff_base）停下，声明三个合并提交（第二父分别为 P 的 d94bdc5a、8a30750f 与 main 的 fedb9dae）后 14 个提交、6550 行新增，exit 0。草稿 PR #408（base main；正文扫描以 head 为起点，只扫文字）。CI run 51532986140 通过（受保护账号 smoke 与发布就绪按规定跳过）。下一条: W 合入 main 与第二次推送
+### L882 · 2026-12-24 10:40 CT · D-71 W：合入 main、门禁 W-7 与第二次推送
+- task_id: D-71.8–D-71.14；supervisor 05:40Z：W 第二次推送前合入 main（merge，不 rebase），合并后跑一次门禁再推。
+- 合入 main（fedb9dae）：只有 app/src/pages/plaza/index.vue 一处冲突（usePlaza() 解构那一行），保留 W 新增的三个回复函数、去掉 P 删掉的写译文函数；usePlaza.ts 自动合并后 W 的函数与 P 的注释都在，app/src 里不再引用写译文函数；合并后 plaza 页相对 main 的差异与 W 自己相对分叉点的差异逐行相同（只差这一行）。合并提交 99b4e918。冻结检查脚本改为以分支与 main 的合并基点为基点。
+- 门禁 W-5（02258c80）、W-6（db079bd1）先后因随后的修改与合入 main 作废停掉，无遗留容器。门禁 W-7（99b4e918）：类型检查、H5、打包后验收 124、两个小程序构建、60 个相关 smoke 文件 907 通过 1 个既有跳过、CI 边界 3678 例 3677 通过 0 失败 1 个既有跳过；其余 smoke 由这一轮之前 ea5469f5 上的全量门禁 W-4 覆盖。
+- 推送 2/4（08:10:19Z，ea5469f5..99b4e918；声明合并提交 99b4e918，扫描 9 个提交、708 行新增，exit 0）；#406 正文已更新。CI run 51542744826 通过（受保护账号 smoke 与发布就绪按规定跳过）；号池复审结论见 L884。下一条: M 的号池复审
+### L883 · 2026-12-24 10:40 CT · D-71 M：号池复审十条与第二次推送
+- task_id: D-71.2–D-71.7、D-71.15；supervisor 04:50Z（全文 $EV/supervisor-0450-unattended.md）：首推后号池复审自动开始，主会话逐条读代码核对，成立的一次提交修复、能写测试的先红后绿，改到 N 的字节时把新的 sha256 写进 INFLIGHT。
+- 复审报 10 条（2 major、8 minor），主会话逐条核对代码路径，全部成立、无驳回：昵称同形字母表有一个字母折错（服务端与客户端两处）；客户端昵称检查用了旧版 iOS 不支持的正则写法；报价重发先查词、后找已有报价；报价与约见的正常拒绝被当作错误上报；约见邮件三处（先前有过结果不明的尝试时不应回池、告警区分是否尝试过、429 后按延迟重试）；RUNBOOK 两处（摘要只在开启时、只补最近七天；N 节补探针说明）。其中两条改到 N 的字节，af77ec9e 上的 N 因此作废，已在 INFLIGHT 顶部注明不用于发布。
+- 红：客户端红在修复前的代码上按预期失败；SQL 红第一次把 REGRESSION 的几节单独抽出来跑，缺了文件开头的准备，几乎每例都因搭建报错，不算证据（回执留存）；重搭为在修复前的 N 上跑整份新 REGRESSION 后，1184 例中只有新加的 15 例失败、意外 0。绿的客户端部分原计划只跑类型检查，约见邮件、报价与昵称的新测试另在容器 node 22 中补跑：修复前 103 例失败 30 例，修复后 103 例全过；核对测试改动，原有断言只有加严或贴合原意的收窄，无削弱。
+- full-5（树 71906782）：N 的 REGRESSION 1184 例通过、从新建账号开始的 4 例通过；142 份冻结文件中只有预言的 4 份 VERIFY 换了首个报错，冻结回归无一变化；PRECHECK 在没有 L 的库上拒绝；死锁对跑 68 例无死锁；8 个连接 1920 次操作无死锁、无重复；枚举守卫、D49、七月两份 VERIFY 前后不变。
+- 提交 479fa2bd（一次提交）；门禁 M-3：类型检查、H5、打包后验收 60、两个小程序构建、四组 smoke 161 通过、CI 边界 3595 例 3594 通过 0 失败 1 个既有跳过。推送 2/4（09:35:45Z，af77ec9e..479fa2bd，扫描 1 个提交 301 行，exit 0），#408 正文已更新。N 的发布起点改为 479fa2bd，最终 sha256：迁移 6f75b5f8…、PRECHECK ac00deef…（未变）、VERIFY 6c6b0300…、REGRESSION f7561c75…。下一条: W 的号池复审
+### L884 · 2026-12-24 10:40 CT · D-71 W：号池复审三条与第三次推送
+- task_id: D-71.8–D-71.14；supervisor 04:50Z：W 第二次推送后号池复审自动开始，主会话逐条读代码核对，成立的一次提交修复、先红后绿，然后门禁、推送（3/4）。
+- 复审报 5 条，去重为 3 个问题，主会话读 99b4e918 的代码逐条核对，全部成立、无驳回：价格与热门排序换到 discovery 读取后，一次加载只补出与隐藏件数相同的商品（major，第二次推送引入）；已在 discovery 读取时再隐藏或拉黑会漏件；话题作者被拉黑期间，指向最新一页回复的链接被提前用掉。
+- 红（99b4e918 上的新测试）：node 116 例中 40 例失败、浏览器 4 例失败，均在三个改动的测试文件里；其中 9 例原有的「偏好清空后保持位置」失败在准备断言：原断言接受不满一页（大于 20、小于 40），现改为必须补满一页（等于 40），基线只得 36/37，属于加严，夹具与其余断言不变。
+- 第一次绿失败：一份未改动的原有列表测试（拼车已出发、租赁已结束的翻页）钉了 RPC 的偏移序列，新代码按剩余件数缩小每批请求使序列改变；按主会话要求不改该测试，改为每批照旧取满、多出的 id 留到下一页，显示前再读最新状态。修正后只改两份产品文件、四份新测试与红时相同；第二次绿 node 889 例全过、浏览器 28 例全过。提交 658f6a68。
+- 门禁 W-8（658f6a68）：类型检查、H5、两个小程序构建通过；打包后验收因本地测试服务器 30 秒内未起而未开跑；60 个 smoke 文件 910 通过、1 个既有跳过、1 例失败（社区页键盘菜单用例只给菜单 1500 毫秒，菜单已在页面上但未按时显示；W-7 中通过，与本轮改动的文件无关，记入 ⑦）。W-8r 重跑 H5、打包后验收 124 例、整份键盘用例 32 例，全过（该例 1.7 秒）。整轮计时（照 D-62 第 9 项 b，两份日志都记）：W-8 全量 60 个 smoke 文件 1 failed; 1 skipped; 910 passed (44.9m);（logs/check-20261224T103206Z-smoke.log，该例 16.3 s）；W-8r 单跑 page-keyboard-controls.spec.ts 32 passed (1.0m);（logs/check-20261224T112038Z-smoke.log，该例 1.7 s）；对照 W-7 同一组 60 个文件 1 skipped; 907 passed (43.7m);（logs/check-20261224T070824Z-smoke.log，该例通过）。以重跑为准。，CI 边界 3709 例 3708 通过 0 失败 1 个既有跳过。推送 3/4（11:53:25Z，99b4e918..658f6a68，扫描 1 个提交 209 行，exit 0），#406 正文已更新。下一条: M 的第二轮复审
+### L885 · 2026-12-24 10:40 CT · D-71 M：第二轮复审、N 定稿与第三次推送
+- task_id: D-71.2–D-71.7、D-71.15；supervisor 10:20Z（全文 $EV/supervisor-1020-N-final.md）：#408 在 479fa2bd 上 CI 通过、第二轮复审无 major；N 在该提交定稿（supervisor 在两种排序规则上重放 1184 例通过），由 supervisor 从 479fa2bd 发布到 staging 与生产；此后 supabase/、RUNBOOK 的 N 节与写有 N 摘要的行一律不改。五条 minor：同形字母另三个（相近而非同形）这次不改，记入 ⑦；邮件三条与客户端检查一条照做，一次提交；先不推，等 #406 合并后合入 main、门禁一次再推，#406 若超过两小时则不等。
+- 主会话核对：发送记录在认领之前读（api/meetup-notify.js:722-727 对 :731）、告警 outcome 的赋值时机，均与复审一致；N 节在 RUNBOOK 1848-1982，约见邮件的说明在其外。修复由子任务完成后，主会话在暂存的字节上再核三道锁：supabase/ 与清单测试 0 行改动，N 节 sha256 前后同为 034c961b8eb654cf，改动行只在 RUNBOOK 2862 与 2867 两处，无一行写有 N 摘要。
+- 红（479fa2bd 的代码配新用例）：邮件新例、源码兼容检查（.ts 与 .vue）均按预期失败；绿：类型检查、受影响的 node 文件、H5 构建及其产物扫描（放入后行断言的产物被拒、真实产物通过）全过，跑前跑后 N 的三道锁不变。提交 6680fd07。门禁 M-4：类型检查、H5、打包后验收 60、两个小程序构建、四组 smoke 161 通过、CI 边界 3607 例 3606 通过 0 失败 1 个既有跳过。
+- W 第三次推送的复审不干净，#406 在 12:20Z 前不会合并，照裁定不等：推送脚本 12:19:30Z 启动（主会话看错了钟，比截止早 30 秒，照实记为执行偏差），推送前核对 M-4 完成、head、N 的锁与 #406 仍为 OPEN；扫描 1 个提交 216 行 exit 0；远端 479fa2bd..6680fd07 于 12:21:48Z 更新。main 未合入 M（#406 未合并）。#408 正文已更新。下一条: W 的第三次推送复审
+### L886 · 2026-12-24 10:40 CT · D-71 W：第三次推送复审四条与第四次推送
+- task_id: D-71.8–D-71.14；supervisor 04:50Z 与 12:50Z、13:2xZ（全文 $EV/supervisor-1250-order.md、$EV/supervisor-1320-w4-review.md）：#408 先合；W 一次提交修四条，推送前 fetch main，#408 已在 main 则合入 main 并在结果上跑门禁；最后一次推送的复审在提交出现后即开始，门禁绿后看 W4.done（最多等提交后 40 分钟），无 blocker、major 即推。
+- 复审（第三次推送 658f6a68）报 1 条 major、3 条 minor，主会话逐条读代码核对，全部成立：最新排序（有隐藏或拉黑时）与推荐排序仍是读到一件就停，过期多的分类首屏只有几件、撑不满一屏就无法续读（main 每次给满 20 件含过期的，属 W 相对 main 的退步）；跳过过期商品那一段一次加载的请求数没有上限、读取失败后进度丢失；最后一次加载途中再隐藏或拉黑会漏一件；新加的回复链接浏览器用例装了假时钟但没有暂停。
+- 红：第一次红的浏览器一步没有跑起来（冒烟参数里的 | 被 shell 当成管道），回执留存、不作证据；第二次红在 658f6a68 的代码上：node 91 例中 28 例失败（全为新例），浏览器首页 8 例失败（稀疏列表 2 张卡片、应为 10 张；900 条过期在前时 92 个请求、上限 24；重试后从头读而不是接着读），回复链接用例整份 24 例通过。
+- 修复：最新与推荐排序也攒满一页或读到底，一批中多出的仍在架商品留到下一页；一次加载的请求数有上限，批量只在一批不够用时才放大，读取失败时保留进度；首页在列表撑不满一屏且还有更多时自己接着读；最后一次加载途中隐藏或拉黑集合变大时保持「还有更多」；回复链接用例检查高亮前暂停页面时钟。原有列表测试 scripts/ended-listings-feed.test.mjs 一字不改。绿（树 6147c98c）：类型检查、node 1007 例、浏览器 34 例全过。提交 c6dcd9c6（14:33:33Z）。
+- 合入 main：#408 已于 13:45:49Z 合并（main 1b7664c5，树与 M 的 ce65332b 相同），合入 W 无冲突，合并提交 2fa8d2cc。门禁 W-9（2fa8d2cc，含全量公开 smoke）：安装、类型检查、H5 构建、打包后验收 124 例、两个小程序构建、全量公开 smoke 1050 例（1049 通过、1 跳过，49.9 分钟）全过；CI 边界 3827 例中一例发布脚本测试因计时器先到期失败（文件自 #366 未改，见 ⑦14），同一 head 只重跑 CI 边界（W-9r）3827 例、3826 通过、0 失败、1 跳过。
+- 最后一次推送的复审（W4.done 14:45:06Z）：无 blocker、无 major，一条 minor（最新排序在服务端一直给满批 id、商品却一直读不回来时，首页会一直自动续读；要连续 100 个以上读不回来才出现，未找到正常操作能走到的路径），未随推送带上：改动会让在跑的门禁作废，阈值判断错时会在正常的稀疏列表上误报，第 4 次推送之后没有再改的机会；记入 ⑦13。推送 4/4：15:50:43Z 推送 658f6a68..2fa8d2cc（scan17d.log L229，0 条发现），#406 正文补第三次推送复审一句与门禁行（L230），CI 见收尾一条。下一条: D-71 收尾（L887）
+### L887 · 2026-12-24 10:40 CT · D-71 收尾
+- 本批不碰托管库、不执行合并或发布：L 由 supervisor 于 05:29Z 上两库，#407 已合并（main fedb9dae）；N 由 supervisor 从 479fa2bd 发布，#408 已合并（main 1b7664c5）；#406 仍是草稿，等 supervisor 合并。L、N 的 sha256，三条分支、三个 PR 与各 job 结论写入 FINAL 第二十五批。
+- W 第 4 次推送 2fa8d2cc 的 CI：run 51618634071 success：Boundary regressions、Smoke (public page sweep)、Type-check、Build mp-weixin、Build H5 通过；Smoke (protected staging account)、Production release readiness 按设计跳过（$EV/ci/W-run-4-2fa8d2cc.json）。
+- 临时工作树 ~/work/d71-wa 至 ~/work/d71-wf、~/work/d71-ma 至 ~/work/d71-md、~/work/d71-wa2、~/work/d71-wb2、~/work/d71-wc2 工作区均干净，已用不带 --force 的 git worktree remove 移除；十三个 wip 本地分支保留，不推送。P、W、M 三个工作树保留（P、M 只读）。
+- 三个 PR 都有 CI 结论之后照第 16 项收尾：STATUS、STATUS_LOG L865 至 L887、FINAL 第二十五批与材料 RUNBOOK 分支表同一提交（材料推送 2/4，docs_sha bf2f3521（追加前材料 HEAD））；续跑提醒 sch_3596d188bb72 已取消；本批停下，D-72 等 #408、#406 都上 main 之后由 supervisor 发出，不从 BACKLOG 往下接。
