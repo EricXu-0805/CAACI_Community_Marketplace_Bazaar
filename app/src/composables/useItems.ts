@@ -50,6 +50,8 @@ let latestRequestId = 0
 // Advance past the last raw row so inserts/deletions above a chronological
 // page cannot shift an offset and duplicate or skip the next listing.
 let latestFeedKey = ''
+// Every page of a list shares the campus date chosen when that list starts.
+let latestFeedToday = ''
 const latestFeedCursors = new Map<number, { created_at: string; id: string }>()
 // Freeze the small discovery id list per refresh. Opening an item or loading
 // another page cannot rerank already-seen cards. Each page rechecks live RLS.
@@ -243,6 +245,7 @@ function resetItemState() {
   // with A's filtered snapshot or release B's loading/error state.
   latestRequestId += 1
   latestFeedKey = ''
+  latestFeedToday = ''
   latestFeedCursors.clear()
   items.value = []
   loading.value = false
@@ -278,18 +281,19 @@ export function useItems() {
   } = {}) {
     const { detailDate, priceUnit, page = 0, category, search, userId, priceMin, priceMax, condition, sort, listingType, location, verifiedOnly, reset = false } = options
     const requestId = ++latestRequestId
+    // A plain list leaves out rides that left, and rentals that ended, before
+    // its campus date. Searches, date filters and one seller's listings retain them.
+    const plainList = !search?.trim() && !detailDate && !userId
     const feedKey = JSON.stringify([category, search, userId, priceMin, priceMax, condition, sort, listingType, location, verifiedOnly, detailDate, priceUnit])
     if (reset || page === 0 || feedKey !== latestFeedKey) {
       discoveryPool = null
       discoveryOffset = 0
       latestFeedCursors.clear()
       latestFeedKey = feedKey
+      latestFeedToday = plainList ? campusDateStringNoIntl(new Date()) : ''
     }
     const chronological = !search?.trim() && (!sort || sort === 'latest')
     const pageCursor = chronological ? latestFeedCursors.get(page) : undefined
-    // A plain list leaves out rides that left, and rentals that ended, before today
-    // on campus. A date filter and one seller's listings still show them.
-    const plainList = !detailDate && !userId
 
     if (reset) {
       items.value = []
@@ -358,7 +362,7 @@ export function useItems() {
         data = rpcRes.data
         searchHasMore = rpcRes.hasMore
       } else if (sort === 'recommended' || hiddenIds.value.size > 0 || moderation.blockedIds.value.size > 0) {
-        const today = plainList ? campusDateStringNoIntl(new Date()) : ''
+        const today = latestFeedToday
         let candidateIds: Array<{ id: string; reason: 'interest' | 'recent' }> = (sort === 'recommended' && discoveryPool) || []
         // Where this list goes on: after a row under the latest order, after a
         // count of ids under the others. Both move past every batch read here,
@@ -462,7 +466,7 @@ export function useItems() {
           // The two conditions of listingOverBefore, asked of the table so the pages
           // are counted over what is left. A listing without details has neither
           // date and stays listed.
-          const today = campusDateStringNoIntl(new Date())
+          const today = latestFeedToday
           q = q.or(`listing_details->>departure_date.is.null,listing_details->>departure_date.gte.${today}`)
             .or(`listing_details->>available_to.is.null,listing_details->>available_to.gte.${today}`)
         }
