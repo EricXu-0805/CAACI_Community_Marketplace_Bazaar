@@ -963,8 +963,8 @@ export function useMessages() {
       .from('conversations')
       .select(`${CONVERSATION_FIELDS},
         item:items(id, title, title_i18n, images, price, status, negotiable, user_id, category, listing_type, listing_details, location),
-        buyer:profiles!conversations_buyer_id_fkey(id, nickname, avatar_url),
-        seller:profiles!conversations_seller_id_fkey(id, nickname, avatar_url)`)
+        buyer:profiles!conversations_buyer_id_fkey(id, nickname, avatar_url, is_illini_verified, created_at, avg_rating, rating_count),
+        seller:profiles!conversations_seller_id_fkey(id, nickname, avatar_url, is_illini_verified, created_at, avg_rating, rating_count)`)
       .eq('id', conversationId)
       .single()
 

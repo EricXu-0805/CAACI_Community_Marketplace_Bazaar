@@ -1,16 +1,18 @@
 <template>
   <view class="chat-thread" :class="{ embedded }">
-    <!-- Header with item context -->
+    <!-- Header: who the other person is -->
     <view class="chat-header u-glass u-glass--hair-b">
       <view v-if="!embedded" class="ch-back" role="button" :aria-label="t('a11y.back')" @click="goBack">
         <view class="ch-arrow"></view>
       </view>
-      <view class="ch-info" v-if="itemInfo">
-        <text class="ch-name">{{ otherUserName }}</text>
-        <text v-if="headerStatus" :class="['ch-status', { typing: peerTyping }]">{{ headerStatus }}</text>
-        <text v-else class="ch-item-title">{{ localize(itemInfo.title_i18n, itemInfo.title) }}</text>
+      <view :class="['ch-info', { 'ch-info--link': canOpenProfile }]" :role="canOpenProfile ? 'button' : undefined" @click="goToProfile">
+        <view class="ch-name-row">
+          <text class="ch-name">{{ otherUserName || t('nav.messages') }}</text>
+          <UBadge v-if="otherProfile?.is_illini_verified" class="ch-badge" variant="illini" :title="t('profile.illiniVerified')" :aria-label="t('profile.illiniVerified')" :label="t('profile.verifiedShort')" />
+          <UIcon v-if="canOpenProfile" class="ch-chevron" name="chevron-right" size="sm" color="text-faint" />
+        </view>
+        <text v-if="headerStatus" :class="['ch-status', { live: peerTyping || peerOnline, typing: peerTyping }]">{{ headerStatus }}</text>
       </view>
-      <text v-else class="ch-name-only">{{ otherUserName || t('nav.messages') }}</text>
       <view v-if="conversationAccessReady && !conversationUnavailable" class="ch-more" role="button" :aria-label="t('a11y.conversationMore')" @click="onMoreActions">
         <view class="more-dot"></view><view class="more-dot"></view><view class="more-dot"></view>
       </view>
@@ -476,7 +478,7 @@ import { useKeyboardHeight } from '../composables/useKeyboardHeight'
 import { useDomKeydown } from '../composables/useDomKeydown'
 import { resolveHtmlElement } from '../utils/domElement'
 import { createOwnedLoading } from '../composables/ownedLoading'
-import { listingPriceLabel, formatPrice, friendlyErrorMessage, navigateBackOr } from '../utils'
+import { listingPriceLabel, formatPrice, formatJoinMonth, friendlyErrorMessage, navigateBackOr } from '../utils'
 import { hasCategoryDetails, listingPaymentAdvice } from '../utils/listingDetails'
 import { campusDateStringNoIntl, campusPartsNoIntl, campusWallClockToInstant } from '../utils/campusTime'
 import { DIALOG_DANGER } from '../utils/dialogColors'
@@ -497,6 +499,7 @@ import ChatEmojiPanel from './ChatEmojiPanel.vue'
 import ChatMedia from './ChatMedia.vue'
 import { useChatMedia } from '../composables/useChatMedia'
 import UAvatar from './UAvatar.vue'
+import UBadge from './UBadge.vue'
 import UIcon from './UIcon.vue'
 import USticker from './USticker.vue'
 import { parseStickerToken, stickerToken, type StickerName } from './stickers/registry'
@@ -504,7 +507,7 @@ import { suggestEmoji } from '../composables/useEmojiSuggest'
 
 const props = defineProps<{ conversationId: string; prefill?: string; embedded?: boolean }>()
 
-const { t, lang, localize } = useI18n()
+const { t, tc, lang, localize } = useI18n()
 
 const { currentUser, requireAuth, awaitAuthReady } = useAuth()
 const { messages, hasEarlierMessages, fetchMessages, fetchEarlierMessages, sendMessage, addPendingMessage, discardPendingMessage, subscribeToMessages, markAsRead, fetchConversationDetail, setConversationPinned, setConversationMuted } = useMessages()
@@ -617,9 +620,15 @@ const replyToMsg = ref<any>(null)
 const scrollTarget = ref('')
 const conversationId = ref('')
 const itemInfo = ref<Item | null>(null)
-const otherUserName = ref('')
-const otherUserId = ref('')
 const conversationDetail = ref<any>(null)
+// The other participant always comes from the conversation row itself.
+const otherProfile = computed(() => {
+  const detail = conversationDetail.value
+  if (!detail || !currentUser.value) return null
+  return detail.buyer_id === currentUser.value.id ? detail.seller : detail.buyer
+})
+const otherUserName = computed(() => conversationDetail.value ? otherProfile.value?.nickname || t('app.user') : '')
+const otherUserId = computed<string>(() => otherProfile.value?.id || '')
 const conversationUnavailable = ref(false)
 const blockedByCurrentUser = ref(false)
 const moderationAccessFailed = ref(false)
@@ -651,8 +660,14 @@ let typingClear: ReturnType<typeof setTimeout> | null = null
 const headerStatus = computed(() => {
   if (peerTyping.value) return t('chat.typing')
   if (peerOnline.value) return t('chat.onlineReply')
-  return ''
+  const peer = otherProfile.value
+  const ratings = Number(peer?.rating_count) || 0
+  if (ratings > 0) return `${Number(peer.avg_rating || 0).toFixed(1)}/5 \u00b7 ${ratings} ${tc('rating.count', ratings)}`
+  const month = formatJoinMonth(peer?.created_at, lang.value)
+  return month ? t('detail.sellerJoined', { month }) : ''
 })
+// Only a usable chat with a known person links to that person's profile.
+const canOpenProfile = computed(() => conversationAccessReady.value && !conversationUnavailable.value && !!otherUserId.value)
 watch(inputText, (v) => { if (v && typingApi) typingApi.sendTyping() })
 watch([inputText, replyToMsg], () => {
   writeChatDraft(draftAccountToken, conversationId.value, {
@@ -702,8 +717,6 @@ function resetThreadPrivateState() {
   messages.value = []
   conversationId.value = ''
   itemInfo.value = null
-  otherUserName.value = ''
-  otherUserId.value = ''
   conversationDetail.value = null
   conversationUnavailable.value = false
   blockedByCurrentUser.value = false
@@ -1028,9 +1041,6 @@ async function initializeConversationAfterGate() {
 
       conversationDetail.value = detail
       if (detail.item) itemInfo.value = detail.item
-      const other = detail.buyer_id === currentUser.value.id ? detail.seller : detail.buyer
-      otherUserName.value = other?.nickname || t('app.user')
-      otherUserId.value = other?.id || ''
       const isBuyer = detail.buyer_id === currentUser.value.id
       convPinned.value = isBuyer ? !!detail.is_pinned_buyer : !!detail.is_pinned_seller
       convMuted.value = isBuyer ? !!detail.is_muted_buyer : !!detail.is_muted_seller
@@ -1324,6 +1334,10 @@ onUnmounted(() => {
 
 function goBack() {
   navigateBackOr(() => uni.switchTab({ url: '/pages/messages/index' }))
+}
+
+function goToProfile() {
+  if (canOpenProfile.value) uni.navigateTo({ url: `/pages/seller/index?id=${otherUserId.value}` })
 }
 
 function goToItem() {
@@ -2456,23 +2470,24 @@ function scrollToBottom() {
   border-left: 2px solid var(--accent-primary); border-bottom: 2px solid var(--accent-primary);
   transform: rotate(45deg); margin-left: 4px;
 }
-.ch-info { flex: 1; min-width: 0; }
+.ch-info {
+  flex: 1; min-width: 0; min-height: 40px;
+  display: flex; flex-direction: column; justify-content: center;
+}
+.ch-info--link { cursor: pointer; }
+.ch-name-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .ch-name {
   font-size: 16px; font-weight: 600; color: var(--text-primary); display: block;
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.ch-item-title {
-  font-size: 12px; color: var(--text-subtle); margin-top: 1px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block;
-}
-/* Presence/typing subtitle — sage when online, terracotta while typing. */
+.ch-badge, .ch-chevron { flex-shrink: 0; }
+/* Second line: ratings or join month in grey; sage when online, terracotta while typing. */
 .ch-status {
-  font-size: 12px; color: var(--success); margin-top: 1px; display: block;
+  font-size: 12px; color: var(--text-secondary); margin-top: 1px; display: block;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.ch-status.live { color: var(--success); }
 .ch-status.typing { color: var(--brand); }
-.ch-name-only {
-  font-size: 16px; font-weight: 600; color: var(--text-primary); flex: 1;
-}
 .ch-more {
   display: flex; gap: 3px; padding: 8px; cursor: pointer; flex-shrink: 0;
   &:active { opacity: 0.5; }

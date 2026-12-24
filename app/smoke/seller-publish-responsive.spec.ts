@@ -6,6 +6,8 @@ import { supabaseRefForBuild } from './supabase-ref'
 import en from '../src/composables/i18n/messages/en'
 import zh from '../src/composables/i18n/messages/zh'
 import { serveSignIn, signInWithPassword } from './sign-in-fixture'
+import { messages as copyByLanguage } from '../src/composables/i18n/messages'
+import { dealFixture } from './chat-deal-fixture'
 
 test.use({ browserName: process.env.UI_AUDIT_BROWSER === 'webkit' ? 'webkit' : 'chromium' })
 const ME = '11111111-1111-4111-8111-111111111111'
@@ -279,6 +281,30 @@ test.describe('profile moderation', () => {
     await expect(page).toHaveURL(new RegExp(`pages/seller/index\\?id=${PEER}`))
   })
 })
+
+for (const lang of ['zh', 'en'] as const) for (const owner of [false, true]) {
+  test(`direct chat header ${lang} as ${owner ? 'seller' : 'buyer'} names the join month and opens the profile`, async ({ page }) => {
+    const copy = copyByLanguage[lang]!
+    const f = await dealFixture(page, { lang, owner, direct: true })
+    const other = owner ? f.buyer : f.seller
+    const reads: string[] = []
+    page.on('request', request => {
+      const url = new URL(request.url())
+      if (url.pathname.endsWith('/conversations') && url.searchParams.get('id') === `eq.${CONV}`) reads.push(url.searchParams.get('select') || '')
+    })
+    await page.goto(`/#/pages/seller/index?id=${other.id}`)
+    await page.getByRole('button', { name: copy['seller.message'], exact: true }).click()
+    await expect(page).toHaveURL(new RegExp(`pages/chat/index\\?id=${CONV}`))
+    const header = page.locator('.chat-header')
+    await expect(header).toContainText(other.nickname)
+    await expect(header).toContainText(copy['detail.sellerJoined'].replace('{month}', lang === 'zh' ? '2026.09' : 'Sep 2026'))
+    for (const who of ['buyer', 'seller']) {
+      expect(reads.some(select => new RegExp(`${who}:profiles![^(]+\\([^)]*is_illini_verified[^)]*created_at[^)]*avg_rating[^)]*rating_count`).test(select))).toBe(true)
+    }
+    await header.getByText(other.nickname, { exact: true }).click()
+    await expect(page).toHaveURL(new RegExp(`pages/seller/index\\?id=${other.id}`))
+  })
+}
 
 for (const kind of ['sell', 'wanted'] as const) test(`publish ${kind} from a category carries context into a fresh and cached composer`, async ({ page }) => {
   await fixture(page)
