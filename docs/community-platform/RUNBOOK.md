@@ -758,7 +758,7 @@ OMO 自己的规则：
   4. 在 PR #369 留言应用时间和 VERIFY 的输出。
   - P3.7、P4.11a：在 P4 head 上执行 `(cd supabase/migrations && shasum -a 256 -c manifest.sha256)`，相关几行都要 OK，不手抄哈希来比；应用顺序照仓库根 RUNBOOK『Community P4』和『Community P3+P4 release』；已于 2026-11-26 在 staging（03:17:42–50Z）、生产（04:43:20–28Z）按 17 步执行完，记录见 STATUS「第十五批开工背景」；账本按 name 核，version 是应用时刻；以后的迁移（从 C 起）照仓库根 RUNBOOK 对应的新节。
 - **E5**【已完成 2026-11-20：supervisor 把 #371 squash 合进 main，mergeCommit 057d07de5cf78f3b0f3bedf91f367c5ae29db001，CI run 44737046939 全绿（在 6d481d0 上）；见 DECISIONS D-53 第 0 项 g、第 9 项】合并配置修正 PR（解锁 P1.8）。P1.7 的 PR 全绿后审阅 diff，按仓库习惯合并到 main，OMO 不合并。D-41 如果选了单独的依赖修复 PR，同样由 Eric 合并。
-- **E6** 官方账号的 profile id（D-13；P3.5、P4.9、P4.11b 之前）。用 D-13 的官方内容账号在 staging（本地 dev 指向 staging）和生产站点各登录一次，并接受同意书。把两个 profile id 留言到 PR，它们不是机密。最晚随 P4.11b 的发布，在生产 Vercel 环境变量里设 COMMUNITY_OFFICIAL_PROFILE_ID（P4.11a 那次发布没设；supervisor 建议随下一次受监督的 H5 发布，见 FINAL 第十五批 ④ 第 7 条）。
+- **E6** 官方账号的 profile id（D-13；P3.5、P4.9、P4.11b 之前）。用 D-13 的官方内容账号在 staging（本地 dev 指向 staging）和生产站点各登录一次，并接受同意书。把两个 profile id 留言到 PR，它们不是机密。最晚随 P4.11b 的发布，在生产 Vercel 环境变量里设 COMMUNITY_OFFICIAL_PROFILE_ID（P4.11a 那次发布没设；supervisor 建议随下一次受监督的 H5 发布，见 FINAL 第十五批 ④ 第 7 条）。2026-12-24 起改用发布负责人自己的站内账号（D-72）：生产的变量已在当天设好（supervisor 照负责人的话设置并回读），随之后第一次受监督的 H5 发布生效。协会公用邮箱的账号由负责人自己注册，注册时先用普通昵称（含「站务」「官方」等字样的昵称从迁移 N 起保留，网站上设不了），要用「玉米地站务」就照仓库根 RUNBOOK 里 N 那一节的写法由 supervisor 用直接 SQL 设，每次先问负责人；D-72 第 6 项 e 上线后，把它的 profile id 用逗号加进同一个变量，排在第一位的账号发活动讨论帖，改过之后要再发布一次才生效。拿掉一个账号之前，先把它的官方帖逐条取消「官方」：拿掉之后管理端改不了那个账号的帖子。
 - **E7** 微信后台核对与改名（D-27、D-30；解锁 BRAND.5）。
   1. 登录 mp.weixin.qq.com（AppID wxc3da81aa8852a6ff）。
   2. 设置 → 基本信息：记下主体类型和名称剩余修改次数。

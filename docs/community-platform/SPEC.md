@@ -69,10 +69,10 @@ CAACI 的中文全称照 caaciorg.com 的写法，本文件不自造。
 | 场景 | 显示 | key |
 |---|---|---|
 | 作者行、个人主页、卖家页、商品详情的卖家行 | ✓ 校园邮箱已验证 / ✓ Campus email verified | `profile.illiniVerified` |
-| 列表行、商品瀑布流卡片、关注列表、评价行（空间不够处） | ✓ 已验证 / ✓ Verified；`title` 与 `aria-label` 用全称 | `profile.verifiedShort`（新增） |
+| 列表行、商品瀑布流卡片、关注列表、对话顶栏、评价行（空间不够处） | ✓ 已验证 / ✓ Verified；`title` 与 `aria-label` 用全称 | `profile.verifiedShort`（新增） |
 | 未验证用户的「我的」页入口 | 获取校园邮箱验证徽章 | `profile.verifyTitle` |
-| 登录与注册页 | 用校园邮箱（@illinois.edu）注册，可获得「校园邮箱已验证」徽章 | `login.illiniEmail` |
-| 未登录入口按钮 | 用校园邮箱加入 | `home.join`（新增） |
+| 登录页的「注册」tab（「登录」tab 不显示） | 不用校园邮箱也能注册；用 @illinois.edu 邮箱还能获得「校园邮箱已验证」徽章 | `login.illiniEmail` |
+| 未登录入口按钮 | 加入 / Join；打开登录页的「注册」tab | `home.join`（新增） |
 
 - 所有 `UBadge variant="illini"` 的 `label` 都改用上表的 i18n key，不写死文字（BRAND.3）。
 - 字段 `is_illini_verified`、路由 pages/illini-verify 不改名。
@@ -129,12 +129,12 @@ CAACI 的中文全称照 caaciorg.com 的写法，本文件不自造。
 | 置顶 | 置顶 | Pinned | `posts.is_pinned`；管理动作 set_post_pinned（现有） | 首页每张板块卡最多显示 1 条 |
 | 全站最新 | 全站最新 | Latest across boards | 首页区块 | 见 5.2 ④ |
 | 本周热议 | 本周热议 | Hot this week | 首页侧栏；手机为全站最新的一个 tab | 达阈值才出现 |
-| 举报 | 举报 | Report | public.reports；`report.*` | 原因沿用现有 5 项 |
+| 举报 | 举报 | Report | public.reports；`report.*` | 原因沿用现有 5 项；举报用户用其中 4 项，没有「违禁物品」 |
 | 已隐藏 | 已隐藏 | Hidden | `posts.status='hidden'` | 见 6.10 |
 | 已删除 | 已删除 | Deleted | 作者删帖 | 详情页「这条话题已被删除」 |
 | 申诉 | 申诉 | Appeal | 管理动作 decide_appeal（现有） | 沿用现有流程 |
 | 账号受限 | 账号受限 | Restricted | suspensions；`suspended.*` | 文案里「评论」改「回复」 |
-| 官方账号 | 玉米地站务（徽章「官方」） | Cornfield Team（badge Official） | 号池登录地址（略） 对应的 profile；`COMMUNITY_OFFICIAL_PROFILE_ID`；`posts.is_official` | 昵称设为「玉米地站务」，头像用印章（Eric 在 E6 登录时设）；客户端不能写 is_official（D-13） |
+| 官方账号 | 发布负责人自己的站内账号，昵称照旧；协会公用邮箱的账号注册后可以并列（徽章「官方」） | The release lead's own account, nickname unchanged; an account of the association's mailbox may join it (badge Official) | `COMMUNITY_OFFICIAL_PROFILE_ID`；`posts.is_official` | 只有管理员逐条标了「官方」的帖子带徽章，这些账号的其他帖子是普通帖子；活动讨论帖用列在第一位的账号发；客户端不能写 is_official（D-13、D-72） |
 | 站务（角色） | 站务 | Site team | 无 | Eric 和轮值伙伴（D-08、D-28）；团队写的指南署名「整理：{实名}」 |
 | 校园邮箱验证徽章 | 校园邮箱已验证 | Campus email verified | `profiles.is_illini_verified` | 见 1.6 |
 | 活动 | 活动 | Events | public.community_events；pages/events/index、pages/event/detail/index、pages/event/create/index | 四类来源同一种卡片，见 6.7 |
@@ -219,7 +219,7 @@ slug 不改。卡片说明用于首页板块卡（≤16 字）；板块页说明
 | 社区首页 | /#/pages/plaza/index | switchTab |
 | 板块页 | /#/pages/plaza/index?board=<slug> | 先写全局 store `pendingBoard=<slug>`，再 switchTab；社区页 onShow 读取并清空（P2.10） |
 | 全部讨论 | /#/pages/plaza/index?view=all | 同上，store 字段 `pendingView='all'` |
-| 话题详情 | /#/pages/post/index?id=<uuid>&comment=<回复 id，可选> | navigateTo；带 comment 时滚到该回复并高亮 2 秒 |
+| 话题详情 | /#/pages/post/index?id=<uuid>，可再带 &comment=<回复 id> 或 &reply_at=<回复时间> | navigateTo；带其中一个时滚到该回复并高亮 2 秒 |
 
 未知 slug 或未知 view 一律回到社区首页，不报错。
 
@@ -251,7 +251,7 @@ slug 不改。卡片说明用于首页板块卡（≤16 字）；板块页说明
 |---|---|---|
 | 发帖按钮 | 「发话题」 | 术语表 |
 | 版规（类型标签） | 「守则」；全称「社区守则」 | 术语表 |
-| 登录 / 用 Illinois 邮箱加入 | 登录 / 用校园邮箱加入 | D-27 |
+| 登录 / 用 Illinois 邮箱加入 | 登录 / 加入 | D-27、D-72 |
 | Illinois 身份验证说明 | 校园邮箱验证说明 | D-27 |
 | 未登录提示条「UIUC 华人学生和校友的论坛，由 CAACI 志愿者维护」 | `app.tagline`；「由 CAACI 志愿者维护」等 LEGAL.1 完成后再接 | D-37 |
 | 搜索占位「搜帖子、二手、活动」 | P4.10 前「搜话题」，只搜社区；P4.10 起「搜话题、二手、活动」 | HOME.3、P4.10 |
@@ -274,9 +274,9 @@ slug 不改。卡片说明用于首页板块卡（≤16 字）；板块页说明
 | 左 | 印章 32px ＋ 字标「玉米地」＋ 地区标签「香槟」 |
 | 导航（14px，间距 24px） | 社区▾（下拉：5 个板块 ＋「全部讨论」）／二手 → pages/index/index／活动 → pages/events/index（P4.8 起出现） |
 | 右（依次） | 搜索框 320×36（占位见 5.1）／「发话题」主色按钮 72×36／消息图标（有未读才显示数字）→ pages/messages/index／通知铃铛（有未读才显示数字）→ pages/notifications/index／头像 32px → pages/profile/index |
-| 右（未登录） | 消息、通知、头像换成文字按钮「登录」和「用校园邮箱加入」，都去 pages/login/index |
+| 右（未登录） | 消息、通知、头像换成文字按钮「登录」和「加入」，都去 pages/login/index：「登录」打开「登录」tab，「加入」带 `mode=signup`，打开「注册」tab |
 
-**② 未登录提示条**：只对未登录用户显示；1200×44，在页头下方 16px；内容是 `app.tagline` ＋ 按钮「用校园邮箱加入」＋ 关闭按钮。关闭后本机记住（localStorage，读写都包 try/catch，读不到就照常显示）。
+**② 未登录提示条**：只对未登录用户显示；1200×44，在页头下方 16px；内容是 `app.tagline` ＋ 按钮「加入」（打开「注册」tab）＋ 关闭按钮。关闭后本机记住（localStorage，读写都包 try/catch，读不到就照常显示）。
 
 **③ 主栏 A：板块网格**，页头下方 20px 开始。2 列 × 3 行，卡宽 426px，列间距 24px，行间距 16px。卡片 `--surface` 底、1px `--line-soft` 边、圆角 8、内边距上下 16 / 左右 20。顺序固定：
 
@@ -294,7 +294,7 @@ slug 不改。卡片说明用于首页板块卡（≤16 字）；板块页说明
 | 主题行（4 行 × 34px） | 标题 14px `--ink` 单行省略（可用宽约 300px，约 21 个汉字）。右侧固定 76px：回复数（≥1 才显示）或「待回答」标签；时间 12px `--ink-quiet` |
 | 置顶 | 最多 1 条，排最上，标题前 12px「置顶」标签 |
 | 其余顺序 | 按最后活跃时间倒序（P3.1 前按发布时间） |
-| 不足 4 条 | 下一行补「适合在这里问：{补位话题} 发第一帖 ›」（13px `--ink-quiet`；点「发第一帖」打开发话题面板并预选该板块）。补位行只出现一次，卡片高度不变 |
+| 不足 4 条 | 下一行补「适合在这里问：{补位话题} 发话题 ›」（13px `--ink-quiet`；点「发话题」打开发话题面板并预选该板块）。补位行只出现一次，卡片高度不变 |
 
 只有话题进板块卡，动态不进。
 
@@ -320,7 +320,7 @@ slug 不改。卡片说明用于首页板块卡（≤16 字）；板块页说明
 
 | 块 | 出现条件 | 内容 |
 |---|---|---|
-| S1 新来先看 | ≥1 条（P3.5 起才可能有） | 3–5 条，每行 36px，14px 标题前加 12px 类型标签「守则」或「指南」 |
+| S1 新来先看 | ≥1 条（P3.5 起才可能有） | 最多 5 条，取最新，每行 36px，14px 标题前加 12px 类型标签「守则」或「指南」 |
 | S2 近期活动 | 未来 30 天有 ≥1 场 CAACI、转发或学校活动（P4.8 起） | 最多 3 条，每条约 84px：44×48 日期块（月 12px，日 20px/600）、14px 标题（≤2 行）、12px 时间地点、来源标签。底部「全部活动 ›」。网友发起不进这里（它们的话题已在找搭子卡里） |
 | S3 本周热议 | 见 5.5 阈值 | 5 条，单行标题 ＋ 回复数 |
 | S4 关于本站 | 一直显示 | 13px `--ink-soft`，约 100px：1.2 节那句话；学校日历活动被要求撤下的联系方式（home.aboutCampusRemoval，显示站点支持地址及 24 小时下架承诺）；链接「社区守则 · 用户协议 · 隐私政策 · 版权投诉与撤稿（LEGAL.4 起）· 意见反馈」。意见反馈：H5 打开 mailto:help@illinimarket.com，小程序复制邮箱 |
@@ -341,7 +341,7 @@ slug 不改。卡片说明用于首页板块卡（≤16 字）；板块页说明
 | ④ | 新来先看 | ≥1 条才出现：一行 48px 折叠条「新来先看 · {n} 篇 ›」，点开就地展开列表 |
 | ⑤ | 近期活动 | 有活动才出现（条件同 S2）：横滑卡，每张宽 260px、高约 84px，含日期块、2 行标题、时间地点、来源标签；最多 3 张；行尾「全部 ›」 |
 | ⑥ | 五个板块分节（顺序同桌面） | 节头 44px：3px 色条、板块名 17px/600、右侧「更多 ›」。下面 3 条主题，每条最低 52px：标题 15px/1.4，最多 2 行；元信息 12px `--ink-quiet`：回复数或「待回答」＋ 时间。节与节之间 8px `--canvas` 间隔带。不足 3 条补一行补位 |
-| ⑦ | 二手新上架 | 节头「二手新上架」＋ 横滑商品卡，每张宽 128px：128×128 图（圆角 8）、13px 单行标题、15px/600 价格；最多 6 张，最后一张是「看全部二手」 |
+| ⑦ | 二手 | 节头「二手」（`home.navMarket`）＋ 横滑商品卡，每张宽 128px：128×128 图（圆角 8）、13px 单行标题、15px/600 价格；最多 6 张，最后一张是「看全部二手」 |
 | ⑧ | 全站最新 | 去重后最多 10 条；行结构同桌面，标题 15px、最多 2 行；tab 同桌面（P3.4 前不渲染）；达到热议阈值后在 tab 末尾加「本周热议」，不单独开区块。下方 44px 全宽按钮「查看全部讨论」。可显示的少于 5 条时只留这个按钮 |
 | ⑨ | 页脚小字 | 关于本站 · 社区守则 · 意见反馈 |
 | ⑩ | 底部 tab bar 56px ＋ 安全区 | 文字按第 4 节两步；「发话题」悬浮按钮 52px 圆形主色，在 tab bar 上方 16px，只在社区页（首页、板块页、全部讨论）出现，aria-label「发话题」 |
@@ -354,9 +354,9 @@ slug 不改。卡片说明用于首页板块卡（≤16 字）；板块页说明
 2. 顺序固定，不随数据变化。区块按阈值显示或隐藏，隐藏时不留「暂无内容」空框。例外：5 个讨论板块和二手卡一直在，内容不够时用补位行。
 3. 一个区块只用一种形态：讨论是文字行，二手是图片加价格，活动是日期块。首页不出现大卡片帖子、正文摘要和带配图的帖子；摘要只在板块页和全部讨论出现。
 4. 去重：同一个帖子在首页只出现一次。优先级：置顶 > 板块卡 > 全站最新 > 本周热议。
-5. 每张板块卡：桌面最多 4 行、手机 3 行；最多 1 条置顶；同一作者最多 2 行。官方账号的帖子整个首页加起来最多 3 条，按发布时间取最新的 3 条，其余照常进全部讨论。
+5. 每张板块卡：桌面最多 4 行、手机 3 行；最多 1 条置顶；同一作者最多 2 行。官方账号的帖子：守则和指南（放进新来先看的官方帖）最多 5 条，取最新；其他官方帖从新到旧，只在整个首页的官方帖不满 3 条时补到 3 条；其余照常进全部讨论。
 6. 板块色只用在 3px 色条和板块名上（D-35 后）；主色只给「发话题」；不用渐变、插画、轮播、图标墙；最小字号 12px。
-7. 文字：板块说明不超过 16 字、写具体话题；区块标题只用名词；按钮写动作（「发第一帖」「全部活动」）；不用 emoji，不放口号。
+7. 文字：板块说明不超过 16 字、写具体话题；区块标题只用名词；按钮写动作（「发话题」「全部活动」）；不用 emoji，不放口号。
 8. 首页永远不出现：广告；签到、积分、勋章、道具；等级榜、活跃排行；「历史上的今天」、新闻聚合；未经核实的商家优惠；AI 生成的摘要；没有标注来源的转载或翻译；显示为 0 的计数；浏览量、在线人数、注册人数。
 
 ### 5.5 阈值与出现时机
@@ -408,7 +408,7 @@ slug 不改。卡片说明用于首页板块卡（≤16 字）；板块页说明
 | 3 | 排序 tab | P3.4 前：新发布｜热门。P3.4 起：最新回复｜新发布｜待回答｜热门，默认最新回复。「关注的人」不出现在板块页 |
 | 4 | 置顶 | 该板块的置顶话题排最上 |
 | 5 | 话题行 | 6.3 节；只列该板块的话题，动态没有板块，不出现 |
-| 6 | 不足 3 条 | 列表下补一行「适合在这里问：{补位话题} 发第一帖 ›」 |
+| 6 | 不足 3 条 | 列表下补一行「适合在这里问：{补位话题} 发话题 ›」 |
 
 状态：
 
@@ -480,17 +480,17 @@ slug 不改。卡片说明用于首页板块卡（≤16 字）；板块页说明
 
 | # | 元素 | 规格 |
 |---|---|---|
-| 1 | 导航栏 | 返回；标题「话题」（动态为「动态」）；右上 ⋯：复制链接、举报；作者本人另有「删除」 |
+| 1 | 导航栏 | 返回；标题「话题」（动态为「动态」）；登录后右上 ⋯：别人的话题是举报帖子、举报用户，自己的话题是删除；复制链接用正文下面的分享（D-72 第 9 项 g）；H5 宽度 <768px 且未登录时，右上是语言切换按钮（高 44px），登录后不显示 |
 | 2 | 板块链接 | 13px「{板块名} ›」→ 板块页 |
 | 3 | 标题 | 22px/600（`var(--t-h2)`、`var(--lh-h2)`），无衬线；不用宋体，用户标题常混英文和 emoji |
-| 4 | 作者行 | 28px 头像、昵称 15px/500、徽章（「校园邮箱已验证」或「官方」）、时间 13px `--ink-quiet`；官方帖作者显示「玉米地站务」 |
+| 4 | 作者行 | 28px 头像、昵称 15px/500、徽章（「校园邮箱已验证」或「官方」）、时间 13px `--ink-quiet`；官方帖显示账号自己的昵称（D-72） |
 | 5 | 部分关联提示条 | 只对作者，见 6.5.5 |
 | 6 | 活动引用卡 | 该话题是某活动的讨论帖时出现，样式同商品引用卡：日期块、活动标题、时间、来源标签，点进活动详情（P4.9） |
-| 7 | 正文 | 15px，`var(--lh-body)`，段距 12px；链接 `--brand`；正文下「显示翻译」只翻正文，标题不翻译 |
+| 7 | 正文 | 15px，`var(--lh-body)`，段距 12px；官方帖里的官网地址是链接，`--brand` 加下划线（D-72 第 6 项 f），其他帖子里的地址是普通文字；正文下「显示翻译」只翻正文，标题不翻译 |
 | 8 | 图片 | ≤4 张 |
 | 9 | 关联商品卡 | ≤3 张，6.6 节 |
 | 10 | 操作行 | 订阅话题（下方小字「有新回复时通知你」，P3.2）／收藏（P3.2）／点赞（现有）／分享 |
-| 11 | 回复区 | 标题「{n} 条回复」；每条：24px 头像、昵称 13px/600、时间、正文 15px；嵌套回复写「回复 @{昵称}」；条间 1px 分隔。没有回复写「还没有回复」 |
+| 11 | 回复区 | 标题「{n} 条回复」；每条：24px 头像、昵称 13px/600、时间、正文 15px；嵌套回复写「回复 @{昵称}」；登录后每条末尾有 ⋯：别人的回复能举报，自己的能删除（D-72 第 9 项 g）；条间 1px 分隔。没有回复写「还没有回复」 |
 | 12 | 回复框 | 手机底部固定 44px，占位「写一条回复…」；桌面在回复区末尾 |
 
 桌面：单列阅读宽 680px，左侧 AppSidebar 照旧，右侧不加栏。判断：680px 参照 Discourse 的 690px 阅读列。
@@ -518,7 +518,7 @@ slug 不改。卡片说明用于首页板块卡（≤16 字）；板块页说明
 | 入口 | 行为 |
 |---|---|
 | 桌面页头「发话题」、手机悬浮按钮、P4.10 后社区页标题栏「＋ 发话题」 | 打开面板，模式「话题」，不预选板块 |
-| 板块页「发话题」、补位行「发第一帖」 | 打开面板，预选该板块 |
+| 板块页「发话题」、补位行「发话题 ›」 | 打开面板，预选该板块 |
 | 搜索无结果「发话题」 | 打开面板，标题预填搜索词 |
 | 未登录点任何入口 | 先去登录，回来后自动打开面板 |
 | 账号受限 | 不打开面板，toast「账号受限期间不能发帖，{日期} 恢复」，日期取自限制记录；永久限制走现有 pages/suspended |
@@ -548,6 +548,8 @@ slug 不改。卡片说明用于首页板块卡（≤16 字）；板块页说明
 
 - 草稿按账号存（`plaza_composer_draft_v1`，经 writeAccountPrivateStorage）：postId、模式、标题、板块、正文、商品 id、图片、结果是否未知。
 - 关闭面板（取消或点遮罩）时有内容就弹窗「关闭发帖面板？」，按钮「保留草稿」「不保留」。
+- H5 上面板开着时离开、刷新或切走页面：有内容就自动存草稿，不弹窗，连图片存不下时去掉图片再存一次；没有内容就删除已存的草稿（D-72）。
+- 面板清空后关闭，已存的草稿也删除（D-72）。
 - 再次打开时恢复草稿，面板顶部一行「已恢复上次没发的内容 · 清空」。
 - 退出登录或换号时删除草稿。
 
@@ -574,7 +576,7 @@ slug 不改。卡片说明用于首页板块卡（≤16 字）；板块页说明
 
 1. 面板不关，内容不清空；按钮改为「检查是否已发布」，上方一行「网络中断，没能确认是否已发布。内容还在。」
 2. 点按钮后按同一个 postId 回读本人帖子：查到 → 按成功处理，toast「已发布」，跳详情；查不到 → 一行「没有发出去，可以再发一次」，按钮恢复「发布」，再发时沿用同一个 postId。
-3. 关闭面板时草稿记下「结果未知」，下次打开先自动检查一次。
+3. 关闭面板，或发布途中离开、刷新页面（H5）时，草稿记下「结果未知」和同一个 postId，下次打开先自动检查一次。
 
 ### 6.6 商品引用卡（话题详情）
 
@@ -785,7 +787,7 @@ P4.9由官方账号开讨论时，正文固定为「这里是这场活动的讨�
 
 | 类型（body key） | 接收人 | 中文 | English | 点开去哪 | 合并 | 任务 |
 |---|---|---|---|---|---|---|
-| post_comment（现有） | 帖子作者 | 有人回复了你的帖子 | Someone replied to your post | 话题详情；P3.3 起地址带 `comment=<回复 id>`，滚到该回复并高亮 2 秒 | 现有规则 | P2.2 改文案 |
+| post_comment（现有） | 帖子作者 | 有人回复了你的帖子 | Someone replied to your post | 话题详情；P3.3 起地址带 `reply_at=<回复时间>`，滚到该回复并高亮 2 秒 | 现有规则 | P2.2 改文案 |
 | comment_reply:<post_id>（新增） | 被回复的那条回复的作者 | {昵称} 回复了你在「{标题前 20 字}…」下的回复 | {name} replied to you in "{title}…" | 同上 | 不合并 | P3.3 |
 | followed_post_reply:<post_id>（新增） | 订阅了该话题的人 | 你订阅的话题「{标题前 20 字}…」有 {n} 条新回复 | {n} new replies in "{title}…", a topic you watch | 话题详情，滚到最早一条未读回复 | 同一话题未读期间合并成一行，n 累加 | P3.3 |
 | post_like（现有） | 帖子作者 | 有人点赞了你的帖子 | Someone liked your post | 话题详情 | 现有规则 | P2.2 改文案 |
@@ -799,6 +801,9 @@ P4.9由官方账号开讨论时，正文固定为「这里是这场活动的讨�
 - 目标被隐藏或删除后，通知行保留，点开显示「这条内容已不可见」。
 - 取消订阅后不再生成 followed_post_reply，已有通知不删。
 - comment_reply 和 followed_post_reply 只在站内，不进 notification-digest 邮件。
+- 每日邮件（notification-digest）只收扫描时站内未读的通知（D-72）。
+- 每日邮件里每一行的标题是链接：回复到话题详情（带 `reply_at`），点赞到话题详情，新关注到对方主页，报价、约见、未读消息到对话，其余有商品的到商品详情；警告、举报结果、申诉结果不带链接（D-72）。
+- 每日邮件只有一行且带链接时，主题写发生了什么（例如「有人回复了你的帖子」「新报价」），其余写条数；主题不写价格、地点、商品名、昵称，也不写举报、警告、申诉的原因和结果（D-72）。
 - 动态没有标题时，{标题前 20 字} 用正文前 20 字。
 
 ### 6.9 我的（P3.2）
@@ -814,13 +819,13 @@ P3.2 之前不动现有布局。P3.2 起从上到下：
 7. 关注的人
 8. 最近浏览
 9. 订阅的搜索
-10. 设置
+10. 设置（D-72 起含「邮件提醒」开关，没有可用邮箱的账号不显示；关掉后不再发每日邮件和约见邮件，站内通知、验证码和改密码邮件照常）
 
 P7 之前不出现会员、积分（玉米粒）、Local Pass 的任何一行；不做单独的「举报进度」列表，结果走通知。新页面在小程序里放分包（P3.8）。
 
 ### 6.10 举报与隐藏后各方看到什么（P3.6）
 
-举报面板：原因沿用现有 5 项（垃圾信息/诈骗、违禁物品、骚扰/辱骂、信息虚假、其他）＋「补充说明（选填，≤500 字）」。LEGAL.4 起面板底部加一行链接「版权问题请走版权投诉与撤稿 ›」。提交后（P3.6 起，话题和回复的举报）toast「已收到，我们会在 48 小时内处理」。
+举报面板：原因沿用现有 5 项（垃圾信息/诈骗、违禁物品、骚扰/辱骂、信息虚假、其他）＋「补充说明（选填，≤500 字）」；举报用户没有「违禁物品」，入口在话题详情、对话和对方主页的菜单（主页菜单：「举报用户」「屏蔽用户」）。LEGAL.4 起面板底部加一行链接「版权问题请走版权投诉与撤稿 ›」。提交后（P3.6 起，话题和回复的举报）toast「已收到，我们会在 48 小时内处理」；举报用户、商品和对话里的举报 toast「已收到，处理完会在通知里告诉你」。
 
 | 视角 | 社区列表与首页 | 详情 | 搜索 | 分享预览 | 通知 |
 |---|---|---|---|---|---|
@@ -880,7 +885,7 @@ P7 之前不出现会员、积分（玉米粒）、Local Pass 的任何一行；
 | 加载中 | 补关联 | 正在关联… | Linking… |
 | 空 | 全部讨论 | 还没有话题。可以问一个具体的问题，比如：Urbana 哪里能买到便宜的书桌？ | No topics yet. Try a specific question, like: where can I find a cheap desk in Urbana? |
 | 空 | 板块页 | 这个板块还没有话题。 | This board has no topics yet. |
-| 空 | 补位行 | 适合在这里问：{补位话题} 发第一帖 › | Good for: {topics} · Post the first one › |
+| 空 | 补位行 | 适合在这里问：{补位话题} 发话题 › | Good for: {topics} · New topic › |
 | 空 | 待回答 | 目前每个话题都有人回过了 | Every topic has a reply. |
 | 空 | 关注的人 | 你关注的人还没有发帖 | People you follow haven't posted yet. |
 | 空 | 回复 | 还没有回复 | No replies yet |
@@ -912,6 +917,7 @@ P7 之前不出现会员、积分（玉米粒）、Local Pass 的任何一行；
 | 成功 | 补关联 | 已关联 | Linked |
 | 成功 | 复制外链（小程序） | 链接已复制，请在浏览器打开 | Link copied. Open it in your browser. |
 | 成功 | 举报（话题、回复） | 已收到，我们会在 48 小时内处理 | Received. We'll review it within 48 hours. |
+| 成功 | 举报（用户、商品、对话里的举报） | 已收到，处理完会在通知里告诉你 | Received. We'll notify you when it's been handled. |
 
 ---
 
@@ -1177,7 +1183,7 @@ key 名不改，只改值的标「改」；新 key 标「新」。zh.ts 与 en.t
 | home.allDiscussionsBtn | 查看全部讨论 | See all discussions |
 | home.collapsed | 查看全部 {n} 个讨论 › | See all {n} discussions › |
 | home.fillPrefix | 适合在这里问： | Good for: |
-| home.firstPost | 发第一帖 › | Post the first one › |
+| home.firstPost | 发话题 › | New topic › |
 | home.startHere | 新来先看 | Start here |
 | home.startHereFold | 新来先看 · {n} 篇 › | Start here · {n} guides › |
 | home.typeGuide | 指南 | Guide |
@@ -1187,14 +1193,13 @@ key 名不改，只改值的标「改」；新 key 标「新」。zh.ts 与 en.t
 | home.hotWeek | 本周热议 | Hot this week |
 | home.market | 二手好物 | Market |
 | home.allMarket | 全部二手 › | All listings › |
-| home.marketNew | 二手新上架 | New in Market |
 | home.marketAll | 看全部二手 | See all listings |
 | home.marketFill | 发布第一件 › | List the first item › |
 | home.about | 关于本站 | About |
 | home.aboutBody | 玉米地是服务 UIUC 及香槟地区华人的论坛，由 Guoyi (Eric) Xu 运营，志愿者协助维护。 | Cornfield is a forum for the Chinese community around UIUC and Champaign-Urbana, run by Guoyi (Eric) Xu with help from volunteers. |
 | home.aboutBodyCaaci（LEGAL.1 后启用） | 玉米地由 CAACI 志愿者维护，免费使用。 | Cornfield is maintained by CAACI volunteers and free to use. |
 | home.feedback | 意见反馈 | Feedback |
-| home.join | 用校园邮箱加入 | Join with your campus email |
+| home.join | 加入 | Join |
 | home.signIn | 登录 | Sign in |
 | home.dismiss | 关闭 | Dismiss |
 
@@ -1217,7 +1222,7 @@ key 名不改，只改值的标「改」；新 key 标「新」。zh.ts 与 en.t
 | profile.verifyHint | 改 | 要获得「校园邮箱已验证」徽章，需要用 @illinois.edu 校园邮箱注册账号。你可以再注册一个校园邮箱账号（当前账号也可以保留）。 | To get the "Campus email verified" badge, register with your @illinois.edu email. You can sign up again with your campus email and keep your current account. |
 | illini.title | 改 | 验证校园邮箱 | Verify your campus email |
 | illini.intro | 改 | 用 @illinois.edu 校园邮箱验证后，你的主页会显示「校园邮箱已验证」。你的登录邮箱不会改变。 | Verify an @illinois.edu email to show "Campus email verified" on your profile. Your login email stays the same. |
-| login.illiniEmail | 改 | 用校园邮箱（@illinois.edu）注册，可获得「校园邮箱已验证」徽章 | Sign up with your @illinois.edu email to get the "Campus email verified" badge |
+| login.illiniEmail | 改 | 不用校园邮箱也能注册；用 @illinois.edu 邮箱还能获得「校园邮箱已验证」徽章 | You don't need a campus email to join. With an @illinois.edu one you also get the "Campus email verified" badge. |
 
 **P3.2、P3.3、P3.5、P3.6**
 
@@ -1466,7 +1471,7 @@ RPC 错误码对应的 key（错误码清单在 ENGINEERING §9.9）：`member_e
 | 草稿 | 有 | 有 | P2.8 后有 |
 | 搜索 | 顶部全局框，只搜讨论 | 页头「搜话题」 | P4.10 前只搜社区 |
 | 通知 | 无 | 无 | 有（P3.3） |
-| 举报原因 | 4 项自定义 | 现有 5 项 | 现有 5 项 |
+| 举报原因 | 4 项自定义 | 现有 5 项 | 现有 5 项；举报用户用其中 4 项 |
 | 审核入口 | 侧栏「审核演示」所有访客可见 | 移到「演示说明」页 | H5 管理端，只有管理员 |
 | 活动 | 示例安排 | 四种来源 fixture 各 1 张 | P4 后四种来源 |
 | toast | 「已发布到本机演示。」等 | 「已发布」「已发送（演示站，对方收不到）」 | 第 7 节 |

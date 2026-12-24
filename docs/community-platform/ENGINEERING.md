@@ -30,13 +30,14 @@
 | 官网文章、周报 | 官网 `articles`；周报由 OpenClaw cron 经 Brevo 发送 | V5 不接（P6.1 候选） | OMO 不碰 Brevo 和周报 cron |
 | 冷启动问题库、授权记录 | CAACI 名下 Google Drive 私有表格（E11） | 不进仓库、数据库、日志 | OMO 不访问 |
 | 法律文本 | `app/src/legal/{terms,privacy,guidelines}.{zh,en}.ts`；版本常量经 `app/src/legal/index.ts` 的 `CURRENT_CONSENT_VERSION` 驱动 reconsent | 公开页 `/terms`、`/privacy` 由 `app/public-brand-pages.ts` 构建时生成 | 版本号改动必须先过 §10.1 的数据库顺序 |
-| 官方账号 | 每个环境一个 profile（号池登录地址（略），D-13）；id 存 Vercel 环境变量 `COMMUNITY_OFFICIAL_PROFILE_ID` | api 层校验；`posts.is_official` 只由管理动作写 | 客户端写不了 `is_official`（`010_plaza_and_uid_and_chat_flags.sql:161` 的 `NOT is_official`） |
+| 官方账号 | 每个环境一个或几个 profile（先是发布负责人自己的站内账号，D-13、D-72）；id 存 Vercel 环境变量 `COMMUNITY_OFFICIAL_PROFILE_ID`，几个就用逗号分开，第一个用来发活动讨论帖 | api 层校验；`posts.is_official` 只由管理动作写 | 客户端写不了 `is_official`（`010_plaza_and_uid_and_chat_flags.sql:161` 的 `NOT is_official`） |
 | 试点指标 | `scripts/pilot-metrics.sql`（P5.5）从 Illini 库只读计算 | 定义见 DECISIONS.md 指标表 | |
 | 生产部署 | Vercel 项目，正式域名 illinimarket.com；`vercel.json` 的 `git.deploymentEnabled=false` | 发布见 §11 | 任何分支都不自动部署 |
 | 公开 demo | 独立的 Vercel 项目（illini-community-demo.vercel.app，静态原型，不连数据库）；项目名由 P1.13 记入 STATUS_LOG | | |
 | 小程序 | 微信后台，AppID `wxc3da81aa8852a6ff` | 名称、类目、提审归 Eric | |
 | DNS | Cloudflare（illinimarket.com，2026-06-25 注册） | | |
 | 邮件发送 | Resend，发件域 `send.illinimarket.com`；Auth 邮件模板以 Supabase 后台为准，`supabase/email-templates/` 只是仓库副本 | | |
+| 邮件提醒开关 | `profiles.email_digest_opt_out` | 本人在设置里经 `public.set_my_email_reminders(p_on boolean)` 开关（迁移 O，D-72 第 14 项：SECURITY DEFINER，只授权 authenticated；未登录 42501，NULL 22023；只写本人这一行）；退订链接（`api/unsubscribe.js`）写 true；每日邮件（`api/notification-digest.js`）和约见邮件（`api/meetup-notify.js`）发送前都读它 | 不影响站内通知、验证码和改密码邮件 |
 
 ---
 
@@ -215,7 +216,7 @@ REGRESSION（只在 L-SQL）：以 anon、A、B、停权用户、被拉黑用户
 | key | 存储 | 字段 | 清理 |
 |---|---|---|---|
 | `pending-post-items:<accountId>:<postId>` | usePlaza 模块级 Map，镜像到 sessionStorage | `itemIds`（按原顺序） | `onAccountTransition`；重试成功或用户选「不关联了」 |
-| `plaza_composer_draft_v1` | `writeAccountPrivateStorage` | `postId, mode, title, category, text, itemIds, images（非 blob）, outcomeUncertain` | 换号；发布成功；用户选「不保留」 |
+| `plaza_composer_draft_v1` | `writeAccountPrivateStorage` | `postId, mode, title, category, text, itemIds, images（非 blob）, outcomeUncertain` | 换号；发布成功；用户选「不保留」；面板清空后关闭，或在 H5 上离开页面 |
 | `events_create_draft_v1` | `writeAccountPrivateStorage` | 发起活动表单字段加 `postId` | 同上（P4.6） |
 
 补关联：先查该帖已有的 `post_items`，只插缺的，`display_order` 沿用原顺序；`23505` 算成功；`42501` 表示 RLS 拒绝（商品已不在售或账号受限，策略见 `20260719151729`「Post owner can attach own items」）；`post_items_cap_exceeded` 来自 `041_post_items_join_table.sql` 的 BEFORE INSERT 触发器。不需要新迁移。
@@ -306,7 +307,7 @@ create index posts_unanswered_idx on public.posts (region, created_at desc, id d
 
 - type 沿用现有值，`notifications_type_check`（20260903070000:40-45）不改。
 - 客户端：`notifications.ts:117` 白名单加两个新 key；同一话题未读期间合并成一行；目标被隐藏后点开显示「已不可见」。
-- 摘要邮件：`api/notification-digest.js` 按 body key 前缀排除这两个新 key（type 白名单 :391-394 仍含 `post_comment`），`api/_digest-body-copy-boundary.test.mjs` 加断言。
+- 摘要邮件：`api/notification-digest.js` 按 body key 前缀排除这两个新 key（type 白名单 :391-394 仍含 `post_comment`），`api/_digest-body-copy-boundary.test.mjs` 加断言。D-72 起：扫描只取站内未读的行（`is_read=is.false`），按 id 回读不加这个条件；行标题是链接（`post_comment` 带 `reply_at`；警告、举报结果、申诉结果不带链接）；只有一行且带链接时主题写发生了什么，其余写条数。
 - 帖子或回复不是 active 时不发。单次扇出上限 500，第 501 位及以后的订阅者不发。
 
 治理动作（P3.5）。每个动作同时改五处：① `admin_mutation_requests_action_check`（当前定义 `20260720035037_harden_admin_appeal_decisions_and_session_metadata.sql:283-296`）；② `admin_execute_mutation` 的分支；③ `admin_audit_log_event_kind_check`（同文件 :302-317）；④ `api/admin/index.js` 的入参校验、结果形状集合（:476-486）、角色集合（:700、:708）；⑤ `pages/admin/index.vue` 的按钮。另同步 `api/_admin-input-boundary.test.mjs`。
@@ -314,7 +315,7 @@ create index posts_unanswered_idx on public.posts (region, created_at desc, id d
 | 动作 | 审计 event_kind | 角色集合 | 规则 |
 |---|---|---|---|
 | `restore_content` | `content_restored` | MODERATION | post、comment、item 从 hidden 改回 active，媒体移出隔离区；移回失败返回 `media_restore_pending` |
-| `set_post_official` | `post_official_changed` | OWNER | 只接受 `user_id = COMMUNITY_OFFICIAL_PROFILE_ID` 的帖子，由 api 层校验 |
+| `set_post_official` | `post_official_changed` | OWNER | 只接受作者在 `COMMUNITY_OFFICIAL_PROFILE_ID` 名单里的帖子；api 层选出要传的 id，数据库比对作者 |
 | `set_post_featured` | `post_featured_changed` | OWNER | 数据库约束 `posts_featured_official_only` 兜底 |
 | `set_post_locked` | `post_lock_changed` | MODERATION | 写或清 `locked_at` |
 | `set_post_category` | `post_category_changed` | MODERATION | 只接受五个 slug |
@@ -755,7 +756,7 @@ D-33 现已选定人工逐条收录，上述方式 B 只保留为历史方案。
 ### 9.4 合作组织（P4.5）
 
 - `upsert_event_partner`、`set_event_partner_status` 管理组织；D-32 的书面同意登记之前不建 partner 行。
-- `create_partner_event`、`update_partner_event`：OWNER 角色，`created_by` 写 `COMMUNITY_OFFICIAL_PROFILE_ID`。校验：组织 active；`page_url` 走与 `isAllowedEventLink(page_url, 该组织 allowed_link_hosts)`（api/_community-events.js 第 166 行一带）相同的白名单：https、≤500 字、不带 userinfo 和端口，host 是 caaciorg.com、illinois.edu 或其子域（forms.illinois.edu 除外）或该组织登记的域名，否则 `event_link_not_allowed`；有报名链接时 `register_url` 的 host 小写后必须完全等于该组织 `allowed_link_hosts` 中的一项，不带 userinfo 和端口；`consent_ref` 由管理端必填，RPC 与组织记录逐字比较，不等返回 `partner_consent_mismatch`，写入的是组织记录里的值；合作组织行的 `organizer_name` 写 NULL（组织名由 list_community_events 的 partner_name_* 给出；name_zh 允许 1 字，organizer_name 要求 2–80 字）；地点必填，去两端空白后 1–160 字；`summary` 1–120 字；`starts_at` 在 `[now(), now() + 180 days]`；`update_partner_event` 不能改 page_url、partner_id、consent_ref（source_key 依赖 page_url），要换原页先 hide_event 再新建；四个动作都只给 OWNER；`upsert_event_partner` 逐项校验 allowed_link_hosts（小写 DNS 名、不带 scheme 和端口、去重、不能是 forms.illinois.edu）。
+- `create_partner_event`、`update_partner_event`：OWNER 角色，`created_by` 写 `COMMUNITY_OFFICIAL_PROFILE_ID` 的第一个 id。校验：组织 active；`page_url` 走与 `isAllowedEventLink(page_url, 该组织 allowed_link_hosts)`（api/_community-events.js 第 166 行一带）相同的白名单：https、≤500 字、不带 userinfo 和端口，host 是 caaciorg.com、illinois.edu 或其子域（forms.illinois.edu 除外）或该组织登记的域名，否则 `event_link_not_allowed`；有报名链接时 `register_url` 的 host 小写后必须完全等于该组织 `allowed_link_hosts` 中的一项，不带 userinfo 和端口；`consent_ref` 由管理端必填，RPC 与组织记录逐字比较，不等返回 `partner_consent_mismatch`，写入的是组织记录里的值；合作组织行的 `organizer_name` 写 NULL（组织名由 list_community_events 的 partner_name_* 给出；name_zh 允许 1 字，organizer_name 要求 2–80 字）；地点必填，去两端空白后 1–160 字；`summary` 1–120 字；`starts_at` 在 `[now(), now() + 180 days]`；`update_partner_event` 不能改 page_url、partner_id、consent_ref（source_key 依赖 page_url），要换原页先 hide_event 再新建；四个动作都只给 OWNER；`upsert_event_partner` 逐项校验 allowed_link_hosts（小写 DNS 名、不带 scheme 和端口、去重、不能是 forms.illinois.edu）。
 - 取消或撤回：单场取消用 `hide_event`；组织撤回同意时改为 `revoked`，公开读策略立刻隐藏它的全部活动，不需要逐行更新。
 
 ### 9.5 网友发起（P4.6）
@@ -783,12 +784,12 @@ D-33 现已选定人工逐条收录，上述方式 B 只保留为历史方案。
 - 管理动作 `create_event_discussion {event_id}`（OWNER 角色），只用于 caaci、partner、campus 行：
   - 事件可见且 `duplicate_of is null`，否则拒绝；`availability <> 'visible'` 时返回 `event_discussion_closed`。
   - `select ... for update` 锁住事件行，已有 `discussion_post_id` 就直接返回它。
-  - 插入帖子：`user_id = COMMUNITY_OFFICIAL_PROFILE_ID`（api 层从环境变量传入；没设时返回 `official_profile_not_configured`）、`is_official = true`、`category = 'events-social'`、`title = left(coalesce(nullif(title, ''), title_en), 120)`，正文固定为「这里是这场活动的讨论帖，时间和地点以活动页为准。」（SPEC §6.7.6；D-59.9d按D-43采用20261120122054现有正文，不改冻结迁移；英文界面也为中文，撤回走前向迁移；不写具体时间地点，改期后仍有效）。官方帖不受 044 发帖限流（`044_rate_limit_window_buffer.sql:85-87`）。
+  - 插入帖子：`user_id` 是 `COMMUNITY_OFFICIAL_PROFILE_ID` 的第一个 id（api 层从环境变量传入；没设时返回 `official_profile_not_configured`）、`is_official = true`、`category = 'events-social'`、`title = left(coalesce(nullif(title, ''), title_en), 120)`，正文固定为「这里是这场活动的讨论帖，时间和地点以活动页为准。」（SPEC §6.7.6；D-59.9d按D-43采用20261120122054现有正文，不改冻结迁移；英文界面也为中文，撤回走前向迁移；不写具体时间地点，改期后仍有效）。官方帖不受 044 发帖限流（`044_rate_limit_window_buffer.sql:85-87`）。
   - 同一事务里 `update public.community_events set discussion_post_id = <新帖> where id = <事件> and discussion_post_id is null`；更新 0 行就回滚，返回已有的帖子。重复点击只产生 1 个话题。
 - `hide_event`、`unhide_event`（MODERATION 角色）写或清 `availability = 'hidden'`、`hidden_reason = 'admin'`。
 - create_event_discussion、hide_event、unhide_event、upsert_event_partner、set_event_partner_status、create_partner_event、update_partner_event 按 §5.3 五处同步，审计 event_kind 分别为 event_discussion_created、event_hidden、event_unhidden、event_partner_changed、event_partner_status_changed、partner_event_created、partner_event_updated。学校导入不走 admin_execute_mutation，不进管理审计；created_by 记版主；下架和恢复仍走有审计的 hide_event/unhide_event（D-62，supervisor 按 D-43 代定）。
 - member 行的讨论帖就是它自己的「找搭子」话题，不经这个动作。
-- 话题详情页用 `community_events?discussion_post_id=eq.<post_id>&select=<白名单列>&limit=1` 查关联活动，有就在正文上方渲染活动引用卡。首页「站务帖整页 ≤3 条」的规则把这些官方讨论帖也算在内。
+- 话题详情页用 `community_events?discussion_post_id=eq.<post_id>&select=<白名单列>&limit=1` 查关联活动，有就在正文上方渲染活动引用卡。首页的官方帖规则（SPEC §5.4 第 5 条）把这些讨论帖算作「其他官方帖」：只在整个首页的官方帖不满 3 条时补进来，不挤掉守则和指南。
 
 ### 9.8 去重与外链
 
@@ -879,7 +880,7 @@ preview 的来源失败仍以 HTTP 200 的 data.status=error/not_found 和分类
 
 ### 10.3 举报原因
 
-- 站内举报原因不变，仍是五项（i18n `report.reasonSpam`、`reasonProhibited`、`reasonAbuse`、`reasonMisleading`、`reasonOther`，zh.ts:538-542）。`reports.reason` 是自由文本，客户端截到 50 字（`app/src/composables/useModeration.ts:157`），数据库没有原因的 CHECK。
+- 站内举报原因不变，仍是五项（i18n `report.reasonSpam`、`reasonProhibited`、`reasonAbuse`、`reasonMisleading`、`reasonOther`，zh.ts:538-542）。举报用户用其中四项，没有 `reasonProhibited`。`reports.reason` 是自由文本，客户端截到 50 字（`app/src/composables/useModeration.ts:157`），数据库没有原因的 CHECK。
 - 版权投诉不走站内举报：DMCA 通知要求权利人身份和声明，举报人也常常不是站内用户。举报面板加一行链接到 §10.2 的页面（文案见 SPEC.md）。
 - 举报对象：`reports_target_type_check` 是 item、user、message、post、comment（`022_reports_post_target.sql`），V5 不改；网友发起活动的举报落在它的话题上（§5.5）。
 
