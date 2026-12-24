@@ -59,6 +59,8 @@ let discoveryPool: Array<{ id: string; reason: 'interest' | 'recent' }> | null =
 // How many ids this list has taken so far: from the pool above, or, under the
 // price and popular orders, from browse_listing_ids itself.
 let discoveryOffset = 0
+// Once selected, keep the browse reader until the list starts again.
+let discoveryStarted = false
 
 /*
  * Public column projection — kept aligned with migrations 014 / 015 /
@@ -240,6 +242,7 @@ function invalidateMyItems() {
 function resetItemState() {
   discoveryPool = null
   discoveryOffset = 0
+  discoveryStarted = false
   // Public rows are still account-personalized by the current block set. An
   // A request that finishes after A -> B must not repopulate the singleton
   // with A's filtered snapshot or release B's loading/error state.
@@ -288,6 +291,7 @@ export function useItems() {
     if (reset || page === 0 || feedKey !== latestFeedKey) {
       discoveryPool = null
       discoveryOffset = 0
+      discoveryStarted = false
       latestFeedCursors.clear()
       latestFeedKey = feedKey
       latestFeedToday = plainList ? campusDateStringNoIntl(new Date()) : ''
@@ -361,7 +365,8 @@ export function useItems() {
         if (requestId !== latestRequestId) return
         data = rpcRes.data
         searchHasMore = rpcRes.hasMore
-      } else if (sort === 'recommended' || hiddenIds.value.size > 0 || moderation.blockedIds.value.size > 0) {
+      } else if (discoveryStarted || sort === 'recommended' || hiddenIds.value.size > 0 || moderation.blockedIds.value.size > 0) {
+        discoveryStarted = true
         const today = latestFeedToday
         let candidateIds: Array<{ id: string; reason: 'interest' | 'recent' }> = (sort === 'recommended' && discoveryPool) || []
         // Where this list goes on: after a row under the latest order, after a
