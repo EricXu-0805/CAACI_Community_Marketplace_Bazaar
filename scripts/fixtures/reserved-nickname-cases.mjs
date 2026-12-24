@@ -23,5 +23,6 @@ export const reservedCases = [...new Set([...containsNames, ...wholeNames].flatM
   'the cornfield team', 'ILLINI-MARKET',
   'su\u03c1\u03c1ort', 's\u03c5pport', 'a\u03b4min',
   '\u03f2ornfield', '\u03f9ornfield',
+  'ADMI\u039d', 'COR\u039dFIELD',
 ]))]
 export const allowedNames = ['CornfieldKid', 'Adminton', '\u7389\u7c73\u5730\u7684\u732b']

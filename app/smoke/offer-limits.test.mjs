@@ -74,3 +74,42 @@ for (const identifier of ['offer_pending_limit', 'rate_limit_offers_hour']) {
     assert.match(compiled.code, /offerSheet\.error/)
   })
 }
+
+for (const [entry, functionName] of [['offer', 'submitOfferSheet'], ['meetup', 'submitMeetupSheet']]) {
+  for (const [label, identifiers, expectedReports] of [
+    ['expected refusals stay out of error reporting', [
+      'moderation_block:offer_note:sensitive_word', 'moderation_block:meetup_spot:sensitive_word',
+      'offer_pending_limit', 'rate_limit_offers_hour',
+    ], 0],
+    ['unexpected failures remain reported', ['transport unavailable', 'permission denied', 'moderation_blocked'], 1],
+  ]) {
+    test(`${entry} ${label}`, async () => {
+      for (const identifier of identifiers) {
+        const reported = [], toasts = []
+        const error = new Error(identifier)
+        const scope = {
+          conversationId: Vue.ref('conversation'),
+          offerPriceInput: Vue.ref('25'), offerNoteInput: Vue.ref('after class'),
+          offerSubmitting: Vue.ref(false), offerPendingSheet: Vue.shallowRef(null),
+          offerSheet: Vue.ref({ open: true, mode: 'new', targetId: '' }),
+          meetupSpotInput: Vue.ref('Library'), meetupNoteInput: Vue.ref('after class'),
+          meetupSubmitting: Vue.ref(false), meetupPendingSheet: Vue.shallowRef(null),
+          meetupSheet: Vue.ref({ open: true, mode: 'new', targetId: '' }),
+          meetupAtIso: () => '2099-01-02T18:00:00Z',
+          threadEpoch: 1, isThreadEpochCurrent: epoch => epoch === 1,
+          async makeOffer() { throw error }, async proposeMeetup() { throw error },
+          captureException: (...args) => reported.push(args),
+          itemClosedUnderneath: () => false,
+          friendlyErrorMessage: value => value.message,
+          lang: Vue.ref('en'), uni: { showToast: value => toasts.push(value) },
+        }
+        await bind(functionName, scope)()
+        assert.equal(reported.length, expectedReports)
+        if (expectedReports) assert.deepEqual(reported[0], [error, { tags: { source: `chat.${entry}` } }])
+        assert.equal(toasts[0].title, identifier)
+        assert.equal(scope[`${entry}Sheet`].value.open, true)
+        assert.equal(scope[`${entry}Submitting`].value, false)
+      }
+    })
+  }
+}

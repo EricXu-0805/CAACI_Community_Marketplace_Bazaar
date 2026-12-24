@@ -1936,7 +1936,11 @@ async function submitOfferSheet() {
     }
   } catch (err: any) {
     if (!isThreadEpochCurrent(actionEpoch)) return
-    captureException(err, { tags: { source: 'chat.offer' } })
+    const identifier = String(err?.message || '')
+    if (!identifier.startsWith('moderation_block:')
+      && identifier !== 'offer_pending_limit' && identifier !== 'rate_limit_offers_hour') {
+      captureException(err, { tags: { source: 'chat.offer' } })
+    }
     if (itemClosedUnderneath(err)) void refreshItemSnapshot(actionConversationId)
     const message = friendlyErrorMessage(err, lang.value as 'en' | 'zh')
     if (offerSheet.value === actionSheet && actionSheet.open) actionSheet.error = message
@@ -2130,7 +2134,11 @@ async function submitMeetupSheet() {
     }
   } catch (err: any) {
     if (!isThreadEpochCurrent(actionEpoch)) return
-    captureException(err, { tags: { source: 'chat.meetup' } })
+    const identifier = String(err?.message || '')
+    if (!identifier.startsWith('moderation_block:')
+      && identifier !== 'offer_pending_limit' && identifier !== 'rate_limit_offers_hour') {
+      captureException(err, { tags: { source: 'chat.meetup' } })
+    }
     if (itemClosedUnderneath(err)) void refreshItemSnapshot(actionConversationId)
     uni.showToast({ title: friendlyErrorMessage(err, lang.value as 'en' | 'zh'), icon: 'none', duration: 2500 })
   } finally {

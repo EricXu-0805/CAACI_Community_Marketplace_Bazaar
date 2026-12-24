@@ -291,13 +291,17 @@ async function callerRestriction(bearer, callerId) {
 }
 
 async function sbGet(path) {
-  const r = await fetchWithTimeout(`${SUPABASE_URL}/rest/v1/${path}`, {
-    headers: supabaseHeaders(SERVICE_KEY),
-  }, SUPABASE_TIMEOUT_MS)
-  if (!r.ok) throw new Error(`supabase read ${r.status}`)
-  const rows = await r.json().catch(() => null)
-  if (!Array.isArray(rows)) throw new Error('invalid supabase response')
-  return rows
+  try {
+    const r = await fetchWithTimeout(`${SUPABASE_URL}/rest/v1/${path}`, {
+      headers: supabaseHeaders(SERVICE_KEY),
+    }, SUPABASE_TIMEOUT_MS)
+    if (!r.ok) throw new Error('supabase_read_failed')
+    const rows = await r.json()
+    if (!Array.isArray(rows)) throw new Error('supabase_read_failed')
+    return rows
+  } catch {
+    throw new Error('supabase_read_failed')
+  }
 }
 
 async function pairIsBlocked(userA, userB) {
@@ -514,7 +518,7 @@ function mailHtml({ actorName, verb, verbEn, spot, whenLabel, note, itemTitle, u
 function failureCode(error) {
   const message = String((error && error.message) || '')
   if (/^resend \d{3}$/.test(message)) return message.replace(' ', '_')
-  if (/^(upstream_timeout|upstream_redirect|upstream_response_too_large|delivery acknowledgement rejected|invalid reminder seed response|requeue_failed)$/.test(message)) {
+  if (/^(upstream_timeout|upstream_redirect|upstream_response_too_large|delivery acknowledgement rejected|delivery claim expired|invalid reminder seed response|requeue_failed|supabase_read_failed)$/.test(message)) {
     return message.replace(/ /g, '_')
   }
   return (error && error.name) || 'unknown'
@@ -528,7 +532,9 @@ async function resendSend(to, subject, html, idempotencyKey = '', timeoutMs = RE
     headers,
     body: JSON.stringify({ from: FROM, to: [to], subject, html }),
   }, timeoutMs)
-  if (!r.ok) throw Object.assign(new Error(`resend ${r.status}`), { status: r.status })
+  if (!r.ok) throw Object.assign(new Error(`resend ${r.status}`), {
+    status: r.status, retryAfter: r.headers.get('retry-after'),
+  })
 }
 
 export default async function handler(req) {
@@ -584,6 +590,7 @@ export default async function handler(req) {
     return json({ error: 'rate_limit_unavailable' }, 503)
   }
 
+  let deliveryOutcome = 'not_attempted'
   try {
     const meetupSelect = TEST_EMAIL ? TEST_MEETUP_SELECT : LIVE_MEETUP_SELECT
     let rows = await sbGet(`meetups?id=eq.${encodeURIComponent(meetupId)}&select=${meetupSelect}&limit=1`)
@@ -712,6 +719,13 @@ export default async function handler(req) {
     // digest delivery. Exactly one path can hold this notification. Once a
     // provider call begins, the same kind/key stays sticky across ambiguous
     // failures so a later retry cannot use a second Resend idempotency key.
+    let noPriorAttempt = false
+    try {
+      const history = await sbGet(
+        `notifications?id=eq.${encodeURIComponent(eventNotification.id)}&select=email_provider_attempted_at&limit=1`,
+      )
+      noPriorAttempt = history.length === 1 && history[0]?.email_provider_attempted_at === null
+    } catch { /* Unreadable history retains immediate ownership. */ }
     let deliveryClaim
     try {
       deliveryClaim = await claimNotificationEmailDelivery(
@@ -734,12 +748,13 @@ export default async function handler(req) {
     try {
       const began = await beginNotificationEmailDelivery(deliveryClaim)
       if (began !== 1) throw new Error('delivery claim expired')
+      deliveryOutcome = 'immediate'
       // No brand prefix: FROM already renders as "玉米地 Cornfield" in the
       // recipient's inbox, and a phone truncates the subject around 35-40
       // characters — a redundant prefix was cutting the English half of every
       // bilingual title ("...· Meetup proposed") off the end.
       const deadline = Date.now() + RESEND_TIMEOUT_MS
-      explicitlyRefused = true
+      explicitlyRefused = noPriorAttempt
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
           await resendSend(
@@ -756,16 +771,30 @@ export default async function handler(req) {
             || error?.name === 'TimeoutError' || error?.name === 'AbortError'
           const retryable = status === 429 || (status >= 500 && status < 600) || timedOut
           if (attempt === 1 || !retryable || deadline - Date.now() < 2_000) throw error
+          if (status === 429) {
+            const retryAfter = error.retryAfter || ''
+            let delay = 1_000
+            if (/^\d+$/.test(retryAfter)) {
+              delay = Number(retryAfter) * 1_000
+            } else {
+              const retryAt = Date.parse(retryAfter)
+              if (Number.isFinite(retryAt)) delay = Math.max(0, retryAt - Date.now())
+            }
+            if (deadline - Date.now() - delay < 2_000) throw error
+            if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay))
+            if (deadline - Date.now() < 2_000) throw error
+          }
         }
       }
       const completed = await completeNotificationEmailDelivery(deliveryClaim)
       if (completed !== 1) throw new Error('delivery acknowledgement rejected')
     } catch (error) {
       if (explicitlyRefused) {
-        await sbRpc('requeue_notification_email_delivery', {
+        const requeued = await sbRpc('requeue_notification_email_delivery', {
           claim_token_in: deliveryClaim.token,
           delivery_key_in: deliveryClaim.key,
         }).catch(() => { throw new Error('requeue_failed') })
+        if (requeued === 1) deliveryOutcome = 'requeued'
       } else {
         // An ambiguous send keeps its immediate delivery kind and provider key.
         await releaseNotificationEmailDelivery(deliveryClaim).catch(() => {})
@@ -777,7 +806,7 @@ export default async function handler(req) {
   } catch (e) {
     const code = failureCode(e)
     console.error('meetup_notify_failed', code)
-    await reportToSentry('api/meetup-notify', 'meetup notification: delivery failed', { code })
+    await reportToSentry('api/meetup-notify', 'meetup notification: delivery failed', { code, outcome: deliveryOutcome })
     return json({ error: 'internal' }, 500)
   }
 }

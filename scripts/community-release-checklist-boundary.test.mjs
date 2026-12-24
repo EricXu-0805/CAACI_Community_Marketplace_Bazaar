@@ -64,10 +64,10 @@ const FROZEN = {
   'PRECHECK_20261223172050_post_translation_server_owned.sql': ['c10ec566d6ec036c35448922a5c4b9f18138c1186303a555dd561cc0cc80c30f', '0c932ead8c04cd0f91b389c4d50a01893c7a7690a51c23b3eec11a970f77037c'],
   'VERIFY_20261223172050_post_translation_server_owned.sql': ['bfec3c8e92e1353116fa2703a870a04b3a7f74557dfc2d7a388120cb0d1ec810', 'aa00b75b155b7440468417bfaece288a21ed13338f9ccf64dc306e1eb34be537'],
   'REGRESSION_20261223172050_post_translation_server_owned.sql': ['b0593ed59bbfebdb5141699bbcc0b2fbf756b17eda55fce91ef38b20d43a8d77', 'fb9a334779888c57e1f1ef031d040f1035d0d4bd7464cc5042972ac9ee56758b'],
-  '20261223172052_write_limits_and_moderation.sql': ['82f00d1038a0cd65df56f9aba3467b58f80774856623c52d2df1bf5ecb45bf48', '1a8df3c321a895f44d156c0c170bbcaabee6987d4ae278427c75ed213efd8acf'],
+  '20261223172052_write_limits_and_moderation.sql': ['6f75b5f894f27071e80bf60fdc75a2bd7c34aff041337f0ff6f6635be68e7af2', '913c579037eea686dd768c0b177cf46d7afb1eeca1282de476f10100d5fc4706'],
   'PRECHECK_20261223172052_write_limits_and_moderation.sql': ['ac00deefbe99a97abf56c788558368cfb8973a92dc77f48f210a43a8ac821be7', '15895456f5cddc3a31cc49dd590ebda536098e80b7cad4c97dc64baf389780b3'],
-  'VERIFY_20261223172052_write_limits_and_moderation.sql': ['8e1ef5fe3615ed957af29009cfcaff4005669cb23120b8b95333c61c0dbc771b', 'ea8a3c1b207922eea1e3d9d76b00ac65c917582ddb6090e553e0d965bb953e79'],
-  'REGRESSION_20261223172052_write_limits_and_moderation.sql': ['2fcaf21200532da30ca94dc1ec56e530a0abf8d4f09e55d3cfe2cd292c0467e2', 'a0b59ac2cb8c6d41704b2c868b240e0be2cacb8dd3ee1bca51b808aa63cd5a14'],
+  'VERIFY_20261223172052_write_limits_and_moderation.sql': ['6c6b0300f347c9c531a3af7777c497a6e3d4b7c612d418142cd5ed689711c4b5', '566d4ecce888d310e78f8cd4071874c0b33bf79aa8072b61fac6974c654ae210'],
+  'REGRESSION_20261223172052_write_limits_and_moderation.sql': ['f7561c7521114d7cb17b93785d946188481063fa348ecdba28cf8f57011267df', '543526beb37ca58359abb032790e22aa678d8fcd454408d80fc7444c04825e46'],
   [CAP]: ['9100124c52d6c9524b4a28ce24a9bf7b67f0dfc460f8e5f458fc2c4729b36f5d', 'f73ce24d57fc8fa638e82ef66de6efe21e163883afa0e51bbfcc95032851d1e7'],
   [MEMBER]: ['ad6068460143fac194a4e7438e6882a76d4562c3281b8d3e8e088867cef9b223', '3b0a2f6ce4d6ec7314f8edd81d0b4429cf2be58a1e2b145b5e36acc9057e2566'],
   [REPLY]: ['5b07b7308f7c825273af387ad15749eac8fc98947730a4bbeb0d67e5e88caa82', '201b50abd79e145736d32e2ff3682da2d61578f1fca129ef4c80208b5d8c6ebe'],
@@ -657,7 +657,7 @@ test('N is in the write limits and moderation release', async () => {
   const lChecks = verifyL.slice(verifyL.indexOf('DO $verify$'))
   let expectedChecks = lChecks
   for (const [before, after] of [
-    ['c8aac4363588760326680d528cb6fc33', '1de936d788e1e5a0c7761706c979ade1'],
+    ['c8aac4363588760326680d528cb6fc33', '862d3e864331357710ae9b9aa16c4def'],
     ['09ba7920ed5fa6d9900e7e0c8b66f2ce', '3586a1e4cece3a3fd00e793d25a0b7e1'],
     ['e57f36342fa8fdb810c5b9ec6c3b9b09', '7eea381bc74d1820851b29882e603071'],
     ['69c9510d4a9a8d0d4ec7f90d549b9e7a', '4dcb398473a5b2a2afa69433b9e53f38'],

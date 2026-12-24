@@ -95,6 +95,17 @@ was := pg_temp.snapshot();
 PERFORM pg_temp.expect('same row',pg_temp.member(2,pg_temp.offer(10,' same ')),got);
 PERFORM pg_temp.expect('unchanged',pg_temp.snapshot(),was);
 $case$),
+('s1-resend-retains-offer',$case$
+PERFORM pg_temp.expect('initial note',coalesce(public.content_moderation_check('violetnotefixture'),'<none>'),'<none>');
+got := pg_temp.member(2,pg_temp.offer(10,'violetnotefixture'));
+PERFORM pg_temp.expect('offer created',left(got,3),'ok:');
+INSERT INTO public.moderation_keywords(keyword,category,severity,active)
+VALUES('violetnotefixture','generic',2,true);
+PERFORM pg_temp.expect('current note',public.content_moderation_check('violetnotefixture'),'sensitive_word');
+was := pg_temp.snapshot();
+PERFORM pg_temp.expect('same row',pg_temp.member(2,pg_temp.offer(10,'violetnotefixture')),got);
+PERFORM pg_temp.expect('unchanged',pg_temp.snapshot(),was);
+$case$),
 ('s1-answered-offer',$case$
 FOR n IN 1..3 LOOP PERFORM pg_temp.member(2,pg_temp.offer(n*10)); END LOOP;
 PERFORM pg_temp.member(1,pg_temp.answer((SELECT id FROM public.offers WHERE price=10),'decline'));
@@ -182,7 +193,7 @@ END $run$;
 SELECT 'N12_TOTAL|cases='||count(*)||'|pass='||count(*)FILTER(WHERE passed)||'|fail='||count(*)FILTER(WHERE NOT passed) FROM n12_results;
 DO $assert$
 BEGIN
-  IF (SELECT count(*) FROM n12_results) <> 17
+  IF (SELECT count(*) FROM n12_results) <> 18
      OR EXISTS (SELECT 1 FROM n12_results WHERE passed IS DISTINCT FROM true) THEN
     RAISE EXCEPTION 'write_limits_and_moderation_regression:sections1-and-2';
   END IF;
@@ -1939,7 +1950,8 @@ INSERT INTO nickname_cases VALUES
 
 INSERT INTO nickname_cases VALUES
   (115, E'su\u03c1\u03c1ort'), (116, E's\u03c5pport'), (117, E'a\u03b4min'),
-  (118, E'\u03f2ornfield'), (119, E'\u03f9ornfield');
+  (118, E'\u03f2ornfield'), (119, E'\u03f9ornfield'),
+  (120, E'ADMI\u039d'), (121, E'COR\u039dFIELD');
 
 DO $cases$
 DECLARE
@@ -2024,7 +2036,7 @@ SELECT 'SUMMARY|total=' || count(*) || '|passed=' || count(*) FILTER (WHERE ok)
   FROM nickname_results;
 DO $assert$
 BEGIN
-  IF (SELECT count(*) FROM nickname_results) <> 967
+  IF (SELECT count(*) FROM nickname_results) <> 983
      OR EXISTS (SELECT 1 FROM nickname_results WHERE ok IS DISTINCT FROM true) THEN
     RAISE EXCEPTION 'write_limits_and_moderation_regression:section6';
   END IF;
@@ -2152,5 +2164,5 @@ BEGIN
   END IF;
 END
 $assert$;
-SELECT 'N_REGRESSION_PASS|cases=1167';
+SELECT 'N_REGRESSION_PASS|cases=1184';
 ROLLBACK;

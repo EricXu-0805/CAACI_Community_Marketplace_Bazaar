@@ -196,6 +196,11 @@ function makeHarness({
       if (notificationReadStatus !== 200) return json({ message: 'notification read failed' }, notificationReadStatus)
       const idFilter = url.searchParams.get('id')
       const id = idFilter?.startsWith('eq.') ? idFilter.slice(3) : ''
+      if (url.searchParams.get('select') === 'email_provider_attempted_at') {
+        return json([...notifications.values()].includes(id) ? [{
+          email_provider_attempted_at: deliveries.get(id)?.attempted ? '2026-07-18T02:03:04.000Z' : null,
+        }] : [])
+      }
       return json(notificationTitles.has(id) ? [{ title: notificationTitles.get(id) }] : [])
     }
     if (url.pathname === '/rest/v1/profiles') {
@@ -258,7 +263,8 @@ test('two buyers of one item stamp only their own meetup event notification', as
     [NOTIFICATION_B],
   ])
   assert.equal(rpcCalls(harness, 'complete_notification_email_delivery').length, 2)
-  assert.equal(harness.calls.some(call => call.url.pathname === '/rest/v1/notifications'), false)
+  assert.equal(harness.calls.some(call => call.url.pathname === '/rest/v1/notifications'
+    && call.url.searchParams.get('select') === 'title'), false)
 })
 
 test('a rescheduled parent follows the pending child and cannot stamp an older same-conversation event', async () => {
@@ -402,7 +408,8 @@ for (const [label, row, caller] of [
     const copy = (await handlerTable('KIND'))[row.status]
     assert.equal(mail.subject, `${copy.titleEn} \u00b7 ${copy.titleZh}`)
     assert.ok(saysVerb(mail, copy))
-    assert.equal(harness.calls.some(call => call.url.pathname === '/rest/v1/notifications'), false)
+    assert.equal(harness.calls.some(call => call.url.pathname === '/rest/v1/notifications'
+      && call.url.searchParams.get('select') === 'title'), false)
   })
 }
 

@@ -146,10 +146,6 @@ BEGIN
     RAISE EXCEPTION 'invalid price' USING ERRCODE = '22023';
   END IF;
 
-  IF pg_catalog.btrim(COALESCE(p_note, '')) <> '' THEN
-    PERFORM private.assert_moderated_text(p_note, 'offer_note');
-  END IF;
-
   SELECT * INTO v_offer
   FROM public.offers AS existing_offer
   WHERE existing_offer.conversation_id = p_conversation_id
@@ -185,6 +181,10 @@ BEGIN
       AND recent_offer.created_at >= pg_catalog.now() - interval '1 hour'
   ) >= 30 THEN
     RAISE EXCEPTION 'rate_limit_offers_hour' USING ERRCODE = '55000';
+  END IF;
+
+  IF pg_catalog.btrim(COALESCE(p_note, '')) <> '' THEN
+    PERFORM private.assert_moderated_text(p_note, 'offer_note');
   END IF;
 
   v_to := CASE
@@ -1390,7 +1390,7 @@ BEGIN
       key := translate(key,
         E'\u0430\u0432\u0441\u0501\u0435\u04bb\u0456\u0458\u043a\u04cf\u043c\u043d\u043e\u0440\u0455\u0442\u0443\u0445' ||
         E'\u03b1\u03b2\u03f2\u03b5\u03b7\u03b9\u03f3\u03ba\u03bc\u03bd\u03bf\u03c1\u03c4\u03c5\u03c7\u03f5\u03c2\u03c3\u03b4',
-        'abcdehijklmhopstyx' || 'abcenijkmvoptuxeccd');
+        'abcdehijklmhopstyx' || 'abcenijkmnoptuxeccd');
     END IF;
     key := translate(key, '01l', 'oii');
     IF position = 1 THEN

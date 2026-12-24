@@ -1866,14 +1866,14 @@ read then holds its full filename stem.
 
 | Migration file | File SHA-256 | BEGIN line | COMMIT line | Sent SQL SHA-256 |
 |---|---|---:|---:|---|
-| `20261223172052_write_limits_and_moderation.sql` | `82f00d1038a0cd65df56f9aba3467b58f80774856623c52d2df1bf5ecb45bf48` | 5 | 1681 | `1a8df3c321a895f44d156c0c170bbcaabee6987d4ae278427c75ed213efd8acf` |
+| `20261223172052_write_limits_and_moderation.sql` | `6f75b5f894f27071e80bf60fdc75a2bd7c34aff041337f0ff6f6635be68e7af2` | 5 | 1681 | `913c579037eea686dd768c0b177cf46d7afb1eeca1282de476f10100d5fc4706` |
 
 #### SQL client directives
 
 | PRECHECK or VERIFY file | Remove line | File SHA-256 | Sent SQL SHA-256 |
 |---|---:|---|---|
 | `PRECHECK_20261223172052_write_limits_and_moderation.sql` | 2 | `ac00deefbe99a97abf56c788558368cfb8973a92dc77f48f210a43a8ac821be7` | `15895456f5cddc3a31cc49dd590ebda536098e80b7cad4c97dc64baf389780b3` |
-| `VERIFY_20261223172052_write_limits_and_moderation.sql` | 5 | `8e1ef5fe3615ed957af29009cfcaff4005669cb23120b8b95333c61c0dbc771b` | `ea8a3c1b207922eea1e3d9d76b00ac65c917582ddb6090e553e0d965bb953e79` |
+| `VERIFY_20261223172052_write_limits_and_moderation.sql` | 5 | `6c6b0300f347c9c531a3af7777c497a6e3d4b7c612d418142cd5ed689711c4b5` | `566d4ecce888d310e78f8cd4071874c0b33bf79aa8072b61fac6974c654ae210` |
 | `VERIFY_20261223014707_block_boundary_allows_closing.sql` | 2 | `b0c980fa1e439c6ccb04d090264e55ec45dd06efc193e369f23025446d33cab3` | `9c46d0517f4fc7763b0be3c54c09c2b006b6522441e84b48cc9b68a59806aba5` |
 | `VERIFY_20261223014705_moderation_latin_word_start.sql` | 2 | `c7b5fdd7aed39023edf24c6c52215e0b36b20886dbb71ee0835a8eeca1ffbf5a` | `53187b830d84d58c319b4d6b82cf8bcca8ba57776da3b1757054cf33c105f585` |
 | `VERIFY_20261222182610_listing_sold_without_buyer.sql` | 2 | `c2cd3f6a95749ff84681645dd36a25c45fe29d238bcccb66980e96b84d849e7d` | `194524e7221d907a1d7acb1e78e0755f2b8af01918a0f82b078ff370a1ac86e1` |
@@ -1922,13 +1922,13 @@ the first reported object changes in the following four files. These first error
 diagnostic results, not release success gates:
 
 - After `20261223172052`, VERIFY_20261223172050:
-  `write_retries_and_meetup_followups_function_body:public.make_offer(uuid,numeric,uuid,text):1de936d788e1e5a0c7761706c979ade1`.
+  `write_retries_and_meetup_followups_function_body:public.make_offer(uuid,numeric,uuid,text):862d3e864331357710ae9b9aa16c4def`.
 - After `20261223172052`, VERIFY_20261223073549:
-  `write_retries_and_meetup_followups_function_body:public.make_offer(uuid,numeric,uuid,text):1de936d788e1e5a0c7761706c979ade1`.
+  `write_retries_and_meetup_followups_function_body:public.make_offer(uuid,numeric,uuid,text):862d3e864331357710ae9b9aa16c4def`.
 - After `20261223172052`, VERIFY_20261216144317:
   `community_public_content_invisible_function_body:private.enforce_public_write_payload_boundary():4dcb398473a5b2a2afa69433b9e53f38`.
 - After `20261223172052`, VERIFY_20261114015420:
-  `restricted_account_writes_function_body:public.make_offer(uuid,numeric,uuid,text):1de936d788e1e5a0c7761706c979ade1`.
+  `restricted_account_writes_function_body:public.make_offer(uuid,numeric,uuid,text):862d3e864331357710ae9b9aa16c4def`.
 
 The two July ACL inventory diagnostics and the two frozen regression exceptions recorded in the
 L section remain in force. In particular, `REGRESSION_20261114015420_restricted_account_writes.sql`
@@ -1969,6 +1969,12 @@ fields and mapless reports retain their existing form. The new `private.is_reser
 is internal and is shared by profile and signup writes. The owner sets a staff nickname through
 direct SQL with no request role claim; authenticated and service_role profile writes use the
 shared nickname checks.
+
+Until step 2 has passed on a database, `scripts/schema-drift-probe.mjs` lists
+`public.requeue_notification_email_delivery` and `private.is_reserved_nickname` as missing
+there; that is expected, not drift. The probe does not compare the nine replaced function
+bodies, so only the ledger and `VERIFY_20261223172052_write_limits_and_moderation.sql` show
+whether N is applied in full.
 
 After L, apply N on both databases. Merge M only after N is on both databases and P has merged;
 after the merge, publish H5 under supervision.
@@ -2856,7 +2862,10 @@ event if the original worker subsequently fails.
      and those returned after every send was explicitly refused (4xx except
      408 and 409). A timeout, broken connection, or 5xx keeps the notification
      on the immediate path, even if a later retry is explicitly refused.
-     Final immediate-delivery failures report one Sentry alert.
+     Returned notifications are sent by the digest only while `DIGEST_LIVE=true`, and only
+     within its seven-day window. While the digest is off, explicitly refused meetup mail
+     is not resent automatically. Delivery failures report one Sentry alert with a fixed
+     outcome: `not_attempted`, `requeued` or `immediate`.
 
     A second narrowly reviewed partial-ledger exception exists for a production
     database that has recorded and verified `18250000`, but whose `18260000`
@@ -3290,7 +3299,7 @@ Top to bottom; each step links to its detail.
 6. **Seed content** — ≥ a dozen real listings across the main categories. An empty market reads as dead.
 7. **Device verification** — run [QA_DEVICE_CHECKLIST](docs/QA_DEVICE_CHECKLIST.md) (esp. §7: QA6 + motion) on a real iPhone / iPad / Mac + two accounts. CI cannot catch keyboard, realtime, or desktop-layout regressions.
 8. **Post-deploy diagnostic** — [ENV_CHECKLIST diagnostic](ENV_CHECKLIST.md#diagnostic): app 200, admin 200, Sentry receiving events tagged with the deploy SHA.
-9. **Invite the first small cohort**, then run the [daily week-1](#daily-during-week-1) loop. **`DIGEST_LIVE` is `true` in production and nothing sets `MEETUP_LIVE` yet, so meetup mail is riding that fallback.** If you want the daily digest off during the beta, set `MEETUP_LIVE=true` **first**, redeploy, and only then clear `DIGEST_LIVE` — clearing it on its own leaves meetup mail inert (`api/meetup-notify.js:52` — `if (!TEST_EMAIL && !LIVE) return json({ skipped: 'inert' })`), which means people stop being told their meetup was accepted and nothing anywhere reports it.
+9. **Invite the first small cohort**, then run the [daily week-1](#daily-during-week-1) loop. **`DIGEST_LIVE` is `true` in production and nothing sets `MEETUP_LIVE` yet, so meetup mail is riding that fallback.** If you want the daily digest off during the beta, set `MEETUP_LIVE=true` **first**, redeploy, and only then clear `DIGEST_LIVE` — clearing it on its own leaves meetup mail inert (`api/meetup-notify.js:52` — `if (!TEST_EMAIL && !LIVE) return json({ skipped: 'inert' })`), which means people stop being told their meetup was accepted and nothing anywhere reports it. Returned meetup mail is sent only while `DIGEST_LIVE=true` and only within the digest's seven-day window; while the digest is off, explicitly refused meetup mail is not resent automatically.
 
 ### Historical first-cohort checklist (August snapshots)
 

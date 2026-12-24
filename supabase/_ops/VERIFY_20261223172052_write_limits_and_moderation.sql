@@ -16,7 +16,7 @@ DECLARE
 BEGIN
   FOR expected IN
     SELECT * FROM (VALUES
-    (1, 'public.make_offer(uuid,numeric,uuid,text)', '1de936d788e1e5a0c7761706c979ade1', true, 'v', 'public.offers', 'authenticated',
+    (1, 'public.make_offer(uuid,numeric,uuid,text)', '862d3e864331357710ae9b9aa16c4def', true, 'v', 'public.offers', 'authenticated',
       ARRAY['p_conversation_id', 'p_price', 'expected_user_id_in', 'p_note']::text[], 1),
     (2, 'public.respond_to_offer(uuid,text,uuid,numeric,text)', '3586a1e4cece3a3fd00e793d25a0b7e1', true, 'v', 'public.offers', 'authenticated',
       ARRAY['p_offer_id', 'p_action', 'expected_user_id_in', 'p_counter_price', 'p_counter_note']::text[], 2),
@@ -32,7 +32,7 @@ BEGIN
       ARRAY['claim_token_in', 'delivery_key_in']::text[], 0),
     (8, 'public.capture_report_target_snapshot()', '326ffdb429d6c4ea857823f42972a986', false, 'v', 'pg_catalog.trigger', '',
       ARRAY[]::text[], 0),
-    (9, 'private.is_reserved_nickname(text)', '973ed0600be393f9212be86a26e0ad1a', false, 'i', 'pg_catalog.bool', '',
+    (9, 'private.is_reserved_nickname(text)', '84442918ef0f2f4dd71e9f1920669cfc', false, 'i', 'pg_catalog.bool', '',
       ARRAY['raw']::text[], 0),
     (10, 'private.enforce_public_write_payload_boundary()', '4dcb398473a5b2a2afa69433b9e53f38', true, 'v', 'pg_catalog.trigger', 'internal',
       ARRAY[]::text[], 0),
@@ -186,7 +186,7 @@ BEGIN
     SELECT * FROM (VALUES
     ('public.rl_posts_before_insert()', '7aecc81b9911dc0309bbae2545afe3c8', 'v', 'search_path=public', 'pg_catalog.trigger', 'internal'),
     ('public.process_listing_notification_job(integer)', '7e862ef80da2ac688dc2034bcf92e969', 'v', 'search_path=pg_catalog|statement_timeout=5s|lock_timeout=2s', 'pg_catalog.jsonb', 'service_role'),
-    ('public.make_offer(uuid,numeric,uuid,text)', '1de936d788e1e5a0c7761706c979ade1', 'v', 'search_path=pg_catalog', 'public.offers', 'authenticated'),
+    ('public.make_offer(uuid,numeric,uuid,text)', '862d3e864331357710ae9b9aa16c4def', 'v', 'search_path=pg_catalog', 'public.offers', 'authenticated'),
     ('public.respond_to_offer(uuid,text,uuid,numeric,text)', '3586a1e4cece3a3fd00e793d25a0b7e1', 'v', 'search_path=pg_catalog', 'public.offers', 'authenticated'),
     ('public.admin_list_target_reports(text,uuid,integer)', 'f298ff7c4f34ca5bfd7290d047c2a97e', 's', 'search_path=pg_catalog', 'pg_catalog.record', 'service_role'),
     ('public.respond_to_meetup(uuid,text,uuid,text,timestamptz,text)', '7eea381bc74d1820851b29882e603071', 'v', 'search_path=pg_catalog', 'public.meetups', 'authenticated'),

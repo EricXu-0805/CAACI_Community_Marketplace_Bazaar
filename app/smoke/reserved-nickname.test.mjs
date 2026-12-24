@@ -22,6 +22,24 @@ const utils = load(withoutImports(source('utils/index.ts')), {
   messages, captureException() {}, parseSuspensionRefusal() { return null },
 })
 
+test('nickname checks retain the required matching decisions', () => {
+  for (const value of reservedCases) assert.equal(content.isReservedNickname(value), true)
+  for (const value of allowedNames) assert.equal(content.isReservedNickname(value), false)
+  for (const value of [
+    '\u7389\u03b1\u7c73\u03b1\u5730',
+    '\u7ad9\u00b7\u52a1\u00b7\u5458',
+  ]) assert.equal(content.isReservedNickname(value), true)
+})
+
+test('nickname checks use compatible regular expressions', () => {
+  const text = source('utils/contentSafety.ts')
+  assert.doesNotMatch(text, /\(\?<[=!]/)
+  const output = ts.transpileModule(text, {
+    compilerOptions: { target: ts.ScriptTarget.ES2017, module: ts.ModuleKind.CommonJS },
+  }).outputText
+  assert.doesNotMatch(output, /\(\?<[=!]/)
+})
+
 function functionSource(path, name) {
   const text = source(path).replace(/^[\s\S]*?<script[^>]*>/, '').replace(/<\/script>[\s\S]*$/, '')
   const tree = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true)
