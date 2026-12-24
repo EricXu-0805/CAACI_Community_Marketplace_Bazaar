@@ -155,10 +155,12 @@ import { onShow, onHide } from '@dcloudio/uni-app'
 import { useI18n } from '../../composables/useI18n'
 import { useAuth } from '../../composables/useAuth'
 import { useSavedSearch, type SavedSearchListingType } from './useSavedSearch'
+import { consumeLoginReturnAction, consumeSavedSearchNavigationIntent } from '../../api/navigationIntent'
 import { friendlyErrorMessage, BROWSE_CATEGORIES, navigateBackOr } from '../../utils'
 import type { ItemCategory } from '../../types'
 import UIcon from '../../components/UIcon.vue'
 import {
+  captureAccountIdentityGeneration,
   captureAccountRequest,
   isAccountRequestCurrent,
   onAccountTransition,
@@ -311,6 +313,16 @@ async function loadSavedSearchesForCurrentAccount() {
   if (!userId) return
   const accountToken = captureAccountRequest(userId)
   if (!isAccountRequestCurrent(accountToken)) return
+  // An empty market search asked for this form, directly or through sign-in. Both are taken here,
+  // once, so a later show or another account never opens it again. Nothing is saved until Save.
+  const owner = { userId, identityGeneration: captureAccountIdentityGeneration() }
+  const staged = consumeSavedSearchNavigationIntent(owner)
+  const returned = consumeLoginReturnAction('/pages/saved-searches/index', owner)
+  const request = staged || (returned?.kind === 'save-search' ? returned : null)
+  if (request) {
+    form.value = { ...emptyForm(), keyword: request.keyword, listingType: request.listingType }
+    openForm()
+  }
   loadError.value = false
   loading.value = true
   try {

@@ -122,6 +122,15 @@ test('welcome launch capture restores Plaza and still rejects unknown no-param r
   assert.equal(intent.parseReturnRoute('/pages/unknown/index', 'welcome'), null)
 })
 
+test('saved searches return to their plain page and keep the first-visit route policy', () => {
+  const page = '/pages/saved-searches/index'
+  assert.equal(intent.canonicalReturnRoute(intent.parseReturnRoute(page, 'login')), page)
+  assert.equal(intent.parseReturnRoute(`${page}?keyword=desk`, 'login'), null)
+  assert.equal(intent.parseReturnRoute(`${page}?listingType=sell`, 'login'), null)
+  assert.equal(intent.parseReturnRoute(page, 'welcome'), null)
+  assert.equal(intent.welcomeRouteFromLaunch({ path: 'pages/saved-searches/index', query: {} }, ''), null)
+})
+
 test('return-target parser rejects external, traversal, loops, fragments, duplicates, and unknown params', () => {
   const malicious = [
     'https://evil.test/pages/detail/index?id=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',

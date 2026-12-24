@@ -262,6 +262,7 @@ const en: Record<string, string> = {
   'home.noResults': 'No results',
   'home.tryOther': 'Try different keywords or filters',
   'home.clearSearch': 'Clear Search',
+  'home.notifyWhenPosted': 'Tell me when one is posted',
   'home.retry': 'Retry',
   'home.oldListing': '30d+',
   'home.shareItem': 'Share',

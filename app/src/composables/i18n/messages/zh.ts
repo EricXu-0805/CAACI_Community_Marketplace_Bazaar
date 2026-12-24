@@ -262,6 +262,7 @@ const zh: Record<string, string> = {
   'home.noResults': '没有找到相关商品',
   'home.tryOther': '换个关键词或筛选条件试试',
   'home.clearSearch': '清除搜索',
+  'home.notifyWhenPosted': '有人发布就通知我',
   'home.retry': '重试',
   'home.oldListing': '已久',
   'home.shareItem': '分享',

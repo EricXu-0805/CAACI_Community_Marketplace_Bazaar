@@ -69,6 +69,32 @@ export function consumePublishNavigationIntent(owner: NavigationIntentOwner): Pu
   return pending && sameOwner(pending.owner, cleanOwner(owner)) ? pending.value : null
 }
 
+/** The words of a market search that found nothing, for the saved-searches form. */
+export interface SavedSearchNavigationIntent {
+  readonly keyword: string
+  readonly listingType: 'sell' | 'wanted'
+}
+
+let pendingSavedSearchNavigationIntent: { owner: NavigationIntentOwner; value: SavedSearchNavigationIntent } | null = null
+
+function parseSavedSearchNavigationIntent(value: Record<string, unknown>): SavedSearchNavigationIntent | null {
+  // The saved-search form takes at most 60 UTF-16 units.
+  if (typeof value.keyword !== 'string' || !value.keyword.trim() || value.keyword.length > 60) return null
+  if (value.listingType !== 'sell' && value.listingType !== 'wanted') return null
+  return { keyword: value.keyword, listingType: value.listingType }
+}
+
+export function stageSavedSearchNavigationIntent(value: SavedSearchNavigationIntent, owner: NavigationIntentOwner): void {
+  const parsed = parseSavedSearchNavigationIntent(value as unknown as Record<string, unknown>)
+  pendingSavedSearchNavigationIntent = parsed ? { owner: cleanOwner(owner), value: parsed } : null
+}
+
+export function consumeSavedSearchNavigationIntent(owner: NavigationIntentOwner): SavedSearchNavigationIntent | null {
+  const pending = pendingSavedSearchNavigationIntent
+  pendingSavedSearchNavigationIntent = null
+  return pending && sameOwner(pending.owner, cleanOwner(owner)) ? pending.value : null
+}
+
 /**
  * What a signed-out visitor was doing when the sign-in page opened. It travels on the login-return
  * record and is handed over once, to the page that return opens, for the account that signed in.
@@ -88,6 +114,11 @@ export type LoginReturnAction = {
   readonly board: string | null
   /** The search that found nothing, which becomes the title. Empty from anywhere else. */
   readonly title: string
+} | {
+  /** "Tell me when one is posted" on an empty market search: the saved-search form opens with it. */
+  readonly kind: 'save-search'
+  readonly keyword: string
+  readonly listingType: 'sell' | 'wanted'
 }
 
 interface LoginReturnRecord {
@@ -479,6 +510,12 @@ function canonicalUuid(value: unknown): string | null {
 function parseLoginReturnAction(value: unknown, route: ReturnRouteDescriptor): LoginReturnAction | null {
   if (!value || typeof value !== 'object') return null
   const { kind, postId, text, replyToId, board, title } = value as Record<string, unknown>
+  if (kind === 'save-search') {
+    // Only the saved-searches page has the form.
+    if (route.path !== '/pages/saved-searches/index') return null
+    const request = parseSavedSearchNavigationIntent(value as Record<string, unknown>)
+    return request ? { kind: 'save-search', ...request } : null
+  }
   if (kind === 'compose') {
     // Only the community page has the editor. The board is one it knows, or none.
     const chosen = typeof board === 'string' && COMMUNITY_BOARDS.has(board) ? board : null

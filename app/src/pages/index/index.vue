@@ -505,7 +505,10 @@
         <text class="empty-title">{{ activeFilterCount > 0 || selectedCategory ? t('home.filteredEmpty') : searchText ? t('home.noResults') : (listingType === 'wanted' ? t('home.emptyWantedTitle') : t('home.emptyTitle')) }}</text>
         <text class="empty-sub">{{ activeFilterCount > 0 || selectedCategory ? t('home.filteredEmptyHint') : searchText ? t('home.tryOther') : (listingType === 'wanted' ? t('home.emptyWantedSub') : t('home.emptySub')) }}</text>
         <view v-if="activeFilterCount > 0 || selectedCategory" class="empty-btn" role="button" :aria-label="t('home.clearFilters')" @click="selectedCategory = null; onClearAllFilters()">{{ t('home.clearFilters') }}</view>
-        <view v-else-if="searchText" class="empty-btn" role="button" :aria-label="t('home.clearSearch')" @click="searchText = ''; onSearch()">{{ t('home.clearSearch') }}</view>
+        <template v-else-if="searchText">
+          <view class="empty-btn empty-btn-search" role="button" :aria-label="t('home.notifyWhenPosted')" @click="goSavedSearch">{{ t('home.notifyWhenPosted') }}</view>
+          <view class="empty-btn empty-btn-search empty-btn-quiet" role="button" :aria-label="t('home.clearSearch')" @click="searchText = ''; onSearch()">{{ t('home.clearSearch') }}</view>
+        </template>
         <view v-else class="empty-btn" role="button" :aria-label="t('home.postItem')" @click="goPublish">{{ t('home.postItem') }}</view>
       </view>
     </scroll-view>
@@ -579,7 +582,7 @@ import {
   removeAccountPrivateStorage,
   writeAccountPrivateStorage,
 } from '../../api/accountLocalPrivacy'
-import { consumeHomeNavigationIntent, stagePublishNavigationIntent } from '../../api/navigationIntent'
+import { consumeHomeNavigationIntent, stagePublishNavigationIntent, stageSavedSearchNavigationIntent } from '../../api/navigationIntent'
 
 const { bottomInset: filterBottomInset, visibleHeight: filterVisibleHeight } = useVisualViewportBounds()
 const filterViewportStyle = computed(() => ({
@@ -1490,6 +1493,21 @@ function goToDetail(id: string) {
   uni.navigateTo({ url: `/pages/detail/index?id=${id}` })
 }
 
+async function goSavedSearch() {
+  await awaitAuthReady()
+  // The form takes 60 UTF-16 units; a cut never leaves half an emoji.
+  const keyword = searchText.value.replace(/\s+/g, ' ').trim().slice(0, 60).replace(/[\uD800-\uDBFF]$/, '').trim()
+  if (!keyword) return
+  const target = '/pages/saved-searches/index'
+  // The words travel beside the address, never in it.
+  const request = { kind: 'save-search', keyword, listingType: listingType.value } as const
+  if (!requireAuth(target, 'navigateTo', request)) return
+  stageSavedSearchNavigationIntent(request, {
+    userId: getActiveAccountId(), identityGeneration: captureAccountIdentityGeneration(),
+  })
+  uni.navigateTo({ url: target })
+}
+
 async function goPublish() {
   const intent = { listingType: listingType.value, category: selectedCategory.value || '' } as const
   await awaitAuthReady()
@@ -2175,6 +2193,11 @@ async function goPublish() {
   font-size: 14px; font-weight: 600; cursor: pointer;
   &:active { opacity: 0.8; }
 }
+.empty-btn-search {
+  min-height: 44px; box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center;
+}
+.empty-btn-quiet { margin-top: 0; background: var(--paper-2); color: var(--ink); }
 
 .back-top {
   position: fixed; right: 16px; bottom: calc(116px + env(safe-area-inset-bottom, 0px));
