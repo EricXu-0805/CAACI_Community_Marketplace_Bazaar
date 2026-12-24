@@ -83,10 +83,10 @@ test('empty-board fixture retains the card with exactly one mandated filler', ()
     assert.equal(result.cards.length, 6)
     assert.equal(result.cards[4].rows.length, 1)
     assert.equal(result.cards[4].rows[0].kind, 'filler')
-    assert.equal(boardFiller(result.cards[4].category, translate(), 'zh'), '适合在这里问：火锅、超市、生日蛋糕 发第一帖 ›')
+    assert.equal(boardFiller(result.cards[4].category, translate(), 'zh'), '\u9002\u5408\u5728\u8fd9\u91cc\u95ee\uff1a\u706b\u9505\u3001\u8d85\u5e02\u3001\u751f\u65e5\u86cb\u7cd5 \u53d1\u8bdd\u9898 \u203a')
     boards(build([], viewport)).forEach((card, i) => {
       assert.equal(card.rows.length, 1, 'one filler reserves the rest of the fixed card height')
-      assert.equal(boardFiller(card.category, translate(), 'zh'), `适合在这里问：${expected[i]} 发第一帖 ›`)
+      assert.equal(boardFiller(card.category, translate(), 'zh'), `\u9002\u5408\u5728\u8fd9\u91cc\u95ee\uff1a${expected[i]} \u53d1\u8bdd\u9898 \u203a`)
     })
     const short = build([makePost('only')], viewport).cards[0]
     assert.equal(short.rows.filter(row => row.kind === 'filler').length, 1)
@@ -372,6 +372,52 @@ test('featured official posts use newHere once, while pinned featured posts keep
   assert.equal(new Set(ids(allRows(result))).size, allRows(result).length)
 })
 
+// D-72 item 6: a guide is official and featured; an event's discussion topic is official only.
+const guides = count => Array.from({ length: count }, (_, n) => makePost(`guide-${n}`, {
+  user_id: 'official-account', is_official: true, is_featured: true, created_at: atAge((n + 10) * day),
+}))
+const eventTopics = count => Array.from({ length: count }, (_, n) => makePost(`event-${n}`, {
+  user_id: 'official-account', category: 'events-social', is_official: true, created_at: atAge((n + 1) * day),
+}))
+const officialRows = result => allRows(result).filter(row => row.post.is_official)
+
+test('start here keeps five guides when three official event topics are newer, with no other official topic', () => {
+  for (const viewport of ['desktop', 'phone']) {
+    const result = build([...guides(5), ...eventTopics(3)], viewport)
+    assert.deepEqual(ids(result.newHere || []), ['guide-0', 'guide-1', 'guide-2', 'guide-3', 'guide-4'])
+    assert.deepEqual(ids(officialRows(result)), ['guide-0', 'guide-1', 'guide-2', 'guide-3', 'guide-4'])
+  }
+})
+
+test('with two guides, the newest other official topic brings the page to three official topics', () => {
+  for (const viewport of ['desktop', 'phone']) {
+    const result = build([...guides(2), ...eventTopics(3)], viewport)
+    assert.deepEqual(ids(result.newHere || []), ['guide-0', 'guide-1'])
+    assert.deepEqual(ids(officialRows(result).filter(row => !row.post.is_featured)), ['event-0'])
+    assert.equal(officialRows(result).length, 3)
+  }
+})
+
+test('with six guides, start here lists the newest five and the sixth is not on the page', () => {
+  for (const viewport of ['desktop', 'phone']) {
+    const result = build(guides(6), viewport)
+    assert.deepEqual(ids(result.newHere || []), ['guide-0', 'guide-1', 'guide-2', 'guide-3', 'guide-4'])
+    assert.deepEqual(ids(officialRows(result)), ['guide-0', 'guide-1', 'guide-2', 'guide-3', 'guide-4'])
+  }
+})
+
+test('control: with no official topic there is no start-here list, and cards, latest and hot are as before', () => {
+  const id = n => `post-${String(n).padStart(3, '0')}`
+  for (const [viewport, perCard, latest] of [['desktop', 4, 15], ['phone', 3, 10]]) {
+    const result = build(sixty, viewport)
+    assert.equal(result.newHere, null)
+    boards(result).forEach((card, board) => assert.deepEqual(ids(postRows(card)),
+      Array.from({ length: perCard }, (_, n) => id(board + 5 * n))))
+    assert.deepEqual(ids(result.latest.rows), Array.from({ length: latest }, (_, n) => id(5 * perCard + n)))
+    assert.equal(result.hot, null)
+  }
+})
+
 test('start-here rows name their kind: 守则 for the community guidelines, 指南 for any other post', () => {
   const featured = (id, title, age) => makePost(id, {
     title, is_official: true, is_featured: true, created_at: atAge(age),
@@ -451,13 +497,15 @@ test('home labels and both board fillers render the SPEC catalog copy through tr
   assert.equal(label(result.cards[0].weeklyLabel, 'en'), '3 new this week')
   assert.equal(label(result.latest.link, 'en'), 'See all 3 discussions ›')
   assert.equal(label(result.cards[5].title, 'en'), 'Market')
-  assert.equal(label(build([], 'phone', []).cards[5].title, 'en'), 'New in Market')
+  // The phone strip is headed by the navigation's own word for the market.
+  assert.deepEqual(build([], 'phone', []).cards[5].title, { key: 'home.navMarket' })
+  assert.equal(label(build([], 'phone', []).cards[5].title, 'en'), 'Market')
   assert.equal(label(result.cards[5].filler, 'en'), 'List the first item ›')
-  // SPEC 7: "Good for: {topics} · Post the first one ›", with the dot between the two halves.
+  // SPEC 7: in English a middle dot between spaces joins the topics and the action.
   assert.equal(boardFiller('campus-life', translate('en'), 'en'),
-    'Good for: course loads, exams, library seats · Post the first one ›')
+    'Good for: course loads, exams, library seats \u00b7 New topic \u203a')
   assert.equal(boardFiller('campus-life', translate('zh'), 'zh'),
-    '适合在这里问：选课、考试、图书馆座位 发第一帖 ›')
+    '\u9002\u5408\u5728\u8fd9\u91cc\u95ee\uff1a\u9009\u8bfe\u3001\u8003\u8bd5\u3001\u56fe\u4e66\u9986\u5ea7\u4f4d \u53d1\u8bdd\u9898 \u203a')
   const calls = []
   boardFiller('local-deals', key => { calls.push(key); return key }, 'en')
   assert.deepEqual(calls, ['home.fillPrefix', 'plaza.boardAsk.local-deals', 'home.firstPost'])
