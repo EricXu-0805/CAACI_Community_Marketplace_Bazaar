@@ -347,13 +347,8 @@ const drawnEntries = (page: Page) => page.locator('.message-list').locator('.msg
 async function atEnd(list: Locator) {
   await list.evaluate(element => new Promise<void>((resolve, reject) => {
     const content = element.querySelector<HTMLElement>('.uni-scroll-view-content')!
-    const changes: Array<{ event: string; top: number; transform: string }> = []
     let frame: number | undefined
-    function record(event: string) {
-      changes.push({ event, top: element.scrollTop, transform: content.style.transform })
-      if (changes.length > 20) changes.shift()
-    }
-    const observer = new MutationObserver(() => { record('style'); check() })
+    const observer = new MutationObserver(() => check())
     observer.observe(content, { attributes: true, attributeFilter: ['style'] })
     const timeout = setTimeout(() => {
       if (frame !== undefined) cancelAnimationFrame(frame)
@@ -365,11 +360,9 @@ async function atEnd(list: Locator) {
         clientHeight: element.clientHeight, offsetHeight: (element as HTMLElement).offsetHeight,
         transform: content.style.transform, overflow: (element as HTMLElement).style.overflowY,
         last: last.id, lastTop: last.getBoundingClientRect().top - element.getBoundingClientRect().top,
-        changes,
       })))
     }, 10_000)
     function changed() {
-      record('scroll')
       check()
     }
     function atRest() {
@@ -390,7 +383,6 @@ async function atEnd(list: Locator) {
       })
     }
     element.addEventListener('scroll', changed)
-    record('initial')
     check()
   }))
 }
@@ -621,10 +613,9 @@ test.describe('with the device clock on UTC', () => {
     await expect(wheel).toHaveCount(0)
   }
 
-  test('a meetup confirmed in the first page for next week can be rescheduled with only the latest page read', async ({ page }, testInfo) => {
+  test('a meetup confirmed in the first page for next week can be rescheduled with only the latest page read', async ({ page }) => {
     const state = await conversation(page, { count: 450, cards: true })
     await openThread(page, state)
-    await page.screenshot({ path: testInfo.outputPath('meetup-thread-at-end.png') })
     // Nothing earlier lands in this case: the card is reached while only the latest page is on screen.
     const held = state.holdEarlier()
     const confirmed = page.locator(`#mt-${NEXT_WEEK_MEETUP}`)
