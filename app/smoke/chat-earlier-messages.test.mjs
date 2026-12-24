@@ -236,6 +236,18 @@ test('a conversation of 450 messages is read in three pages, in order, with noth
   }
 })
 
+test('an earlier page identifies its rows before they join the visible messages', async () => {
+  const { api, table } = await thread(450)
+  await api.fetchMessages(CONV)
+  let pageRows
+  assert.equal(await api.fetchEarlierMessages(CONV, (fetched) => {
+    assertInOrderOnce(api, table.rows.slice(250))
+    pageRows = ids(fetched).sort()
+  }), true)
+  assert.deepEqual(pageRows, ids(table.rows.slice(50, 250)).sort())
+  assertInOrderOnce(api, table.rows.slice(50))
+})
+
 test('a conversation that fits one page asks for nothing more', async () => {
   const { api, table } = await thread(200)
   assert.equal(await api.fetchMessages(CONV), true)
@@ -334,7 +346,7 @@ test('a page still on its way when another conversation opens is dropped', async
   await api.fetchMessages(CONV)
   assertWayBack(api)
   const hold = table.hold('earlier')
-  const page = api.fetchEarlierMessages(CONV)
+  const page = api.fetchEarlierMessages(CONV, () => assert.fail('an earlier page is prepared only for the current conversation'))
   await hold.asked
   assert.equal(await api.fetchMessages(OTHER), true)
   hold.release()

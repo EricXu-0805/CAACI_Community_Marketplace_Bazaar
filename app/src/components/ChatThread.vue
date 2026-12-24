@@ -99,10 +99,10 @@
 
     <!--
       role="log" is the transcript role: it announces additions only, which is
-      what a chat needs. aria-live stays off until the history has painted —
-      a live region announces its initial population too, so switching it on
-      up front would read the entire back-catalogue aloud on open. It goes off
-      again while an earlier page is read in: those rows are history too.
+      what a chat needs. aria-live stays off until the history has painted.
+      A live region announces its initial population too, so switching it on
+      up front would read the entire back-catalogue aloud on open. Entries
+      read from earlier pages stay quiet; new arrivals stay live.
     -->
     <scroll-view
       ref="messageListEl"
@@ -112,7 +112,7 @@
       :scroll-into-view="scrollTarget"
       :scroll-with-animation="!loadingEarlier"
       role="log"
-      :aria-live="transcriptLive && !loadingEarlier ? 'polite' : 'off'"
+      :aria-live="transcriptLive ? 'polite' : 'off'"
       aria-relevant="additions"
       :aria-label="t('a11y.transcript')"
       @click="onMessageAreaTap"
@@ -123,11 +123,12 @@
         :class="['earlier-row', { failed: earlierFailed }]"
         role="button"
         :aria-label="earlierRowLabel"
+        :aria-busy="loadingEarlier"
         @click="loadEarlierMessages"
       >
         <text class="earlier-row-label">{{ earlierRowLabel }}</text>
       </view>
-      <template v-for="(entry, idx) in shownTimeline" :key="entry.key">
+      <view v-for="(entry, idx) in shownTimeline" :key="entry.key" :aria-live="quietEarlierEntries.has(entry.key) ? 'off' : undefined">
         <view v-if="shouldShowTimeAt(idx)" class="time-divider">
           <text class="time-divider-label">{{ formatChatTime(entry.created_at) }}</text>
         </view>
@@ -273,7 +274,7 @@
             <text class="msg-state-label">{{ entry.msg.is_read ? t('chat.read') : t('chat.unread') }}</text>
           </view>
         </template>
-      </template>
+      </view>
 
       <view v-if="timeline.length === 0" class="empty-chat">
         <view class="ec-icon">
@@ -509,6 +510,7 @@ const { offers, fetchOffers, resetOffers, makeOffer, respondToOffer, subscribeTo
 const { meetups, fetchMeetups, resetMeetups, proposeMeetup, respondToMeetup, rescheduleAccepted, subscribeToMeetups } = useMeetups()
 const { subscribeConversationPresence } = usePresence()
 const transcriptLive = ref(false)
+const quietEarlierEntries = ref(new Set<string>())
 // Set while an earlier page is being read and until it has been drawn.
 const loadingEarlier = ref(false)
 const earlierFailed = ref(false)
@@ -685,6 +687,7 @@ function resetThreadPrivateState() {
   conversationAccessReady.value = false
   draftAccountToken = null
   transcriptLive.value = false
+  quietEarlierEntries.value.clear()
   loadingEarlier.value = false
   earlierFailed.value = false
   threadEpoch += 1
@@ -1839,17 +1842,25 @@ function afterPaint(callback: () => void) {
 
 /* Reads the page before the oldest message loaded: asked for by the row at
    the top of the list and by scrolling up to it. loadingEarlier stays set
-   until that page has been drawn. While it is set the log does not announce,
-   so rows that are history are not read out one by one as if they had just
-   arrived, and the list does not animate, so a scroll to the end asked for
-   meanwhile is already over when the page goes in. */
+   until that page has been drawn. The list does not animate while it is set,
+   so a scroll to the end asked for meanwhile is already over when the page
+   goes in. */
 async function loadEarlierMessages() {
   if (loadingEarlier.value || !hasEarlierMessages.value || !conversationId.value) return
   const actionEpoch = threadEpoch
   loadingEarlier.value = true
   earlierFailed.value = false
   try {
-    await fetchEarlierMessages(conversationId.value)
+    await fetchEarlierMessages(conversationId.value, (page) => {
+      const shown = new Set(shownTimeline.value.map(entry => entry.key))
+      for (const message of page) {
+        const key = 'm-' + message.id
+        if (!shown.has(key)) quietEarlierEntries.value.add(key)
+      }
+      for (const entry of timeline.value) {
+        if (entry.kind !== 'msg' && !shown.has(entry.key)) quietEarlierEntries.value.add(entry.key)
+      }
+    })
   } catch {
     if (isThreadEpochCurrent(actionEpoch)) earlierFailed.value = true
   } finally {

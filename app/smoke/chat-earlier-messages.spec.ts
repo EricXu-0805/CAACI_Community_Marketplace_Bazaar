@@ -291,10 +291,10 @@ async function conversation(page: Page, options: { count: number; other?: number
       }
     },
     /** The other person sends a message: stored, then pushed to every channel that subscribed to it. */
-    deliver(n: number): Message {
+    deliver(n: number, createdAt = new Date(opened).toISOString()): Message {
       const row: Message = {
         id: messageId(n), conversation_id: CONV, sender_id: PEER, content: `Message ${n}`,
-        message_type: 'text', is_read: false, created_at: new Date(opened).toISOString(),
+        message_type: 'text', is_read: false, created_at: createdAt,
       }
       messages.push(row)
       const matches = (filter = '') => {
@@ -403,8 +403,8 @@ async function openThread(page: Page, state: Thread, expectedRows = 200) {
 
 const scrollToTop = (page: Page) => scroller(page).evaluate((element) => { element.scrollTop = 0 })
 
-// The log announces again only when an earlier page has gone in and been drawn.
-const readSettled = (page: Page) => expect(page.locator('.message-list')).toHaveAttribute('aria-live', 'polite')
+// The earlier-page control is busy until its rows have been drawn.
+const readSettled = (page: Page) => expect(page.locator('.message-list .earlier-row[aria-busy="true"]')).toHaveCount(0)
 
 /** The first message with any part of it inside the list, and how far it is from the list's top edge. */
 function firstMessageInView(page: Page) {
@@ -542,6 +542,9 @@ test('450 messages keep the reading position while older photo and video address
     video.addEventListener('error', () => reject(new Error('The video did not load')), { once: true })
   })), 'video metadata')
   const loaded = await slotSizes()
+  expect(await slots.evaluateAll(nodes => nodes.map(node => (
+    node.closest('[aria-live]')?.getAttribute('aria-live')
+  ))), 'media from an earlier page stays quiet when its address arrives').toEqual(['off', 'off'])
   const moved = Math.abs(await topOf(page, reading.id) - reading.top)
   console.log(JSON.stringify({ browser: browserName, loading, retry, reloading, loaded, moved }))
   await page.screenshot({ path: testInfo.outputPath('earlier-media-reading-position.png') })
@@ -614,44 +617,52 @@ test('an earlier page that could not be read can be asked for again from the row
   expect(state.earlierReads()).toHaveLength(failedReads + 1)
 })
 
-test('earlier messages go in while the log is not announcing, and it announces again afterwards', async ({ page }) => {
+test('earlier messages stay quiet while new arrivals are announced', async ({ page }) => {
   const state = await conversation(page, { count: 450 })
   await openThread(page, state)
   const log = page.locator('.message-list')
-  // What the log said about itself each time rows were added to it, and on which frame.
+  // Record the live region that applies at the moment each row is inserted.
   await log.evaluate((element) => {
-    const record: Array<{ what: 'rows' | 'live'; live: string | null; frame: number }> = []
+    const record: Array<{ id: string; live: string | null }> = []
     ;(window as unknown as { __log: typeof record }).__log = record
-    let frame = 0
-    const count = () => { frame += 1; requestAnimationFrame(count) }
-    requestAnimationFrame(count)
     new MutationObserver((mutations) => {
-      const live = element.getAttribute('aria-live')
-      if (mutations.some(mutation => mutation.type === 'attributes')) record.push({ what: 'live', live, frame })
-      if (mutations.some(mutation => [...mutation.addedNodes].some(node => (
-        node instanceof HTMLElement && node.classList.contains('msg-row')
-      )))) record.push({ what: 'rows', live, frame })
-    }).observe(element, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-live'] })
+      for (const mutation of mutations) {
+        for (const node of mutation.addedNodes) {
+          if (!(node instanceof Element)) continue
+          const found = node.classList.contains('msg-row') ? [node] : [...node.querySelectorAll('.msg-row')]
+          for (const row of found) {
+            record.push({ id: row.id, live: row.closest('[aria-live]')?.getAttribute('aria-live') ?? null })
+          }
+        }
+      }
+    }).observe(element, { subtree: true, childList: true })
   })
 
   const held = state.holdEarlier()
   await scrollToTop(page)
   await held.asked()
-  await expect(log).toHaveAttribute('aria-live', 'off')
+  await expect(log).toHaveAttribute('aria-live', 'polite')
+  await expect(earlierRow(page)).toHaveAttribute('aria-busy', 'true')
   await held.release()
   await expect(rows(page)).toHaveCount(400)
+  await readSettled(page)
   await expect(log).toHaveAttribute('aria-live', 'polite')
 
-  const record = await page.evaluate(() => (
-    (window as unknown as { __log: Array<{ what: string; live: string | null; frame: number }> }).__log
+  const added = await page.evaluate(() => (
+    (window as unknown as { __log: Array<{ id: string; live: string | null }> }).__log
   ))
-  const added = record.filter(entry => entry.what === 'rows')
-  expect(added.length).toBeGreaterThan(0)
-  expect(added.map(entry => entry.live), 'rows from an earlier page were added to a log that was announcing')
+  expect(added.map(entry => entry.id).sort()).toEqual(expectedMessages(state, 51).slice(0, 200).sort())
+  expect(added.map(entry => entry.live), 'earlier rows are quiet at the moment they are inserted')
     .toEqual(added.map(() => 'off'))
-  const resumed = record.filter(entry => entry.what === 'live' && entry.live === 'polite').at(-1)!
-  expect(resumed.frame, 'the log started announcing again before the rows had been drawn')
-    .toBeGreaterThan(Math.max(...added.map(entry => entry.frame)))
+  expect(await rows(page).evaluateAll(nodes => nodes.slice(0, 200).map(row => ({
+    id: row.id, live: row.closest('[aria-live]')?.getAttribute('aria-live'),
+  })))).toEqual(expectedMessages(state, 51).slice(0, 200).map(id => ({ id, live: 'off' })))
+
+  const arrived = state.deliver(451)
+  await expect(page.locator(`#m-${arrived.id}`)).toHaveCount(1)
+  expect(await page.evaluate(id => (
+    (window as unknown as { __log: Array<{ id: string; live: string | null }> }).__log.find(entry => entry.id === id)?.live
+  ), `m-${arrived.id}`), 'a new arrival is announced after the earlier page has been drawn').toBe('polite')
 })
 
 test('cards from pages not read yet wait for them unless they can still be acted on', async ({ page }, testInfo) => {
@@ -800,4 +811,41 @@ test.describe('desktop two-pane', () => {
     expect(await paneRows.evaluateAll(nodes => nodes.map(node => node.id))).toEqual(expectedMessages(state, 51))
     await page.screenshot({ path: testInfo.outputPath('desktop-history.png') })
   })
+})
+
+for (const [title, earlierTimestamp] of [
+  ['new messages are announced while an earlier page is on its way', false],
+  ['late live messages are announced while an earlier page is on its way', true],
+] as const) test(title, async ({ page }) => {
+  const state = await conversation(page, { count: 450 })
+  await openThread(page, state)
+  await page.locator('.message-list').evaluate((element, id) => {
+    const announcement = new Promise<string | null>(resolve => {
+      const observer = new MutationObserver(mutations => {
+        for (const mutation of mutations) {
+          for (const node of mutation.addedNodes) {
+            if (!(node instanceof Element)) continue
+            const row = node.id === id ? node : node.querySelector(`#${id}`)
+            if (!row) continue
+            observer.disconnect()
+            resolve(row.closest('[aria-live]')?.getAttribute('aria-live') ?? null)
+          }
+        }
+      })
+      observer.observe(element, { subtree: true, childList: true })
+    })
+    ;(window as unknown as { __arrivalAnnouncement: typeof announcement }).__arrivalAnnouncement = announcement
+  }, `m-${messageId(451)}`)
+  const held = state.holdEarlier()
+  await scrollToTop(page)
+  await held.asked()
+  try {
+    state.deliver(451, earlierTimestamp ? state.messages()[99].created_at : new Date(NOW).toISOString())
+    const live = await within(page.evaluate(() => (
+      (window as unknown as { __arrivalAnnouncement: Promise<string | null> }).__arrivalAnnouncement
+    )), 'new message insertion')
+    expect(live, 'a new message is announced at insertion while the earlier page is pending').toBe('polite')
+  } finally {
+    await held.release()
+  }
 })

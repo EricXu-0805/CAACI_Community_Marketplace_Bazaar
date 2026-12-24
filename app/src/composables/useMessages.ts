@@ -555,7 +555,10 @@ export function useMessages() {
   /* Read the page before the oldest message loaded. It is guarded like
      fetchMessages but keeps its own counter: a quiet refresh of the latest
      page and a read further back must not cancel each other. */
-  async function fetchEarlierMessages(conversationId: string): Promise<boolean> {
+  async function fetchEarlierMessages(
+    conversationId: string,
+    beforeMerge?: (rows: readonly Message[]) => void,
+  ): Promise<boolean> {
     const accountToken = captureActiveAccountRequest()
     const before = oldestConfirmedMessage(conversationId)
     if (
@@ -574,6 +577,7 @@ export function useMessages() {
     ) return false
     if (error) throw error
     const fetched = ((data || []) as unknown as Message[]).map(sanitizeMessageResources)
+    beforeMerge?.(fetched)
     mergeMessagePage(conversationId, fetched, liveVersionAtStart)
     hasEarlierMessages.value = olderRowsLeft(count, fetched.length)
     return true
