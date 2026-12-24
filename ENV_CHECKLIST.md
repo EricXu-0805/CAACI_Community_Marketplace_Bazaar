@@ -244,7 +244,7 @@ rotate an in-use legacy password salt without a migration plan.
 | Var | Vercel | GH Actions | Local | If missing |
 |---|---|---|---|---|
 | `COMMUNITY_SYNC_CAACI_EVENTS` | optional, exact `1`, Production only | ❌ | ❌ | CAACI events are not synchronized. Enable only as RUNBOOK "CAACI events sync" says; a change needs a new deployment. |
-| `COMMUNITY_OFFICIAL_PROFILE_ID` | ✅ before official posts and event discussions | ❌ | ⚠️ optional | `set_post_official` and `create_event_discussion` return 409 `official_profile_not_configured` (`api/admin/index.js`). |
+| `COMMUNITY_OFFICIAL_PROFILE_ID` | ✅ before official posts and event discussions | ❌ | ⚠️ optional | `set_post_official` and `create_event_discussion` return 409 `official_profile_not_configured` (`api/admin/index.js`). Takes one profile id, or several separated by commas (spaces allowed); if any part is not a UUID, an empty part included, the whole value counts as missing. Order matters: event discussions are written as the first id, and a topic is marked official as whichever listed account wrote it. A change needs a new deployment. Before taking an id out, remove the official mark from that account's topics. |
 
 ### Auto-injected by Vercel (do nothing)
 
