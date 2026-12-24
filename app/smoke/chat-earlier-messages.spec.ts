@@ -1,6 +1,10 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { test, expect, type Locator, type Page, type WebSocketRoute } from '@playwright/test'
 import { CURRENT_CONSENT_VERSION } from '../src/legal'
 import { supabaseRefForBuild } from './supabase-ref'
+
+test.use({ browserName: process.env.CHAT_AUDIT_BROWSER === 'chromium' ? 'chromium' : 'webkit' })
 
 /*
  * A conversation longer than one page can be read back to its first message.
@@ -457,6 +461,99 @@ test('450 messages are read in three pages, each landing without moving the mess
     { before: messageId(251), limit: 200 },
     { before: messageId(51), limit: 200 },
   ])
+})
+
+test('450 messages keep the reading position while older photo and video addresses arrive', async ({ page, browserName }, testInfo) => {
+  const state = await conversation(page, { count: 450 })
+  const media = [state.messages()[199], state.messages()[200]]
+  media.forEach((message, index) => {
+    message.message_type = index === 0 ? 'image' : 'video'
+    message.content = `items/${message.sender_id}/${CONV}/${message.id}.${index === 0 ? 'png' : 'mp4'}`
+  })
+  const holdAddresses = (status: number) => {
+    let release!: () => void, reached!: () => void
+    return {
+      status, seen: new Set<string>(),
+      ready: new Promise<void>(resolve => { reached = resolve }),
+      wait: new Promise<void>(resolve => { release = resolve }),
+      release: () => release(), reached: () => reached(),
+    }
+  }
+  let addresses = holdAddresses(503)
+  await page.route('**/storage/v1/object/sign/chat-media/**', async route => {
+    const path = new URL(route.request().url()).pathname
+    if (route.request().method() === 'POST') {
+      const held = addresses
+      held.seen.add(path)
+      if (held.seen.size === media.length) held.reached()
+      await held.wait
+      return route.fulfill({
+        status: held.status, contentType: 'application/json',
+        body: JSON.stringify(held.status === 200
+          ? { signedURL: path.replace('/storage/v1', '') + '?token=synthetic-history' }
+          : { statusCode: String(held.status), message: 'Media address unavailable' }),
+      })
+    }
+    return route.fulfill(path.endsWith('.mp4') ? {
+      contentType: 'video/mp4', body: readFileSync(resolve(process.cwd(), 'smoke/fixtures/media/chat-sample.mp4')),
+    } : {
+      contentType: 'image/png',
+      body: readFileSync(resolve(process.cwd(), 'src/static/app-icon-192.png')),
+    })
+  })
+
+  await openThread(page, state)
+  const held = state.holdEarlier()
+  await scrollToTop(page)
+  await held.asked()
+  const reading = await firstMessageInView(page)
+  await held.release()
+  await expect(rows(page)).toHaveCount(400)
+  await within(addresses.ready, 'both media address requests')
+  await readSettled(page)
+  const slots = page.locator('.message-list .chat-media')
+  const slotSizes = () => slots.evaluateAll(nodes => nodes.map(node => {
+    const { width, height } = node.getBoundingClientRect()
+    return { width, height }
+  }))
+  const loading = await slotSizes()
+  expect(Math.abs(await topOf(page, reading.id) - reading.top)).toBeLessThanOrEqual(8)
+
+  addresses.release()
+  for (const message of media) await expect(page.locator(`#m-${message.id} .media-retry`)).toBeEnabled()
+  const retry = await slotSizes()
+  expect(Math.abs(await topOf(page, reading.id) - reading.top)).toBeLessThanOrEqual(8)
+
+  addresses = holdAddresses(200)
+  // Activating these controls does not move the viewport to the older rows.
+  for (const message of media) {
+    await page.locator(`#m-${message.id} .media-retry`).evaluate(button => (button as HTMLButtonElement).click())
+  }
+  await within(addresses.ready, 'both retried media address requests')
+  const reloading = await slotSizes()
+  addresses.release()
+  await expect(page.locator('.message-list .chat-photo')).toHaveCount(1)
+  await expect(page.locator('.message-list .chat-video')).toHaveCount(1)
+  await page.locator('.chat-photo img').evaluate(image => (image as HTMLImageElement).decode())
+  await within(page.locator('.chat-video video').evaluate(element => new Promise<void>((resolve, reject) => {
+    const video = element as HTMLVideoElement
+    if (video.readyState >= 1) return resolve()
+    video.addEventListener('loadedmetadata', () => resolve(), { once: true })
+    video.addEventListener('error', () => reject(new Error('The video did not load')), { once: true })
+  })), 'video metadata')
+  const loaded = await slotSizes()
+  const moved = Math.abs(await topOf(page, reading.id) - reading.top)
+  console.log(JSON.stringify({ browser: browserName, loading, retry, reloading, loaded, moved }))
+  await page.screenshot({ path: testInfo.outputPath('earlier-media-reading-position.png') })
+  for (const phase of [loading, retry, reloading]) {
+    expect(phase).toHaveLength(2)
+    phase.forEach((slot, index) => {
+      expect.soft(Math.abs(slot.height - loaded[index].height), 'valid media reserves its final height').toBeLessThanOrEqual(1)
+      expect.soft(Math.abs(slot.width - loaded[index].width), 'valid media reserves its final width').toBeLessThanOrEqual(1)
+    })
+  }
+  expect(moved, `the message being read moved ${moved}px when media became ready`).toBeLessThanOrEqual(8)
+  expect(await drawnMessages(page)).toEqual(expectedMessages(state, 51))
 })
 
 test('a conversation of exactly 200 messages shows no way further back and asks for nothing more', async ({ page }) => {
