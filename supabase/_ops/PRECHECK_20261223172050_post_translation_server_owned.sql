@@ -24,9 +24,8 @@ BEGIN
     RAISE EXCEPTION 'post_translation_server_owned_precheck_missing_k';
   END IF;
   -- 3. The bodies L relies on, the ones it was written against (1-4): the write boundary, the account check that
-  --    runs before the new trigger, the check of a translation map and the job that writes the translations. And
-  --    the bodies VERIFY of L pins from the release before it that D-71 item 0 gives for staging and production
-  --    (5-8; the write boundary, 1, is one of them): they are the ones those databases hold.
+  --    runs before the new trigger, the check of a translation map and the job that writes the translations.
+  --    The ten D-71 item 0 bodies are checked in rows 1 and 5-13 against the reviewed chain.
   FOR expected IN
     SELECT * FROM (VALUES
     (1, 'private.enforce_public_write_payload_boundary()', '69c9510d4a9a8d0d4ec7f90d549b9e7a'),
@@ -36,7 +35,12 @@ BEGIN
     (5, 'public.finish_listing_translation(uuid,bigint,uuid,text,text,text,text,text)', 'fc9a21ef09f6d6bbaa292d72a79a3ddd'),
     (6, 'public.make_offer(uuid,numeric,uuid,text)', 'c8aac4363588760326680d528cb6fc33'),
     (7, 'public.respond_to_offer(uuid,text,uuid,numeric,text)', '09ba7920ed5fa6d9900e7e0c8b66f2ce'),
-    (8, 'public.respond_to_meetup(uuid,text,uuid,text,timestamptz,text)', 'e57f36342fa8fdb810c5b9ec6c3b9b09')
+    (8, 'public.respond_to_meetup(uuid,text,uuid,text,timestamptz,text)', 'e57f36342fa8fdb810c5b9ec6c3b9b09'),
+    (9, 'public.propose_meetup(uuid,text,timestamptz,uuid,text)', 'f12395a1a79372db206037846e552d84'),
+    (10, 'public.reschedule_accepted_meetup(uuid,text,timestamptz,uuid,text)', '9dc04ae646fe8daeb64fc82c5100f550'),
+    (11, 'public.release_notification_email_delivery(uuid,text)', 'bd4699084b7f287436eeae97e9e29a7e'),
+    (12, 'public.capture_report_target_snapshot()', '299b759951355b171870963af375c3f8'),
+    (13, 'public.handle_new_user()', '682952153ab8cf2f8bc4a3b72da23177')
     ) AS known(ord, signature, body_md5) ORDER BY ord
   LOOP
     stored := NULL;

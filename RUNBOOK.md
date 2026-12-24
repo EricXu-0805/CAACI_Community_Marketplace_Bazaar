@@ -1708,13 +1708,13 @@ holds its full filename stem.
 
 | Migration file | File SHA-256 | BEGIN line | COMMIT line | Sent SQL SHA-256 |
 |---|---|---:|---:|---|
-| `20261223172050_post_translation_server_owned.sql` | `e9e9925cad886e0bfb6d898d31db6e8ee1da3fcb7cbc845dffed4e9812352d6a` | 6 | 166 | `4c642b57d0e208d45b03163df82be33ad6c9bab7f57b77f0a789255a51a667ae` |
+| `20261223172050_post_translation_server_owned.sql` | `599d84af8f0b31bdd8bd4a1b0bed439f3fe9adfcf12e21b402bb6916929854a4` | 6 | 165 | `e23418c606858df6e7132dfb7c4b6384b9fc7c1e6a1b95a76f7a49c7cf2432af` |
 
 #### SQL client directives
 
 | PRECHECK or VERIFY file | Remove line | File SHA-256 | Sent SQL SHA-256 |
 |---|---:|---|---|
-| `PRECHECK_20261223172050_post_translation_server_owned.sql` | 2 | `2e32a91bd261dd92802c0b343949c9cae01821ce233b8ddd236531f9f02a8cd5` | `f492d7ae544ae706c14aa255fa07a554a1e2870cb82879be9637bff44129a01e` |
+| `PRECHECK_20261223172050_post_translation_server_owned.sql` | 2 | `c10ec566d6ec036c35448922a5c4b9f18138c1186303a555dd561cc0cc80c30f` | `0c932ead8c04cd0f91b389c4d50a01893c7a7690a51c23b3eec11a970f77037c` |
 | `VERIFY_20261223172050_post_translation_server_owned.sql` | 8 | `bfec3c8e92e1353116fa2703a870a04b3a7f74557dfc2d7a388120cb0d1ec810` | `aa00b75b155b7440468417bfaece288a21ed13338f9ccf64dc306e1eb34be537` |
 | `VERIFY_20261223014707_block_boundary_allows_closing.sql` | 2 | `b0c980fa1e439c6ccb04d090264e55ec45dd06efc193e369f23025446d33cab3` | `9c46d0517f4fc7763b0be3c54c09c2b006b6522441e84b48cc9b68a59806aba5` |
 | `VERIFY_20261223014705_moderation_latin_word_start.sql` | 2 | `c7b5fdd7aed39023edf24c6c52215e0b36b20886dbb71ee0835a8eeca1ffbf5a` | `53187b830d84d58c319b4d6b82cf8bcca8ba57776da3b1757054cf33c105f585` |
@@ -1769,11 +1769,11 @@ Member events switch and Reply notice switch sections below name
 These are the exact first errors from deliberately running the three files, expected diagnostic results, not
 release success gates:
 
-- After `20261223172050`, VERIFY_20261223073549:
+- After `20261223172050`, VERIFY_20261223073549_write_retries_and_meetup_followups.sql:
   `community_member_events_topic_triggers:aa_restricted_account_write:19,authoritative_public_write_boundary:23,community_events_follow_topic:17,enforce_actor_posts:7,enforce_post_translation_server_owned:7,enqueue_moderation_media_cleanup:21,guard_moderation_status:19,invalidate_post_english:19,moderate_posts:23,queue_public_post_english:29,serialize_public_write_actor:7,set_posts_updated_at:19,trg_rl_posts_before_insert:7,validate_post_topic:23`.
-- After `20261223172050`, VERIFY_20261216144317:
+- After `20261223172050`, VERIFY_20261216144317_community_public_content_invisible.sql:
   `community_public_content_invisible_triggers:public.posts:aa_restricted_account_write:19,authoritative_public_write_boundary:23,community_events_follow_topic:17,enforce_actor_posts:7,enforce_post_translation_server_owned:7,enqueue_moderation_media_cleanup:21,guard_moderation_status:19,invalidate_post_english:19,moderate_posts:23,queue_public_post_english:29,serialize_public_write_actor:7,set_posts_updated_at:19,trg_rl_posts_before_insert:7,validate_post_topic:23`.
-- After `20261223172050`, VERIFY_20261112120000:
+- After `20261223172050`, VERIFY_20261112120000_community_post_topics.sql:
   `community_topics_update_acl_drift:<NULL>`.
 
 The two July ACL inventories were already red before L. Their mismatch counts change from 36 to 37 and
@@ -1792,7 +1792,7 @@ and `REGRESSION_20261223172050_post_translation_server_owned.sql` carries that c
 member, a visitor and an account under a restriction are all refused. Neither file is a step of this
 sequence; both write, and are for a disposable database only.
 
-On a database that holds L, `20260717143200_fix_moderation_status_enum_guard_regression.sql` stops at
+On a database that holds L, `supabase/_ops/20260717143200_fix_moderation_status_enum_guard_regression.sql` stops at
 lines 69-71 with `permission denied for table posts`: it writes `posts.content_i18n` as a member, and L
 takes back that column's UPDATE privilege. This is an expected diagnostic, not a release gate. The file
 remains unchanged and is for a disposable database only.
@@ -1828,7 +1828,9 @@ which is right on a database with or without L, and L needs no client change. So
 on both databases first and the change may merge afterwards; the order is: K has passed on both
 databases, then this sequence runs on staging, then on production, and the change merges before or
 after it. After step 2 the translations of a post are written by the server: a member's new post holds
-no translation map, or its own text under each language the map names, and anything else is answered
+no translation map, or its own text under each language the map names. Maps with a wrong shape, language
+or size are still refused by the write boundary with their existing identifiers. Only a well-formed map
+with a value that differs from the post's own text is answered
 `public_write_boundary:post_content_i18n_original_only`; writing the map of an existing post is answered
 with 42501 for every member and visitor. The translation job still writes the English of a Chinese post
 and leaves the original as it was, an English post is still translated for a Chinese reader when it is
