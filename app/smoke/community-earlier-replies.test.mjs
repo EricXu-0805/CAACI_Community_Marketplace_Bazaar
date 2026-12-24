@@ -608,15 +608,21 @@ for (const [path, open] of PAGES) {
     })
   }
 
-  test(`${path}: a failed reread of a removed reply's older children is reported without dropping the loaded pages`, bounded, async () => {
+  test(`${path}: a successful removal keeps its result when the older-child reread fails`, bounded, async () => {
     const h = open(replyServer(thread(250, { 5: { user_id: READER }, 40: { parent_comment_id: id(5) } })))
     await h.open()
     await h.earlier()
     await h.earlier()
     h.server.failOnce.add('ids 40')
-    await h.remove(5)
+    const reread = h.server.hold('ids 40')
+    const removing = h.remove(5)
+    await within(reread.asked, 'the reread of the older child')
+    const shown = JSON.parse(JSON.stringify(h.scope.comments.value))
+    reread.release()
+    await removing
     assert.deepEqual(h.numbers(), range(1, 250).filter(n => n !== 5))
-    assert.equal(h.told().length, 1)
+    assert.deepEqual(JSON.parse(JSON.stringify(h.scope.comments.value)), shown)
+    assert.deepEqual(h.told(), [])
     assert.equal(h.state(), 'end')
   })
 

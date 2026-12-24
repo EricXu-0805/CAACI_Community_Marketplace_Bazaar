@@ -1204,8 +1204,7 @@ export function usePlaza() {
       .select('id, parent_comment_id')
       .eq('post_id', postId)
       .in('id', under)
-    if (error) throw error
-    if (!shown()) return
+    if (error || !shown()) return
     const parents = new Map((data || []).map(row => [row.id as string, row.parent_comment_id as string | null]))
     list.comments.value = mergeComments(list.comments.value
       .filter(comment => !under.includes(comment.id) || parents.has(comment.id))
