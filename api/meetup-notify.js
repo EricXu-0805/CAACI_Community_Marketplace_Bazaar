@@ -514,7 +514,7 @@ function mailHtml({ actorName, verb, verbEn, spot, whenLabel, note, itemTitle, u
 function failureCode(error) {
   const message = String((error && error.message) || '')
   if (/^resend \d{3}$/.test(message)) return message.replace(' ', '_')
-  if (/^(upstream_timeout|upstream_redirect|upstream_response_too_large|delivery acknowledgement rejected|invalid reminder seed response)$/.test(message)) {
+  if (/^(upstream_timeout|upstream_redirect|upstream_response_too_large|delivery acknowledgement rejected|invalid reminder seed response|requeue_failed)$/.test(message)) {
     return message.replace(/ /g, '_')
   }
   return (error && error.name) || 'unknown'
@@ -765,7 +765,7 @@ export default async function handler(req) {
         await sbRpc('requeue_notification_email_delivery', {
           claim_token_in: deliveryClaim.token,
           delivery_key_in: deliveryClaim.key,
-        }).catch(() => {})
+        }).catch(() => { throw new Error('requeue_failed') })
       } else {
         // An ambiguous send keeps its immediate delivery kind and provider key.
         await releaseNotificationEmailDelivery(deliveryClaim).catch(() => {})

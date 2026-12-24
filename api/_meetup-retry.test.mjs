@@ -44,7 +44,7 @@ function signal() {
   return { promise, resolve }
 }
 
-async function harness(outcomes, { realClock = false, completeCount = 1 } = {}) {
+async function harness(outcomes, { realClock = false, completeCount = 1, requeueError = null, requeueCount = 1 } = {}) {
   for (const key of envKeys) delete process.env[key]
   Object.assign(process.env, {
     SUPABASE_URL: 'https://supabase.test',
@@ -122,8 +122,9 @@ async function harness(outcomes, { realClock = false, completeCount = 1 } = {}) 
       return json(1)
     }
     if (fn === 'requeue_notification_email_delivery') {
-      Object.assign(state, { active: false, kind: null, key: null, attempted: false })
-      return json(1)
+      if (requeueError) throw requeueError
+      if (requeueCount === 1) Object.assign(state, { active: false, kind: null, key: null, attempted: false })
+      return json(requeueCount)
     }
     throw new Error(`unexpected fixture request: ${fn}`)
   }
@@ -167,6 +168,33 @@ test('two explicit 429 responses return the delivery to the public pool', async 
   assert.equal(h.state.attempted, false)
   assert.equal(h.reports.length, 1)
   assert.deepEqual(h.reports[0][2], { code: 'resend_429' })
+})
+
+test('a rejected requeue has a distinct operations code', async () => {
+  const h = await harness([{ status: 429 }, { status: 429 }], {
+    requeueError: new TypeError('fixture requeue failure'),
+  })
+  assert.equal((await h.invoke()).status, 500)
+  assert.equal(h.sends.length, 2)
+  assert.equal(resets(h).length, 1)
+  assert.equal(h.calls.some(call => call.fn === 'release_notification_email_delivery'), false)
+  assert.equal(h.state.kind, 'immediate')
+  assert.equal(h.state.attempted, true)
+  assert.equal(h.state.sent, false)
+  assert.deepEqual(h.reports, [[
+    'api/meetup-notify', 'meetup notification: delivery failed', { code: 'requeue_failed' },
+  ]])
+})
+
+test('a zero requeue result retains the provider failure code', async () => {
+  const h = await harness([{ status: 429 }, { status: 429 }], { requeueCount: 0 })
+  assert.equal((await h.invoke()).status, 500)
+  assert.equal(h.sends.length, 2)
+  assert.equal(resets(h).length, 1)
+  assert.equal(h.calls.some(call => call.fn === 'release_notification_email_delivery'), false)
+  assert.deepEqual(h.reports, [[
+    'api/meetup-notify', 'meetup notification: delivery failed', { code: 'resend_429' },
+  ]])
 })
 
 for (const [label, outcomes, count, pooled, code] of [
