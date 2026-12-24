@@ -17,8 +17,8 @@ for (const sort of ['price_asc', 'price_desc', 'popular']) {
       if (preferences.includes('hidden')) h.hiddenIds.value = new Set([rows[0].id])
       assert.equal(await h.fetchItems({ sort, reset: true }), true, h.fetchError.value)
       assert.equal(await h.fetchItems({ sort, page: 1 }), true, h.fetchError.value)
-      assert.ok(h.items.value.length > 20 && h.items.value.length < 40,
-        'two browse pages contain fewer than forty visible rows')
+      assert.equal(h.items.value.length, 40,
+        'two browse loads fill two pages before preferences clear')
 
       const shownArray = h.items.value
       const shownRows = [...h.items.value]

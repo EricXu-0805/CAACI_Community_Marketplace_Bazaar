@@ -932,6 +932,31 @@ test('pages/post/index.vue: unblocking resumes an earlier reply link without a r
   assert.deepEqual(h.told(), [])
 })
 
+for (const count of [30, 250]) {
+  for (const by of ['id', 'instant']) {
+    test(`pages/post/index.vue: a latest-page ${by} link waits for unblocking (${count} replies)`, bounded, async () => {
+      const target = count - 5
+      const h = topicPage(replyServer(thread(count)))
+      const named = by === 'id' ? { id: id(target) } : { at: writtenAt(target) }
+      h.block()
+      await h.openLink(named)
+      await turn()
+      assert.deepEqual(h.scope.anchorQuery, { at: '', id: '', ...named },
+        'the hidden reply link remains pending')
+      assert.equal(h.landedOn(), '', 'a reply is highlighted only when it can be shown')
+      assert.deepEqual(h.told(), [])
+
+      await h.unblock()
+      await turn()
+      assert.equal(h.landedOn(), id(target))
+      assert.equal(h.scope.anchorTarget.value, `reply-${id(target)}`)
+      assert.deepEqual(h.scope.anchorQuery, { at: '', id: '' })
+      assert.deepEqual(h.server.reads, ['newest'])
+      assert.deepEqual(h.told(), [])
+    })
+  }
+}
+
 test('pages/post/index.vue: unblocking leaves an outstanding first-page retry to resume the target lookup', bounded, async () => {
   const h = topicPage(replyServer(thread(250)))
   h.block()

@@ -393,6 +393,39 @@ test('unblocking resumes a comment link to an earlier reply', async ({ page }, t
   await page.screenshot({ path: testInfo.outputPath('unblocked-link-390.png'), animations: 'disabled' })
 })
 
+for (const width of [390, 1280]) {
+  for (const by of ['id', 'instant']) {
+    test(`a linked reply on the latest page is shown after unblocking at ${width} by ${by}`, async ({ page }, testInfo) => {
+      await page.setViewportSize({ width, height: 844 })
+      await page.clock.install()
+      await installTopicFixture(page)
+      const server = await serveReplyPages(page, replies(TOPIC.id, 250))
+      await serveBlockedAuthor(page)
+      const link = by === 'id' ? `&comment=${replyId(245)}`
+        : `&reply_at=${encodeURIComponent(writtenAt(245))}`
+      await page.goto(topicUrl(link), { waitUntil: 'networkidle' })
+      const unblock = page.getByRole('button', { name: text('plaza.unblock'), exact: true })
+      await expect(unblock).toBeVisible()
+      await expect(page.locator('.comments-section')).toHaveCount(0)
+      expect(server.reads).toEqual(['newest'])
+      await page.clock.fastForward(2500)
+      await page.screenshot({ path: testInfo.outputPath(`latest-link-blocked-${width}-${by}.png`), animations: 'disabled' })
+
+      await unblock.click()
+      await expect(page.locator('.comments-section .cs-item')).toHaveCount(100)
+      const target = page.locator(`[id="reply-${replyId(245)}"]`)
+      try {
+        await expect.soft(target).toHaveClass(/cs-item--anchor/)
+        await expect.soft(target).toBeInViewport()
+        expect(await announced(page)).not.toContain(text('plaza.replyNotFound'))
+        expect(server.reads).toEqual(['newest'])
+      } finally {
+        await page.screenshot({ path: testInfo.outputPath(`latest-link-unblocked-${width}-${by}.png`), animations: 'disabled' })
+      }
+    })
+  }
+}
+
 for (const inSheet of [false, true]) {
   for (const width of [390, 1440]) {
     for (const theme of ['light', 'dark'] as const) {

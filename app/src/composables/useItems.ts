@@ -61,6 +61,9 @@ let discoveryPool: Array<{ id: string; reason: 'interest' | 'recent' }> | null =
 let discoveryOffset = 0
 // Once selected, keep the browse reader until the list starts again.
 let discoveryStarted = false
+let discoveryPreferences: { hiddenIds: Set<string>; blockedIds: Set<string> } | null = null
+// Keep surplus IDs for the next page; their rows are read again before display.
+let discoveryPending: { ids: string[]; hasMore: boolean } | null = null
 
 /*
  * Public column projection — kept aligned with migrations 014 / 015 /
@@ -243,6 +246,8 @@ function resetItemState() {
   discoveryPool = null
   discoveryOffset = 0
   discoveryStarted = false
+  discoveryPreferences = null
+  discoveryPending = null
   // Public rows are still account-personalized by the current block set. An
   // A request that finishes after A -> B must not repopulate the singleton
   // with A's filtered snapshot or release B's loading/error state.
@@ -292,6 +297,8 @@ export function useItems() {
       discoveryPool = null
       discoveryOffset = 0
       discoveryStarted = false
+      discoveryPreferences = null
+      discoveryPending = null
       latestFeedCursors.clear()
       latestFeedKey = feedKey
       latestFeedToday = plainList ? campusDateStringNoIntl(new Date()) : ''
@@ -368,21 +375,42 @@ export function useItems() {
       } else if (discoveryStarted || sort === 'recommended' || hiddenIds.value.size > 0 || moderation.blockedIds.value.size > 0) {
         discoveryStarted = true
         const today = latestFeedToday
+        const offsetBrowse = !chronological && sort !== 'recommended'
+        const preferences = offsetBrowse ? {
+          hiddenIds: new Set(hiddenIds.value),
+          blockedIds: new Set(moderation.blockedIds.value),
+        } : null
         let candidateIds: Array<{ id: string; reason: 'interest' | 'recent' }> = (sort === 'recommended' && discoveryPool) || []
         // Where this list goes on: after a row under the latest order, after a
         // count of ids under the others. Both move past every batch read here,
         // whether or not it had anything to show.
         let cursor = pageCursor
         let nextOffset = discoveryOffset
+        let pendingIds = discoveryPending?.ids.slice() ?? []
+        let moreIds = discoveryPending?.hasMore ?? true
+        // Added exclusions move rows before the offset. Pass the shown IDs again.
+        if (preferences && ([...preferences.hiddenIds].some(id => !discoveryPreferences?.hiddenIds.has(id))
+          || [...preferences.blockedIds].some(id => !discoveryPreferences?.blockedIds.has(id)))) {
+          nextOffset = 0
+          pendingIds = []
+          moreIds = true
+        }
         // Browse offsets follow the RPC's set from its beginning. Shown rows
         // stay in place while this reader passes their ids.
         const shownIds = new Set(items.value.map(item => item.id))
+        const shownCount = shownIds.size
         data = []
         // Revalidate live rows. A batch that is by now wholly deleted, hidden or
         // over is followed by the next one, under every order, so an empty page
         // cannot strand the listings behind it.
         do {
-          if (sort !== 'recommended' || !discoveryPool) {
+          const remaining = PAGE_SIZE - data.length
+          // Pass shown rows in larger batches, retaining normal continuation batches.
+          const batchSize = offsetBrowse
+            ? Math.min(100, Math.max(PAGE_SIZE, shownCount - nextOffset))
+            : PAGE_SIZE
+          if ((!offsetBrowse || (pendingIds.length < remaining && moreIds))
+            && (sort !== 'recommended' || !discoveryPool)) {
             const result = await supabase.rpc('browse_listing_ids', {
               sort_in: sort || 'latest', categories_in: options.interestCategories?.slice(0, 3) || [],
               category_in: category || null, condition_in: condition || null,
@@ -390,31 +418,50 @@ export function useItems() {
               user_id_in: userId || null, listing_type_in: listingType || null,
               location_in: location?.trim() || null, verified_only_in: verifiedOnly === true,
               detail_date_in: detailDate || null, price_unit_in: priceUnit || null,
-              limit_in: PAGE_SIZE, offset_in: chronological ? 0 : nextOffset,
+              limit_in: batchSize, offset_in: chronological ? 0 : nextOffset,
               before_created_in: cursor?.created_at || null, before_id_in: cursor?.id || null,
             })
             if (requestId !== latestRequestId) return
             if (result.error || !Array.isArray(result.data)) throw result.error || new Error('discovery_unavailable')
             candidateIds = result.data
             if (sort === 'recommended') discoveryPool = candidateIds
+            if (offsetBrowse) {
+              nextOffset += candidateIds.length
+              moreIds = candidateIds.length === batchSize
+              pendingIds = [...new Set([...pendingIds, ...candidateIds.map(row => row.id)])]
+                .filter(id => !shownIds.has(id))
+            }
           }
-          const pageIds = sort === 'recommended' ? candidateIds.slice(nextOffset, nextOffset + PAGE_SIZE) : candidateIds
-          searchHasMore = sort === 'recommended' ? nextOffset + PAGE_SIZE < candidateIds.length : pageIds.length === PAGE_SIZE
+          if (offsetBrowse && pendingIds.length < remaining && moreIds) continue
+          const pageIds = offsetBrowse
+            ? pendingIds.splice(0, PAGE_SIZE).map(id => ({ id, reason: 'recent' as const }))
+            : sort === 'recommended' ? candidateIds.slice(nextOffset, nextOffset + PAGE_SIZE) : candidateIds
+          searchHasMore = offsetBrowse ? moreIds || pendingIds.length > 0
+            : sort === 'recommended' ? nextOffset + PAGE_SIZE < candidateIds.length : pageIds.length === batchSize
           if (!pageIds.length) break
+          const unreadIds = offsetBrowse ? pageIds.filter(row => !shownIds.has(row.id)) : pageIds
+          if (!offsetBrowse) nextOffset += PAGE_SIZE
+          if (!unreadIds.length) continue
           const result = await supabase.from('items')
             .select(`${LIST_ITEM_FIELDS}, profile:profiles!items_user_id_fkey(${PUBLIC_PROFILE_FIELDS})` as any)
-            .eq('status', 'active').in('id', pageIds.map(row => row.id))
+            .eq('status', 'active').in('id', unreadIds.map(row => row.id))
           if (requestId !== latestRequestId) return
           if (result.error) throw result.error
           const byId = new Map((result.data as unknown as Item[] || []).map(item => [item.id, item]))
-          const readBack = pageIds.flatMap(row => {
+          const readBack = unreadIds.flatMap(row => {
             const item = byId.get(row.id)
             return item ? [{ ...item, discovery_reason: sort === 'recommended' ? row.reason : undefined }] : []
           })
-          data = readBack.filter(item => !shownIds.has(item.id)
+          const fresh = readBack.filter(item => !shownIds.has(item.id)
             && !hiddenIds.value.has(item.id)
+            && (!offsetBrowse || !moderation.blockedIds.value.has(item.user_id))
             && !(today && listingOverBefore(item.listing_details, today)))
-          nextOffset += PAGE_SIZE
+          if (offsetBrowse) {
+            const added = fresh.slice(0, remaining)
+            data.push(...added)
+            for (const item of added) shownIds.add(item.id)
+            pendingIds.unshift(...fresh.slice(remaining).map(item => item.id))
+          } else data.push(...fresh)
           if (chronological) {
             // Go on after the last id of the batch whose row could be read, so the
             // row always comes with its time. With none read, stop: the next page
@@ -423,9 +470,15 @@ export function useItems() {
             if (!last) break
             cursor = { created_at: last.created_at, id: last.id }
           }
-        } while (!data.length && searchHasMore)
+        } while ((offsetBrowse ? data.length < PAGE_SIZE : !data.length)
+          && (offsetBrowse ? moreIds || pendingIds.length > 0 : searchHasMore))
         if (chronological) nextCursor = cursor
         else discoveryOffset = nextOffset
+        if (offsetBrowse) {
+          discoveryPending = { ids: pendingIds, hasMore: moreIds }
+          searchHasMore = moreIds || pendingIds.length > 0
+        }
+        if (preferences) discoveryPreferences = preferences
 
       } else {
         /*

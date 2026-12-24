@@ -525,6 +525,7 @@ const anchorTarget = ref('')
 // Answers false while that is not known, and the link still names its reply.
 async function applyReplyAnchor(): Promise<boolean> {
   if (!anchorQuery.at && !anchorQuery.id) return true
+  if (authorBlocked.value) return false
   const instant = anchorQuery.at ? Date.parse(anchorQuery.at) : NaN
   const shown = repliesShown()
   const among = () => comments.value.find(c => c.id === anchorQuery.id || Date.parse(c.created_at) === instant)
