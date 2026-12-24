@@ -286,7 +286,11 @@ async function finish() {
   let markStarted = false
   let markCommitted = false
   try {
-    if (isReservedNickname(nickname.value.trim())) throw new Error('nickname_reserved')
+    const trimmed = nickname.value.trim()
+    if ((currentUser.value.id !== userId || currentUser.value.nickname !== trimmed)
+      && isReservedNickname(trimmed)) {
+      throw new Error('nickname_reserved')
+    }
     let finalAvatar = avatarUrl.value
     if (finalAvatar && !finalAvatar.startsWith('http')) {
       const uploaded = await uploadImages([finalAvatar], {

@@ -61,7 +61,7 @@ function profileHarness() {
   return { updateProfile, writes, currentUser }
 }
 
-function onboardingHarness(value, responseError = null) {
+function onboardingHarness(value, responseError = null, currentNickname) {
   const writes = [], toasts = [], uploads = []
   const nickname = { value }, submitting = { value: false }
   const pageAccountToken = { userId: 'nickname-member', generation: 1 }
@@ -69,7 +69,7 @@ function onboardingHarness(value, responseError = null) {
     ...commit,
     ...content,
     nickname, submitting, pageAccountToken, pageEpoch: 1,
-    currentUser: { value: { id: pageAccountToken.userId } },
+    currentUser: { value: { id: pageAccountToken.userId, nickname: currentNickname } },
     avatarUrl: { value: '' }, campus: { value: 'uiuc' }, lang: { value: 'en' },
     awaitAuthReady: async () => {}, requireAuth: () => true,
     isAccountRequestCurrent: () => true,
@@ -131,6 +131,25 @@ test('existing reserved names allow unrelated profile edits', async () => {
   assert.equal(h.currentUser.value.nickname, 'admin')
   assert.equal((await h.updateProfile({ nickname: 'admin', bio: 'Updated bio' })).error, null)
   assert.deepEqual(h.writes[1].payload, { nickname: 'admin', bio: 'Updated bio' })
+})
+
+test('onboarding keeps the account current nickname', async () => {
+  for (const value of ['admin', ' admin ']) {
+    const h = onboardingHarness(value, null, 'admin')
+    await h.finish()
+    assert.deepEqual(h.writes.map(write => write.name), ['mark_onboarded', 'record_consent'])
+    assert.equal(h.writes[0].payload.nickname_in, 'admin')
+    assert.equal(h.toasts.some(toast => toast.title === messages.en['error.nickname_reserved']), false)
+    assert.equal(h.submitting.value, false)
+  }
+})
+
+test('onboarding refuses a changed reserved nickname', async () => {
+  const h = onboardingHarness('admin', null, 'CornfieldKid')
+  await h.finish()
+  assert.deepEqual(h.writes, [])
+  assert.equal(h.toasts[0].title, messages.en['error.nickname_reserved'])
+  assert.equal(h.submitting.value, false)
 })
 
 test('the server nickname identifier uses the selected language catalog', () => {
