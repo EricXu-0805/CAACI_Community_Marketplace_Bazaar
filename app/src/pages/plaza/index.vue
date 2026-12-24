@@ -1783,7 +1783,7 @@ async function onToggleCommentLike(comment: PostComment) {
   }
 }
 
-function saveComposerDraft(): boolean {
+function saveComposerDraft(images = composerImages.value, uncertain = outcomeUncertain.value): boolean {
   return writeAccountPrivateStorage(COMPOSER_DRAFT_KEY, {
     postId: composerPostId.value,
     mode: composerMode.value,
@@ -1791,10 +1791,35 @@ function saveComposerDraft(): boolean {
     category: composerCategory.value,
     text: composerText.value,
     itemIds: composerAttachedItems.value.map(item => item.id),
-    images: composerImages.value.filter(image => !image.startsWith('blob:')),
-    outcomeUncertain: outcomeUncertain.value,
+    images: images.filter(image => !image.startsWith('blob:')),
+    outcomeUncertain: uncertain,
   } satisfies ComposerDraft)
 }
+
+// #ifdef H5
+// A reload or a closed tab keeps the open editor's draft. A publish still in
+// flight is stored with an unknown result, so the editor checks it on return.
+function checkpointComposerDraft() {
+  const token = composerAccountToken
+  if (!showComposer.value || !token || !isAccountRequestCurrent(token)) return
+  if (!composerTitle.value.trim() && !composerText.value.trim()
+    && !composerImages.value.length && !composerAttachedItems.value.length && !outcomeUncertain.value) {
+    removeAccountPrivateStorage(COMPOSER_DRAFT_KEY)
+    return
+  }
+  const uncertain = outcomeUncertain.value || submitting.value
+  if (!saveComposerDraft(composerImages.value, uncertain)) saveComposerDraft([], uncertain)
+}
+function checkpointHiddenComposerDraft() {
+  if (document.visibilityState === 'hidden') checkpointComposerDraft()
+}
+window.addEventListener('pagehide', checkpointComposerDraft)
+document.addEventListener('visibilitychange', checkpointHiddenComposerDraft)
+onUnmounted(() => {
+  window.removeEventListener('pagehide', checkpointComposerDraft)
+  document.removeEventListener('visibilitychange', checkpointHiddenComposerDraft)
+})
+// #endif
 
 function clearComposerDraft() {
   if (submitting.value) return
@@ -1807,6 +1832,7 @@ function onComposerCancel() {
   if (submitting.value) return
   if (!composerTitle.value.trim() && !composerText.value.trim()
     && !composerImages.value.length && !composerAttachedItems.value.length && !outcomeUncertain.value) {
+    removeAccountPrivateStorage(COMPOSER_DRAFT_KEY)
     resetComposer()
     return
   }

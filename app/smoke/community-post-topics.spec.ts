@@ -1,6 +1,8 @@
 import { test, expect, type Page } from '@playwright/test'
 import { supabaseRefForBuild } from './supabase-ref'
 import { CURRENT_CONSENT_VERSION } from '../src/legal'
+import en from '../src/composables/i18n/messages/en'
+import zh from '../src/composables/i18n/messages/zh'
 
 // Mocked HTTP sessions must never reach the hosted Realtime service.
 test.beforeEach(async ({ page }) => {
@@ -63,20 +65,21 @@ const TOPIC = { ...LEGACY, id: '33333333-3333-4333-8333-333333333333', title: 'Q
 async function fixture(page: Page, lang: 'en' | 'zh' = 'en') {
   const writes: Record<string, unknown>[] = [], searches: Record<string, unknown>[] = []
   const posts = [TOPIC, LEGACY]
-  const behavior = { failPublish: false, failRecovery: false, persistOnFailure: true }
+  const behavior = { failPublish: false, failRecovery: false, persistOnFailure: true, holdPublish: null as Promise<void> | null }
   await openPlazaComposer(page, async () => {
     await page.route(/\/api\/(moderate|translate)(?:\?|$)/, route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ flagged: false, categories: [] }) }))
     await page.route('**/rest/v1/rpc/search_community_posts', route => {
       const query = route.request().postDataJSON(); searches.push(query)
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify(posts.filter(post => post.category === query.category_in && post.title?.includes('Quantum'))) })
     })
-    await page.route('**/rest/v1/posts?**', route => {
+    await page.route('**/rest/v1/posts?**', async route => {
       const request = route.request(), url = new URL(request.url())
       let body: unknown
       if (request.method() === 'POST') {
         const payload = request.postDataJSON(); writes.push(payload)
         const post = { ...LEGACY, ...payload }
         if (!behavior.failPublish || behavior.persistOnFailure) posts.unshift(post)
+        if (behavior.holdPublish) await behavior.holdPublish
         if (behavior.failPublish) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'response lost' }) })
         body = post
       } else if (url.searchParams.has('user_id') && behavior.failRecovery) {
@@ -93,6 +96,70 @@ async function fixture(page: Page, lang: 'en' | 'zh' = 'en') {
   }, lang)
   return { writes, searches, behavior }
 }
+
+for (const lang of ['en', 'zh'] as const) {
+  test(`draft checkpoint restores board title and body after reload in ${lang}`, async ({ page }) => {
+    await fixture(page, lang)
+    const words = lang === 'en' ? en : zh
+    await page.locator('.topic-board-options').getByRole('button', { name: words['plaza.category.campus-life'], exact: true }).click()
+    await page.locator('.topic-title-input input').fill('Study group')
+    await page.locator('.comp-textarea textarea').fill('Meet at the library')
+    await expect(page.locator('.comp-count')).toContainText(String(2000 - 'Meet at the library'.length))
+    await page.reload()
+    await page.getByRole('button', { name: words['plaza.write'], exact: true }).filter({ visible: true }).click()
+    await expect(page.locator('.topic-title-input input')).toHaveValue('Study group')
+    await expect(page.locator('.comp-textarea textarea')).toHaveValue('Meet at the library')
+    await expect(page.locator('.topic-board-options').getByRole('button', { name: words['plaza.category.campus-life'], exact: true })).toHaveAttribute('aria-pressed', 'true')
+  })
+}
+
+for (const action of ['close', 'reload']) {
+  test(`draft checkpoint removes an emptied draft on ${action}`, async ({ page }) => {
+    await fixture(page)
+    await fillRetryTopic(page)
+    await page.locator('.comp-cancel').click()
+    await page.getByRole('button', { name: en['plaza.draftKeep'], exact: true }).click()
+    await page.getByRole('button', { name: en['plaza.write'], exact: true }).filter({ visible: true }).click()
+    await page.locator('.topic-title-input input').fill('')
+    await page.locator('.comp-textarea textarea').fill('')
+    await expect(page.locator('.comp-count')).toContainText('2000')
+    if (action === 'close') await page.locator('.comp-cancel').click()
+    else await page.reload()
+    await page.getByRole('button', { name: en['plaza.write'], exact: true }).filter({ visible: true }).click()
+    await expect(page.locator('.topic-title-input input')).toHaveValue('')
+    await expect(page.locator('.comp-textarea textarea')).toHaveValue('')
+    expect(await page.evaluate(() => localStorage.getItem('plaza_composer_draft_v1'))).toBeNull()
+  })
+}
+
+test('draft checkpoint checks an in-progress publication after reload', async ({ page }) => {
+  const h = await fixture(page)
+  await fillRetryTopic(page)
+  let release!: () => void
+  h.behavior.holdPublish = new Promise<void>(resolve => { release = resolve })
+  const request = page.waitForRequest(request => new URL(request.url()).pathname === '/rest/v1/posts' && request.method() === 'POST', { timeout: 10_000 })
+  await page.locator('.comp-submit').click()
+  const postId = (await request).postDataJSON().id
+  await page.reload()
+  release()
+  await page.getByRole('button', { name: en['plaza.write'], exact: true }).filter({ visible: true }).click()
+  await expect(page).toHaveURL(new RegExp(`pages/post/index.*id=${postId}`))
+  expect(h.writes).toHaveLength(1)
+  expect(await page.evaluate(() => localStorage.getItem('plaza_composer_draft_v1'))).toBeNull()
+})
+
+test('draft checkpoint leaves a fresh editor after successful publication', async ({ page }) => {
+  const h = await fixture(page)
+  await fillRetryTopic(page)
+  await page.locator('.comp-submit').click()
+  await expect(page).toHaveURL(/pages\/post\/index/)
+  expect(h.writes).toHaveLength(1)
+  await page.goto('/#/pages/plaza/index?view=all')
+  await page.getByRole('button', { name: en['plaza.write'], exact: true }).filter({ visible: true }).click()
+  await expect(page.locator('.topic-title-input input')).toHaveValue('')
+  await expect(page.locator('.comp-textarea textarea')).toHaveValue('')
+  expect(await page.evaluate(() => localStorage.getItem('plaza_composer_draft_v1'))).toBeNull()
+})
 
 for (const width of [390, 1280]) {
   test(`legacy rows, board filtering, title search and topic board links coexist at ${width}px`, async ({ page }) => {
