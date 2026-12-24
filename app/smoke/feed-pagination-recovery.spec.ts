@@ -34,7 +34,8 @@ test('home retries the same page, keeps the cards, and survives inserts/deletion
       return route.fulfill({ contentType: 'application/json', body: '[]' })
     }
     requests.push(url)
-    const cursor = url.searchParams.get('or')
+    // The cursor is the condition on created_at. A plain list also sends its two date conditions.
+    const cursor = url.searchParams.getAll('or').find(filter => filter.includes('created_at'))
     const offset = Number(url.searchParams.get('offset') || 0)
     if (fail && (cursor || offset > 0)) {
       return route.fulfill({ status: 503, contentType: 'application/json', body: '{"message":"temporary failure"}' })

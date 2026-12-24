@@ -96,7 +96,7 @@
         :tabindex="listingType === 'sell' ? 0 : -1"
         :aria-selected="listingType === 'sell' ? 'true' : 'false'"
         @click="setListingType('sell')"
-        @keydown="onFeedModeKeydown($event, 'sell')"
+        ref="sellTabEl"
       >
         <text class="fm-seg-label">{{ t('home.tabOnSale') }}</text>
       </view>
@@ -106,7 +106,7 @@
         :tabindex="listingType === 'wanted' ? 0 : -1"
         :aria-selected="listingType === 'wanted' ? 'true' : 'false'"
         @click="setListingType('wanted')"
-        @keydown="onFeedModeKeydown($event, 'wanted')"
+        ref="wantedTabEl"
       >
         <text class="fm-seg-label">{{ t('home.tabWanted') }}</text>
       </view>
@@ -320,6 +320,7 @@
     <scroll-view
       class="feed"
       scroll-y
+      :lower-threshold="feedLowerThreshold"
       :scroll-top="scrollTopVal"
       @scrolltolower="loadMore"
       @scroll="onScroll"
@@ -528,7 +529,7 @@ const mpChrome = mpChromeVars()
 // #ifndef H5
 import AppToast from '../../components/AppToast.vue'
 // #endif
-import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, computed, nextTick, getCurrentInstance, onMounted, onUnmounted } from 'vue'
 import { onShow, onHide, onShareAppMessage, onShareTimeline, onUnload } from '@dcloudio/uni-app'
 import { useItems } from '../../composables/useItems'
 import { useVisualViewportBounds } from '../../composables/useVisualViewportInset'
@@ -642,7 +643,8 @@ function pickupBadge(it: Item): { spot: boolean; label: string } | null {
   return { spot: tier === 'spot', label: t(tier === 'spot' ? 'pickup.safeSpot' : 'pickup.verifiedPickup') }
 }
 
-const { items, loading, hasMore, fetchError, fetchItems, clearItems } = useItems()
+const { items, loading, hasMore, fetchError, fetchItems: readItems, clearItems } = useItems()
+const instance = getCurrentInstance()
 const { currentUser, requireAuth, awaitAuthReady } = useAuth()
 const { isFavorited, toggleFavorite, loadMyFavorites, favoriteIds } = useFavorites()
 const { history: viewedItems } = useHistory()
@@ -685,11 +687,15 @@ function onImgLoad(e: any, item: Item, idx: number) {
   const prev = measuredDims.value[item.id] ? measuredDims.value[item.id].slice() : []
   prev[idx] = natural
   measuredDims.value = { ...measuredDims.value, [item.id]: prev }
+  void fillViewport()
 }
 
 const searchText = ref('')
 const selectedCategory = ref<ItemCategory | null>(null)
 const currentPage = ref(0)
+const feedLowerThreshold = 50
+let feedRequest = { page: 0, ready: false }
+let fillRequest = 0
 const isRefreshing = ref(false)
 const columnCount = ref(2)
 const showBackTop = ref(false)
@@ -774,6 +780,7 @@ function cancelFilterEdit() {
   filterSnapshot = null
   showFilter.value = false
   restoreFilterTriggerFocus()
+  void fillViewport()
 }
 
 function onFilterDialogKeydown(event: KeyboardEvent) {
@@ -871,6 +878,19 @@ function getFilterParams() {
   }
 }
 
+async function fetchItems(options: Parameters<typeof readItems>[0] = {}) {
+  const request = { page: options.page ?? 0, ready: false }
+  feedRequest = request
+  const loaded = await readItems(options)
+  if (request !== feedRequest) return
+  if (loaded) {
+    request.ready = true
+    currentPage.value = request.page
+    void fillViewport()
+  }
+  return loaded
+}
+
 function setListingType(t: 'sell' | 'wanted') {
   if (listingType.value === t) return
   listingType.value = t
@@ -928,7 +948,11 @@ async function hideItem(item: Item) {
   if (!requireAuth() || !currentUser.value || discoveryChanging.value) return
   const epoch = homeAccountEpoch
   try {
-    if (await setHidden(item.id, true)) { lastHiddenId.value = item.id; haptic('light') }
+    if (await setHidden(item.id, true)) {
+      lastHiddenId.value = item.id
+      haptic('light')
+      void fillViewport()
+    }
   } catch {
     if (epoch === homeAccountEpoch) uni.showToast({ title: t('discovery.changeFailed'), icon: 'none' })
   }
@@ -967,6 +991,11 @@ function onRestoreHidden() {
     },
   })
 }
+
+const sellTabEl = ref<unknown>(null)
+const wantedTabEl = ref<unknown>(null)
+useDomKeydown(sellTabEl, event => onFeedModeKeydown(event, 'sell'))
+useDomKeydown(wantedTabEl, event => onFeedModeKeydown(event, 'wanted'))
 
 function onFeedModeKeydown(event: KeyboardEvent, current: 'sell' | 'wanted') {
   const modes: Array<'sell' | 'wanted'> = ['sell', 'wanted']
@@ -1018,6 +1047,7 @@ const handleWindowResize = (res: { size: { windowWidth: number } }) => {
   // waterfall columns make titles, seller metadata, and badges collide, so
   // keep two columns until each of three cards can retain a useful width.
   columnCount.value = res.size.windowWidth >= 1180 ? 4 : res.size.windowWidth >= 960 ? 3 : 2
+  void fillViewport()
 }
 let windowResizeRegistered = false
 
@@ -1072,6 +1102,8 @@ function resetHomeAccountState() {
   searchText.value = ''
   selectedCategory.value = null
   currentPage.value = 0
+  feedRequest = { page: 0, ready: false }
+  fillRequest += 1
   isRefreshing.value = false
   showFilter.value = false
   filterSnapshot = null
@@ -1125,6 +1157,7 @@ async function reloadHomeForCurrentAccount() {
     if (requestEpoch !== homeAccountEpoch) return
   }
   initialLoading.value = false
+  void fillViewport()
 }
 
 onMounted(async () => {
@@ -1345,6 +1378,7 @@ function isOldItem(createdAt: string): boolean {
 }
 
 function onSearch() {
+  feedRequest = { page: 0, ready: false }
   debouncedFetch()
 }
 
@@ -1379,7 +1413,9 @@ onShow(async () => {
   consumePendingSearch()
   // Refresh explicit feedback from other devices, retaining the existing feed
   // and scroll position. Failed sync does not reset a known hidden set.
-  void loadHiddenItems(true).catch(() => {})
+  await loadHiddenItems(true).catch(() => {})
+  if (!homeVisible || showEpoch !== homeShowEpoch) return
+  void fillViewport()
 })
 
 onHide(() => {
@@ -1398,15 +1434,46 @@ onShareTimeline(() => ({
 }))
 
 async function loadMore(retry = false) {
-  if (loading.value || !hasMore.value || (fetchError.value && retry !== true)) return
-  const nextPage = currentPage.value + 1
-  const loaded = await fetchItems({ ...getFilterParams(), page: nextPage })
-  if (loaded) currentPage.value = nextPage
+  if (loading.value || !hasMore.value || ((fetchError.value || !feedRequest.ready) && retry !== true)) return
+  await fetchItems({ ...getFilterParams(), page: currentPage.value + 1 })
+}
+
+async function fillViewport() {
+  // #ifdef H5
+  if (typeof document === 'undefined') return
+  // #endif
+  const fill = ++fillRequest
+  const request = feedRequest
+  const showEpoch = homeShowEpoch
+  const current = () => fill === fillRequest && request === feedRequest
+    && homeVisible && showEpoch === homeShowEpoch
+    && request.ready && !showFilter.value && !initialLoading.value
+    && !loading.value && !fetchError.value && hasMore.value
+  if (!current()) return
+  await nextTick()
+  if (!current()) return
+  // A capped scan can have read many IDs without finding a visible row.
+  if (!filteredItems.value.length) {
+    void loadMore()
+    return
+  }
+  const [viewport, content] = await new Promise<Array<UniApp.NodeInfo | null>>(resolve => {
+    const query = uni.createSelectorQuery().in(instance?.proxy)
+    query.select('.feed').boundingClientRect()
+    query.select('.feed .waterfall').boundingClientRect()
+    query.exec(resolve)
+  })
+  // Also continue when a capped last load left no new rows below the current
+  // viewport. Nothing here writes the scroll position.
+  if (current() && viewport && content && viewport.height
+    && typeof content.bottom === 'number' && typeof viewport.bottom === 'number'
+    && content.bottom <= viewport.bottom + feedLowerThreshold) void loadMore()
 }
 
 function retryFeed() {
-  if (items.value.length) void loadMore(true)
-  else void onRefresh()
+  if (loading.value) return
+  if (feedRequest.page === currentPage.value + 1) void loadMore(true)
+  else void fetchItems({ ...getFilterParams(), page: feedRequest.page })
 }
 
 async function onRefresh() {

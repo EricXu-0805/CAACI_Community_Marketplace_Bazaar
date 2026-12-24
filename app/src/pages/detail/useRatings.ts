@@ -72,13 +72,22 @@ export function useRatings() {
     }
   }
 
-  async function fetchForUser(userId: string, limit = 20): Promise<Rating[]> {
-    const { data, error } = await supabase
+  async function fetchForUser(
+    userId: string,
+    limit = 20,
+    before?: Pick<Rating, 'created_at' | 'id'>,
+  ): Promise<Rating[]> {
+    let query = supabase
       .from('ratings')
       .select(`${RATING_FIELDS}, rater:profiles!ratings_rater_id_fkey(${PUBLIC_PROFILE_FIELDS})`)
       .eq('ratee_id', userId)
       .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
       .limit(limit)
+    if (before) {
+      query = query.or(`created_at.lt.${before.created_at},and(created_at.eq.${before.created_at},id.lt.${before.id})`)
+    }
+    const { data, error } = await query
     if (error) throw error
     return (data || []) as unknown as Rating[]
   }

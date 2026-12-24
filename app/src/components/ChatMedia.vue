@@ -82,9 +82,9 @@ onUnmounted(()=>{alive=false;version++;url.value='';removeTransition()})
 </script>
 <style scoped>
 .chat-media{max-width:min(64vw,320px);border-radius:16px;overflow:hidden;background:var(--bg-elev-2)}
-.chat-photo,.chat-video{display:block;width:min(64vw,320px);height:240px;background:var(--bg-elev-2)}
+.chat-photo,.chat-video,.media-retry{display:block;width:min(64vw,320px);height:240px;background:var(--bg-elev-2)}
 .media-photo-button{display:block;margin:0;padding:0;border:0;background:transparent;line-height:1;border-radius:0}
 .media-photo-button::after{border:0}
-.media-retry{display:flex;align-items:center;gap:10px;min-height:80px;padding:18px;color:var(--text-secondary);font-size:14px;background:transparent;border:0;white-space:normal;line-height:1.5}
+.media-retry{display:flex;align-items:center;gap:10px;box-sizing:border-box;padding:18px;color:var(--text-secondary);font-size:14px;background:transparent;border:0;white-space:normal;line-height:1.5}
 .media-retry::after{border:0}.media-legacy{display:block;padding:12px;color:var(--text-muted);font-size:13px}
 </style>

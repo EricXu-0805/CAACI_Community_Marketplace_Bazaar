@@ -99,23 +99,36 @@
 
     <!--
       role="log" is the transcript role: it announces additions only, which is
-      what a chat needs. aria-live stays off until the history has painted —
-      a live region announces its initial population too, so switching it on
-      up front would read the entire back-catalogue aloud on open.
+      what a chat needs. aria-live stays off until the history has painted.
+      A live region announces its initial population too, so switching it on
+      up front would read the entire back-catalogue aloud on open. Entries
+      read from earlier pages stay quiet; new arrivals stay live.
     -->
     <scroll-view
+      ref="messageListEl"
       class="message-list"
       scroll-y
       :show-scrollbar="false"
       :scroll-into-view="scrollTarget"
-      scroll-with-animation
+      :scroll-with-animation="!loadingEarlier"
       role="log"
       :aria-live="transcriptLive ? 'polite' : 'off'"
       aria-relevant="additions"
       :aria-label="t('a11y.transcript')"
       @click="onMessageAreaTap"
+      @scrolltoupper="loadEarlierMessages"
     >
-      <template v-for="(entry, idx) in timeline" :key="entry.key">
+      <view
+        v-if="hasEarlierMessages"
+        :class="['earlier-row', { failed: earlierFailed }]"
+        role="button"
+        :aria-label="earlierRowLabel"
+        :aria-busy="loadingEarlier"
+        @click="loadEarlierMessages"
+      >
+        <text class="earlier-row-label">{{ earlierRowLabel }}</text>
+      </view>
+      <view v-for="(entry, idx) in shownTimeline" :key="entry.key" :aria-live="quietEarlierEntries.has(entry.key) ? 'off' : undefined">
         <view v-if="shouldShowTimeAt(idx)" class="time-divider">
           <text class="time-divider-label">{{ formatChatTime(entry.created_at) }}</text>
         </view>
@@ -201,7 +214,7 @@
             role="button"
             tabindex="0"
             aria-keyshortcuts="Shift+F10"
-            @keydown.self="onMessageKeydown($event, entry.msg)"
+            ref="messageEls" :data-id="entry.msg.id"
           >
             <UAvatar
               v-if="entry.msg.sender_id !== currentUser?.id"
@@ -261,7 +274,7 @@
             <text class="msg-state-label">{{ entry.msg.is_read ? t('chat.read') : t('chat.unread') }}</text>
           </view>
         </template>
-      </template>
+      </view>
 
       <view v-if="timeline.length === 0" class="empty-chat">
         <view class="ec-icon">
@@ -461,6 +474,7 @@ import { useModeration } from '../composables/useModeration'
 import { useLongPress } from '../composables/useLongPress'
 import { useKeyboardHeight } from '../composables/useKeyboardHeight'
 import { useDomKeydown } from '../composables/useDomKeydown'
+import { resolveHtmlElement } from '../utils/domElement'
 import { createOwnedLoading } from '../composables/ownedLoading'
 import { listingPriceLabel, formatPrice, friendlyErrorMessage, navigateBackOr } from '../utils'
 import { campusDateStringNoIntl, campusPartsNoIntl, campusWallClockToInstant } from '../utils/campusTime'
@@ -492,11 +506,16 @@ const props = defineProps<{ conversationId: string; prefill?: string; embedded?:
 const { t, lang, localize } = useI18n()
 
 const { currentUser, requireAuth, awaitAuthReady } = useAuth()
-const { messages, fetchMessages, sendMessage, addPendingMessage, discardPendingMessage, subscribeToMessages, markAsRead, fetchConversationDetail, setConversationPinned, setConversationMuted } = useMessages()
+const { messages, hasEarlierMessages, fetchMessages, fetchEarlierMessages, sendMessage, addPendingMessage, discardPendingMessage, subscribeToMessages, markAsRead, fetchConversationDetail, setConversationPinned, setConversationMuted } = useMessages()
 const { offers, fetchOffers, resetOffers, makeOffer, respondToOffer, subscribeToOffers } = useOffers()
 const { meetups, fetchMeetups, resetMeetups, proposeMeetup, respondToMeetup, rescheduleAccepted, subscribeToMeetups } = useMeetups()
 const { subscribeConversationPresence } = usePresence()
 const transcriptLive = ref(false)
+const quietEarlierEntries = ref(new Set<string>())
+// Set while an earlier page is being read and until it has been drawn.
+const loadingEarlier = ref(false)
+const earlierFailed = ref(false)
+const messageListEl = ref<unknown>(null)
 const { markItemSold } = useItems()
 const { refreshUnreadCount } = useUnread()
 const {
@@ -669,6 +688,9 @@ function resetThreadPrivateState() {
   conversationAccessReady.value = false
   draftAccountToken = null
   transcriptLive.value = false
+  quietEarlierEntries.value.clear()
+  loadingEarlier.value = false
+  earlierFailed.value = false
   threadEpoch += 1
   reportLoading.cancel()
   conversationSetupStarted = false
@@ -837,10 +859,18 @@ function failOptimisticMessage(tempId: string, error: unknown, preserveRejected 
   }
 }
 
+const messageEls = ref<unknown[]>([])
+useDomKeydown(messageEls, event => {
+  const row = messages.value.find(row => row.id === (event.currentTarget as HTMLElement).dataset.id)
+  if (row) onMessageKeydown(event, row)
+})
+
 function onMessageKeydown(event: KeyboardEvent, msg: Message) {
+  if (event.currentTarget !== event.target) return
   const openActions = event.key === 'Enter'
     || event.key === ' '
     || event.key === 'Spacebar'
+    || event.key === 'ContextMenu'
     || (event.key === 'F10' && event.shiftKey)
   if (!openActions) return
   event.preventDefault()
@@ -1762,12 +1792,105 @@ const timeline = computed<TimelineEntry[]>(() => {
   return out
 })
 
+/*
+ * Messages are read a page at a time; offers and meetups are read for the
+ * whole conversation. A card made before the oldest message loaded has none
+ * of its conversation around it yet, so it waits for its page. The exception
+ * is a card that still has something to do on it, because accepting,
+ * declining, rescheduling and confirming a sale all happen on the card: those
+ * lead the list under their own time divider. Once nothing earlier is left,
+ * every card is drawn where it happened.
+ */
+function offerStillOpen(o: Offer): boolean {
+  if (o.status === 'pending') return !offerExpired(o)
+  return o.status === 'accepted' && itemAllowsTransaction.value
+}
+function meetupStillOpen(m: Meetup): boolean {
+  if (m.status === 'pending') return !meetupExpired(m)
+  return m.status === 'accepted' && new Date(m.meet_at).getTime() > Date.now()
+}
+const shownTimeline = computed<TimelineEntry[]>(() => {
+  const oldestMessage = timeline.value.find(entry => entry.kind === 'msg')
+  if (!hasEarlierMessages.value || !oldestMessage) return timeline.value
+  return timeline.value.filter(entry => (
+    comparePostgresTimestamps(entry.created_at, oldestMessage.created_at) >= 0
+    || (entry.kind === 'offer' && offerStillOpen(entry.offer))
+    || (entry.kind === 'meetup' && meetupStillOpen(entry.meetup))
+  ))
+})
+
 function shouldShowTimeAt(idx: number): boolean {
   if (idx === 0) return true
-  const curr = new Date(timeline.value[idx].created_at).getTime()
-  const prev = new Date(timeline.value[idx - 1].created_at).getTime()
+  const curr = new Date(shownTimeline.value[idx].created_at).getTime()
+  const prev = new Date(shownTimeline.value[idx - 1].created_at).getTime()
   return curr - prev > 5 * 60 * 1000
 }
+
+const earlierRowLabel = computed(() => (
+  loadingEarlier.value ? t('msg.loading')
+    : earlierFailed.value ? t('chat.earlierMessagesFailed')
+      : t('chat.earlierMessages')
+))
+
+function afterPaint(callback: () => void) {
+  // #ifdef H5
+  requestAnimationFrame(() => requestAnimationFrame(callback))
+  // #endif
+  // #ifndef H5
+  nextTick(callback)
+  // #endif
+}
+
+/* Reads the page before the oldest message loaded: asked for by the row at
+   the top of the list and by scrolling up to it. loadingEarlier stays set
+   until that page has been drawn. The list does not animate while it is set,
+   so a scroll to the end asked for meanwhile is already over when the page
+   goes in. */
+async function loadEarlierMessages() {
+  if (loadingEarlier.value || !hasEarlierMessages.value || !conversationId.value) return
+  const actionEpoch = threadEpoch
+  loadingEarlier.value = true
+  earlierFailed.value = false
+  try {
+    await fetchEarlierMessages(conversationId.value, (page) => {
+      const shown = new Set(shownTimeline.value.map(entry => entry.key))
+      for (const message of page) {
+        const key = 'm-' + message.id
+        if (!shown.has(key)) quietEarlierEntries.value.add(key)
+      }
+      for (const entry of timeline.value) {
+        if (entry.kind !== 'msg' && !shown.has(entry.key)) quietEarlierEntries.value.add(entry.key)
+      }
+    })
+  } catch {
+    if (isThreadEpochCurrent(actionEpoch)) earlierFailed.value = true
+  } finally {
+    afterPaint(() => { if (actionEpoch === threadEpoch) loadingEarlier.value = false })
+  }
+}
+
+/* An earlier page goes in above the message being read; that message stays
+   where it is. H5 moves the scroll offset by exactly the height added above
+   it, measured here before the rows are drawn and applied right after.
+   Elsewhere there is no layout to measure, so the row that led the list is
+   brought back to its top edge in the same update. */
+watch(() => messages.value.find(message => !message._pending && !message._failed), (oldest, previous) => {
+  if (!loadingEarlier.value) return
+  if (!oldest || !previous || oldest.conversation_id !== previous.conversation_id) return
+  if (compareMessagesChronologically(oldest, previous) >= 0) return
+  // #ifdef H5
+  const scroller = resolveHtmlElement(messageListEl.value)
+    ?.querySelector('.uni-scroll-view-content')?.parentElement
+  if (scroller) {
+    const top = scroller.scrollTop
+    const height = scroller.scrollHeight
+    nextTick(() => { scroller.scrollTop = top + scroller.scrollHeight - height })
+  }
+  // #endif
+  // #ifndef H5
+  scrollTarget.value = 'm-' + previous.id
+  // #endif
+}, { flush: 'pre' })
 
 // ---- Offer helpers ----
 /* The listing price directly above these cards renders through formatPrice, so
@@ -2169,7 +2292,8 @@ function formatChatTime(dateStr: string): string {
   const d = new Date(dateStr)
   const now = new Date()
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const yesterday = new Date(today.getTime() - 86400000)
+  /* The calendar day before, not 24 hours before: the day clocks change is 23 or 25 hours long. */
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
   const msgDay = new Date(d.getFullYear(), d.getMonth(), d.getDate())
   /* pad2 for the same Intl-less-JSC reason as fmtMeetupWhen. */
   const time = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
@@ -2244,6 +2368,19 @@ function onMsgLongPress(msg: any) {
 function scrollToBottom() {
   const tl = timeline.value
   if (tl.length === 0) return
+  // #ifdef H5
+  // Keep the destination in the scroller's own coordinates while independently
+  // loaded messages and cards settle, including a scroll already in progress.
+  nextTick(() => {
+    const scroller = resolveHtmlElement(messageListEl.value)
+      ?.querySelector('.uni-scroll-view-content')?.parentElement
+    scroller?.scrollTo({
+      top: scroller.scrollHeight,
+      behavior: loadingEarlier.value ? 'auto' : 'smooth',
+    })
+  })
+  // #endif
+  // #ifndef H5
   // Target the true last TIMELINE entry (msg / offer / meetup), not just the
   // last message — a trailing offer/meetup card sits below the last bubble.
   // scroll-into-view is edge-triggered: an unchanged bound value is a no-op,
@@ -2252,6 +2389,7 @@ function scrollToBottom() {
   const last = tl[tl.length - 1].key
   scrollTarget.value = ''
   nextTick(() => { scrollTarget.value = last })
+  // #endif
 }
 </script>
 
@@ -2565,6 +2703,14 @@ function scrollToBottom() {
 .os-expiry-hint { display: block; text-align: center; margin-top: 10px; font-size: 11px; color: var(--text-subtle); }
 .os-error { display: block; margin-top: 12px; font-size: 14px; line-height: 1.4; color: var(--ink); }
 
+/* The way further back: one quiet line at the top of the list, tall enough to tap. */
+.earlier-row {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 44px; cursor: pointer;
+  .earlier-row-label { font-size: 12px; color: var(--text-subtle); }
+  &.failed .earlier-row-label { color: var(--accent-danger); }
+  &:active { opacity: 0.5; }
+}
 .time-divider {
   text-align: center; padding: 12px 0 6px;
   .time-divider-label { font-size: 11px; color: var(--text-subtle); background: var(--bg-subtle); padding: 2px 10px; border-radius: 8px; }

@@ -52,7 +52,7 @@
         :aria-label="notificationAriaLabel(line)"
         aria-keyshortcuts="Shift+F10 Delete"
         @click="onTap(line)"
-        @keydown="onNotificationKeydown($event, line)"
+        ref="notificationEls" :data-id="line.head.id"
         @longpress="onLongPress(line)"
       >
         <view :class="['notif-icon', 'ni-' + line.head.type]">
@@ -72,6 +72,7 @@
 </template>
 
 <script setup lang="ts">
+import { useDomKeydown } from '../../composables/useDomKeydown'
 // #ifdef H5
 import AppSidebar from '../../components/AppSidebar.vue'
 // #endif
@@ -124,8 +125,9 @@ const lines = computed(() => notificationLines(notifications.value))
 /*
  * What a reply notice says beyond its own row: the topic's title and who replied. The whole list is
  * looked up when the page is entered or retried. After that, a change to the list looks up only the
- * topics and replies the context does not have yet, and the answer is merged into a copy of it. One
- * lookup runs at a time; what changes meanwhile is looked up when it ends.
+ * topics and replies the context does not have yet, and the topic of each notice it has not seen,
+ * and the answer is merged into a copy of it. One lookup runs at a time; what changes meanwhile is
+ * looked up when it ends.
  */
 const replyContext = shallowRef<ReplyNoticeContext | null>(null)
 let replyContextEpoch = 0
@@ -261,6 +263,12 @@ function notificationAriaLabel(line: NotificationLine): string {
     formatTime(n.created_at),
   ].filter(Boolean).join('. ')
 }
+
+const notificationEls = ref<unknown[]>([])
+useDomKeydown(notificationEls, event => {
+  const row = lines.value.find(row => row.head.id === (event.currentTarget as HTMLElement).dataset.id)
+  if (row) onNotificationKeydown(event, row)
+})
 
 function onNotificationKeydown(event: KeyboardEvent, line: NotificationLine) {
   if (event.key !== 'Delete' && event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return

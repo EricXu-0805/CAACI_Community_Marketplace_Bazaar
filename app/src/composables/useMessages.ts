@@ -51,6 +51,8 @@ export const CONVERSATION_FIELDS =
 
 const conversations = ref<Conversation[]>([])
 const messages = ref<Message[]>([])
+// True while the server holds messages older than the oldest one loaded here.
+const hasEarlierMessages = ref(false)
 const loading = ref(false)
 // Unconfirmed sends belong to the account session, not a mounted chat view.
 // Keep the original id across navigation/retries; never persist private text.
@@ -108,6 +110,11 @@ export function compareMessagesChronologically(left: Message, right: Message): n
  */
 let activeMessagesConversationId: string | null = null
 let latestMessagesRequestId = 0
+let latestEarlierMessagesRequestId = 0
+// Whether the open thread has found out yet if anything older than its page exists.
+let earlierMessagesKnown = false
+// The newest row of the last read of the latest page: the pages read so far reach up to it unbroken.
+let latestPageNewest: Message | null = null
 let latestConversationsRequestId = 0
 let latestMessageLiveVersion = 0
 let latestConversationLiveVersion = 0
@@ -119,7 +126,11 @@ function activateMessagesConversation(conversationId: string) {
   if (activeMessagesConversationId === conversationId) return
   activeMessagesConversationId = conversationId
   latestMessagesRequestId++
+  latestEarlierMessagesRequestId++
   messages.value = []
+  hasEarlierMessages.value = false
+  earlierMessagesKnown = false
+  latestPageNewest = null
   messageLiveVersionById.clear()
 }
 // True when the last conversation-list fetch failed AND we have no list to
@@ -152,9 +163,13 @@ function resetMessageState() {
   readStateWrites.clear()
   conversations.value = []
   messages.value = []
+  hasEarlierMessages.value = false
+  earlierMessagesKnown = false
+  latestPageNewest = null
   loading.value = false
   activeMessagesConversationId = null
   latestMessagesRequestId++
+  latestEarlierMessagesRequestId++
   latestConversationsRequestId++
   latestMessageLiveVersion = 0
   latestConversationLiveVersion = 0
@@ -416,12 +431,65 @@ export function useMessages() {
     }
   }
 
-  // Cap a single conversation load. A long-running thread can hold
+  // Cap a single conversation read. A long-running thread can hold
   // thousands of rows; loading them all blew up the DOM and memory.
-  // Fetch the most-recent MESSAGE_PAGE descending, then flip to
-  // chronological for render (older history is rarely scrolled to in
-  // a marketplace chat; a "load earlier" affordance can come later).
+  // A read takes MESSAGE_PAGE rows, newest first, and flips them to
+  // chronological for render: the latest ones when the thread opens, then the
+  // page before the oldest one loaded each time the reader goes further back.
   const MESSAGE_PAGE = 200
+
+  /* One read, newest first: the latest page, or the page before `before`.
+     A counted read also asks how many rows match in all. That tells whether
+     anything older than the page is left, so a thread that fits in one page
+     offers no way further back and costs no second request. */
+  function readMessagePage(conversationId: string, counted: boolean, before?: Message) {
+    const query = supabase
+      .from('messages')
+      .select(
+        `${MESSAGE_FIELDS}, sender:profiles(id, nickname, avatar_url)`,
+        counted ? { count: 'exact' } : undefined,
+      )
+      .eq('conversation_id', conversationId)
+    return (before
+      ? query.or(`created_at.lt.${before.created_at},and(created_at.eq.${before.created_at},id.lt.${before.id})`)
+      : query)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(MESSAGE_PAGE)
+  }
+
+  // A server that reports no count leaves only the page itself to go by: a
+  // full one may have more behind it.
+  function olderRowsLeft(count: number | null | undefined, pageRows: number): boolean {
+    return count == null ? pageRows >= MESSAGE_PAGE : count > pageRows
+  }
+
+  // Sends still on their way are stamped by the device clock, so the page
+  // before the thread is counted from the oldest row the server has confirmed.
+  function oldestConfirmedMessage(conversationId: string): Message | undefined {
+    let oldest: Message | undefined
+    for (const m of messages.value) {
+      if (m.conversation_id !== conversationId || m._pending || m._failed) continue
+      if (!oldest || compareMessagesChronologically(m, oldest) < 0) oldest = m
+    }
+    return oldest
+  }
+
+  function mergeMessagePage(conversationId: string, fetched: Message[], liveVersionAtStart: number) {
+    const byId = new Map<string, Message>()
+    for (const m of messages.value) if (m.conversation_id === conversationId) byId.set(m.id, m)
+    for (const m of fetched) {
+      pendingMessages.delete(m.id)
+      if (
+        byId.has(m.id)
+        && !byId.get(m.id)?._pending
+        && !byId.get(m.id)?._failed
+        && (messageLiveVersionById.get(m.id) || 0) > liveVersionAtStart
+      ) continue
+      byId.set(m.id, m)
+    }
+    messages.value = [...byId.values()].sort(compareMessagesChronologically)
+  }
 
   async function fetchMessages(conversationId: string): Promise<boolean> {
     const accountToken = captureActiveAccountRequest()
@@ -434,13 +502,10 @@ export function useMessages() {
     }
     const liveVersionAtStart = latestMessageLiveVersion
     const requestId = ++latestMessagesRequestId
-    const { data, error } = await supabase
-      .from('messages')
-      .select(`${MESSAGE_FIELDS}, sender:profiles(id, nickname, avatar_url)`)
-      .eq('conversation_id', conversationId)
-      .order('created_at', { ascending: false })
-      .order('id', { ascending: false })
-      .limit(MESSAGE_PAGE)
+    // Counted until the thread knows: a later refresh of the latest page says
+    // nothing about what lies before the pages already read.
+    const counted = !earlierMessagesKnown
+    const { data, error, count } = await readMessagePage(conversationId, counted)
 
     // A newer fetch or a conversation switch owns the singleton now. Stale
     // failures are ignored too, so an unmounted thread cannot surface a toast
@@ -462,19 +527,59 @@ export function useMessages() {
        subscription may push a new row mid-await — a plain reset-then-assign
        would drop that row until the next heal. Keep only same-conversation
        rows so navigating to a different thread still clears the old one. */
-    const byId = new Map<string, Message>()
-    for (const m of messages.value) if (m.conversation_id === conversationId) byId.set(m.id, m)
-    for (const m of fetched) {
-      pendingMessages.delete(m.id)
-      if (
-        byId.has(m.id)
-        && !byId.get(m.id)?._pending
-        && !byId.get(m.id)?._failed
-        && (messageLiveVersionById.get(m.id) || 0) > liveVersionAtStart
-      ) continue
-      byId.set(m.id, m)
+    /* A full latest page that starts after the newest row the earlier reads reached leaves rows
+       between them that no read has covered. The confirmed rows before this page are let go and the
+       way back starts again from it, so every message can still be read. */
+    if (
+      fetched.length >= MESSAGE_PAGE
+      && latestPageNewest
+      && compareMessagesChronologically(fetched[0], latestPageNewest) > 0
+    ) {
+      const first = fetched[0]
+      messages.value = messages.value.filter(m => (
+        m._pending || m._failed || compareMessagesChronologically(m, first) >= 0
+      ))
+      hasEarlierMessages.value = true
+      // A read further back that is still out started from a row let go here: it no longer applies.
+      latestEarlierMessagesRequestId++
     }
-    messages.value = [...byId.values()].sort(compareMessagesChronologically)
+    mergeMessagePage(conversationId, fetched, liveVersionAtStart)
+    if (fetched.length) latestPageNewest = fetched[fetched.length - 1]
+    if (counted && !earlierMessagesKnown) {
+      earlierMessagesKnown = true
+      hasEarlierMessages.value = olderRowsLeft(count, fetched.length)
+    }
+    return true
+  }
+
+  /* Read the page before the oldest message loaded. It is guarded like
+     fetchMessages but keeps its own counter: a quiet refresh of the latest
+     page and a read further back must not cancel each other. */
+  async function fetchEarlierMessages(
+    conversationId: string,
+    beforeMerge?: (rows: readonly Message[]) => void,
+  ): Promise<boolean> {
+    const accountToken = captureActiveAccountRequest()
+    const before = oldestConfirmedMessage(conversationId)
+    if (
+      !accountToken ||
+      activeMessagesConversationId !== conversationId ||
+      !hasEarlierMessages.value ||
+      !before
+    ) return false
+    const liveVersionAtStart = latestMessageLiveVersion
+    const requestId = ++latestEarlierMessagesRequestId
+    const { data, error, count } = await readMessagePage(conversationId, true, before)
+    if (
+      requestId !== latestEarlierMessagesRequestId ||
+      activeMessagesConversationId !== conversationId ||
+      !isAccountRequestCurrent(accountToken)
+    ) return false
+    if (error) throw error
+    const fetched = ((data || []) as unknown as Message[]).map(sanitizeMessageResources)
+    beforeMerge?.(fetched)
+    mergeMessagePage(conversationId, fetched, liveVersionAtStart)
+    hasEarlierMessages.value = olderRowsLeft(count, fetched.length)
     return true
   }
 
@@ -910,10 +1015,12 @@ export function useMessages() {
   return {
     conversations,
     messages,
+    hasEarlierMessages,
     loading,
     conversationsError,
     fetchConversations,
     fetchMessages,
+    fetchEarlierMessages,
     sendMessage,
     addPendingMessage,
     discardPendingMessage,

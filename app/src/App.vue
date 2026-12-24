@@ -2922,6 +2922,18 @@ textarea:focus-visible,
   line-height: 1.45;
 }
 
+/* The one line under a listing whose ride has left or whose rental has ended,
+   wherever the listing still shows: search results, its own page, saved
+   listings, a seller's page and my listings. Pair with listingPastNote(). */
+.u-listing-past {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--warning-text);
+}
+
 /* ── Liquid-glass chrome ──────────────────────────────────────────────────
  * Apple-style translucent + blurred surfaces for the app FRAME (tab bar, page
  * headers, bottom sheets, desktop sidebar) — content refracts through the

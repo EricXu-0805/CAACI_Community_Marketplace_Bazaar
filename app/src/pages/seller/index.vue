@@ -82,6 +82,11 @@
       </view>
     </view>
 
+    <view v-else-if="notFound" class="load-error seller-unavailable" role="status">
+      <view class="le-icon"></view>
+      <text class="le-title">{{ t('seller.notFound') }}</text>
+    </view>
+
     <view v-else-if="loadError" class="load-error" role="alert" aria-live="assertive" aria-atomic="true">
       <view class="le-icon"></view>
       <text class="le-title">{{ t('error.loadFailed') }}</text>
@@ -92,7 +97,7 @@
 
     <!-- 商品 (default) / 动态 dual tabs — 2026-06 meeting decision: the
          seller page leads with listings, plaza activity one tap away. -->
-    <template v-if="!blocked && !loadError">
+    <template v-if="!blocked && !loadError && !notFound">
     <view class="seller-tabs" role="tablist" :aria-label="seller?.nickname || t('app.user')">
       <view
         v-for="tab in sellerTabs"
@@ -103,7 +108,7 @@
         :aria-selected="activeTab === tab.key ? 'true' : 'false'"
         :aria-controls="'seller-' + tab.key + '-panel'"
         @click="switchTab(tab.key)"
-        @keydown="onSellerTabKeydown($event, tab.key)"
+        ref="sellerTabEls" :data-key="tab.key"
       >
         <text class="t-tag st-label">{{ tab.label }}</text>
       </view>
@@ -142,6 +147,7 @@
               <text v-if="item.listing_type === 'wanted'" class="u-wanted-tag">{{ t('item.wanted') }}</text>
               <text class="gi-price">{{ listingPriceLabel(item, t) }}</text>
             </view>
+            <text v-if="listingPastNote(item)" class="u-listing-past">{{ t(listingPastNote(item)) }}</text>
           </view>
         </view>
       </view>
@@ -206,6 +212,7 @@
 </template>
 
 <script setup lang="ts">
+import { useDomKeydown } from '../../composables/useDomKeydown'
 // #ifdef H5
 import AppSidebar from '../../components/AppSidebar.vue'
 // #endif
@@ -227,6 +234,7 @@ import { usePlaza } from '../../composables/usePlaza'
 import { localizeLocation, pickupTier } from '../../composables/useCampusSpots'
 import type { Profile, Item, Post } from '../../types'
 import { listingPriceLabel, formatTime, thumbUrl, friendlyErrorMessage, navigateBackOr } from '../../utils'
+import { listingPastNote } from '../../utils/listingDetails'
 import { safeAvatarThumbUrl, sanitizeItemResources, sanitizeProfileResource } from '../../utils/publicResource'
 import UAvatar from '../../components/UAvatar.vue'
 import UBadge from '../../components/UBadge.vue'
@@ -267,6 +275,7 @@ const soldCount = ref(0)
 const loading = ref(true)
 const blocked = ref(false)
 const loadError = ref(false)
+const notFound = ref(false)
 let sellerLoadEpoch = 0
 let sellerPageMounted = true
 const followingActionActive = ref(false)
@@ -316,6 +325,9 @@ function switchTab(key: SellerTabKey) {
   activeTab.value = key
   if (key === 'posts') loadPosts()
 }
+
+const sellerTabEls = ref<unknown[]>([])
+useDomKeydown(sellerTabEls, event => onSellerTabKeydown(event, (event.currentTarget as HTMLElement).dataset.key as SellerTabKey))
 
 function onSellerTabKeydown(event: KeyboardEvent, current: SellerTabKey) {
   const order: SellerTabKey[] = ['items', 'posts']
@@ -448,6 +460,7 @@ async function loadSellerData(accountToken: AccountRequestToken | null, requestE
   }
   loading.value = true
   loadError.value = false
+  notFound.value = false
 
   const fetchSellerProfile = async () => {
     const full = 'id, nickname, avatar_url, bio, location, is_illini_verified, created_at, avg_rating, rating_count, status_text, status_emoji'
@@ -468,8 +481,11 @@ async function loadSellerData(accountToken: AccountRequestToken | null, requestE
     ])
     if (!sellerRequestIsCurrent(accountToken, requestEpoch)) return
 
-    // The page is unusable without the seller profile — surface a retryable
-    // error instead of silently falling through to a "no items" empty state.
+    if (!profileRes.data && (!profileRes.error || profileRes.error.code === 'PGRST116')) {
+      notFound.value = true
+      return
+    }
+    // Other profile read failures keep the retry action.
     if (profileRes.error && !profileRes.data) {
       loadError.value = true
       return
@@ -488,7 +504,7 @@ async function loadSellerData(accountToken: AccountRequestToken | null, requestE
     if (sellerRequestIsCurrent(accountToken, requestEpoch)) loading.value = false
   }
 
-  if (!loadError.value && accountToken && sellerRequestIsCurrent(accountToken, requestEpoch)) {
+  if (!loadError.value && !notFound.value && accountToken && sellerRequestIsCurrent(accountToken, requestEpoch)) {
     await loadMyFollowing()
   }
 }
@@ -497,6 +513,7 @@ async function loadSellerWithModerationGate() {
   const requestEpoch = ++sellerLoadEpoch
   loading.value = true
   loadError.value = false
+  notFound.value = false
   blocked.value = false
   seller.value = null
   sellerItems.value = []
@@ -527,7 +544,7 @@ async function loadSellerWithModerationGate() {
   }
   await loadSellerData(accountToken, requestEpoch)
   if (!sellerRequestIsCurrent(accountToken, requestEpoch)) return
-  if (!loadError.value && !blocked.value && activeTab.value === 'posts') await loadPosts()
+  if (!loadError.value && !notFound.value && !blocked.value && activeTab.value === 'posts') await loadPosts()
 }
 
 const stopAccountTransitionListener = onAccountTransition(() => {
@@ -538,6 +555,7 @@ const stopAccountTransitionListener = onAccountTransition(() => {
   followingActionActive.value = false
   loading.value = true
   loadError.value = false
+  notFound.value = false
   blocked.value = false
   seller.value = null
   sellerItems.value = []

@@ -129,6 +129,8 @@ function page(path) {
     post: Vue.ref(post()), commentingPost: Vue.ref(api.posts.value[0]),
     plazaAccountEpoch: 0, commentSheetEpoch: 0, commentListEpoch: 0, postLoadEpoch: 0,
     comments: Vue.ref([]), commentsError: Vue.ref(false), loadingComments: Vue.ref(false),
+    // How far back the list goes (D-71 W1). These lists are shorter than a page, so nothing is earlier.
+    earlierComments: Vue.ref('end'),
     expandedReplies: Vue.ref(new Set()), commentText: Vue.ref(''), replyTo: Vue.ref(null),
     hasVisibleText: text => text.trim() !== '', replyRestricted: Vue.ref(false), inputFocused: Vue.ref(false),
     // Each page's own flag for a reply being sent, and what it keeps of one whose send got no answer.

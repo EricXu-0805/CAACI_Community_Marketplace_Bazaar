@@ -24,7 +24,7 @@
         :aria-selected="tab === key ? 'true' : 'false'"
         aria-controls="my-items-panel"
         @click="tab = key"
-        @keydown="onTabKeydown($event, key)"
+        ref="tabEls" :data-key="key"
       >
         <text>{{ t(TAB_LABEL_KEY[key]) }}</text>
         <text v-if="tabReady(key) && !tabError(key) && listFor(key).length > 0" class="tab-count">{{ listFor(key).length }}</text>
@@ -91,6 +91,7 @@
             <text v-else-if="item.status === 'reserved'" class="card-status reserved">{{ t('status.reserved') }}</text>
             <text v-else-if="tab === 'saved' && item.profile" class="card-seller">{{ item.profile.nickname }}</text>
           </view>
+          <text v-if="listingPastNote(item)" class="u-listing-past">{{ t(listingPastNote(item)) }}</text>
         </view>
       </view>
     </view>
@@ -101,6 +102,7 @@
 </template>
 
 <script setup lang="ts">
+import { useDomKeydown } from '../../composables/useDomKeydown'
 // #ifdef H5
 import AppSidebar from '../../components/AppSidebar.vue'
 // #endif
@@ -130,6 +132,7 @@ import { useItems } from '../../composables/useItems'
 import { useFavorites } from '../../composables/useFavorites'
 import { createAccountPageScope } from '../../composables/accountPageScope'
 import { listingPriceLabel, navigateBackOr, thumbUrl } from '../../utils'
+import { listingPastNote } from '../../utils/listingDetails'
 import type { Item } from '../../types'
 
 type TabKey = 'listed' | 'sold' | 'saved'
@@ -242,6 +245,9 @@ function retryLoad() {
   if (itemsLoading.value || savedLoading.value) return
   void load()
 }
+
+const tabEls = ref<unknown[]>([])
+useDomKeydown(tabEls, event => onTabKeydown(event, (event.currentTarget as HTMLElement).dataset.key as TabKey))
 
 function onTabKeydown(event: KeyboardEvent, current: TabKey) {
   const index = TAB_ORDER.indexOf(current)

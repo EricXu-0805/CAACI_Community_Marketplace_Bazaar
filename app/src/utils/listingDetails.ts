@@ -1,4 +1,4 @@
-import { campusWallClockToInstant, campusPartsNoIntl } from './campusTime'
+import { campusWallClockToInstant, campusPartsNoIntl, campusDateStringNoIntl } from './campusTime'
 
 export type HousingDetails = {
   kind: 'housing'; available_from: string; available_to: string
@@ -77,4 +77,41 @@ export function listingDetailFormFromValue(category: string, value: unknown): Li
 }
 export function listingDetailsText(value: ListingDetails | null | undefined): string {
   return value?.kind === 'rideshare' ? `${value.origin}\n${value.destination}` : ''
+}
+
+/*
+ * When a listing is over. A ride is over from its departure time and a rental from the day after
+ * its last one, both read on campus time whatever zone the device is in. A listing without
+ * details has no date and is never over.
+ */
+const hasLeft = (ride: RideshareDetails, now: Date) =>
+  campusWallClockToInstant(ride.departure_date, ride.departure_time)!.getTime() < now.getTime()
+
+/**
+ * A ride that left, or a rental that ended, before the campus date `today`: what a plain list
+ * leaves out. useItems asks the table for the same two conditions.
+ */
+export function listingOverBefore(details: unknown, today: string): boolean {
+  const d = details as { departure_date?: unknown; available_to?: unknown } | null | undefined
+  return [d?.departure_date, d?.available_to].some(date => typeof date === 'string' && date < today)
+}
+
+/** The line a listing carries wherever it still shows once it is over: an i18n key, or ''. */
+export function listingPastNote(item: { category?: string; listing_details?: unknown }, now = new Date()): string {
+  const d = readListingDetails(item.category, item.listing_details)
+  if (d?.kind === 'rideshare') return hasLeft(d, now) ? 'listingDetails.departed' : ''
+  return d && d.available_to < campusDateStringNoIntl(now) ? 'listingDetails.ended' : ''
+}
+
+/**
+ * A ride is not published with a departure that has passed, and an edit does not move it to one.
+ * `loaded` is what an edit started from: a departure it leaves alone is not checked, so the rest
+ * of a ride that has left can still be corrected. Kept out of listingDetailsError, which
+ * readListingDetails also uses: a ride that has left must still read.
+ */
+export function departureError(details: ListingDetails | null, loaded: unknown = null, now = new Date()): string {
+  if (details?.kind !== 'rideshare' || !hasLeft(details, now)) return ''
+  const before = loaded as Partial<RideshareDetails> | null
+  return before?.departure_date === details.departure_date && before?.departure_time === details.departure_time
+    ? '' : 'listingDetails.departurePassed'
 }

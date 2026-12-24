@@ -53,7 +53,7 @@ function plaza(supabase, currentUser, account) {
   }
   const input = source('composables/usePlaza.ts').replace(/^import[\s\S]*?from ['"][^'"]+['"]\n/gm, '')
   return new Function(...Object.keys(mocks),
-    `${compile(input).replace(/\bexport /g, '')}; return { ...usePlaza(), groupCommentsByParent }`)(...Object.values(mocks))
+    `${compile(input).replace(/\bexport /g, '')}; return { ...usePlaza(), groupCommentsByParent, showNewestComments, removeShownComment }`)(...Object.values(mocks))
 }
 
 const READER = 'reader'
@@ -114,6 +114,8 @@ function page(path, replies = [OWN, ...UNDER, OTHER]) {
     commentingPost: Vue.ref(api.posts.value[0]), plazaAccountEpoch: 0, commentSheetEpoch: 0,
     comments: Vue.ref(replies.map(row => ({ ...row }))), commentsError: Vue.ref(false),
     loadingComments: Vue.ref(false), expandedReplies: Vue.ref(new Set()),
+    // How far back the list goes (D-71 W1). These lists are shorter than a page, so nothing is earlier.
+    earlierComments: Vue.ref('end'),
     commentText: Vue.ref(''), hasVisibleText: text => text.trim() !== '',
     // Each page's own flag for a reply being sent, and the counter both pages keep for the list.
     commentSubmitting: Vue.ref(false), submitting: Vue.ref(false), replyFailed: Vue.ref(false), failedReply: null,

@@ -71,7 +71,7 @@
           :aria-selected="activeTab === tab.key ? 'true' : 'false'"
           aria-controls="plaza-feed-panel"
           @click="activeTab = tab.key"
-          @keydown="onFeedTabKeydown($event, tab.key)"
+          ref="feedTabEls" :data-key="tab.key"
         >
           <text class="ft-label">{{ tab.label }}</text>
         </view>
@@ -198,7 +198,7 @@
             :aria-label="postCardLabel(post)"
             :aria-keyshortcuts="post.is_pinned && pinnedExpanded.has(post.id) ? undefined : 'Shift+F10'"
             @click="goPostDetail(post)"
-            @keydown="onPostCardKeydown($event, post)"
+            ref="postCardEls" :data-id="post.id"
             @touchstart="postLongPress.onTouchstart(post)"
             @touchend="postLongPress.onTouchend"
             @touchcancel="postLongPress.onTouchcancel"
@@ -428,6 +428,15 @@
         <text>{{ t('plaza.noComments') }}</text>
       </view>
 
+      <!-- D-71 W1: replies are read a page at a time, newest first. This row reads the page before the
+           oldest reply shown, and offers that read again when it could not be made. -->
+      <view v-if="comments.length > 0 && earlierComments !== 'end'" class="cs-earlier" data-test="earlier-replies">
+        <text v-if="earlierComments === 'loading'">{{ t('home.loading') }}</text>
+        <template v-else>
+          <text v-if="earlierComments === 'failed'" role="alert">{{ t('error.loadFailed') }}</text>
+          <text class="cs-earlier-btn" role="button" @click.stop="loadEarlierReplies">{{ t(earlierComments === 'failed' ? 'home.retry' : 'plaza.earlierReplies') }}</text>
+        </template>
+      </view>
       <template v-for="thread in commentThreads" :key="thread.parent.id">
         <view
           class="cs-item u-rise"
@@ -435,7 +444,7 @@
           tabindex="0"
           :aria-label="localize(thread.parent.content_i18n, thread.parent.content)"
           aria-keyshortcuts="Shift+F10"
-          @keydown="onCommentKeyboardMenu($event, thread.parent)"
+          ref="commentEls" :data-id="thread.parent.id"
           @touchstart="!isPendingComment(thread.parent) && commentLongPress.onTouchstart(thread.parent)"
           @touchend="commentLongPress.onTouchend"
           @touchcancel="commentLongPress.onTouchcancel"
@@ -474,7 +483,7 @@
             tabindex="0"
             :aria-label="localize(child.content_i18n, child.content)"
             aria-keyshortcuts="Shift+F10"
-            @keydown="onCommentKeyboardMenu($event, child)"
+            ref="commentEls" :data-id="child.id"
             @touchstart="!isPendingComment(child) && commentLongPress.onTouchstart(child)"
             @touchend="commentLongPress.onTouchend"
             @touchcancel="commentLongPress.onTouchcancel"
@@ -518,7 +527,7 @@
           </view>
         </template>
       </template>
-      <view v-if="!loadingComments && comments.length > 0" class="cmt-end"><text>{{ t('plaza.noMoreComments') }}</text></view>
+      <view v-if="!loadingComments && comments.length > 0 && earlierComments === 'end'" class="cmt-end"><text>{{ t('plaza.noMoreComments') }}</text></view>
       </scroll-view>
 
       <view v-if="replyTo && !replyRestricted && !commentingPost.locked_at" class="ci-reply-bar">
@@ -535,11 +544,11 @@
       </view>
       <view v-else class="ci-input-bar">
         <textarea
-          v-model="commentText"
+          v-model="commentModel"
           class="ci-input"
           :placeholder="replyTo ? t('plaza.replyHint') : t('plaza.commentHint')"
           :aria-label="replyTo ? t('plaza.replyHint') : t('plaza.commentHint')"
-          confirm-type="send"
+          :confirm-type="commentConfirmType"
           :show-confirm-bar="false"
           auto-height
           :focus="inputFocused"
@@ -548,7 +557,7 @@
           @focus="inputFocused = true"
           @blur="inputFocused = false"
           @confirm="onSubmitComment()"
-          @keydown="onCommentKeydown"
+          ref="commentInputEl"
           maxlength="1000"
         />
         <view
@@ -762,7 +771,7 @@ import { useI18n } from '../../composables/useI18n'
 import { authoredLang } from '../../composables/i18n/format'
 import { useAuth } from '../../composables/useAuth'
 import { useTheme } from '../../composables/useTheme'
-import { usePlaza, groupCommentsByParent, findFailedReply, type CreatePostResult, type FailedReply, type PlazaSort } from '../../composables/usePlaza'
+import { usePlaza, groupCommentsByParent, findFailedReply, showNewestComments, removeShownComment, type CreatePostResult, type EarlierComments, type FailedReply, type PlazaSort } from '../../composables/usePlaza'
 import { useFollow } from '../../composables/useFollow'
 import { useModeration } from '../../composables/useModeration'
 import { useItems, type UploadAccountToken, type UploadBatchResult } from '../../composables/useItems'
@@ -823,7 +832,7 @@ const defaultAvatarSrc = computed(() =>
 )
 const { currentUser, isLoggedIn, requireAuth: requireSignIn, awaitAuthReady } = useAuth()
 const replyRestricted = computed(() => isSuspensionActive(currentUser.value))
-const { posts, loading, hasMore, fetchError, fetchPosts, invalidatePosts, fetchPost, createPost, recoverCreatedPost, deletePost, toggleLike, toggleCommentLike, fetchComments, createComment, deleteComment, fetchMyActiveItems, clearPosts } = usePlaza()
+const { posts, loading, hasMore, fetchError, fetchPosts, invalidatePosts, fetchPost, createPost, recoverCreatedPost, deletePost, toggleLike, toggleCommentLike, fetchComments, loadEarlierComments, findComment, rereadCommentsUnder, createComment, deleteComment, fetchMyActiveItems, clearPosts } = usePlaza()
 const { following, followingLoaded, loadMyFollowing } = useFollow()
 const { blockedIds, ensureLoaded: ensureBlockedLoaded, reportTarget } = useModeration()
 
@@ -1082,6 +1091,9 @@ function openSearch() {
   searchFocused.value = false
   nextTick(() => { searchFocused.value = true })
 }
+
+const feedTabEls = ref<unknown[]>([])
+useDomKeydown(feedTabEls, event => onFeedTabKeydown(event, (event.currentTarget as HTMLElement).dataset.key as FeedTabKey))
 
 function onFeedTabKeydown(event: KeyboardEvent, current: FeedTabKey) {
   const order = feedTabs.value.map(tab => tab.key)
@@ -1512,9 +1524,12 @@ const commentingPost = ref<Post | null>(null)
 const commentSheetEl = ref<HTMLElement | null>(null)
 useDomKeydown(commentSheetEl, onCommentDialogKeydown)
 const comments = ref<PostComment[]>([])
+// D-71 W1: the replies are read a page at a time, newest first. This is how far back they go.
+const earlierComments = ref<EarlierComments>('end')
 const loadingComments = ref(false)
 const commentsError = ref(false)
 const commentText = ref('')
+const commentInputEl = ref<unknown>(null)
 const replyTo = ref<PostComment | null>(null)
 const commentSubmitting = ref(false)
 // SPEC 6.4, as on the topic page: a reply whose send got no answer goes back into the box, with a
@@ -2268,10 +2283,12 @@ function onSharePost(post: Post) {
 // `sheet` is the opening of the sheet it belongs to: closing the sheet, opening another one or
 // changing the account moves on from it, and nothing has to reset this.
 const returnedReplyTo = ref<{ id: string; sheet: number } | null>(null)
-// That reply is still being looked up: this sheet's replies are on their way. Send waits for them
-// and shows that it does. commentSheetEpoch is a plain number: it moves only in openComments and
-// closeComments, and both also set what is read here, so this follows it.
-const replyTargetPending = computed(() => returnedReplyTo.value?.sheet === commentSheetEpoch && loadingComments.value)
+// Send waits until that reply is found or known to be gone; a read of the replies that failed keeps
+// the existing manual send. Opening or closing the sheet updates its reactive post or returned
+// target along with the plain sheet epoch.
+const replyTargetPending = computed(() => !!commentingPost.value
+  && returnedReplyTo.value?.sheet === commentSheetEpoch
+  && (loadingComments.value || !commentsError.value))
 
 // `draft` is text to open the box with: a reply that came back with a sign-in (D-70 V4). It is
 // in the box before the replies are asked for, so nothing typed while they load is replaced.
@@ -2299,6 +2316,7 @@ async function openComments(post: Post, draft = '', replyToId: string | null = n
   inputFocused.value = false
   addPostToHistory(post)
   comments.value = []
+  earlierComments.value = 'end'
   commentsError.value = false
   await loadCommentSheet(post)
   return sheet
@@ -2320,7 +2338,7 @@ async function loadCommentSheet(post: Post) {
       || commentingPost.value?.id !== post.id
       || (accountToken && !isAccountRequestCurrent(accountToken))
     ) return
-    comments.value = rows
+    showNewestComments({ comments, earlierComments }, rows)
     commentsError.value = false
   } catch {
     if (
@@ -2342,7 +2360,7 @@ async function loadCommentSheet(post: Post) {
       loadingComments.value = false
       // The read has settled for the sheet that is open, whoever opened it: the reply a returned
       // draft answered is looked up in what it brought. After a failed read it stays noted.
-      restoreReplyTarget()
+      void restoreReplyTarget()
     }
   }
 }
@@ -2353,16 +2371,52 @@ function retryComments() {
   void loadCommentSheet(post)
 }
 
-// The sheet's replies have been read: the reply a returned draft answered is looked up in them, once.
-function restoreReplyTarget() {
+// A read made for the sheet that is open is used only while that sheet is still open on that
+// update, for the same account.
+function commentSheetShown(post: Post) {
+  const accountEpoch = plazaAccountEpoch
+  const sheetEpoch = commentSheetEpoch
+  const accountToken = currentUser.value ? captureAccountRequest(currentUser.value.id) : null
+  return () => accountEpoch === plazaAccountEpoch && sheetEpoch === commentSheetEpoch
+    && commentingPost.value?.id === post.id && (!accountToken || isAccountRequestCurrent(accountToken))
+}
+
+// "Show earlier replies", and the retry of a read of them that failed. Sending is not held for it.
+async function loadEarlierReplies() {
+  const post = commentingPost.value
+  // Nothing more is read for an update whose author the reader has blocked.
+  if (!post || blockedIds.value.has(post.user_id)) return
+  // The reply a returned draft answered may be among them now.
+  if (await loadEarlierComments({ comments, earlierComments }, post.id, commentSheetShown(post))) await restoreReplyTarget()
+}
+
+// The sheet's replies have been read: the reply a returned draft answered is looked up in them. One
+// the sheet has not read back to is looked for further back (D-71 W1), and Send waits meanwhile.
+// While that is not known, the reply stays noted.
+async function restoreReplyTarget() {
   const returned = returnedReplyTo.value
   if (!returned || loadingComments.value || commentsError.value) return
-  returnedReplyTo.value = null
+  const post = commentingPost.value
   // Restricted, or closed meanwhile: the notice stands where the box would be.
-  if (returned.sheet !== commentSheetEpoch || replyRestricted.value || commentingPost.value?.locked_at) return
-  const answered = comments.value.find(comment => comment.id === returned.id)
-  if (answered) replyTo.value = answered
-  // Removed since, or older than the replies the sheet loads. The text stays, as a reply to the update.
+  if (returned.sheet !== commentSheetEpoch || !post || replyRestricted.value || post.locked_at) {
+    returnedReplyTo.value = null
+    return
+  }
+  let answered: PostComment | null | undefined = comments.value.find(comment => comment.id === returned.id) ?? null
+  if (!answered && earlierComments.value !== 'end') {
+    // Nothing more is read for an update whose author the reader has blocked.
+    if (blockedIds.value.has(post.user_id)) return
+    const shown = commentSheetShown(post)
+    answered = await findComment({ comments, earlierComments }, post.id, { id: returned.id }, shown)
+    if (answered === undefined || !shown() || returnedReplyTo.value !== returned) return
+  }
+  const loaded = comments.value.find(comment => comment.id === returned.id)
+  // Read by its id but further back than the replies read so far. A list read back to the first
+  // reply without it means it is gone.
+  if (answered && !loaded && earlierComments.value !== 'end') return
+  returnedReplyTo.value = null
+  if (loaded) replyTo.value = loaded
+  // Not there to read any more. The text stays, as a reply to the update.
   else uni.showToast({ title: t('plaza.replyTargetGone'), icon: 'none', duration: 3500 })
 }
 
@@ -2418,7 +2472,7 @@ async function reopenReplySheet(draft: Extract<LoginReturnAction, { kind: 'reply
   ) return
   // A sheet that was already open may have its replies already: they are looked through now. If
   // they are still on their way, the read looks through them when it settles (loadCommentSheet).
-  restoreReplyTarget()
+  void restoreReplyTarget()
 }
 
 function closeComments() {
@@ -2426,6 +2480,7 @@ function closeComments() {
   commentSubmitting.value = false
   commentingPost.value = null
   comments.value = []
+  earlierComments.value = 'end'
   loadingComments.value = false
   commentsError.value = false
   commentText.value = ''
@@ -2435,6 +2490,37 @@ function closeComments() {
   inputFocused.value = false
   expandedReplies.value = new Set()
 }
+
+let commentConfirmType = 'send'
+// #ifdef H5
+commentConfirmType = 'return'
+// #endif
+const commentModel = computed({
+  get: () => commentText.value,
+  set: (value: string) => {
+    // #ifdef H5
+    const native = resolveHtmlElement(commentInputEl.value)?.querySelector<HTMLTextAreaElement>('textarea')
+    if (native) value = native.value
+    // #endif
+    commentText.value = value
+  },
+})
+// #ifdef H5
+watch(commentInputEl, (reference, _previous, onCleanup) => {
+  const native = resolveHtmlElement(reference)?.querySelector<HTMLTextAreaElement>('textarea')
+  if (!native) return
+  const syncInput = () => { commentText.value = native.value }
+  native.addEventListener('input', syncInput)
+  onCleanup(() => native.removeEventListener('input', syncInput))
+}, { flush: 'post' })
+watch(commentText, value => {
+  const native = resolveHtmlElement(commentInputEl.value)?.querySelector<HTMLTextAreaElement>('textarea')
+  if (!native || native.value === value) return
+  native.value = value
+  ;(commentInputEl.value as { $triggerInput: (detail: { value: string }) => void }).$triggerInput({ value })
+}, { flush: 'sync' })
+// #endif
+useDomKeydown(commentInputEl, onCommentKeydown)
 
 function onCommentKeydown(e: KeyboardEvent) {
   if (!e) return
@@ -2574,7 +2660,7 @@ async function retryReply() {
     // The failed send may have been written after all, its answer lost on the
     // way back. The thread says which: a reply that is there is shown, and only
     // one that is not is sent again.
-    const found = await findFailedReply(failed, target, { comments, commentsError, commentText, replyTo }, fetchComments,
+    const found = await findFailedReply(failed, target, { comments, earlierComments, commentsError, commentText, replyTo }, fetchComments,
       () => shown() && listEpoch === commentListEpoch)
     if (found === null) return
     if (found) {
@@ -2616,6 +2702,12 @@ async function onCommentTap(c: PostComment) {
 const postLongPress = useLongPress<[any]>((post) => onPostLongPress(post), 1500)
 const commentLongPress = useLongPress<[PostComment]>((c) => onCommentLongPress(c), 1500)
 
+const postCardEls = ref<unknown[]>([])
+useDomKeydown(postCardEls, event => {
+  const row = visiblePosts.value.find(row => row.id === (event.currentTarget as HTMLElement).dataset.id)
+  if (row) onPostCardKeydown(event, row)
+})
+
 function onPostCardKeydown(event: KeyboardEvent, post: Post) {
   if (event.currentTarget !== event.target) return
   if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
@@ -2623,6 +2715,12 @@ function onPostCardKeydown(event: KeyboardEvent, post: Post) {
   event.stopPropagation()
   void onPostLongPress(post)
 }
+
+const commentEls = ref<unknown[]>([])
+useDomKeydown(commentEls, event => {
+  const comment = comments.value.find(row => row.id === (event.currentTarget as HTMLElement).dataset.id)
+  if (comment) onCommentKeyboardMenu(event, comment)
+})
 
 function onCommentKeyboardMenu(event: KeyboardEvent, comment: PostComment) {
   if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
@@ -2657,7 +2755,7 @@ async function onCommentLongPress(c: PostComment) {
       try {
         await deleteComment(c.id, actionPostId)
         if (!actionIsCurrent()) return
-        comments.value = comments.value.filter(x => x.id !== c.id)
+        removeShownComment({ comments, earlierComments }, c.id)
         // What else changed is the server's to say: the replies under this one are removed with
         // it, or kept as replies to the update. Read the list and the count again and show what
         // the server has. If either cannot be read, the removal above stays as shown and nothing
@@ -2676,8 +2774,14 @@ async function onCommentLongPress(c: PostComment) {
         const listed = posts.value.find(p => p.id === actionPostId)
         if (listed) listed.comment_count = fresh.comment_count
         if (!actionIsCurrent()) return
-        comments.value = rows
+        // Only what was read again is replaced: the earlier replies the sheet has read back to stay.
+        showNewestComments({ comments, earlierComments }, rows, true)
         commentsError.value = false
+        // The reply a returned draft answers may be among the replies read again.
+        if (returnedReplyTo.value) void restoreReplyTarget()
+        // Replies under the removed one that lie further back than that read are asked for themselves.
+        await rereadCommentsUnder({ comments, earlierComments }, actionPostId, c.id,
+          () => actionIsCurrent() && reread === commentListEpoch && !commentSubmitting.value)
       } catch (err: any) {
         if (!actionIsCurrent()) return
         uni.showToast({ title: friendlyErrorMessage(err, lang.value as 'en' | 'zh') || t('msg.actionFailed'), icon: 'none' })
@@ -3431,6 +3535,16 @@ function promptReport(targetType: 'post' | 'user' | 'item' | 'comment', targetId
 .cmt-htitle { font-size: 15px; font-weight: 600; color: var(--text-primary); }
 .cmt-scroll { flex: 1; min-height: 0; }
 .cmt-end { text-align: center; color: var(--text-subtle); font-size: 12px; padding: 16px 0 18px; }
+/* D-71 W1: the row above the oldest reply shown that reads the replies before it. */
+.cs-earlier {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  min-height: 44px; padding: 0 16px; border-bottom: 0.5px solid var(--line-hair);
+  font-size: 13px; color: var(--text-subtle);
+}
+.cs-earlier-btn {
+  min-height: 44px; display: inline-flex; align-items: center;
+  color: var(--campus-blue); font-weight: 500; cursor: pointer;
+}
 .ci-loading,
 .ci-empty {
   padding: 24px 16px;

@@ -1,4 +1,5 @@
 import { deploymentBoundaryResponse, evaluateDeploymentBoundary } from './_deployment-boundary.js'
+import { reportToSentry } from './_sentry-report.js'
 
 export const config = { runtime: 'edge' }
 
@@ -313,9 +314,37 @@ async function classifyAd(text, key) {
   }
 }
 
+/*
+ * This endpoint fails closed: when the check cannot run, the member's write is
+ * refused. Nobody is watching when that happens, so each such answer is
+ * reported, all of them under one title; the status or the reason goes in
+ * `extra`, and what the member wrote never does.
+ *
+ * The Edge runtime has no waitUntil, so the report is awaited. The client waits
+ * 3.5 s and then asks once more, which would report the same outage twice, so
+ * the answer stops waiting for the report 3 s into the request. Once the
+ * client's deadline has passed nobody is left to answer in time, and the report
+ * is seen through.
+ */
+const UNAVAILABLE_ALERT = 'moderate: content check unavailable'
+const ALERT_WAIT_UNTIL_MS = 3_000
+const CLIENT_DEADLINE_MS = 3_500
+
+async function reportUnavailable(startedAt, extra) {
+  const report = reportToSentry('api/moderate', UNAVAILABLE_ALERT, extra)
+  const elapsed = Date.now() - startedAt
+  if (elapsed >= CLIENT_DEADLINE_MS) return report
+  const remaining = ALERT_WAIT_UNTIL_MS - elapsed
+  if (remaining <= 0) return
+  let timer
+  await Promise.race([report, new Promise(resolve => { timer = setTimeout(resolve, remaining) })])
+  clearTimeout(timer)
+}
+
 export default async function handler(request) {
   const deploymentError = deploymentBoundaryResponse(evaluateDeploymentBoundary({ supabaseUrl: SUPABASE_URL }))
   if (deploymentError) return deploymentError
+  const startedAt = Date.now()
   const origin = request.headers.get('origin') || ''
   const headers = { 'Content-Type': 'application/json', ...cors(origin) }
 
@@ -361,6 +390,7 @@ export default async function handler(request) {
 
   const allowed = await rateHit(`moderate:${userId}`)
   if (allowed === null) {
+    await reportUnavailable(startedAt, { reason: 'rate_limit_unavailable' })
     return new Response(JSON.stringify({ error: 'rate_limit_unavailable' }), { status: 503, headers })
   }
   if (!allowed) {
@@ -387,6 +417,7 @@ export default async function handler(request) {
       // Provider bodies can include project/request metadata. Status is enough
       // for operations without copying that material into application logs.
       console.error('moderate upstream status', r.status)
+      await reportUnavailable(startedAt, { reason: 'upstream_status', status: r.status })
       return new Response(
         JSON.stringify({ error: 'moderation_unavailable' }),
         { status: 502, headers },
@@ -396,6 +427,7 @@ export default async function handler(request) {
     const data = await r.json().catch(() => null)
     const result = data?.results?.[0]
     if (!result || typeof result.flagged !== 'boolean' || !result.categories || typeof result.categories !== 'object') {
+      await reportUnavailable(startedAt, { reason: 'upstream_malformed' })
       return new Response(
         JSON.stringify({ error: 'moderation_unavailable' }),
         { status: 502, headers },
@@ -416,6 +448,9 @@ export default async function handler(request) {
       { status: 200, headers },
     )
   } catch (e) {
+    // fetchWithTimeout names its own failures; any other is the request not getting through.
+    const reason = /^upstream_(?:timeout|redirect|response_too_large)$/.test(e?.message) ? e.message : 'upstream_network'
+    await reportUnavailable(startedAt, { reason })
     return new Response(
       JSON.stringify({ error: 'moderation_unavailable' }),
       { status: 503, headers },

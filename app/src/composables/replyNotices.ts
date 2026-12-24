@@ -65,6 +65,8 @@ export interface ReplyNoticeContext {
   checked: Set<string>
   /** Every reply (replyNoticeKey) whose author was looked up, named or not. */
   askedReplies: Set<string>
+  /** The id of every notice whose topic had been looked up when the notice was seen. */
+  notices: Set<string>
 }
 
 /** A reply is identified by its topic and the instant it was written. */
@@ -88,7 +90,8 @@ function lookupPages<T>(values: readonly T[]): T[][] {
 /**
  * Titles for every notice that opens a topic, and names for replies to a reply: one request each per page of ids.
  * Given an earlier lookup, only the topics and replies it did not look up are asked for, and the answer is a copy
- * of that lookup with them added.
+ * of that lookup with them added. A notice the earlier lookup did not see asks about its topic again: the topic
+ * may have been renamed or deleted since, and the new answer replaces the old one.
  */
 export async function fetchReplyNoticeContext(
   rows: readonly Notification[],
@@ -99,13 +102,14 @@ export async function fetchReplyNoticeContext(
     names: new Map(known?.names),
     checked: new Set(known?.checked),
     askedReplies: new Set(known?.askedReplies),
+    notices: new Set(known?.notices),
   }
   const topics = new Set<string>()
   const replies = new Map<string, { post: string; at: string }>()
   for (const row of rows) {
     const post = notificationPostTarget(row)
     if (!post) continue
-    if (!context.checked.has(post)) topics.add(post)
+    if (!context.checked.has(post) || !context.notices.has(row.id)) topics.add(post)
     const reply = replyNoticeKey(post, row.created_at)
     if (notificationBodyKey(row.body).key === 'comment_reply' && !context.askedReplies.has(reply)) {
       replies.set(reply, { post, at: row.created_at })
@@ -128,12 +132,17 @@ export async function fetchReplyNoticeContext(
         .in('created_at', [...new Set(page.map(reply => reply.at))])
     ))),
   ])
+  // A topic asked about again has only the title this answer gives it.
+  for (const topic of topics) context.titles.delete(topic)
   for (const page of topicPages) {
     // One page that cannot be read fails the lookup: a topic nobody could ask about is not a topic that is gone.
     if (page.error) throw page.error
     for (const topic of page.data || []) context.titles.set(topic.id, notificationTopicTitle(topic))
   }
   for (const topic of topics) context.checked.add(topic)
+  for (const row of rows) {
+    if (notificationPostTarget(row)) context.notices.add(row.id)
+  }
   authorPages.forEach((page, index) => {
     // A name that cannot be read costs the line its name and nothing else, and is asked for again next time.
     if (page.error) return

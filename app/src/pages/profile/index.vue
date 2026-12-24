@@ -154,7 +154,7 @@
             :aria-selected="myTab === 'active' ? 'true' : 'false'"
             aria-controls="profile-listings-panel"
             @click="myTab = 'active'"
-            @keydown="onMyTabKeydown($event, 'active')"
+            ref="activeTabEl"
           >
             <text class="my-tab-label">{{ t('profile.tabActive') }}</text>
             <text v-if="listedItems.length > 0" class="my-tab-count">{{ listedItems.length }}</text>
@@ -166,7 +166,7 @@
             :aria-selected="myTab === 'sold' ? 'true' : 'false'"
             aria-controls="profile-listings-panel"
             @click="myTab = 'sold'"
-            @keydown="onMyTabKeydown($event, 'sold')"
+            ref="soldTabEl"
           >
             <text class="my-tab-label">{{ t('profile.tabSold') }}</text>
             <text v-if="soldItems.length > 0" class="my-tab-count">{{ soldItems.length }}</text>
@@ -241,6 +241,7 @@
                   <text v-if="item.listing_type === 'wanted'" class="u-wanted-tag">{{ t('item.wanted') }}</text>
                   <text :class="['horz-price', { free: item.listing_type !== 'wanted' && (!item.price || item.price === 0) }]">{{ listingPriceLabel(item, t) }}</text>
                 </view>
+                <text v-if="listingPastNote(item)" class="u-listing-past">{{ t(listingPastNote(item)) }}</text>
                 <text v-if="item.status !== 'active'" :class="['horz-status', item.status]">
                   {{ t('status.' + item.status) }}
                 </text>
@@ -321,6 +322,7 @@
                 <text v-else-if="item.status === 'reserved'" class="fav-status reserved">{{ t('status.reserved') }}</text>
                 <text v-else-if="item.profile" class="fav-seller">{{ item.profile.nickname }}</text>
               </view>
+              <text v-if="listingPastNote(item)" class="u-listing-past">{{ t(listingPastNote(item)) }}</text>
             </view>
           </view>
         </view>
@@ -371,6 +373,7 @@
 </template>
 
 <script setup lang="ts">
+import { useDomKeydown } from '../../composables/useDomKeydown'
 import { mpChromeVars, mpThemeClass } from '../../composables/useMpChrome'
 const mpChrome = mpChromeVars()
 // #ifndef H5
@@ -397,6 +400,7 @@ import { useNotifications } from '../../composables/useNotifications'
 import { useLongPress } from '../../composables/useLongPress'
 import type { Item } from '../../types'
 import { formatPrice, friendlyErrorMessage, listingPriceLabel, thumbUrl } from '../../utils'
+import { listingPastNote } from '../../utils/listingDetails'
 import { captureException } from '../../utils/sentry'
 import { safeAvatarThumbUrl } from '../../utils/publicResource'
 import {
@@ -519,6 +523,11 @@ function beginOwnedItemAction(item: Item): AccountPageRequest | null {
   if (!uid || item.user_id !== uid) return null
   return profileActionScope.begin(uid)
 }
+
+const activeTabEl = ref<unknown>(null)
+const soldTabEl = ref<unknown>(null)
+useDomKeydown(activeTabEl, event => onMyTabKeydown(event, 'active'))
+useDomKeydown(soldTabEl, event => onMyTabKeydown(event, 'sold'))
 
 function onMyTabKeydown(event: KeyboardEvent, current: 'active' | 'sold') {
   const keys: Array<'active' | 'sold'> = ['active', 'sold']

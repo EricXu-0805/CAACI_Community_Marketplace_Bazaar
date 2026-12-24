@@ -139,6 +139,7 @@ test('fetchMyItems never caches or returns A after B becomes current', async () 
     './useI18n': "export function useI18n(){ return { t: key => key, lang: { value: 'en' } } }",
     '../utils': 'export const compressImage=async x=>x, detectImageMimeType=()=>\"image/jpeg\", expandSearch=x=>[x], friendlyErrorMessage=e=>String(e), getImageDimensions=async()=>({w:1,h:1}), storedImageDimensions=d=>d',
     '../utils/listingDetails': source('src/utils/listingDetails.ts').replace("'./campusTime'", `'${compiledDataUrl(source('src/utils/campusTime.ts'))}'`),
+    '../utils/campusTime': source('src/utils/campusTime.ts'),
     '../utils/listingLocation': 'export const listingLocationTerms = area => [area]',
     '../utils/contentSafety': 'export const checkContent=()=>({ok:true}), clearLocalDuplicate=()=>{}, isLocalDuplicate=()=>false, remoteModerate=async()=>({flagged:false,categories:[]})',
     './useWechatSecCheck': 'export const mpTextGate=async()=>{}, mpImageCheck=async()=>{}',

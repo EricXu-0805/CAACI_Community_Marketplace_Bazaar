@@ -159,7 +159,7 @@
                   <view class="ch-tabs" role="tablist" :aria-label="t('home.latest')">
                     <text v-for="tab in latestTabs" :key="tab" :class="['ch-tab', { on: latestTab === tab }]" role="tab"
                       :tabindex="latestTab === tab ? 0 : -1" :aria-selected="latestTab === tab ? 'true' : 'false'"
-                      @click="selectLatestTab(tab)" @keydown="onLatestTabKeydown($event, tab)"
+                      @click="selectLatestTab(tab)" ref="latestTabEls" :data-key="tab"
                     >{{ t(tab === 'hot' ? 'home.hotWeek' : `plaza.tab.${tab}`) }}</text>
                   </view>
                   <!-- #ifdef H5 -->
@@ -253,6 +253,7 @@
 </template>
 
 <script setup lang="ts">
+import { useDomKeydown } from '../composables/useDomKeydown'
 import { computed, nextTick, ref } from 'vue'
 // #ifdef H5
 import CommunityAbout from './CommunityAbout.vue'
@@ -304,6 +305,9 @@ function selectLatestTab(tab: LatestTab) {
   hotTabOpen.value = tab === 'hot'
   if (tab !== 'hot') emit('latestSort', tab)
 }
+const latestTabEls = ref<unknown[]>([])
+useDomKeydown(latestTabEls, event => onLatestTabKeydown(event, (event.currentTarget as HTMLElement).dataset.key as LatestTab))
+
 function onLatestTabKeydown(event: KeyboardEvent, current: LatestTab) {
   const order = latestTabs.value
   let next = order.indexOf(current)

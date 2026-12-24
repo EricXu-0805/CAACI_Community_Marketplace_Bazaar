@@ -18,7 +18,7 @@
         :aria-selected="tab === 'items' ? 'true' : 'false'"
         aria-controls="history-items-panel"
         @click="tab = 'items'"
-        @keydown="onHistoryTabKeydown($event, 'items')"
+        ref="historyItemsTabEl"
       >
         <text>{{ t('history.tabItems') }}</text>
         <text v-if="historyReady && history.length > 0" class="tab-count">{{ history.length }}</text>
@@ -30,7 +30,7 @@
         :aria-selected="tab === 'posts' ? 'true' : 'false'"
         aria-controls="history-posts-panel"
         @click="tab = 'posts'"
-        @keydown="onHistoryTabKeydown($event, 'posts')"
+        ref="historyPostsTabEl"
       >
         <text>{{ t('history.tabPosts') }}</text>
         <text v-if="historyReady && postHistory.length > 0" class="tab-count">{{ postHistory.length }}</text>
@@ -91,6 +91,7 @@
 </template>
 
 <script setup lang="ts">
+import { useDomKeydown } from '../../composables/useDomKeydown'
 // #ifdef H5
 import AppSidebar from '../../components/AppSidebar.vue'
 // #endif
@@ -152,6 +153,11 @@ onUnmounted(() => {
   historyReadyEpoch += 1
   stopAccountTransitionListener()
 })
+
+const historyItemsTabEl = ref<unknown>(null)
+const historyPostsTabEl = ref<unknown>(null)
+useDomKeydown(historyItemsTabEl, event => onHistoryTabKeydown(event, 'items'))
+useDomKeydown(historyPostsTabEl, event => onHistoryTabKeydown(event, 'posts'))
 
 function onHistoryTabKeydown(event: KeyboardEvent, current: 'items' | 'posts') {
   const order: Array<'items' | 'posts'> = ['items', 'posts']

@@ -61,7 +61,7 @@
             :tabindex="isSpotSelected(spot) || (!CAMPUS_SPOTS.some(option => isSpotSelected(option)) && index === 0) ? 0 : -1"
             :aria-checked="isSpotSelected(spot) ? 'true' : 'false'"
             @click="location = spotLabel(spot)"
-            @keydown="onSpotKeydown($event, index)"
+            ref="spotEls" :data-index="index"
           >
             {{ spotLabel(spot) }}
           </view>
@@ -73,6 +73,7 @@
 </template>
 
 <script setup lang="ts">
+import { useDomKeydown } from '../../composables/useDomKeydown'
 // #ifdef H5
 import AppSidebar from '../../components/AppSidebar.vue'
 // #endif
@@ -124,6 +125,9 @@ function spotLabel(spot: CampusSpot) {
 function isSpotSelected(spot: CampusSpot) {
   return matchSpot(location.value)?.id === spot.id
 }
+
+const spotEls = ref<unknown[]>([])
+useDomKeydown(spotEls, event => onSpotKeydown(event, Number((event.currentTarget as HTMLElement).dataset.index)))
 
 function onSpotKeydown(event: KeyboardEvent, currentIndex: number) {
   let nextIndex = currentIndex

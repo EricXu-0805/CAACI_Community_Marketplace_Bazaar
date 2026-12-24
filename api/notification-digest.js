@@ -1019,7 +1019,8 @@ async function handleRequest(req) {
 
     const failed = sendFailed + markFailed + reminderFailures
     if (failed > 0) {
-      await reportToSentry('api/notification-digest', `notification digest: ${failed} failure(s)`, {
+      await reportToSentry('api/notification-digest', 'notification digest: failure(s)', {
+        failed,
         sendFailed,
         markFailed,
         failureCodes,

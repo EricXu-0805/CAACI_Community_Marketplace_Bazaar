@@ -637,7 +637,9 @@ export function useNotifications() {
 
       while (isAccountRequestCurrent(token)) {
         if (!await waitForBatches()) return false
-        // A caller that joined before this point is answered by the first page asked for now.
+        // A caller that joined before this point is answered by the first page asked for now, and
+        // restarts are counted from here for it, whatever the read had used before it joined.
+        if (read.recheck) snapshotRestarts = 0
         read.recheck = false
         const stateGenerationAtStart = notificationStateGeneration
         const mutationEpochAtStart = notificationMutationEpoch
@@ -679,7 +681,8 @@ export function useNotifications() {
           // compete with the transport retry and make both requests stale.
           // A completed batch changes the head once; its acknowledged chunks
           // must not spend the retry budget for continuously arriving live rows.
-          if (mutationEpochAtStart === notificationMutationEpoch) {
+          // Nor does a pass a caller joined during: its restarts start with the next pass.
+          if (mutationEpochAtStart === notificationMutationEpoch && !read.recheck) {
             snapshotRestarts += 1
             if (snapshotRestarts >= MAX_NOTIFICATION_SNAPSHOT_RESTARTS) return false
           }
