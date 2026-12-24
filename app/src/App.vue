@@ -1128,11 +1128,12 @@ function claimInitialFocus(host: HTMLElement, target: HTMLElement, isOpen: () =>
 }
 
 // A menu item that leads to a dialog is gone when the dialog closes, so focus
-// goes back to what opened the menu.
-function focusToReturnTo() {
+// goes back to what opened the menu. Under a dialog that came up by itself the
+// menu is still open, and the item takes the focus back.
+function focusToReturnTo(menuStays = false) {
   const active = document.activeElement
   if (!(active instanceof HTMLElement) || active === document.body) return null
-  return active.closest(SHEET_HOST) ? sheetOpener : active
+  return active.closest(SHEET_HOST) && !menuStays ? sheetOpener : active
 }
 
 function sheetCells(host: HTMLElement) {
@@ -1241,6 +1242,15 @@ const MODAL_BTN = '.uni-modal__btn'
 let modalA11yInstalled = false
 let modalLabelSeq = 0
 
+// What was open when Enter, Escape or Space went down, and where it went down.
+// Kept for each key: a second one can be pressed before the first is let go.
+const keyPresses = new Map<string, {
+  on: EventTarget | null
+  dialog: boolean
+  wheel: boolean
+  answered: boolean
+}>()
+
 function enhanceModal(host: HTMLElement, restoreTo: HTMLElement | null) {
   const buttons = Array.from(host.querySelectorAll<HTMLElement>(MODAL_BTN))
   if (!buttons.length) return
@@ -1276,12 +1286,18 @@ function enhanceModal(host: HTMLElement, restoreTo: HTMLElement | null) {
     // cancelled when the key is released.
     if (event.key === 'Escape') {
       event.preventDefault()
-      cancel?.click()
+      if (!cancel || event.repeat) return
+      const press = keyPresses.get(event.key)
+      if (press) press.answered = true
+      cancel.click()
       return
     }
     if (event.key === 'Enter' || event.key === ' ') {
       if (index < 0) return
       event.preventDefault()
+      // The next dialog comes up on these same buttons ("Change Password", then
+      // why it failed), and a key still held must not answer that one too.
+      if (event.repeat) return
       buttons[index].click()
       return
     }
@@ -1316,7 +1332,7 @@ function installModalKeyboardAccess() {
       if (getComputedStyle(host).display === 'none') { enhanced.delete(host); return }
       if (enhanced.has(host)) return
       enhanced.add(host)
-      enhanceModal(host, focusToReturnTo())
+      enhanceModal(host, focusToReturnTo(!!document.querySelector('.uni-actionsheet_toggle')))
     })
   }
   new MutationObserver(sweep).observe(document.body, {
@@ -1332,11 +1348,12 @@ function installModalKeyboardAccess() {
  * the composer dropped the draft without asking, and a time wheel closed at
  * once on the current time.
  *
- * So a release counts only for what was open when the key went down. Enter in
+ * So a release counts only for what was open when that key went down. Enter in
  * a dialog never does: enhanceModal has given it to the focused button on the
- * way down, and uni's own Enter means OK whatever is focused. The root element
- * is reached before document, so this runs first no matter when uni adds its
- * listeners.
+ * way down, and uni's own Enter means OK whatever is focused. Nor does an
+ * Escape that has clicked Cancel: it would go on to the menu or wheel under the
+ * dialog, or to the question that came next. The root element is reached before
+ * document, so this runs first no matter when uni adds its listeners.
  */
 function installKeyReleaseGuard() {
   if (typeof document === 'undefined') return
@@ -1345,29 +1362,27 @@ function installKeyReleaseGuard() {
     .some(host => getComputedStyle(host).display !== 'none')
   const wheelOpen = () => Array.from(document.querySelectorAll<HTMLElement>('.uni-picker-toggle'))
     .some(wheel => wheel.getClientRects().length > 0)
-  let pressedOn: EventTarget | null = null
-  let dialogAtPress = false
-  let wheelAtPress = false
   root.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' && event.key !== 'Escape' && event.key !== ' ') return
     if (!event.repeat) {
-      pressedOn = event.target
-      dialogAtPress = dialogOpen()
-      wheelAtPress = wheelOpen()
+      keyPresses.set(event.key, { on: event.target, dialog: dialogOpen(), wheel: wheelOpen(), answered: false })
     }
+    const press = keyPresses.get(event.key)
     // A repeat acts where the press began, not wherever focus has gone since.
     // An open wheel has the key to itself: the control that opened it and the
     // panel around that still have focus, and would act on it too.
-    if ((event.repeat && event.target !== pressedOn) || (wheelAtPress && !dialogAtPress)) {
+    if ((event.repeat && event.target !== press?.on) || (press?.wheel && !press.dialog)) {
       event.preventDefault()
       event.stopPropagation()
     }
   }, true)
   root.addEventListener('keyup', (event) => {
+    const press = keyPresses.get(event.key)
+    keyPresses.delete(event.key)
     if (event.key !== 'Enter' && event.key !== 'Escape') return
-    const heard = dialogAtPress
-      ? event.key === 'Escape' && dialogOpen() && !wheelOpen()
-      : !dialogOpen() && (wheelAtPress || !wheelOpen())
+    const heard = press?.dialog
+      ? event.key === 'Escape' && !press.answered
+      : !dialogOpen() && (press?.wheel || !wheelOpen())
     if (!heard) event.stopPropagation()
   })
 }

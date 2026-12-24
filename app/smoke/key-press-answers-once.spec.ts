@@ -6,8 +6,8 @@ import { installTopicFixture, topicUrl, text, AUTHOR, READER, TOPIC } from './co
  * opens one is released a moment later. Each of these was answered by the end of the press that
  * asked for it, so the question was never seen (App.vue, installKeyReleaseGuard).
  *
- * No press that opens something is let go here before it is up. Released at once, a key can be up
- * again before a wheel has come, and the fault hides.
+ * No Enter, Space or Escape that opens something is let go here before that is up. Released at once,
+ * a key can be up again before a wheel has come, and the fault hides.
  */
 const PRESS = { delay: 120 }
 // "It did not run" only means something once there has been time for it to run.
@@ -48,7 +48,7 @@ async function repeat(page: Page, key: string) {
 
 /*
  * Presses a key, lets go only when `opened` holds, and expects that nothing answered what came up:
- * not the release, not the repeats if the key is `held`, not after another key in between.
+ * not the release, and not the repeats if the key is `held`.
  *
  * What is open at the end does not show that: one repeat can close a dialog and the next, back on
  * the control under it, open it again. So the clicks on its buttons and items are counted.
@@ -66,7 +66,6 @@ async function pressToOpen(page: Page, key: string, opened: () => Promise<unknow
     count.answers = 0
   })
   if (held) await repeat(page, key)
-  await page.keyboard.press('Shift')
   await page.keyboard.up(key)
   await page.waitForTimeout(SETTLE)
   expect(await page.evaluate(() => (window as unknown as { answers: number }).answers),
@@ -114,7 +113,38 @@ test('a key held down does not answer the dialog it opened', async ({ page }) =>
   await page.goto('/#/pages/settings/index', { waitUntil: 'networkidle' })
   await page.locator('[role="button"][aria-label="Sign Out"]').first().focus()
   await pressToOpen(page, 'Enter', waitForFocus(page, 'Cancel'), true)
+  // Read once: an answered dialog is there until it has faded, but the session is gone by then.
+  expect(await page.evaluate(() => Object.keys(localStorage).some(name => name.endsWith('-auth-token'))),
+    'the held key signed the account out').toBe(true)
   await expectQuestion(page, text('settings.signOutTitle'))
+})
+
+test('a key held on OK does not answer the dialog that comes next', async ({ page }) => {
+  await installTopicFixture(page)
+  await page.route('**/auth/v1/recover**', route => answer(route,
+    { code: 429, error_code: 'over_email_send_rate_limit', msg: 'email rate limit exceeded' }, 429))
+  await page.goto('/#/pages/settings/index', { waitUntil: 'networkidle' })
+  await page.getByRole('button', { name: text('settings.changePassword'), exact: true }).focus()
+  await pressToOpen(page, 'Enter', waitForFocus(page, 'Cancel'))
+  await page.keyboard.press('Tab')
+  await pressToOpen(page, 'Enter', () => expectQuestion(page, text('login.resetFailTitle')), true)
+  await expectQuestion(page, text('login.resetFailTitle'))
+  await page.keyboard.press('Enter', PRESS)
+  await expect(dialog(page)).toBeHidden()
+})
+
+test('an Escape that declines one dialog leaves the next one open', async ({ page }) => {
+  await installTopicFixture(page)
+  await page.goto('/#/pages/index/index', { waitUntil: 'networkidle' })
+  await page.evaluate(() => {
+    const { uni } = window as unknown as { uni: { showModal: (options: unknown) => void } }
+    const second = () => uni.showModal({ title: 'Second', content: 'Two?' })
+    // While the first is still fading out. uni loses one that is asked for in the very same tick.
+    uni.showModal({ title: 'First', content: 'One?', success: () => setTimeout(second, 50) })
+  })
+  await waitForFocus(page, 'Cancel')()
+  await pressToOpen(page, 'Escape', () => expectQuestion(page, 'Second'), true)
+  await expectQuestion(page, 'Second')
 })
 
 test('a dialog with one button still closes on Escape', async ({ page }) => {
@@ -258,6 +288,26 @@ test('a menu picked from with a held key stays closed', async ({ page }) => {
   await expect(menu(page), 'the held key opened the menu again').toHaveCount(0)
 })
 
+test('a dialog over an open menu gives the keyboard back to the menu', async ({ page }) => {
+  await installTopicFixture(page)
+  await page.goto('/#/pages/settings/index', { waitUntil: 'networkidle' })
+  const row = page.locator(`[role="button"][aria-label^="${text('settings.appearance')}:"]`)
+  const first = menu(page).locator('.uni-actionsheet__cell').first()
+  await row.focus()
+  await pressToOpen(page, 'Enter', () => expect(first).toBeFocused())
+  // It comes up by itself, such as the notice of a new version.
+  await showDialog(page, { title: 'Update', content: 'Reload now?' })
+  await waitForFocus(page, 'Cancel')()
+  await page.keyboard.press('Escape', PRESS)
+  await expect(dialog(page)).toBeHidden()
+  await page.waitForTimeout(SETTLE)
+  await expect(menu(page), 'the answer to the dialog closed the menu under it').toHaveCount(1)
+  await expect(first).toBeFocused()
+  await page.keyboard.press('Escape', PRESS)
+  await expect(menu(page)).toHaveCount(0)
+  await expect(row).toBeFocused()
+})
+
 test('a menu with a title starts at its first item', async ({ page }) => {
   await installTopicFixture(page, { verified: false })
   await page.route('**/rest/v1/rpc/community_member_events_open', route => answer(route, true))
@@ -306,7 +356,11 @@ test('a time wheel opened with Enter stays until it is answered', async ({ page 
   await expect(time).toHaveText(untouched)
 
   await time.focus()
-  await pressToOpen(page, 'Enter', () => expect(wheel).toBeVisible())
+  await pressToOpen(page, 'Enter', async () => {
+    await expect(wheel).toBeVisible()
+    // Another key in between is a press of its own, and does not make this one an answer.
+    await page.keyboard.press('Space')
+  })
   await expect(wheel, 'the wheel was answered by the key press that opened it').toBeVisible()
   await expect(time).toHaveText(untouched)
 
@@ -332,4 +386,11 @@ test('a time wheel opened with Enter stays until it is answered', async ({ page 
   await page.keyboard.press('Enter', PRESS)
   await expect(wheel).toHaveCount(0)
   await expect(time).toHaveText(/^\d\d:\d\d$/)
+
+  // A release whose press went to another window is no answer either.
+  await time.click()
+  await expect(wheel).toBeVisible()
+  await page.evaluate(() => document.body.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', bubbles: true })))
+  await page.waitForTimeout(SETTLE)
+  await expect(wheel, 'a release without its press answered the wheel').toBeVisible()
 })
