@@ -263,3 +263,59 @@ test.describe('a sign-in comes back to the address it started from', () => {
     })
   }
 })
+
+// D-72 item 1 f: a shared topic opens without the welcome pages, so its own header lets a signed-out
+// reader change the language. Below 768px only: from there the sidebar has the button.
+test.describe('a signed-out reader changes the language on the topic page', () => {
+  test.use({ locale: 'en-US', viewport: { width: 390, height: 844 } })
+  // A topic written in Chinese. Its body and its reply also have the English stored for them.
+  const TOPIC_ZH = {
+    ...TOPIC, source_lang: 'zh',
+    title: '\u5bbf\u820d\u9644\u8fd1\u54ea\u91cc\u4e70\u4e66\u684c',
+    content: '\u521a\u642c\u6765\uff0c\u60f3\u627e\u4e00\u5f20\u4fbf\u5b9c\u7684\u4e66\u684c\u3002',
+    content_i18n: { en: 'I just moved in and am looking for a cheap desk.' },
+  }
+  const REPLY_ZH = { ...REPLY, content: '\u53ef\u4ee5\u770b\u770b\u4e8c\u624b\u7248\u3002', content_i18n: { en: 'Have a look at the Market tab.' } }
+
+  async function openTopic(page: Page, reader: Parameters<typeof installTopicFixture>[1]) {
+    await installTopicFixture(page, reader)
+    await page.route('**/rest/v1/posts?**', serveRows(TOPIC_ZH, [TOPIC_ZH]))
+    await page.route('**/rest/v1/post_comments?**', serveRows(REPLY_ZH, [REPLY_ZH]))
+    await page.goto(`/#/pages/post/index?id=${TOPIC.id}`)
+  }
+  // The header in the reader's language, and the body and the reply as that language reads them.
+  async function reads(page: Page, lang: Lang) {
+    await expect(page.locator('.header-title')).toHaveText(say(lang, 'plaza.title'))
+    await expect(page.locator('.content-wrap .content')).toHaveText(lang === 'zh' ? TOPIC_ZH.content : TOPIC_ZH.content_i18n.en)
+    await expect(page.locator('.cs-content')).toHaveText(lang === 'zh' ? REPLY_ZH.content : REPLY_ZH.content_i18n.en)
+  }
+  const toggle = (page: Page) => page.locator('.header .language-choice')
+
+  test('one tap shows the header, the body and the reply in Chinese, and a reload keeps them so', async ({ page }) => {
+    // No language is saved: the browser's decides until the reader chooses one.
+    await openTopic(page, { user: null, lang: null })
+    await reads(page, 'en')
+    const button = toggle(page).getByRole('button', { name: say('en', 'a11y.langToggle'), exact: true })
+    await expect(button).toHaveText(say('en', 'lang.switch'))
+    // 44px high with no padding around it, on one line with the back button and the title.
+    await expect(button).toHaveCSS('height', '44px')
+    await expect(toggle(page)).toHaveCSS('padding', '0px')
+    const middle = async (selector: string) => {
+      const box = await page.locator(selector).boundingBox()
+      return box ? box.y + box.height / 2 : NaN
+    }
+    for (const part of ['.header .back-btn', '.header .header-title']) {
+      expect(Math.abs(await middle(part) - await middle('.header .language-choice'))).toBeLessThanOrEqual(1)
+    }
+    await button.click()
+    await reads(page, 'zh')
+    await page.reload()
+    await reads(page, 'zh')
+  })
+
+  test('a signed-in reader has no language button in the header', async ({ page }) => {
+    await openTopic(page, {})
+    await reads(page, 'en')
+    await expect(toggle(page)).toHaveCount(0)
+  })
+})
