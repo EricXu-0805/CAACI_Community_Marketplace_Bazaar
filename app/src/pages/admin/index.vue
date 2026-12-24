@@ -879,7 +879,7 @@
               <text v-for="translation in field.translations" :key="translation.language" class="snapshot-translation" :data-language="translation.language">{{ translation.language }}: {{ translation.text }}</text>
             </view>
           </view>
-          <text v-else-if="detailRow.target_preview" class="d-row d-preview">&ldquo;{{ detailRow.target_preview }}&rdquo;</text>
+          <text v-if="detailRow.target_preview" class="d-row d-preview">&ldquo;{{ detailRow.target_preview }}&rdquo;</text>
           <!-- uni compiles <image> to a custom element, so alt is not an
                accessible name; role="button" then has nothing to fall back to.
                Mirrored into aria-label exactly as UAvatar does. -->

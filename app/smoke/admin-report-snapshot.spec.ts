@@ -56,7 +56,7 @@ async function fixture(page: Page, stored: unknown = snapshot, kind = 'item', la
 
 for (const width of [1280, 390]) {
   for (const lang of ['en', 'zh']) {
-    test(`reported listing text stays at report time at ${width}px in ${lang}`, async ({ page }, testInfo) => {
+    test(`reported listing preview and stored text appear together at ${width}px in ${lang}`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width, height: 844 })
       await fixture(page, snapshot, 'item', lang)
       const detail = page.locator('.detail-body')
@@ -69,7 +69,7 @@ for (const width of [1280, 390]) {
       await expect(title.locator('.snapshot-translation')).toContainText(snapshot.title_i18n.en)
       await expect(description.locator('.snapshot-translation')).toHaveCount(1)
       await expect(description.locator('.snapshot-translation')).toContainText(snapshot.description_i18n.en)
-      await expect(detail).not.toContainText('Edited listing title')
+      await expect(detail.locator('.d-preview')).toContainText('Edited listing title')
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
       if (!process.env.GITHUB_ACTIONS) {
         await page.screenshot({ path: testInfo.outputPath('snapshot.png'), fullPage: true })
@@ -78,12 +78,12 @@ for (const width of [1280, 390]) {
   }
 }
 
-test('legacy reports without maps show only the stored originals', async ({ page }) => {
+test('legacy reports without maps keep their preview and stored originals', async ({ page }) => {
   await fixture(page, { title: 'Original title', description: 'Original description' })
   await expect(page.locator('[data-snapshot-field="title"] .snapshot-original')).toHaveText('Original title')
   await expect(page.locator('[data-snapshot-field="description"] .snapshot-original')).toHaveText('Original description')
   await expect(page.locator('.snapshot-translation')).toHaveCount(0)
-  await expect(page.locator('.detail-body')).not.toContainText('Edited listing title')
+  await expect(page.locator('.detail-body .d-preview')).toContainText('Edited listing title')
 })
 
 test('null listing maps retain the stored original lines', async ({ page }) => {
