@@ -1238,6 +1238,8 @@ async function onCommentLongPress(c: PostComment) {
         // The community list keeps its own copy of this topic, which deleteComment took one off.
         const listed = posts.value.find(p => p.id === actionPostId)
         if (listed) listed.comment_count = fresh.comment_count
+        // The reply a returned draft answers may be among the replies read again.
+        if (returnedReplyToId.value) void findNamedReplies()
         // Replies under the removed one that lie further back than that read are asked for themselves.
         await rereadCommentsUnder({ comments, earlierComments }, actionPostId, c.id,
           () => actionIsCurrent() && reread === commentListEpoch && !submitting.value)

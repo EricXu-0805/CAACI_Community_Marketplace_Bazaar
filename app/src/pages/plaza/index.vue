@@ -2788,6 +2788,8 @@ async function onCommentLongPress(c: PostComment) {
         // Only what was read again is replaced: the earlier replies the sheet has read back to stay.
         showNewestComments({ comments, earlierComments }, rows, true)
         commentsError.value = false
+        // The reply a returned draft answers may be among the replies read again.
+        if (returnedReplyTo.value) void restoreReplyTarget()
         // Replies under the removed one that lie further back than that read are asked for themselves.
         await rereadCommentsUnder({ comments, earlierComments }, actionPostId, c.id,
           () => actionIsCurrent() && reread === commentListEpoch && !commentSubmitting.value)

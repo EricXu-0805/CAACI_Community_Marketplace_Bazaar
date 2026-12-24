@@ -725,25 +725,53 @@ for (const [path, open] of PAGES) {
     assert.equal(h.held(), false)
   })
 
-  test(`${path}: a returned draft keeps Send held when a removal completes the list during the lookup of its reply`, bounded, async () => {
+  test(`${path}: a returned draft is answered from a removal's reread that completes the list during the lookup of its reply`, bounded, async () => {
     const h = open(replyServer(thread(101, { 60: { user_id: READER } })))
     const byId = h.server.hold('id 1')
     const returning = h.returnWith('A saved reply', 1)
     await within(byId.asked, 'the read of the answered reply by its id')
-    // Another reply is removed elsewhere, then the reader removes one: the reread is the whole topic.
+    // Another reply is removed elsewhere, then the reader removes one: the reread is the whole topic,
+    // and the reply being answered is in it.
     h.server.rows = h.server.rows.filter(row => row.id !== id(50))
     await h.remove(60)
-    assert.equal(h.held(), true)
-    await h.send('A saved reply')
-    assert.deepEqual(h.server.writes, [])
-    byId.release()
-    await returning
     await until(() => h.answering() === id(1), 'the reply that was being answered was not put back')
-    // The list already reached the first reply: nothing earlier is read for it.
-    assert.deepEqual(h.server.reads.filter(read => read.startsWith('before')), [])
     await h.send('A saved reply')
     assert.deepEqual(h.server.writes.map(written => [written.parent_comment_id, written.reply_to_comment_id]),
       [[id(1), id(1)]])
+    // The read by its id answering late changes nothing, and nothing earlier is read for it.
+    byId.release()
+    await returning
+    await turn()
+    assert.deepEqual(h.server.reads.filter(read => read.startsWith('before')), [])
+    assert.equal(h.server.writes.length, 1)
+  })
+
+  test(`${path}: a returned draft whose reply could not be read by its id is answered once a removal completes the list`, bounded, async () => {
+    const h = open(replyServer(thread(101, { 60: { user_id: READER } })))
+    h.server.failOnce.add('id 1')
+    await h.returnWith('A saved reply', 1)
+    await until(() => h.state() === 'failed', 'the read by its id did not fail')
+    assert.equal(h.held(), true)
+    // Another reply is removed elsewhere, then the reader removes one: the reread is the whole topic.
+    h.server.rows = h.server.rows.filter(row => row.id !== id(50))
+    await h.remove(60)
+    await until(() => h.answering() === id(1), 'the reply that was being answered was not put back')
+    assert.deepEqual([h.held(), h.state()], [false, 'end'])
+  })
+
+  test(`${path}: a read by id that fails after a removal completed the list leaves the list complete`, bounded, async () => {
+    const h = open(replyServer(thread(101, { 60: { user_id: READER } })))
+    const byId = h.server.hold('id 1')
+    h.server.failOnce.add('id 1')
+    const returning = h.returnWith('A saved reply', 1)
+    await within(byId.asked, 'the read of the answered reply by its id')
+    h.server.rows = h.server.rows.filter(row => row.id !== id(50))
+    await h.remove(60)
+    byId.release()
+    await returning
+    await until(() => h.answering() === id(1), 'the reply that was being answered was not put back')
+    await turn()
+    assert.equal(h.state(), 'end')
   })
 
   test(`${path}: a returned draft waits after ten pages until its reply is among the rows read`, bounded, async () => {

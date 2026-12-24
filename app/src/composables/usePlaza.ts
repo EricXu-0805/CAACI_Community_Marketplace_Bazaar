@@ -1163,7 +1163,8 @@ export function usePlaza() {
       try {
         byId = await fetchComment(postId, named.id)
       } catch {
-        if (shown()) list.earlierComments.value = 'failed'
+        // Only this read failed: a read of the newest replies meanwhile has already said how far back they go.
+        if (shown() && list.earlierComments.value === 'loading') list.earlierComments.value = 'failed'
         return undefined
       }
       if (!shown()) return undefined
