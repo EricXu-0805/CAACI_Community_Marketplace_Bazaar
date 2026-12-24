@@ -1807,6 +1807,7 @@ a privilege by hand, and read the ledger by name before sending any APPLY again.
 
 | Failure | State of the database | Next |
 |---|---|---|
+| No answer to a PRECHECK, VERIFY or switch read | Not judged: there was no response, or the status was not 200, 201 or 400 and the body names no Postgres error. That request changed nothing, and the ledger says whether L is applied | Stop. Only with the release owner's approval, run again from the starting step the ledger gives. |
 | PRECHECK fails | This run changed nothing; `post_translation_server_owned_precheck_already_applied` means L was applied before this run, and `post_translation_server_owned_precheck_missing_k` means K was not | Stop. Fix nothing on the database; the release owner reviews the error. |
 | APPLY: committed | The ledger holds the stem | Continue at the VERIFY step: step 3. |
 | APPLY: absent | The ledger does not hold the stem after repeated reads | Stop. Only with the release owner's approval, rerun from that migration's PRECHECK. |

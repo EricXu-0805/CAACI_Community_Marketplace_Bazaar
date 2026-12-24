@@ -607,7 +607,7 @@ test('L is in the post translation server-owned release', async () => {
   const verified = steps.findIndex(row => row[2] === verifyL) + 1
   const failures = tables[3].split('\n')
   assert.deepEqual(cells(failures[0]), ['Failure', 'State of the database', 'Next'])
-  assert.deepEqual(failures.slice(2).map(line => cells(line)[0]), ['PRECHECK fails', 'APPLY: committed', 'APPLY: absent',
+  assert.deepEqual(failures.slice(2).map(line => cells(line)[0]), ['No answer to a PRECHECK, VERIFY or switch read', 'PRECHECK fails', 'APPLY: committed', 'APPLY: absent',
     'APPLY: unknown', 'VERIFY of L fails', 'Steps ' + (verified + 1) + '-' + steps.length + ' or a switch read fail'])
   const precheck = await readFile(new URL('supabase/_ops/PRECHECK_' + migration, root), 'utf8')
   for (const refusal of ['post_translation_server_owned_precheck_already_applied', 'post_translation_server_owned_precheck_missing_k']) {
