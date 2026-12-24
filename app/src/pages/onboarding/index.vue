@@ -97,6 +97,7 @@ import { useTheme } from '../../composables/useTheme'
 import { useSupabase } from '../../composables/useSupabase'
 import { useItems, type UploadAccountToken } from '../../composables/useItems'
 import { compressImage, friendlyErrorMessage } from '../../utils'
+import { isReservedNickname } from '../../utils/contentSafety'
 import { CURRENT_CONSENT_VERSION } from '../../legal'
 import { captureException } from '../../utils/sentry'
 import {
@@ -285,6 +286,11 @@ async function finish() {
   let markStarted = false
   let markCommitted = false
   try {
+    const trimmed = nickname.value.trim()
+    if ((currentUser.value.id !== userId || currentUser.value.nickname !== trimmed)
+      && isReservedNickname(trimmed)) {
+      throw new Error('nickname_reserved')
+    }
     let finalAvatar = avatarUrl.value
     if (finalAvatar && !finalAvatar.startsWith('http')) {
       const uploaded = await uploadImages([finalAvatar], {

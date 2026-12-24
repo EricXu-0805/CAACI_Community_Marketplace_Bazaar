@@ -3,6 +3,7 @@ import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import ts from 'typescript'
+import { checkContent } from './proposal-content-test-runtime.mjs'
 
 const require = createRequire(import.meta.url)
 const Vue = require('vue')
@@ -32,6 +33,7 @@ function useRealOffers(supabase) {
     },
     './useRealtimeFallback': { subscribeToSnapshotChanges: () => () => {} },
     './useRestriction': { assertWritesAllowed() {} },
+    '../utils/contentSafety': { checkContent },
   }
   const module = { exports: {} }
   const code = ts.transpileModule(source('composables/useOffers.ts'), {

@@ -51,6 +51,9 @@ export async function verifyBuildArtifact(root, expectedEnvironment = 'none') {
 
   for (const file of files) {
     const bytes = await readFile(path.join(root, file))
+    if (!files.includes('app.json') && file.endsWith('.js') && /\(\?<[=!]/.test(bytes.toString('utf8'))) {
+      throw new Error(`build_artifact_invalid: lookbehind in ${file}`)
+    }
     if (bytes.includes(0)) continue
     const text = bytes.toString('utf8')
     if (containsPrivilegedMaterial(text)) {

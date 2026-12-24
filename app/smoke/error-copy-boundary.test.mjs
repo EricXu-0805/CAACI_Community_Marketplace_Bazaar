@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFile, readdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import ts from 'typescript'
 
 /**
  * Whatever friendlyErrorMessage returns is what the user reads.
@@ -51,6 +52,14 @@ async function thrownStrings() {
 
 async function loadFriendlyErrorMessage() {
   const src = await readFile(UTILS, 'utf8')
+  const messages = Object.fromEntries(await Promise.all(['en', 'zh'].map(async lang => {
+    const catalog = await readFile(new URL(`composables/i18n/messages/${lang}.ts`, SRC), 'utf8')
+    const exports = {}
+    new Function('exports', ts.transpileModule(catalog, {
+      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+    }).outputText)(exports)
+    return [lang, exports.default]
+  })))
   const start = src.indexOf('const RATE_LIMIT_MESSAGES')
   const fnStart = src.indexOf('export function friendlyErrorMessage')
   assert.ok(start !== -1 && fnStart > start, 'utils/index.ts no longer lays out the message tables above friendlyErrorMessage')
@@ -62,8 +71,9 @@ async function loadFriendlyErrorMessage() {
     )
     .replace(/ as keyof typeof MODERATION_MESSAGES/g, '')
   const reported = []
-  const fn = new Function('captureException', `${js}\nreturn friendlyErrorMessage`)(
+  const fn = new Function('captureException', 'messages', `${js}\nreturn friendlyErrorMessage`)(
     (_err, ctx) => reported.push(ctx?.tags?.source),
+    messages,
   )
   return { friendlyErrorMessage: fn, reported }
 }

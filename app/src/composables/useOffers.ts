@@ -3,6 +3,7 @@ import { useSupabase } from './useSupabase'
 import { captureActiveAccountRequest, isAccountRequestCurrent } from './accountScope'
 import { subscribeToSnapshotChanges } from './useRealtimeFallback'
 import { assertWritesAllowed } from './useRestriction'
+import { checkContent } from '../utils/contentSafety'
 import type { Offer } from '../types'
 
 /*
@@ -67,6 +68,10 @@ export function useOffers() {
     assertWritesAllowed()
     const accountToken = captureActiveAccountRequest()
     if (!accountToken) throw new Error('Not authenticated')
+    if (note?.trim()) {
+      const safety = checkContent(note, { kind: 'message', allowLinks: true, checkLength: false })
+      if (!safety.ok) throw new Error(`moderation_block:${safety.category}`)
+    }
     const { data, error } = await supabase.rpc('make_offer', {
       p_conversation_id: conversationId,
       p_price: price,
@@ -88,6 +93,10 @@ export function useOffers() {
     assertWritesAllowed()
     const accountToken = captureActiveAccountRequest()
     if (!accountToken) throw new Error('Not authenticated')
+    if (action === 'counter' && counterNote?.trim()) {
+      const safety = checkContent(counterNote, { kind: 'message', allowLinks: true, checkLength: false })
+      if (!safety.ok) throw new Error(`moderation_block:${safety.category}`)
+    }
     const { data, error } = await supabase.rpc('respond_to_offer', {
       p_offer_id: offerId,
       p_action: action,
