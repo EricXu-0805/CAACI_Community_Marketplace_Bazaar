@@ -10,7 +10,8 @@ export const config = { runtime: 'edge' }
  * fire-and-forgets a POST here right after a successful meetup RPC; this
  * endpoint derives the recipient from DB state and emails them immediately.
  * The daily digest handles rows with no provider attempt and rows returned
- * after every attempt was explicitly refused (4xx except 408 and 409).
+ * after every attempt was explicitly refused (4xx except 408 and 409) and
+ * requeue was confirmed.
  * A timeout, connection failure, or 5xx keeps delivery on the immediate path.
  * Successful sends stamp emailed_at so the digest does not deliver them again.
  *
@@ -658,6 +659,7 @@ export default async function handler(req) {
         itemTitle: 'Sample listing',
         unsubToken: '',
       })
+      deliveryOutcome = 'test_mail'
       await resendSend(
         TEST_EMAIL,
         '合成邮件链路测试 · Synthetic meetup preview',
@@ -719,13 +721,6 @@ export default async function handler(req) {
     // digest delivery. Exactly one path can hold this notification. Once a
     // provider call begins, the same kind/key stays sticky across ambiguous
     // failures so a later retry cannot use a second Resend idempotency key.
-    let noPriorAttempt = false
-    try {
-      const history = await sbGet(
-        `notifications?id=eq.${encodeURIComponent(eventNotification.id)}&select=email_provider_attempted_at&limit=1`,
-      )
-      noPriorAttempt = history.length === 1 && history[0]?.email_provider_attempted_at === null
-    } catch { /* Unreadable history retains immediate ownership. */ }
     let deliveryClaim
     try {
       deliveryClaim = await claimNotificationEmailDelivery(
@@ -744,11 +739,23 @@ export default async function handler(req) {
       return json({ error: 'delivery_guard_unavailable' }, 503)
     }
 
+    // Read under the claim lease, before begin stamps this request's attempt.
+    let noPriorAttempt = false
+    try {
+      const history = await sbGet(
+        `notifications?id=eq.${encodeURIComponent(eventNotification.id)}&select=email_provider_attempted_at&limit=1`,
+      )
+      noPriorAttempt = history.length === 1 && history[0]?.email_provider_attempted_at === null
+    } catch { /* Unreadable history retains immediate ownership. */ }
+
     let explicitlyRefused = false
     try {
-      const began = await beginNotificationEmailDelivery(deliveryClaim)
-      if (began !== 1) throw new Error('delivery claim expired')
       deliveryOutcome = 'immediate'
+      const began = await beginNotificationEmailDelivery(deliveryClaim)
+      if (began !== 1) {
+        if (began === 0 && noPriorAttempt) deliveryOutcome = 'not_attempted'
+        throw new Error('delivery claim expired')
+      }
       // No brand prefix: FROM already renders as "玉米地 Cornfield" in the
       // recipient's inbox, and a phone truncates the subject around 35-40
       // characters — a redundant prefix was cutting the English half of every
@@ -793,7 +800,10 @@ export default async function handler(req) {
         const requeued = await sbRpc('requeue_notification_email_delivery', {
           claim_token_in: deliveryClaim.token,
           delivery_key_in: deliveryClaim.key,
-        }).catch(() => { throw new Error('requeue_failed') })
+        }).catch(() => {
+          deliveryOutcome = 'unknown'
+          throw new Error('requeue_failed')
+        })
         if (requeued === 1) deliveryOutcome = 'requeued'
       } else {
         // An ambiguous send keeps its immediate delivery kind and provider key.

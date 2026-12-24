@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { readdir, readFile } from 'node:fs/promises'
 import ts from 'typescript'
 import { reservedCases, allowedNames } from '../../scripts/fixtures/reserved-nickname-cases.mjs'
 
@@ -31,13 +32,17 @@ test('nickname checks retain the required matching decisions', () => {
   ]) assert.equal(content.isReservedNickname(value), true)
 })
 
-test('nickname checks use compatible regular expressions', () => {
-  const text = source('utils/contentSafety.ts')
-  assert.doesNotMatch(text, /\(\?<[=!]/)
-  const output = ts.transpileModule(text, {
-    compilerOptions: { target: ts.ScriptTarget.ES2017, module: ts.ModuleKind.CommonJS },
-  }).outputText
-  assert.doesNotMatch(output, /\(\?<[=!]/)
+test('client TypeScript and Vue source use compatible regular expressions', async () => {
+  async function check(directory) {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      const file = new URL(entry.name + (entry.isDirectory() ? '/' : ''), directory)
+      if (entry.isDirectory()) await check(file)
+      else if (/\.(?:ts|vue)$/.test(entry.name)) {
+        assert.doesNotMatch(await readFile(file, 'utf8'), /\(\?<[=!]/, file.pathname)
+      }
+    }
+  }
+  await check(new URL('../src/', import.meta.url))
 })
 
 function functionSource(path, name) {

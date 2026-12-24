@@ -2859,13 +2859,27 @@ event if the original worker subsequently fails.
     - `20260718270000` shared immediate/digest claim, lease and provider key.
 
      The daily digest handles meetup notifications with no provider attempt
-     and those returned after every send was explicitly refused (4xx except
-     408 and 409). A timeout, broken connection, or 5xx keeps the notification
+     and those confirmed as returned after every send was explicitly refused
+     (4xx except 408 and 409). A timeout, broken connection, or 5xx keeps the notification
      on the immediate path, even if a later retry is explicitly refused.
      Returned notifications are sent by the digest only while `DIGEST_LIVE=true`, and only
      within its seven-day window. While the digest is off, explicitly refused meetup mail
-     is not resent automatically. Delivery failures report one Sentry alert with a fixed
-     outcome: `not_attempted`, `requeued` or `immediate`.
+     is not resent automatically. Delivery failures report one Sentry alert with a fixed outcome.
+     Only outcome `requeued` confirms that delivery has been handed back to the digest.
+     Even explicit refusals do not establish digest ownership when earlier attempt history
+     is unreadable or requeue does not confirm success.
+
+     - `immediate` retains or conservatively assumes immediate ownership, so do not rely on
+       digest delivery and inspect the notification and provider records before retrying.
+     - `requeued` confirms that the notification is eligible for the digest within its live
+       flag and seven-day window, so avoid a competing manual resend.
+     - `not_attempted` means this request made no provider call, with a clear zero from begin
+       and no earlier attempt observed if begin was reached; it does not rule out ownership
+       or a send by an earlier request.
+     - `unknown` means requeue threw and may have committed before its response was lost,
+       so inspect the database and provider records before any resend.
+     - `test_mail` means a synthetic send to `DIGEST_TEST_EMAIL` was attempted without
+       claiming a real notification or handing it to the digest.
 
     A second narrowly reviewed partial-ledger exception exists for a production
     database that has recorded and verified `18250000`, but whose `18260000`

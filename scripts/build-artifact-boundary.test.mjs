@@ -44,6 +44,26 @@ for (const [label, relative, content] of [
   })
 }
 
+for (const [label, content] of [
+  ['positive lookbehind', 'const expression = /(?<=a)b/'],
+  ['negative lookbehind', 'const expression = /(?<!a)b/'],
+  ['lookbehind in JavaScript containing a NUL byte', '\0const expression = /(?<=a)b/'],
+]) {
+  test(`H5 artifact verifier rejects ${label}`, async () => {
+    const root = await artifact()
+    await mkdir(path.join(root, 'assets', 'nested'))
+    await writeFile(path.join(root, 'assets', 'nested', 'dependency.js'), content)
+    await assert.rejects(verifyBuildArtifact(root, 'ci'),
+      /build_artifact_invalid: lookbehind in assets\/nested\/dependency\.js/)
+  })
+}
+
+test('H5 artifact verifier accepts regular expressions without lookbehind', async () => {
+  const root = await artifact()
+  await writeFile(path.join(root, 'assets', 'app.js'), 'const expression = /a(?=b)|a(?!c)/')
+  assert.deepEqual(await verifyBuildArtifact(root, 'ci'), { files: 2, environment: 'ci' })
+})
+
 async function miniArtifact() {
   const root = await artifact({ manifest: false })
   await mkdir(path.join(root, 'pages/home'), { recursive: true })

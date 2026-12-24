@@ -46,7 +46,7 @@ function signal() {
 
 async function harness(outcomes, {
   realClock = false, completeCount = 1, requeueError = null, requeueCount = 1,
-  attemptRows, attemptStatus = 200, meetupStatus = 200, beginCount = 1,
+  attemptRows, attemptStatus = 200, meetupStatus = 200, beginCount = 1, testEmail = '',
 } = {}) {
   for (const key of envKeys) delete process.env[key]
   Object.assign(process.env, {
@@ -57,6 +57,7 @@ async function harness(outcomes, {
     MEETUP_LIVE: 'true',
     MEETUP_APP_URL: 'https://app.test',
   })
+  if (testEmail) process.env.DIGEST_TEST_EMAIL = testEmail
   let now = 0
   if (!realClock) Date.now = () => now
   const state = { kind: null, key: null, active: false, attempted: false, sent: false }
@@ -118,7 +119,7 @@ async function harness(outcomes, {
       return json([{ delivery_key: state.key, claim_token: CLAIM, notification_ids: [NOTICE] }])
     }
     if (fn === 'begin_notification_email_delivery') {
-      state.attempted = beginCount === 1
+      if (beginCount === 1) state.attempted = true
       return json(beginCount)
     }
     if (fn === 'complete_notification_email_delivery') {
@@ -191,7 +192,27 @@ test('a rejected requeue has a distinct operations code', async () => {
   assert.equal(h.state.attempted, true)
   assert.equal(h.state.sent, false)
   assert.deepEqual(h.reports, [[
-    'api/meetup-notify', 'meetup notification: delivery failed', { code: 'requeue_failed', outcome: 'immediate' },
+    'api/meetup-notify', 'meetup notification: delivery failed', { code: 'requeue_failed', outcome: 'unknown' },
+  ]])
+})
+
+test('a committed requeue with a lost response reports unknown ownership', async () => {
+  const h = await harness([{ status: 429 }, { status: 429 }])
+  const fetch = globalThis.fetch
+  globalThis.fetch = async (...args) => {
+    const response = await fetch(...args)
+    if (String(args[0]).endsWith('/requeue_notification_email_delivery')) throw timeout()
+    return response
+  }
+  assert.equal((await h.invoke()).status, 500)
+  assert.equal(h.sends.length, 2)
+  assert.equal(resets(h).length, 1)
+  assert.equal(h.state.kind, null)
+  assert.equal(h.state.attempted, false)
+  assert.equal(h.calls.some(call => call.fn === 'release_notification_email_delivery'), false)
+  assert.deepEqual(h.reports, [[
+    'api/meetup-notify', 'meetup notification: delivery failed',
+    { code: 'requeue_failed', outcome: 'unknown' },
   ]])
 })
 
@@ -317,6 +338,39 @@ test('concurrent route requests send only the claimed email', { timeout: 2000 },
   assert.equal(h.sends.length, 1)
 })
 
+test('an interleaved earlier send prevents a delayed claim from requeueing', { timeout: 2000 }, async () => {
+  const h = await harness([{ status: 500 }, { status: 500 }, { status: 429 }, { status: 429 }])
+  const delayed = signal()
+  const resume = signal()
+  const fetch = globalThis.fetch
+  let claims = 0
+  globalThis.fetch = async (...args) => {
+    if (String(args[0]).endsWith('/claim_notification_email_delivery') && ++claims === 1) {
+      delayed.resolve()
+      await resume.promise
+    }
+    return fetch(...args)
+  }
+  // B's claim is delayed; on the old route B has already read empty history.
+  const requestB = h.invoke()
+  await delayed.promise
+  assert.equal(h.state.active, false)
+  const requestA = await h.invoke()
+  resume.resolve()
+  assert.equal(requestA.status, 500)
+  assert.equal((await requestB).status, 500)
+  assert.equal(h.sends.length, 4)
+  assert.equal(new Set(h.sends.map(send => send.key)).size, 1)
+  assert.equal(resets(h).length, 0)
+  assert.equal(h.state.kind, 'immediate')
+  assert.equal(h.state.attempted, true)
+  assert.equal(h.state.active, false)
+  assert.deepEqual(h.reports.map(report => report[2]), [
+    { code: 'resend_500', outcome: 'immediate' },
+    { code: 'resend_429', outcome: 'immediate' },
+  ])
+})
+
 for (const [label, first, completeCount] of [
   ['an earlier ambiguous delivery', [{ status: 500 }, { status: 500 }], 1],
   ['an earlier unacknowledged delivery', [{ status: 200 }], 0],
@@ -346,11 +400,13 @@ test('unavailable delivery history retains immediate ownership', async () => {
   }
 })
 
-test('delivery history is read before the claim with the service identity', async () => {
+test('delivery history is read after the claim and before begin with the service identity', async () => {
   const h = await harness([{ status: 200 }])
   assert.equal((await h.invoke()).status, 200)
   const index = h.calls.findIndex(call => call.fn === 'notifications')
-  assert.ok(index >= 0 && index < h.calls.findIndex(call => call.fn === 'claim_notification_email_delivery'))
+  const claim = h.calls.findIndex(call => call.fn === 'claim_notification_email_delivery')
+  const begin = h.calls.findIndex(call => call.fn === 'begin_notification_email_delivery')
+  assert.ok(claim >= 0 && index > claim && index < begin)
   assert.equal(h.calls[index].select, 'email_provider_attempted_at')
   assert.equal(h.calls[index].headers.apikey, 'service-fixture')
   assert.equal(h.calls[index].headers.Authorization, 'Bearer service-fixture')
@@ -367,6 +423,56 @@ test('an unreadable meetup reports a fixed unattempted outcome', async () => {
   ]])
 })
 
+test('a failure before claiming reports only this request as not attempted', async () => {
+  const h = await harness([{ status: 500 }, { status: 500 }])
+  assert.equal((await h.invoke()).status, 500)
+  const fetch = globalThis.fetch
+  globalThis.fetch = (...args) => new URL(String(args[0])).pathname.endsWith('/meetups')
+    ? Promise.resolve(json([], 503))
+    : fetch(...args)
+  assert.equal((await h.invoke()).status, 500)
+  assert.equal(h.sends.length, 2)
+  assert.equal(h.calls.filter(call => call.fn === 'claim_notification_email_delivery').length, 1)
+  assert.equal(h.state.kind, 'immediate')
+  assert.equal(h.state.attempted, true)
+  assert.deepEqual(h.reports.at(-1)[2], { code: 'supabase_read_failed', outcome: 'not_attempted' })
+})
+
+test('a committed begin with a lost response retains an immediate outcome', async () => {
+  const h = await harness([])
+  const fetch = globalThis.fetch
+  globalThis.fetch = async (...args) => {
+    const response = await fetch(...args)
+    if (String(args[0]).endsWith('/begin_notification_email_delivery')) throw timeout()
+    return response
+  }
+  assert.equal((await h.invoke()).status, 500)
+  assert.equal(h.sends.length, 0)
+  assert.equal(h.state.kind, 'immediate')
+  assert.equal(h.state.attempted, true)
+  assert.equal(h.state.active, false)
+  assert.deepEqual(h.reports, [[
+    'api/meetup-notify', 'meetup notification: delivery failed',
+    { code: 'upstream_timeout', outcome: 'immediate' },
+  ]])
+})
+
+test('an unclear begin response retains an immediate outcome', async () => {
+  for (const value of [null, '0', {}]) {
+    const h = await harness([])
+    const fetch = globalThis.fetch
+    globalThis.fetch = async (...args) => {
+      const response = await fetch(...args)
+      return String(args[0]).endsWith('/begin_notification_email_delivery') ? json(value) : response
+    }
+    assert.equal((await h.invoke()).status, 500)
+    assert.equal(h.sends.length, 0)
+    assert.equal(h.state.kind, 'immediate')
+    assert.equal(h.state.attempted, true)
+    assert.deepEqual(h.reports[0][2], { code: 'delivery_claim_expired', outcome: 'immediate' })
+  }
+})
+
 test('an expired delivery claim reports a fixed unattempted outcome', async () => {
   const h = await harness([], { beginCount: 0 })
   assert.equal((await h.invoke()).status, 500)
@@ -374,6 +480,37 @@ test('an expired delivery claim reports a fixed unattempted outcome', async () =
   assert.deepEqual(h.reports, [[
     'api/meetup-notify', 'meetup notification: delivery failed',
     { code: 'delivery_claim_expired', outcome: 'not_attempted' },
+  ]])
+})
+
+test('an expired claim with earlier history retains an immediate outcome', async () => {
+  const h = await harness([], { beginCount: 0 })
+  Object.assign(h.state, { kind: 'immediate', key: `immediate/${NOTICE}`, attempted: true })
+  assert.equal((await h.invoke()).status, 500)
+  assert.equal(h.sends.length, 0)
+  assert.equal(h.state.kind, 'immediate')
+  assert.equal(h.state.attempted, true)
+  assert.deepEqual(h.reports[0][2], { code: 'delivery_claim_expired', outcome: 'immediate' })
+})
+
+test('an expired claim with unreadable history retains an immediate outcome', async () => {
+  const h = await harness([], { beginCount: 0, attemptStatus: 503 })
+  assert.equal((await h.invoke()).status, 500)
+  assert.equal(h.sends.length, 0)
+  assert.equal(resets(h).length, 0)
+  assert.deepEqual(h.reports[0][2], { code: 'delivery_claim_expired', outcome: 'immediate' })
+})
+
+test('synthetic test mail reports its own fixed outcome', async () => {
+  const h = await harness([{ status: 403 }], { testEmail: 'test-sink@example.test' })
+  assert.equal((await h.invoke()).status, 500)
+  assert.equal(h.sends.length, 1)
+  assert.deepEqual(h.sends[0].body.to, ['test-sink@example.test'])
+  assert.equal(h.calls.some(call => call.fn === 'claim_notification_email_delivery'), false)
+  assert.equal(h.state.kind, null)
+  assert.deepEqual(h.reports, [[
+    'api/meetup-notify', 'meetup notification: delivery failed',
+    { code: 'resend_403', outcome: 'test_mail' },
   ]])
 })
 
