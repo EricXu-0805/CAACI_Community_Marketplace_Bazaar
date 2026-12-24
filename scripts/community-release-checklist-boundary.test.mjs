@@ -60,8 +60,8 @@ const FROZEN = {
   '20261223073549_write_retries_and_meetup_followups.sql': ['473432d2f61d3c8479e5bc9f8832b3c1b0270fe9bfd3e4a5700ff30a0c4cba67', 'cacc2496e4727f03f974317a04216236a58739c3064197b67504b67201152b05'],
   'PRECHECK_20261223073549_write_retries_and_meetup_followups.sql': ['ce108e5c1aeafe1e2154591c8c16eb6b1d563ca09bc49dac9c17831cef2a209a', 'ff7afb9a62731ae1b8181a798dd16b91d977e8921be8ffc6caff7bb8e9981baa'],
   'VERIFY_20261223073549_write_retries_and_meetup_followups.sql': ['93b1eb9f76bbe9f51678ac734f1737ea21cca5f356489ae602cfee8aaf7588d5', 'd8469df2b7b8e6b0f15494fe6da861c3804dfd98fa216eb5aff41721590c479f'],
-  '20261223172050_post_translation_server_owned.sql': ['e9e9925cad886e0bfb6d898d31db6e8ee1da3fcb7cbc845dffed4e9812352d6a', '4c642b57d0e208d45b03163df82be33ad6c9bab7f57b77f0a789255a51a667ae'],
-  'PRECHECK_20261223172050_post_translation_server_owned.sql': ['2e32a91bd261dd92802c0b343949c9cae01821ce233b8ddd236531f9f02a8cd5', 'f492d7ae544ae706c14aa255fa07a554a1e2870cb82879be9637bff44129a01e'],
+  '20261223172050_post_translation_server_owned.sql': ['599d84af8f0b31bdd8bd4a1b0bed439f3fe9adfcf12e21b402bb6916929854a4', 'e23418c606858df6e7132dfb7c4b6384b9fc7c1e6a1b95a76f7a49c7cf2432af'],
+  'PRECHECK_20261223172050_post_translation_server_owned.sql': ['c10ec566d6ec036c35448922a5c4b9f18138c1186303a555dd561cc0cc80c30f', '0c932ead8c04cd0f91b389c4d50a01893c7a7690a51c23b3eec11a970f77037c'],
   'VERIFY_20261223172050_post_translation_server_owned.sql': ['bfec3c8e92e1353116fa2703a870a04b3a7f74557dfc2d7a388120cb0d1ec810', 'aa00b75b155b7440468417bfaece288a21ed13338f9ccf64dc306e1eb34be537'],
   'REGRESSION_20261223172050_post_translation_server_owned.sql': ['b0593ed59bbfebdb5141699bbcc0b2fbf756b17eda55fce91ef38b20d43a8d77', 'fb9a334779888c57e1f1ef031d040f1035d0d4bd7464cc5042972ac9ee56758b'],
   [CAP]: ['9100124c52d6c9524b4a28ce24a9bf7b67f0dfc460f8e5f458fc2c4729b36f5d', 'f73ce24d57fc8fa638e82ef66de6efe21e163883afa0e51bbfcc95032851d1e7'],
@@ -161,10 +161,6 @@ async function checkRelease(source, { heading, files, rechecks, suffix, firstErr
     const runSql = await readFile(new URL('supabase/_ops/VERIFY_' + run, root), 'utf8')
     const replacingSql = await readFile(new URL('supabase/_ops/VERIFY_' + replacing, root), 'utf8')
     assert.ok(runSql.includes(`RAISE EXCEPTION '${prefix}:`), error + ': prefix raised by the superseded VERIFY')
-    // A superseded check of a list (the triggers of a table, the columns a role may write) prints the list it found:
-    // it names no function and no body md5, and the test of the release that supersedes it pins the list.
-    if (['community_member_events_topic_triggers', 'community_public_content_invisible_triggers',
-      'community_topics_update_acl_drift'].includes(prefix)) continue
     assert.ok(runSql.includes(`'${signature}'`), error + ': signature checked by the superseded VERIFY')
     assert.match(md5, /^[0-9a-f]{32}$/)
     assert.ok(replacingSql.includes(`'${md5}'`), error + ': md5 is what the replacing VERIFY pins')
@@ -573,7 +569,7 @@ test('L is in the post translation server-owned release', async () => {
   const { section, tables, steps } = await checkRelease(source, {
     heading: '### Post translation server-owned release', files: [migration],
     rechecks: [verifyJ, verifyI, verifyH, verifyG, VERIFY_D, CAP, REPLY], suffix: ' (L).', hashed: true,
-    firstErrors: [[migration.slice(0, 14), '20261223073549'], [migration.slice(0, 14), '20261216144317'], [migration.slice(0, 14), '20261112120000']],
+    firstErrors: [],
     switches: { [verifyL]: 't', [REPLY]: 't' },
   })
   // Each of the three prints the list it found, not a function body: the triggers of posts, twice, and the columns of
@@ -583,11 +579,11 @@ test('L is in the post translation server-owned release', async () => {
   assert.ok(triggers, 'VERIFY of L pins the triggers of posts with the one L adds')
   assert.equal(verifySql.split(`'${triggers}'`).length - 1, 2, 'both carried checks pin the same trigger list')
   assert.ok(verifySql.includes("('public.posts', 'authenticated', 'UPDATE', '')"), 'VERIFY of L pins that a member updates no column of a post')
-  const handovers = [...section.matchAll(/^- After `\d{14}`, VERIFY_(\d{14}):\n {2}`([^`]+)`\.$/gm)].map(match => [match[1], match[2]])
+  const handovers = [...section.matchAll(/^- After `\d{14}`, (VERIFY_\d{14}_(?:write_retries_and_meetup_followups|community_public_content_invisible|community_post_topics)\.sql):\n {2}`([^`]+)`\.$/gm)].map(match => [match[1], match[2]])
   assert.deepEqual(handovers, [
-    ['20261223073549', 'community_member_events_topic_triggers:' + triggers],
-    ['20261216144317', 'community_public_content_invisible_triggers:public.posts:' + triggers],
-    ['20261112120000', 'community_topics_update_acl_drift:<NULL>'],
+    ['VERIFY_20261223073549_write_retries_and_meetup_followups.sql', 'community_member_events_topic_triggers:' + triggers],
+    ['VERIFY_20261216144317_community_public_content_invisible.sql', 'community_public_content_invisible_triggers:public.posts:' + triggers],
+    ['VERIFY_20261112120000_community_post_topics.sql', 'community_topics_update_acl_drift:<NULL>'],
   ], 'the hand-overs give what each superseded file prints first')
   const inventoryDiagnostics = [...section.matchAll(/^- After `\d{14}`, (VERIFY_\d{8,14}_reconcile_[a-z_]+\.sql):\n {2}`([^`]+)`\.$/gm)]
     .map(match => [match[1], match[2]])

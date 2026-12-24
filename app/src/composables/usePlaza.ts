@@ -487,7 +487,8 @@ export function usePlaza() {
    * fallback was retired.
    *
    * content_i18n is seeded with the author's text in `sourceLang` only;
-   * the translations are written by the server.
+   * the server writes English for Chinese posts only. Other languages are
+   * translated on the page when the post is read.
    *
    * N7-redux (mig 041): attached items move from a single posts.attached_item_id
    * column to the post_items join table. The write is now two-step — insert

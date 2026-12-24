@@ -156,9 +156,8 @@ $function$;
 REVOKE ALL ON FUNCTION private.enforce_post_translation_server_owned()
   FROM PUBLIC, anon, authenticated, service_role;
 
--- PostgreSQL runs the BEFORE INSERT triggers of a table in name order. This name sorts after
--- aa_restricted_account_write and right after enforce_actor_posts, so an account under a restriction is told about
--- the restriction first, and before the moderation, serialization and limit triggers.
+-- This BEFORE INSERT trigger runs after enforce_actor_posts, so an account under a restriction is told about
+-- the restriction first.
 CREATE TRIGGER enforce_post_translation_server_owned
   BEFORE INSERT ON public.posts
   FOR EACH ROW EXECUTE FUNCTION private.enforce_post_translation_server_owned();
