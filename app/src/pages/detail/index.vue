@@ -229,7 +229,7 @@
     <!-- Safety tip -->
     <view class="safety-tip">
       <UIcon name="shield" size="xs" color="text-muted" />
-      <text class="st-text">{{ t('detail.safetyTip') }}</text>
+      <text class="st-text">{{ listingPaymentAdvice(item.category, t) }}</text>
     </view>
 
     <!-- More from seller -->
@@ -407,7 +407,7 @@
 
 <script setup lang="ts">
 import ListingDetailsSummary from '../../components/ListingDetailsSummary.vue'
-import { hasCategoryDetails, validListingDate } from '../../utils/listingDetails'
+import { hasCategoryDetails, listingPaymentAdvice, validListingDate } from '../../utils/listingDetails'
 // uni-app forwards the `?id=` route query as a component attribute on H5.
 // This page intentionally has multiple root nodes (sidebar, toast, and the
 // mutually exclusive content/error/loading roots), so Vue cannot inherit that

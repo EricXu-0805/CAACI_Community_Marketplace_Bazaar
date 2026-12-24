@@ -167,6 +167,7 @@
               @click="confirmAcceptedOfferSale(entry.offer)"
             >{{ t('chat.confirmSoldWithOffer') }}</text>
           </view>
+          <text v-if="entry.offer.status === 'accepted' && dealAdvice" class="deal-advice">{{ dealAdvice }}</text>
         </template>
 
         <!-- ===== Meetup entry (structured scheduling, migration 052) ===== -->
@@ -476,6 +477,7 @@ import { useDomKeydown } from '../composables/useDomKeydown'
 import { resolveHtmlElement } from '../utils/domElement'
 import { createOwnedLoading } from '../composables/ownedLoading'
 import { listingPriceLabel, formatPrice, friendlyErrorMessage, navigateBackOr } from '../utils'
+import { hasCategoryDetails, listingPaymentAdvice } from '../utils/listingDetails'
 import { campusDateStringNoIntl, campusPartsNoIntl, campusWallClockToInstant } from '../utils/campusTime'
 import { DIALOG_DANGER } from '../utils/dialogColors'
 import { captureException } from '../utils/sentry'
@@ -2160,6 +2162,16 @@ const hasConfirmedMeetup = computed(() =>
 const itemAllowsTransaction = computed(() =>
   itemInfo.value?.status === 'active' || itemInfo.value?.status === 'reserved',
 )
+// Sublet and ride advice is for the one who pays: the owner of a wanted
+// listing, otherwise the other person. Advice on other things is for both.
+const dealAdvice = computed(() => {
+  const item = itemInfo.value
+  if (!item || !itemAllowsTransaction.value) return ''
+  const ownsListing = currentUser.value?.id === item.user_id
+  const pays = item.listing_type === 'wanted' ? ownsListing : !ownsListing
+  if (hasCategoryDetails(item.category) && !pays) return ''
+  return listingPaymentAdvice(item.category, t)
+})
 const meetupSpotInput = ref('')
 const meetupDateInput = ref('')
 const meetupTimeInput = ref('')
@@ -2621,6 +2633,10 @@ function scrollToBottom() {
     font-size: 12px; font-weight: 600;
   }
   .deal-reschedule:active, .deal-confirm:active { opacity: 0.7; }
+}
+.deal-advice {
+  display: block; box-sizing: border-box; max-width: 100%; margin: -4px 0 12px; padding: 0 16px;
+  font-size: 12px; line-height: 1.5; color: var(--text-secondary); text-align: center; overflow-wrap: anywhere;
 }
 
 /* ===== Offer composer sheet ===== */
