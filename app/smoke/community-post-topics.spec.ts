@@ -65,9 +65,9 @@ const TOPIC = { ...LEGACY, id: '33333333-3333-4333-8333-333333333333', title: 'Q
 async function fixture(page: Page, lang: 'en' | 'zh' = 'en') {
   const writes: Record<string, unknown>[] = [], searches: Record<string, unknown>[] = []
   const posts = [TOPIC, LEGACY]
-  const behavior = { failPublish: false, failRecovery: false, persistOnFailure: true, holdPublish: null as Promise<void> | null }
+  const behavior = { failPublish: false, failRecovery: false, persistOnFailure: true, holdPublish: null as Promise<void> | null, suspectedAd: false }
   await openPlazaComposer(page, async () => {
-    await page.route(/\/api\/(moderate|translate)(?:\?|$)/, route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ flagged: false, categories: [] }) }))
+    await page.route(/\/api\/(moderate|translate)(?:\?|$)/, route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ flagged: false, categories: behavior.suspectedAd ? ['spam_ad'] : [] }) }))
     await page.route('**/rest/v1/rpc/search_community_posts', route => {
       const query = route.request().postDataJSON(); searches.push(query)
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify(posts.filter(post => post.category === query.category_in && post.title?.includes('Quantum'))) })
@@ -146,6 +146,25 @@ test('draft checkpoint checks an in-progress publication after reload', async ({
   await expect(page).toHaveURL(new RegExp(`pages/post/index.*id=${postId}`))
   expect(h.writes).toHaveLength(1)
   expect(await page.evaluate(() => localStorage.getItem('plaza_composer_draft_v1'))).toBeNull()
+})
+
+test('draft checkpoint taken during a declined publication keeps a known result', async ({ page }) => {
+  const h = await fixture(page)
+  await fillRetryTopic(page)
+  h.behavior.suspectedAd = true
+  await page.locator('.comp-submit').click()
+  const modal = page.locator('uni-modal')
+  await expect(modal).toContainText(en['moderation.adBody'])
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  const stored = () => page.evaluate(() => localStorage.getItem('plaza_composer_draft_v1') || '')
+  expect(await stored()).toMatch(/"outcomeUncertain":\s*true/)
+  await modal.locator('.uni-modal__btn').filter({ hasText: en['moderation.adCancel'] }).click()
+  await expect.poll(stored).toMatch(/"outcomeUncertain":\s*false/)
+  await expect(page.locator('.topic-title-input input')).toHaveValue(RETRY_TITLE)
+  expect(h.writes).toHaveLength(0)
 })
 
 test('draft checkpoint leaves a fresh editor after successful publication', async ({ page }) => {

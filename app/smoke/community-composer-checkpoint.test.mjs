@@ -21,7 +21,7 @@ function fixture({ open = true, current = true, empty = false, photos = [], publ
   const cleanups = []
   const state = { attempts: [], removes: 0, stored: { title: 'Earlier draft' } }
   const scope = {
-    window, document, onUnmounted: cleanup => cleanups.push(cleanup),
+    window, document, onUnmounted: cleanup => cleanups.push(cleanup), watch: () => {},
     showComposer: { value: open }, composerAccountToken: token,
     isAccountRequestCurrent: candidate => current && candidate === token,
     composerPostId: { value: '33333333-3333-4333-8333-333333333333' },

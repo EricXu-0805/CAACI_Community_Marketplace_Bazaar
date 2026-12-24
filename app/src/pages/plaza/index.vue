@@ -1815,6 +1815,9 @@ function checkpointHiddenComposerDraft() {
 }
 window.addEventListener('pagehide', checkpointComposerDraft)
 document.addEventListener('visibilitychange', checkpointHiddenComposerDraft)
+// A checkpoint taken during a publish stored an unknown result; once the publish
+// settles, store what is known.
+watch(submitting, (busy, wasBusy) => { if (wasBusy && !busy) checkpointComposerDraft() })
 onUnmounted(() => {
   window.removeEventListener('pagehide', checkpointComposerDraft)
   document.removeEventListener('visibilitychange', checkpointHiddenComposerDraft)
