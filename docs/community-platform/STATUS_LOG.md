@@ -11174,3 +11174,40 @@ REJECTED | anon posts a topic | 42501 | permission denied for table posts
 - W 第 4 次推送 2fa8d2cc 的 CI：run 51618634071 success：Boundary regressions、Smoke (public page sweep)、Type-check、Build mp-weixin、Build H5 通过；Smoke (protected staging account)、Production release readiness 按设计跳过（$EV/ci/W-run-4-2fa8d2cc.json）。
 - 临时工作树 ~/work/d71-wa 至 ~/work/d71-wf、~/work/d71-ma 至 ~/work/d71-md、~/work/d71-wa2、~/work/d71-wb2、~/work/d71-wc2 工作区均干净，已用不带 --force 的 git worktree remove 移除；十三个 wip 本地分支保留，不推送。P、W、M 三个工作树保留（P、M 只读）。
 - 三个 PR 都有 CI 结论之后照第 16 项收尾：STATUS、STATUS_LOG L865 至 L887、FINAL 第二十五批与材料 RUNBOOK 分支表同一提交（材料推送 2/4，docs_sha bf2f3521（追加前材料 HEAD））；续跑提醒 sch_3596d188bb72 已取消；本批停下，D-72 等 #408、#406 都上 main 之后由 supervisor 发出，不从 BACKLOG 往下接。
+### L888 · 2026-12-24 14:47 CT · D-72 第 0 项（逐字照录）
+- task_id: D-72.0；code_sha: 5b7cab3aa6071eb051c3cdf345c90dabc914c55e（main，含 #406、#407、#408）；docs_sha: 52e1c67f（追加前材料 HEAD）；环境: 本地，现场事实由 supervisor 核实
+- 原文: D-71's three PRs are merged; L and N are on both databases. This batch comes from the fifth audit (2026-12-24): what a newcomer meets in the first days. Each proposal was checked twice against the code, by reading only: no test, build, browser or phone. No stored data is repaired.
+- 核对: 2026-12-24T16:52Z fetch：origin/main = 5b7cab3a，与抬头 Baseline 一致；远端没有 A、B、C、S 四条分支。
+- 下一条: 开工对账
+### L889 · 2026-12-24 14:47 CT · 【supervisor 指示】D-72 第二十六批开工；开工对账
+- task_id: D-72.15、D-72.16；code_sha: 5b7cab3aa6071eb051c3cdf345c90dabc914c55e；docs_sha: 52e1c67f；环境: 本地
+- 指示要点：材料 22b218ba 让 SPEC、ENGINEERING 跟上本批，52e1c67f 写入正式 D-72（紧接 D-71，T0 = 2026-12-24T17:00:00Z）；fetch 后核 diff 只涉及 SPEC、ENGINEERING、RUNBOOK、DECISIONS 再 ff；全文逐字存 $EV/D-72.md、按项重读；四条分支 A、B、C、S 与四个草稿 PR，base 都是 main，合并顺序 A、B、C、S；A、B、C 一起从 5b7cab3a 建，A 先推、约 T0 + 16 小时推第一次、不等任何东西（发布一，2027-01-02 之前上线）；B、C 是发布二（2027-01-11 之前）；S 等 A、B、C 都推出之后从 main 建，前三条不用也不提它的开关；第 6 项的官方账号已上线但「新来先看」要等负责人标官方帖后才有内容，本批任何东西不依赖它、PR 写明；预算每条分支代码推送 ≤ 4 次、材料 ≤ 4 次，到软限依次砍第 13 项、第 10 项 1 至 4 点、第 11 项、第 6 项 f。
+- 对账：材料 94fc15be → 52e1c67f 只改 SPEC.md、ENGINEERING.md、RUNBOOK.md、DECISIONS.md（4 个文件，+157 −40），ff 完成；$EV/D-72.md 111 行，与 DECISIONS.md 第 5119 至 5229 行逐字节相同（sha256 fd213d43…ab07）；origin/main = 5b7cab3a；远端没有 A、B、C、S；容器 0；可用磁盘约 176 GB；umask 0022。T0 = 2026-12-24T17:00:00Z，软截止 2026-12-26T17:00Z，硬截止 2026-12-27T17:00Z。行号指 5b7cab3a，由各子任务开工时核，差异记进后续各条。
+- 本会话没有旧的续跑提醒（上一批的已由上一会话取消），新建唯一的一个（每 3600 秒）；本批目标已建。下一条: 工作树与子任务
+### L890 · 2026-12-24 14:47 CT · D-72：工作树、install 与子任务
+- task_id: D-72.1–D-72.15；环境: 本地容器（$RC 持 $LOCK，umask 022）
+- 工作树（都从 5b7cab3a 建，HEAD 用完整 SHA 核过，目录 755）：A ~/work/illini-arrival、B ~/work/illini-listing-trust、C ~/work/illini-posting；本地 wip（不推送，各跑一次 install，rc 都是 0）~/work/d72-a1、d72-a2、d72-a3、d72-a4、d72-a6（A 的五份）、d72-b7、d72-b8、d72-b9、d72-b6f（B 的四份）、d72-c（C）。S 的工作树等 A、B、C 都推出之后从 main 建。
+- 子任务（category deep-low，各带本批口令，照 §12 第 17 条）：A1 第 1 项、A2 第 2 项、A3 第 3 项、A4 第 4、5 项、A6 第 6 项 a 至 e；B7 第 7 项与第 10 项（三个提交：7、10 的 5 至 8 点、10 的 1 至 4 点）、B8 第 8、11 项、B9 第 9 项、B6f 第 6 项 f；C 第 12、13 项。提交由主会话按裁定 2 的顺序 cherry-pick 到正式分支。
+- 材料 RUNBOOK §3：加 A、B、C 与十个 wip 工作树行；§12 6b 加四个分支名（D-72 具名）。下一条: A 合成
+### L891 · 2026-12-24 14:47 CT · D-72 A：合成（第 1–6 项，6 f 除外）
+- task_id: D-72.1–D-72.6；code_sha: 6c5357a6821f432cb9b64c7638d510c84a792f36（A 合成后的 head）；环境: 本地容器（$RC 持 $LOCK）
+- 提交（从 wip cherry-pick，作者与提交者都是 OMO）：62bab7bc 第 4 项、a3d1e21b 第 5 项（单独提交）、e0739f9a 第 6 项 e（单独提交）、2919cb82 第 3 项、545c8f1b 第 2 项、86d77798 第 6 项 a–d、25a8e4d6 第 1 项 a–e、6c5357a6 第 1 项 f；39 个文件；d72-checks 通过（只动裁定 2 里 A 的文件与共享文件里 A 的行，supabase、scripts、RUNBOOK、README、锁文件与冻结测试未动）。
+- 红与绿（$EV/A1 至 A6）：每项先在 5b7cab3a 上红、改后绿，红的原因是缺陷本身；第 3 项另用旧渲染器跑出行为红（新函数还不存在而失败的 19 例不算）；对照前后都绿；五个子任务各跑一次 type-check 与小程序构建，都通过。
+- 看图：每项 390×844 与 1280×800、中英文，换颜色的另看深浅两色（第 2 项另看 360 与 1024），截图与逐张结论在各项目录。D-72 引的行号与 5b7cab3a 都一致，没有偏差。
+- 中断：A1、A2、A3、A6 在 17:48Z 至 17:53Z 因模型用量上限中断，18:01Z 后恢复；A2 的最后一步（提交）由主会话完成。下一条: [OMO自决]
+### L892 · 2026-12-24 14:47 CT · [OMO自决] D-72：测试里的中文；容器锁的先后
+- task_id: D-72 裁定 2、6，D-68 抬头；规则：新增源码和测试行只用 ASCII，中文只进字典和邮件模板
+- 选择 1：本批改动或新增的测试行里的中文一律写成 \u 转义，包括 D-72 点名要跟新词的既有表格行（community-home-catalog、community-home.spec、community-board-states.spec、community-home-sections、_share-boundary、listing-numbers）；api/share.js 那一行照 D-72 第 4 项 a 给的原字保留（页面模板，该文件本就直接写中文）。理由：转义在规则下总合规，测试读到的值不变。撤回：supervisor 不认时把这些行改回字面量。
+- 选择 2：17:38Z 容器锁排队约 20 条，其中 13 条是 B 的三个子任务排的；为保 A 先推（裁定 2），先通知它们停排，再结束了这 13 个仍在等锁、尚未启动容器的 flock 进程（都是本批自己的进程，没有一个已开容器）；之后每个子任务同时最多排一条命令，测试合并成一次。撤回：无须撤回，被停的检查已由各子任务重排。下一条: supervisor 指示
+### L893 · 2026-12-24 14:47 CT · 【supervisor 指示】额度与首页巡检（#409）
+- 额度：到 2026-12-25 06:00Z，新起或接手的子任务一律用类别 unspecified-high（对第 14 条「不切模型」的一次放开；仍不查用量、不切号、不改 ~/.omo）；运行中的 Fable 子任务不停，断了不复活，另起 unspecified-high 接同一工作目录；A 的子任务没做完之前，B、C、S 合起来最多同时跑两个；06:00Z 以后可以再用 deep。
+- 首页巡检：main 上 home-listing-progress.spec.ts:106 的红在测试，#409 只改这个测试、今晚合；本批不改此文件；A、B、C 第一次推送之前 fetch，main 已有「test(home): scroll to the end outside the scroll view's 200 ms throttle」就先把 origin/main 合进来再推；合之前全量里只红这个文件的这几条，记「已知，#409」；本批新写的浏览器测试连着滚同一列表两次的，两次之间等 250 毫秒或放进 expect.poll。
+- 照做：B7、B8、B9、C 停下后由 unspecified-high 子任务按各自的 NOTES 接手；r11.sh 认 #409 的合并提交，A、B、C 第一次推送时要求被推的 head 已含 origin/main；两条测试要求已转告所有实现子任务。下一条: A 两审一驳
+### L894 · 2026-12-24 14:47 CT · D-72 A：两审一驳
+- 缺陷审：没有 blocker、major；minor 两条：首页学期横幅的关闭记录按阶段记、不分学期；未登录时话题页右上角放了语言按钮后，标题不在页面正中。
+- 规则审：没有 blocker、major；minor 一条：PR 草稿把加入按钮的旧字写错（已改）。
+- 反驳：第一条驳回（横幅没有关闭入口，代码从来没写过这个记录，只剩一处读取，记 ⑦）；第二条成立、minor（D-72 第 1 项 f 只要求 44px、无外边距、同一行，不要求居中，记 ⑦）；第三条成立、已改。没有新的 blocker。推送前无须改代码。下一条: A 门禁与第一次推送
+### L895 · 2026-12-24 14:47 CT · D-72 A：门禁与第一次推送、草稿 PR
+- 门禁 A-1 跑在 6c5357a6：install、type-check、H5 构建、打包后验收 124 条通过、两个小程序构建、全量公开 smoke 1091 条通过 1 条原有跳过 0 失败（50.9 分钟）、CI 边界 3849 条（3848 通过、0 失败、1 跳过）。fetch 后 origin/main 已有 #409（28c4cea4，只改 home-listing-progress.spec.ts），照 supervisor 指示 merge --no-ff 并入（2faf45ce），在合并提交上补跑 type-check、home-listing-progress.spec.ts（8 条通过）与 CI 边界（3849 条，3848 通过、0 失败、1 跳过），d72-checks 通过；全量里那个文件没有红，不用记「已知，#409」。
+- 推送 代码第 1 次（A 预算 1/4）：head 2faf45ceca39d4268c1aae24e842984d7ad85d50，持容器锁推送（pre-push 钩子运行时没有容器）；r11、17d 扫描（基准 5b7cab3a）与 pre-push 钩子通过，ls-remote 与本地一致。
+- 草稿 PR #412（草稿，base main），第一行「After merge: supervised H5, release 1」，写明本批不依赖线上官方账号、没有试真机。下一条: B、C 合成

@@ -2,7 +2,7 @@
 
 写于 2026-11-27 16:00 CT · 作者：OMO（tony-ws）。OMO 每完成一个任务改写本文件，并在 [STATUS_LOG.md](STATUS_LOG.md) 末尾追加一条。证据标签定义见 [README.md](README.md#证据标签)。
 
-`next_task_id: D-72（supervisor 已写好并复审；#408、#406 都上 main 之后开始；D-71 已收尾，本批不接 BACKLOG）`
+`next_task_id: D-72（进行中：分支 A、B、C、S 与四个草稿 PR；本批不接 BACKLOG）`
 `latest_batch: appendix/batch/FINAL.md`
 
 D-70 第二十四批：第 0 至 17 项完成（第 17 项收尾见 STATUS_LOG L859），没有【跳过】，软截止之前进了最终门禁，没有砍。V、T 各推送 1 次，各一个草稿 PR（base main）：V 从 main 3a45256a 建，是 V1 至 V8 十五条客户端与接口修复，不加迁移，审查四轮，之后照 supervisor 的指示两次 `merge --no-ff` 并入 main（28d0a810、a96f0f4a，L844、L848）；T 从 S 的 head 59a11aca 建，是迁移 K（20261223073549，六节：连发照片动态不判重复、搜索订阅按词匹配、报价重发不变两份且删号不再死锁、举报组每个人的理由可见、过时约见不能接受、不再提醒落选买家，只换函数体加一个只读函数）与它要用的接口、页面，三份 _ops、根 RUNBOOK K 节与登记，之后并入 S 的 head a81c583f，再以 `-s ours` 并入 main a96f0f4a（树不变）。状态：K 已上两库，#405、#404 均已合并（main b8b804f5）；V 照 #404 复审又推送 1 次（8f7f4043），补的四处见 STATUS_LOG L860。门禁、两审一驳与 sha256 见 STATUS_LOG L830 至 L859 与 FINAL 第二十四批。材料：第一次推送 95caf2f4，FINAL 第二十四批与本文件同一提交（追加前材料 HEAD 95caf2f4）。
@@ -24,6 +24,10 @@ D-69 第二十三批：第 0–14 项完成（第 14 项收尾见 STATUS_LOG L82
 D-60已完成：FINAL第十四批与STATUS同提交6fa22a3，L551收尾9720953；目标已结束、提醒已取消。FINAL第十四批不改，更正追加在STATUS_LOG L556–L558，并写进FINAL第十五批②。
 
 D-58已完成：FINAL与STATUS同提交baa2695，L369收尾7ecac74；目标已结束、提醒已取消。第十二批FINAL不改，第十三批另写更正。第十二批P4基线fe80882c的门禁、SQL与终审结果仍见L358–L369。
+
+## 第二十六批开工背景（D-72 第 0 项，逐字照录）
+
+D-71's three PRs are merged; L and N are on both databases. This batch comes from the fifth audit (2026-12-24): what a newcomer meets in the first days. Each proposal was checked twice against the code, by reading only: no test, build, browser or phone. No stored data is repaired.
 
 ## 第二十五批开工背景（D-71 第 0 项，逐字照录）
 
