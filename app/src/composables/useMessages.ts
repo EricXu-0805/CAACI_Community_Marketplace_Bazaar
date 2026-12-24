@@ -540,6 +540,8 @@ export function useMessages() {
         m._pending || m._failed || compareMessagesChronologically(m, first) >= 0
       ))
       hasEarlierMessages.value = true
+      // A read further back that is still out started from a row let go here: it no longer applies.
+      latestEarlierMessagesRequestId++
     }
     mergeMessagePage(conversationId, fetched, liveVersionAtStart)
     if (fetched.length) latestPageNewest = fetched[fetched.length - 1]

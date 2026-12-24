@@ -415,6 +415,24 @@ for (const [what, count, readBack] of [['with earlier pages still unread', 450, 
   })
 }
 
+test('an earlier page still on its way when the latest page starts again is dropped, and every message can still be read', async () => {
+  const { api, table } = await thread(450)
+  assert.equal(await api.fetchMessages(CONV), true)
+  for (let n = 451; n <= 700; n += 1) table.rows.push(row(CONV, n))
+  const hold = table.hold('earlier')
+  const page = api.fetchEarlierMessages(CONV)
+  await hold.asked
+  // The latest page is read again meanwhile, and starts after everything read so far.
+  assert.equal(await api.fetchMessages(CONV), true)
+  hold.release()
+  assert.equal(await page, false)
+  for (let reads = 0; reads < 10 && api.hasEarlierMessages.value; reads += 1) {
+    assert.equal(await api.fetchEarlierMessages(CONV), true)
+  }
+  assertInOrderOnce(api, table.rows)
+  assert.equal(api.hasEarlierMessages.value, false)
+})
+
 test('an earlier page is counted from the oldest message the server has confirmed', async () => {
   const { api, table } = await thread(450)
   await api.fetchMessages(CONV)
