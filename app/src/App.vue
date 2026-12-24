@@ -1125,21 +1125,32 @@ function claimInitialFocus(host: HTMLElement, target: HTMLElement, isOpen: () =>
   requestAnimationFrame(attempt)
 }
 
+function sheetCells(host: HTMLElement) {
+  return Array.from(host.querySelectorAll<HTMLElement>(SHEET_CELL))
+}
+
+function exposeSheetCells(host: HTMLElement) {
+  for (const cell of sheetCells(host)) {
+    if (cell.getAttribute('role') === 'menuitem') continue
+    cell.setAttribute('role', 'menuitem')
+    cell.setAttribute('tabindex', '0')
+  }
+}
+
 function enhanceActionSheet(host: HTMLElement, restoreTo: HTMLElement | null) {
-  const cells = Array.from(host.querySelectorAll<HTMLElement>(SHEET_CELL))
-  if (!cells.length) return
+  const first = sheetCells(host)[0]
+  if (!first) return
   host.setAttribute('role', 'dialog')
   host.setAttribute('aria-modal', 'true')
   const menu = host.querySelector<HTMLElement>('.uni-actionsheet__menu')
   if (menu && !menu.getAttribute('role')) menu.setAttribute('role', 'menu')
-  cells.forEach((cell) => {
-    cell.setAttribute('role', 'menuitem')
-    cell.setAttribute('tabindex', '0')
-  })
-  claimInitialFocus(host, cells[0], () => host.isConnected && !!host.querySelector('.uni-actionsheet_toggle'))
+  exposeSheetCells(host)
+  const isOpen = () => host.isConnected && !!host.querySelector('.uni-actionsheet_toggle')
+  claimInitialFocus(host, first, isOpen)
 
   const cancel = host.querySelector<HTMLElement>('.uni-actionsheet__action ' + SHEET_CELL)
   const onKeydown = (event: KeyboardEvent) => {
+    const cells = sheetCells(host)
     const index = cells.indexOf(document.activeElement as HTMLElement)
     if (event.key === 'Escape') {
       event.preventDefault()
@@ -1150,6 +1161,16 @@ function enhanceActionSheet(host: HTMLElement, restoreTo: HTMLElement | null) {
       event.preventDefault()
       const step = event.key === 'ArrowDown' ? 1 : -1
       cells[(index + step + cells.length) % cells.length]?.focus()
+      return
+    }
+    // The cells are plain <div>s: nothing else turns a key into their click.
+    if (event.key === 'Enter' || event.key === ' ') {
+      if (index < 0) return
+      event.preventDefault()
+      if (event.repeat) return
+      cells[index].click()
+      // "Report" is answered by a second menu in the same place, asking why.
+      requestAnimationFrame(() => { if (isOpen()) sheetCells(host)[0]?.focus() })
       return
     }
     // A modal has to keep focus inside it; without this, Tab walks straight
@@ -1163,7 +1184,7 @@ function enhanceActionSheet(host: HTMLElement, restoreTo: HTMLElement | null) {
   host.addEventListener('keydown', onKeydown)
 
   const teardown = new MutationObserver(() => {
-    if (host.isConnected && host.querySelector('.uni-actionsheet_toggle')) return
+    if (isOpen()) return
     teardown.disconnect()
     host.removeEventListener('keydown', onKeydown)
     restoreTo?.focus?.()
@@ -1180,7 +1201,7 @@ function installActionSheetKeyboardAccess() {
     document.querySelectorAll<HTMLElement>(SHEET_HOST).forEach((host) => {
       const open = !!host.querySelector('.uni-actionsheet_toggle')
       if (!open) { enhanced.delete(host); return }
-      if (enhanced.has(host)) return
+      if (enhanced.has(host)) { exposeSheetCells(host); return }
       enhanced.add(host)
       const restoreTo = document.activeElement instanceof HTMLElement && document.activeElement !== document.body
         ? document.activeElement
@@ -1242,16 +1263,17 @@ function enhanceModal(host: HTMLElement, restoreTo: HTMLElement | null) {
     const index = buttons.indexOf(document.activeElement as HTMLElement)
     // Escape declines. With no cancel button there is nothing to decline to,
     // and synthesising a click on the primary would report a confirmation the
-    // user never gave, so Escape does nothing there.
+    // user never gave, so Escape does nothing there. A repeat is the press that
+    // opened this dialog, still held down: it is not an answer to it.
     if (event.key === 'Escape') {
       event.preventDefault()
-      cancel?.click()
+      if (!event.repeat) cancel?.click()
       return
     }
     if (event.key === 'Enter' || event.key === ' ') {
       if (index < 0) return
       event.preventDefault()
-      buttons[index].click()
+      if (!event.repeat) buttons[index].click()
       return
     }
     if (event.key === 'Tab') {
@@ -1293,6 +1315,44 @@ function installModalKeyboardAccess() {
   }
   new MutationObserver(sweep).observe(document.body, {
     childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'],
+  })
+}
+
+/*
+ * uni answers its own dialog and wheel picker when Enter or Escape is
+ * released, from a listener on document. The press that opens one is released
+ * a moment later, and that release was taken as the answer: "Delete account"
+ * reached with the keyboard ran before its question could be read, Escape in
+ * the composer dropped the draft without asking, and a time wheel closed at
+ * once on the current time.
+ *
+ * So a release counts only for a surface that was already open when the key
+ * went down. Enter in a dialog never does: enhanceModal has given it to the
+ * focused button on the way down, and uni's own Enter means OK whatever is
+ * focused. The root element is reached before document, so this runs first no
+ * matter when uni adds its listeners.
+ */
+function installKeyReleaseGuard() {
+  if (typeof document === 'undefined') return
+  const root = document.documentElement
+  const dialogOpen = () => Array.from(document.querySelectorAll<HTMLElement>(MODAL_HOST))
+    .some(host => getComputedStyle(host).display !== 'none')
+  const wheelOpen = () => !!document.querySelector('.uni-picker-toggle')
+  let dialogAtPress = false
+  let wheelAtPress = false
+  root.addEventListener('keydown', (event) => {
+    if (event.repeat) return
+    dialogAtPress = dialogOpen()
+    wheelAtPress = wheelOpen()
+    // Escape closes the wheel (uni, on release), not the panel under it too.
+    if (wheelAtPress && !dialogAtPress && event.key === 'Escape') event.stopPropagation()
+  }, true)
+  root.addEventListener('keyup', (event) => {
+    if (event.key !== 'Enter' && event.key !== 'Escape') return
+    const answered = dialogOpen()
+      ? event.key === 'Escape' && dialogAtPress
+      : wheelAtPress || !wheelOpen()
+    if (!answered) event.stopPropagation()
   })
 }
 
@@ -1428,6 +1488,7 @@ onLaunch((launchOptions) => {
   installToastAnnouncer()
   installActionSheetKeyboardAccess()
   installModalKeyboardAccess()
+  installKeyReleaseGuard()
   installDocumentTitleSync()
   installPreviewImageRouteGuard()
   installPreviewImageKeyboardAccess()
