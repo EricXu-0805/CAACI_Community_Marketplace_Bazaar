@@ -34,8 +34,18 @@ async function expectQuestion(page: Page, title: string) {
 /*
  * Holds a key until `opened` is true, and on through its repeats. Playwright sends a second down()
  * without an up() as the repeat of a held key.
+ *
+ * What is open at the end does not show that nothing was answered: one repeat can close a dialog
+ * and the next, back on the control under it, open it again. So the answers are counted.
  */
 async function hold(page: Page, key: string, opened: () => Promise<unknown>) {
+  await page.evaluate(() => {
+    const count = window as unknown as { answers: number }
+    count.answers = 0
+    document.addEventListener('click', (event) => {
+      if ((event.target as Element).closest('uni-modal, uni-actionsheet')) count.answers++
+    }, true)
+  })
   await page.keyboard.down(key)
   await opened()
   for (let repeat = 0; repeat < 5; repeat++) {
@@ -45,6 +55,8 @@ async function hold(page: Page, key: string, opened: () => Promise<unknown>) {
   await page.waitForTimeout(SETTLE)
   await page.keyboard.up(key)
   await page.waitForTimeout(SETTLE)
+  expect(await page.evaluate(() => (window as unknown as { answers: number }).answers),
+    'a repeat of the held key answered what it had opened').toBe(0)
 }
 
 test('deleting the account waits for an answer', async ({ page }) => {
