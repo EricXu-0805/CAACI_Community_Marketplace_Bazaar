@@ -247,7 +247,7 @@ const mpChrome = mpChromeVars()
 // #ifndef H5
 import AppToast from '../../components/AppToast.vue'
 // #endif
-import { watch, ref, reactive, computed, onUnmounted, nextTick } from 'vue'
+import { watch, ref, reactive, computed, onUnmounted, nextTick, getCurrentInstance } from 'vue'
 import { onLoad, onShow, onHide, onUnload } from '@dcloudio/uni-app'
 import { useAuth } from '../../composables/useAuth'
 import { useI18n } from '../../composables/useI18n'
@@ -427,6 +427,21 @@ watch(() => form.condition, () => { delete fieldErrors.value.condition })
 watch(() => form.details, () => { delete fieldErrors.value.details }, { deep: true })
 watch(() => form.listingType, () => { fieldErrors.value = {} })
 
+// #ifndef H5
+// The sticky header covers the top of the page, so a field scrolls to just below it.
+const publishInstance = getCurrentInstance()
+let publishHeaderHeight: Promise<number> | null = null
+function measurePublishHeader() {
+  publishHeaderHeight ??= new Promise<number>(resolve => {
+    uni.createSelectorQuery().in(publishInstance?.proxy)
+      .select('.page-header')
+      .boundingClientRect(rect => resolve((rect as UniApp.NodeInfo | null)?.height ?? 0))
+      .exec()
+  })
+  return publishHeaderHeight
+}
+// #endif
+
 async function focusPublishField(field: PublishField) {
   focusedField.value = ''
   await nextTick()
@@ -442,7 +457,7 @@ async function focusPublishField(field: PublishField) {
   })
   // #endif
   // #ifndef H5
-  uni.pageScrollTo({ selector, duration: 250 })
+  uni.pageScrollTo({ selector, offsetTop: -(await measurePublishHeader()), duration: 250 })
   // #endif
 }
 
