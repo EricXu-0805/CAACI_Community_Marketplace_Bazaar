@@ -430,7 +430,7 @@
               <text class="card-title">{{ localizeItemTitle(item) }}</text>
               <button class="card-more" :aria-label="t('discovery.itemOptions', { title: localizeItemTitle(item) })" @click.stop="onCardLongPress(item)" @touchstart.stop @touchend.stop><UIcon name="more-horizontal" size="sm" color="text-muted" /></button>
               </view>
-              <text v-if="item.discovery_reason" class="discovery-reason">{{ t('discovery.reason.' + item.discovery_reason) }}</text>
+              <text v-if="item.discovery_reason && !(item.discovery_reason === 'recent' && isOldItem(item.created_at))" class="discovery-reason">{{ t('discovery.reason.' + item.discovery_reason) }}</text>
               <view class="card-price-row">
                 <text v-if="item.listing_type === 'wanted'" class="card-price card-price-wanted">{{ listingPriceLabel(item, t) }}</text>
                 <template v-else>
@@ -458,7 +458,6 @@
                 </view>
                 <view class="card-fav">
                   <text class="card-time">{{ formatTime(item.created_at) }}</text>
-                  <text v-if="isOldItem(item.created_at)" class="old-tag">{{ t('home.oldListing') }}</text>
                   <text v-if="(item.profile?.rating_count || 0) > 0" class="seller-rating">{{ Number(item.profile?.avg_rating || 0).toFixed(1) }}/5</text>
                   <button class="card-save"
                     :aria-label="isFavorited(item.id) ? t('a11y.unfavorite') : t('a11y.favorite')"
@@ -2048,7 +2047,6 @@ async function goPublish() {
   font-size: 10px; color: var(--text-subtle);
   flex-shrink: 0; white-space: nowrap;
 }
-.old-tag { font-size: 10px; color: var(--text-subtle); margin-right: 2px; }
 
 .card-info { padding: 11px 12px 13px; }
 .card-title {
@@ -2126,12 +2124,6 @@ async function goPublish() {
   &:active { transform: scale(1.25); }
 }
 .fav-num { font-size: 10px; color: var(--text-subtle); }
-
-@media (max-width: 479px) {
-  /* The date already communicates age on narrow waterfall cards; dropping
-     the redundant "Old" label keeps the fixed date+heart group collision-free. */
-  .old-tag { display: none; }
-}
 
 /* ========== Skeleton ========== */
 .skeleton-card { pointer-events: none; }
