@@ -52,7 +52,18 @@
           <EventCard :event="topicEvent" :now="topicEventNow" compact @open="openTopicEvent" />
         </view>
         <view class="content-wrap">
-          <text class="content">{{ displayContent }}</text>
+          <view v-if="post.is_official" class="content">
+            <template v-for="(part, index) in officialContent" :key="index">
+              <!-- #ifdef H5 -->
+              <a v-if="part.href" class="official-link" :href="part.href" target="_blank" rel="noopener noreferrer" @click.stop>{{ part.text }}</a>
+              <!-- #endif -->
+              <!-- #ifdef MP-WEIXIN -->
+              <text v-if="part.href" class="official-link" role="link" @click.stop="copyOfficialLink(part.href)">{{ part.text }}</text>
+              <!-- #endif -->
+              <text v-else>{{ part.text }}</text>
+            </template>
+          </view>
+          <text v-else class="content">{{ displayContent }}</text>
           <view
             v-if="post.content && post.content.trim().length > 0"
             :class="['translate-btn', { loading: translatePending }]"
@@ -421,6 +432,7 @@ import { DIALOG_DANGER, DIALOG_INK } from '../../utils/dialogColors'
 import { isSuspensionActive } from '../../utils/suspension'
 import { captureException } from '../../utils/sentry'
 import { hiddenTopicShare } from '../../utils/communityPost'
+import { splitOfficialTopicLinks } from '../../utils/eventLinks'
 import { useTopicLists, type TopicListRow, type TopicMark } from '../../composables/useTopicLists'
 import { useCommunityEvents } from '../../composables/useCommunityEvents'
 import { hasVisibleText, type CommunityEvent } from '../../utils/communityEvents'
@@ -857,6 +869,16 @@ const displayContent = computed(() => {
   if (translated.value && translatedContent.value) return translatedContent.value
   return localize(post.value.content_i18n, post.value.content)
 })
+const officialContent = computed(() => post.value?.is_official ? splitOfficialTopicLinks(displayContent.value) : [])
+
+// #ifdef MP-WEIXIN
+function copyOfficialLink(url: string) {
+  uni.setClipboardData({
+    data: url,
+    success: () => uni.showToast({ title: t('events.linkCopied'), icon: 'none' }),
+  })
+}
+// #endif
 
 async function ensureTranslation() {
   const source = post.value
@@ -1507,6 +1529,7 @@ async function retryReply() {
   font-size: 15px; color: var(--text-primary); line-height: 1.55;
   white-space: pre-wrap; word-break: break-word; display: block;
 }
+.official-link { color: var(--brand); text-decoration: underline; cursor: pointer; }
 .translate-btn {
   min-width: 80px; min-height: 44px; border-radius: 12px;
   background: var(--bg-subtle); padding: 0 12px; margin-top: 8px;

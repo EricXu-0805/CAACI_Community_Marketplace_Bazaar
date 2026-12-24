@@ -47,8 +47,8 @@ test('event links enforce the same offline allowlist on H5 and mp-weixin', async
       assert.equal(opened.opener, null)
       assert.equal(h5.openExternalLink('https://evil.example.test', [], 'zh', 'not shown on the web'), false)
       assert.equal(calls.length, 1)
-      // Button labels come from the message catalog; this module only checks, rewrites and opens links.
-      for (const client of [h5, mp]) assert.deepEqual(Object.keys(client).sort(), ['isAllowedEventLink', 'localizeEventLink', 'openExternalLink'])
+      // Button labels come from the message catalog; this module handles link destinations and text segments.
+      for (const client of [h5, mp]) assert.deepEqual(Object.keys(client).sort(), ['isAllowedEventLink', 'localizeEventLink', 'openExternalLink', 'splitOfficialTopicLinks'])
     })
     await t.test('mp-weixin copies registration and page links, then shows the toast its caller worded', () => {
       const copied = [], toasts = []
@@ -77,5 +77,39 @@ test('event links enforce the same offline allowlist on H5 and mp-weixin', async
       else globalThis[key] = saved[key]
     }
     assert.equal(fetchCalls, 0)
+  }
+})
+
+test('official topic addresses keep their text and supply an https destination', async t => {
+  for (const platform of ['H5', 'MP-WEIXIN']) {
+    const client = await compile(platform)
+    for (const address of [
+      'illinois.edu', 'isss.illinois.edu/students/check-in', 'ReportFraud.ftc.gov', 'cpsc.gov/Recalls',
+      'mtd.org', 'example.com', 'campus-2.example.US', 'EXAMPLE.EDU/Path-._~%20/Next?q=A+B&v=2#Section',
+    ]) {
+      for (const ending of ['', '.', ',', ')', '\u3002', '\uff0c', '\uff09', '\u4e2d']) {
+        await t.test(`${platform}: ${address} with ending ${JSON.stringify(ending)}`, () => {
+          const expected = [{ text: 'Read ' }, { text: address, href: `https://${address}` }]
+          if (ending) expected.push({ text: ending })
+          assert.deepEqual(client.splitOfficialTopicLinks?.(`Read ${address}${ending}`), expected)
+        })
+      }
+    }
+    await t.test(`${platform}: adjacent lines and surrounding punctuation stay in place`, () => {
+      const text = '(illinois.edu)\n\ncpsc.gov/Recalls.\nReportFraud.ftc.gov\u3002'
+      assert.deepEqual(client.splitOfficialTopicLinks?.(text), [
+        { text: '(' }, { text: 'illinois.edu', href: 'https://illinois.edu' }, { text: ')\n\n' },
+        { text: 'cpsc.gov/Recalls', href: 'https://cpsc.gov/Recalls' }, { text: '.\n' },
+        { text: 'ReportFraud.ftc.gov', href: 'https://ReportFraud.ftc.gov' }, { text: '\u3002' },
+      ])
+    })
+    await t.test(`${platform}: other address-like text remains plain`, () => {
+      const text = [
+        ['member', 'illinois.edu'].join('@'), ['member', 'cs.illinois.edu'].join('@'),
+        '@illinois.edu', 'illinois.edu@', 'cpsc.gov/Recalls@', 'chsi.com.cn', '2.5km', 'a.m.', 'v1.2',
+      ].join('\n')
+      assert.deepEqual(client.splitOfficialTopicLinks?.(text), [{ text }])
+      assert.deepEqual(client.splitOfficialTopicLinks?.(''), [])
+    })
   }
 })

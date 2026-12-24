@@ -1,5 +1,27 @@
 type Language = 'zh' | 'en'
 
+export function splitOfficialTopicLinks(value: string): Array<{ text: string; href?: string }> {
+  const parts: Array<{ text: string; href?: string }> = []
+  const address = /[a-z0-9][a-z0-9.-]*\.[a-z]+(?:[/?#][a-z0-9._~%/?#=&+-]*)?/gi
+  let cursor = 0
+  let match: RegExpExecArray | null
+  while ((match = address.exec(value))) {
+    const start = match.index
+    const end = start + match[0].length
+    if (/[a-z0-9@._~%/?#=&+-]/i.test(value[start - 1] || '')
+      || /[a-z0-9@_~%/?#=&+-]/i.test(value[end] || '')
+      || (value[end] === '.' && /[a-z0-9-]/i.test(value[end + 1] || ''))) continue
+    const text = match[0].replace(/[.?]+$/, '')
+    const host = text.split(/[/?#]/)[0]
+    if (!/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:edu|gov|org|com|us)$/i.test(host)) continue
+    if (start > cursor) parts.push({ text: value.slice(cursor, start) })
+    parts.push({ text, href: `https://${text}` })
+    cursor = start + text.length
+  }
+  if (cursor < value.length) parts.push({ text: value.slice(cursor) })
+  return parts
+}
+
 function linkHost(value: string): string | null {
   if (typeof value !== 'string' || /[\s\\]/.test(value)) return null
   const match = /^https:\/\/([a-z0-9.-]+)(?:[/?#]|$)/i.exec(value)
