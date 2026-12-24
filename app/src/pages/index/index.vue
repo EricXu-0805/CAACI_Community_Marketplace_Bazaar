@@ -1710,7 +1710,7 @@ async function goPublish() {
 .feed-mode {
   flex-shrink: 0;
   display: flex; gap: 6px;
-  /* QA6 #5 — the On sale / Wanted toggle sat too close to the search bar.
+  /* QA6 #5 — the For sale / Wanted toggle sat too close to the search bar.
      A little more top breathing room (desktop bumps further, below). */
   padding: 10px 16px 8px;
   background: var(--surface);
