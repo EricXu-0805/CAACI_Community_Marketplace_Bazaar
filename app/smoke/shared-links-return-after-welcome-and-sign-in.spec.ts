@@ -246,6 +246,33 @@ for (const lang of ['zh', 'en'] as const) {
   })
 }
 
+test('a reader who signs in from the inbox keeps the profile after a reload', async ({ page }) => {
+  await installTopicFixture(page, { user: null, lang: 'en' })
+  await serveSignIn(page)
+  await page.addInitScript(() => localStorage.removeItem('welcomed'))
+  const visited = addressesOf(page)
+  await page.goto('/#/pages/messages/index', SETTLED)
+  await expect(page.locator('.login-prompt .prompt-text')).toHaveText(say('en', 'msg.signIn'))
+  expect(await welcomed(page)).toBeNull()
+  await page.locator('.login-prompt .login-btn').click()
+  await expect(page).toHaveURL(/pages\/login\/index/)
+  await signInWithPassword(page)
+  await expect(page).toHaveURL(/pages\/messages\/index/)
+  await page.getByRole('button', { name: say('en', 'nav.profile'), exact: true }).click()
+  await expect(page).toHaveURL(/pages\/profile\/index/)
+  await expect(page.locator('.nickname')).toHaveText('Reader')
+  // Keep the app's stored value across the reload instead of reseeding it from the fixture.
+  await page.addInitScript(value => {
+    if (value === null) localStorage.removeItem('welcomed')
+    else localStorage.setItem('welcomed', value)
+  }, await welcomed(page))
+  await page.reload(SETTLED)
+  await expect(page).toHaveURL(/pages\/profile\/index/)
+  await expect(page.locator('.nickname')).toHaveText('Reader')
+  expect(viaWelcome(visited)).toEqual([])
+  expect(await welcomed(page)).toBe('1')
+})
+
 test.describe('a sign-in comes back to the address it started from', () => {
   // The community and event pages offer "Sign in" in their header from 1024px.
   test.use({ viewport: { width: 1280, height: 800 }, screen: { width: 1280, height: 800 }, isMobile: false, deviceScaleFactor: 1 })

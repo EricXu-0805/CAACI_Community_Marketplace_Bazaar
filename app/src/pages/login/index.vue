@@ -349,6 +349,7 @@ function authorizeCurrentLoginReturn(expectedUserId?: string): boolean {
 }
 
 function scheduleHomeRedirect(delay: number, expectedUserId?: string) {
+  try { uni.setStorageSync('welcomed', '1') } catch {}
   // Bind the nonce to the identity that completed authentication now. The
   // delayed callback revalidates that same identity generation, so an A -> B
   // switch during the success toast cannot carry A's target into B.
