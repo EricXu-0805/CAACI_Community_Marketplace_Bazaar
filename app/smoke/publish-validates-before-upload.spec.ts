@@ -141,8 +141,11 @@ async function publishWith(page: Page, title: string, photo: Buffer | Buffer[] =
   await page.locator('uni-view.u-btn-primary:has-text("Post Item")').first().click()
   await result
 
-  const toast = await page.evaluate(() =>
+  const readToast = () => page.evaluate(() =>
     [...document.querySelectorAll('uni-toast, .uni-toast')].map(e => e.textContent!.trim()).filter(Boolean).join(' | '))
+  // The publish ends with a toast, success or failure; read it only once it is there.
+  if (!fieldError) await expect.poll(readToast, { timeout: 15_000 }).not.toBe('')
+  const toast = await readToast()
   const error = await page.locator('.field-error').allTextContents()
   return { uploads: uploads.length, listingWrites: listingWrites.length, toast, error: error.join(' ') }
 }
