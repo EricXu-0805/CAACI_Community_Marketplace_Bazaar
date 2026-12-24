@@ -551,7 +551,7 @@ import { createOwnedLoading } from '../../composables/ownedLoading'
 import { pickupTier, localizeLocation } from '../../composables/useCampusSpots'
 import type { ItemCategory, ItemCondition, Item } from '../../types'
 
-import { debounce, formatTime, formatPrice, listingPriceLabel, friendlyErrorMessage, haptic, thumbUrl, BROWSE_CATEGORIES } from '../../utils'
+import { debounce, formatTime, formatPrice, listingPriceLabel, shareListing, friendlyErrorMessage, haptic, thumbUrl, BROWSE_CATEGORIES } from '../../utils'
 import { dimsToAspectStyle, readNaturalDims } from '../../utils/imgStyle'
 import { regionLabel } from '../../utils/region'
 // #ifndef H5
@@ -1314,24 +1314,18 @@ async function onCardLongPress(item: Item) {
       if (res.tapIndex === 0) {
         await onQuickFav(item)
       } else if (res.tapIndex === 1) {
+        let url: string
         // #ifdef H5
-        const url = `${window.location.origin}/share/${item.id}${lang.value === 'zh' ? '?lang=zh' : ''}`
-        if (navigator.share) {
-          navigator.share({ title: `${localize(item.title_i18n, item.title)} · ${t('app.name')}`, text: `${listingPriceLabel(item, t)} · ${localize(item.title_i18n, item.title)}`, url })
-            .catch((err: any) => {
-              if (err?.name !== 'AbortError') console.warn('[share] failed')
-            })
-        } else {
-          uni.setClipboardData({ data: url })
-          uni.showToast({ title: t('detail.linkCopied'), icon: 'success' })
-        }
+        url = `${window.location.origin}/share/${item.id}${lang.value === 'zh' ? '?lang=zh' : ''}`
         // #endif
         // #ifndef H5
-        uni.setClipboardData({
-          data: `${BASE_URL}/share/${item.id}`,
-          success: () => uni.showToast({ title: t('detail.linkCopied'), icon: 'success' }),
-        })
+        url = `${BASE_URL}/share/${item.id}`
         // #endif
+        void shareListing({
+          title: `${localize(item.title_i18n, item.title)} \u00b7 ${t('app.name')}`,
+          text: `${listingPriceLabel(item, t)} \u00b7 ${localize(item.title_i18n, item.title)}`,
+          url,
+        }, t)
       } else if (res.tapIndex === 2 && !isMine) {
         await hideItem(item)
       } else if (res.tapIndex === 3 && !isMine) {

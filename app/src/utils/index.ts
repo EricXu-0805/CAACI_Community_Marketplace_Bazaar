@@ -1069,6 +1069,28 @@ export function listingPriceLabel(
   return formatPrice(item.price, t('home.free')) + suffix
 }
 
+export async function shareListing(
+  data: { title: string; text: string; url: string },
+  t: (key: string) => string,
+): Promise<void> {
+  // #ifdef H5
+  if (navigator.share) {
+    try {
+      await navigator.share(data)
+      return
+    } catch (error: any) {
+      if (error?.name === 'AbortError') return
+    }
+  }
+  // #endif
+  uni.setClipboardData({
+    data: `${data.text}\n${data.url}`,
+    showToast: false,
+    success: () => uni.showToast({ title: t('detail.shareCopied'), icon: 'none' }),
+    fail: () => uni.showToast({ title: t('error.actionFailed'), icon: 'none' }),
+  })
+}
+
 /*
  * Client-side image compression — storage budget mitigation.
  *

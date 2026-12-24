@@ -349,6 +349,7 @@ const en: Record<string, string> = {
   'detail.unreserve': 'Cancel Reservation',
   'detail.unreserved': 'Reservation cancelled',
   'detail.linkCopied': 'Link copied!',
+  'detail.shareCopied': 'Title and link copied',
   'detail.moreFromSeller': 'More from this seller',
   'detail.safetyTip': 'Meet in public places. Use campus safe zones. Never wire money before seeing the item.',
   'detail.similar': 'Similar Items',

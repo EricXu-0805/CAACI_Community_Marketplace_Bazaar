@@ -349,6 +349,7 @@ const zh: Record<string, string> = {
   'detail.unreserve': '取消预留',
   'detail.unreserved': '已取消预留',
   'detail.linkCopied': '链接已复制！',
+  'detail.shareCopied': '已复制标题和链接',
   'detail.moreFromSeller': '卖家的其他商品',
   'detail.safetyTip': '建议在公共场所交易，优先选择校园安全区域，见面验货后再付款。',
   'detail.similar': '类似商品',

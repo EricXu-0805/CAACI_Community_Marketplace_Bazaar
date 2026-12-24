@@ -290,10 +290,20 @@
       </view>
     </view>
     <view class="action-bar u-glass u-glass--hair-t" v-else>
+      <!-- #ifdef H5 -->
+      <view v-if="item.status === 'active'" class="fav-btn" role="button" :aria-label="t('a11y.share')" @click="onShare">
+        <UIcon name="share" color="text-secondary" />
+        <text class="fav-label">{{ t('a11y.share') }}</text>
+      </view>
+      <template v-else>
+      <!-- #endif -->
       <view class="fav-btn" role="button" :aria-label="isFav ? t('detail.saved') : t('detail.save')" @click="toggleFavorite">
         <image :src="isFav ? '/static/heart-filled.svg' : '/static/heart.svg'" alt="" class="icon-img" />
         <text class="fav-label">{{ isFav ? t('detail.saved') : t('detail.save') }}</text>
       </view>
+      <!-- #ifdef H5 -->
+      </template>
+      <!-- #endif -->
       <view class="fav-btn" role="button" :aria-label="t('profile.edit')" @click="goEdit" v-if="item.status === 'active'">
         <UIcon name="edit" color="text-secondary" />
         <text class="fav-label">{{ t('profile.edit') }}</text>
@@ -424,7 +434,7 @@ import { useTheme } from '../../composables/useTheme'
 import { useDomKeydown } from '../../composables/useDomKeydown'
 import type { Item, Rating, TransactionRatingEligibility } from '../../types'
 
-import { formatTime, formatJoinMonth, haptic, formatPrice, listingPriceLabel, navigateBackOr, thumbUrl, friendlyErrorMessage } from '../../utils'
+import { formatTime, formatJoinMonth, haptic, formatPrice, listingPriceLabel, shareListing, navigateBackOr, thumbUrl, friendlyErrorMessage } from '../../utils'
 import { readNaturalDims } from '../../utils/imgStyle'
 import type { ImageDim } from '../../types'
 import { localizeLocation, pickupTier } from '../../composables/useCampusSpots'
@@ -1141,15 +1151,11 @@ function onShare() {
   if (!item.value) return
   // #ifdef H5
   const shareUrl = `${window.location.origin}/share/${item.value.id}${lang.value === 'zh' ? '?lang=zh' : ''}`
-  if (navigator.share) {
-    navigator.share({ title: `${displayTitle.value} · ${t('app.name')}`, text: `${listingPriceLabel(item.value, t)} · ${displayTitle.value}`, url: shareUrl })
-      .catch((err: any) => {
-        if (err?.name !== 'AbortError') console.warn('[share] failed')
-      })
-  } else {
-    uni.setClipboardData({ data: shareUrl })
-    uni.showToast({ title: t('detail.linkCopied'), icon: 'success' })
-  }
+  void shareListing({
+    title: `${displayTitle.value} \u00b7 ${t('app.name')}`,
+    text: `${listingPriceLabel(item.value, t)} \u00b7 ${displayTitle.value}`,
+    url: shareUrl,
+  }, t)
   // #endif
   /* mp: the share circle is a <button open-type="share"> — no JS path. */
 }
