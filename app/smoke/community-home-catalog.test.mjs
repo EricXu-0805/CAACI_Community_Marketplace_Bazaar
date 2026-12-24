@@ -39,7 +39,7 @@ const homeRows = [
   ['home.aboutBodyCaaci', '玉米地由 CAACI 志愿者维护，免费使用。',
     'Cornfield is maintained by CAACI volunteers and free to use.'],
   ['home.feedback', '意见反馈', 'Feedback'],
-  ['home.join', '用校园邮箱加入', 'Join with your campus email'],
+  ['home.join', '\u52a0\u5165', 'Join'],
   ['home.signIn', '登录', 'Sign in'],
   ['home.dismiss', '关闭', 'Dismiss'],
 ]

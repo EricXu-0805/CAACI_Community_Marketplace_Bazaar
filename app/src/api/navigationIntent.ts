@@ -576,10 +576,13 @@ export function stageLoginReturnIntent(
   return nonce
 }
 
-export function buildLoginRoute(nonce: unknown): string {
-  return typeof nonce === 'string' && NONCE_RE.test(nonce)
-    ? `/pages/login/index?intent=${encodeURIComponent(nonce)}`
-    : '/pages/login/index'
+export function buildLoginRoute(nonce: unknown, mode?: unknown): string {
+  const query: string[] = []
+  if (typeof nonce === 'string' && NONCE_RE.test(nonce)) query.push(`intent=${encodeURIComponent(nonce)}`)
+  // "Join" opens the page on its sign-up tab. Only this value names it: whatever else a caller
+  // was handed, a click included, leaves the address as it was.
+  if (mode === 'signup') query.push('mode=signup')
+  return query.length ? `/pages/login/index?${query.join('&')}` : '/pages/login/index'
 }
 
 export function readLoginIntentNonce(raw: unknown): string | null {

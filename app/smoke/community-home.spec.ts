@@ -520,7 +520,7 @@ for (const size of [PHONE, DESKTOP]) {
       test('the notice for visitors closes and stays closed on this device', async ({ page }) => {
         await openHome(page, { posts: posts20.map(post => asRow(post)), items: PLAIN_ITEMS })
         await expect(page.locator('.ch-guest-t')).toHaveText('伊利诺伊华人论坛，现开放香槟地区')
-        await expect(page.locator('.ch-guest').getByRole('button', { name: '用校园邮箱加入', exact: true })).toBeVisible()
+        await expect(page.locator('.ch-guest').getByRole('button', { name: '\u52a0\u5165', exact: true })).toBeVisible()
         await page.locator('.ch-guest').getByRole('button', { name: '关闭', exact: true }).click()
         await expect(page.locator('.ch-guest')).toHaveCount(0)
         await page.reload({ waitUntil: 'networkidle' })

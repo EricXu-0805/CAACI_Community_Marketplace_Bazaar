@@ -1003,10 +1003,11 @@ function syncAddress() {
  * This tab is kept alive and rewrites its own address, so the page the router remembers is the
  * view it was first opened on, and the mini program has no address at all. A sign-in that starts
  * here names the view being shown, and comes back to it (D-70 V3). What the reader was doing goes
- * with it, and is handed back when they return (D-70 V4).
+ * with it, and is handed back when they return (D-70 V4). `mode` is handed on for the login
+ * page's tab.
  */
-function requireAuth(action?: LoginReturnAction) {
-  return requireSignIn(viewAddress(), 'navigateTo', action)
+function requireAuth(action?: LoginReturnAction, mode?: unknown) {
+  return requireSignIn(viewAddress(), 'navigateTo', action, mode)
 }
 /*
  * This tab page is kept alive, so an address that names a view can arrive
@@ -1431,8 +1432,10 @@ function goToAttachedItem(id: string) {
   uni.navigateTo({ url: `/pages/detail/index?id=${id}` })
 }
 
-function goToLogin() {
-  requireAuth()
+// Join hands 'signup' on, for the sign-up tab. Sign in hands nothing and a click hands its event:
+// both open the sign-in tab.
+function goToLogin(mode?: unknown) {
+  requireAuth(undefined, mode)
 }
 
 /* Post author avatar/name → seller page. Always lands on the default

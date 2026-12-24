@@ -162,6 +162,18 @@ test('login return uses an opaque nonce and defaults direct login to home', () =
   assert.match(loginSource, /destination \|\| '\/pages\/index\/index'/)
 })
 
+// D-72 item 2: "Join" asks the login page for its sign-up tab. One value does that, and nothing else.
+test('the login address names the sign-up tab for the value signup alone', () => {
+  const nonce = 'nonce-1234567890'
+  assert.equal(intent.buildLoginRoute(nonce, 'signup'), `/pages/login/index?intent=${nonce}&mode=signup`)
+  assert.equal(intent.buildLoginRoute(null, 'signup'), '/pages/login/index?mode=signup')
+  // A handler bound to a click is handed the click itself; that, like any other spelling, changes nothing.
+  for (const other of ['login', 'SIGNUP', { type: 'click' }]) {
+    assert.equal(intent.buildLoginRoute(nonce, other), `/pages/login/index?intent=${nonce}`)
+    assert.equal(intent.buildLoginRoute(null, other), '/pages/login/index')
+  }
+})
+
 test('protected actions recover the current target on H5 and mini-program page shapes', () => {
   const itemId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
   assert.equal(

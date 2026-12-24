@@ -867,6 +867,8 @@ export function useAuth() {
     navigation: 'navigateTo' | 'redirectTo' | 'reLaunch' = 'navigateTo',
     // What the visitor was doing, to be handed back with the return once they have signed in.
     action?: LoginReturnAction,
+    // 'signup' opens the login page on its sign-up tab; buildLoginRoute takes no other value.
+    mode?: unknown,
   ) {
     // During hydration, null profile does not mean anonymous.  Callers that can
     // await should use awaitAuthReady(); synchronous guards must not send a
@@ -897,7 +899,7 @@ export function useAuth() {
       // Automatic page gates replace the inaccessible page so cancelling
       // login cannot reveal it and immediately push another login screen.
       // Public-page actions keep the default push and their browsing context.
-      const url = buildLoginRoute(nonce)
+      const url = buildLoginRoute(nonce, mode)
       if (navigation === 'reLaunch') uni.reLaunch({ url })
       else if (navigation === 'redirectTo') uni.redirectTo({ url })
       else uni.navigateTo({ url })
