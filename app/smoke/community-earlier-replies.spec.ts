@@ -397,7 +397,7 @@ for (const width of [390, 1280]) {
   for (const by of ['id', 'instant']) {
     test(`a linked reply on the latest page is shown after unblocking at ${width} by ${by}`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width, height: 844 })
-      await page.clock.install()
+      await page.clock.install({ time: new Date('2026-12-24T12:00:00Z') })
       await installTopicFixture(page)
       const server = await serveReplyPages(page, replies(TOPIC.id, 250))
       await serveBlockedAuthor(page)
@@ -408,7 +408,7 @@ for (const width of [390, 1280]) {
       await expect(unblock).toBeVisible()
       await expect(page.locator('.comments-section')).toHaveCount(0)
       expect(server.reads).toEqual(['newest'])
-      await page.clock.fastForward(2500)
+      await page.clock.pauseAt(new Date('2026-12-24T12:10:00Z'))
       await page.screenshot({ path: testInfo.outputPath(`latest-link-blocked-${width}-${by}.png`), animations: 'disabled' })
 
       await unblock.click()
@@ -422,6 +422,9 @@ for (const width of [390, 1280]) {
       } finally {
         await page.screenshot({ path: testInfo.outputPath(`latest-link-unblocked-${width}-${by}.png`), animations: 'disabled' })
       }
+      expect(await page.evaluate(() => Date.now())).toBe(Date.parse('2026-12-24T12:10:00Z'))
+      await page.clock.runFor(2000)
+      await expect(target).not.toHaveClass(/cs-item--anchor/)
     })
   }
 }

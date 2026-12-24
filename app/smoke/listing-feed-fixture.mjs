@@ -39,7 +39,7 @@ function ordered(rows, orders) {
  * the request's order and offset. The database test covers the same contracts
  * with the real function; this fixture makes clock and preference changes exact.
  */
-export function listingFeed(rows, { blocked = [] } = {}) {
+export function listingFeed(rows, { blocked = [], beforeRequest } = {}) {
   const calls = []
   const hiddenIds = ref(new Set())
   const blockedIds = ref(new Set(blocked))
@@ -49,7 +49,8 @@ export function listingFeed(rows, { blocked = [] } = {}) {
       const call = { table, steps: [] }
       calls.push(call)
       const chain = new Proxy({}, {
-        get: (_, name) => name === 'then' ? (resolve, reject) => {
+        get: (_, name) => name === 'then' ? (resolve, reject) => Promise.resolve().then(async () => {
+          await beforeRequest?.(call)
           let selected = [...rows]
           const orders = []
           let offset = 0
@@ -70,26 +71,36 @@ export function listingFeed(rows, { blocked = [] } = {}) {
                 || row.listing_details[date[1]] >= date[2])
             } else assert.fail(`unsupported table operation: ${method}`)
           }
-          return Promise.resolve({ data: ordered(selected, orders).slice(offset, offset + limit), error: null }).then(resolve, reject)
-        } : (...args) => { call.steps.push([name, ...args]); return chain },
+          return { data: ordered(selected, orders).slice(offset, offset + limit), error: null }
+        }).then(resolve, reject) : (...args) => { call.steps.push([name, ...args]); return chain },
       })
       return chain
     },
     async rpc(name, args) {
       assert.equal(name, 'browse_listing_ids')
-      calls.push({ rpc: name, args })
-      assert.equal(args.before_created_in, null)
-      assert.equal(args.before_id_in, null)
+      const call = { rpc: name, args }
+      calls.push(call)
+      await beforeRequest?.(call)
+      assert.equal(args.before_created_in === null, args.before_id_in === null)
+      if (args.sort_in !== 'latest') assert.equal(args.before_id_in, null)
       let selected = rows.filter(row => row.status === 'active'
         && !hiddenIds.value.has(row.id) && !blockedIds.value.has(row.user_id))
       if (args.category_in) selected = selected.filter(row => row.category === args.category_in)
       if (args.price_min_in != null) selected = selected.filter(row => row.price >= args.price_min_in)
       if (args.price_max_in != null) selected = selected.filter(row => row.price <= args.price_max_in)
-      const sort = args.sort_in === 'popular' ? ['view_count', false]
-        : ['price', args.sort_in === 'price_asc']
+      const sort = args.sort_in === 'latest' || args.sort_in === 'recommended' ? ['created_at', false]
+        : args.sort_in === 'popular' ? ['view_count', false] : ['price', args.sort_in === 'price_asc']
+      if (args.sort_in === 'latest') {
+        assert.equal(args.offset_in, 0)
+        if (args.before_created_in !== null) selected = selected.filter(row =>
+          row.created_at < args.before_created_in
+          || (row.created_at === args.before_created_in && row.id < args.before_id_in))
+      }
+      const start = args.sort_in === 'recommended' ? 0 : args.offset_in
+      const limit = args.sort_in === 'recommended' ? 200 : args.limit_in
       return {
         data: ordered(selected, [sort, ['id', false]])
-          .slice(args.offset_in, args.offset_in + args.limit_in)
+          .slice(start, start + limit)
           .map(row => ({ id: row.id, reason: 'recent' })),
         error: null,
       }
