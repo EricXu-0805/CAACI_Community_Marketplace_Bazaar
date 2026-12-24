@@ -368,7 +368,10 @@ export function useItems() {
         // count of ids under the others. Both move past every batch read here,
         // whether or not it had anything to show.
         let cursor = pageCursor
-        let nextOffset = sort === 'recommended' ? discoveryOffset : Math.max(discoveryOffset, page * PAGE_SIZE)
+        let nextOffset = discoveryOffset
+        // Browse offsets follow the RPC's set from its beginning. Shown rows
+        // stay in place while this reader passes their ids.
+        const shownIds = new Set(items.value.map(item => item.id))
         data = []
         // Revalidate live rows. A batch that is by now wholly deleted, hidden or
         // over is followed by the next one, under every order, so an empty page
@@ -403,7 +406,9 @@ export function useItems() {
             const item = byId.get(row.id)
             return item ? [{ ...item, discovery_reason: sort === 'recommended' ? row.reason : undefined }] : []
           })
-          data = readBack.filter(item => !hiddenIds.value.has(item.id) && !(today && listingOverBefore(item.listing_details, today)))
+          data = readBack.filter(item => !shownIds.has(item.id)
+            && !hiddenIds.value.has(item.id)
+            && !(today && listingOverBefore(item.listing_details, today)))
           nextOffset += PAGE_SIZE
           if (chronological) {
             // Go on after the last id of the batch whose row could be read, so the
