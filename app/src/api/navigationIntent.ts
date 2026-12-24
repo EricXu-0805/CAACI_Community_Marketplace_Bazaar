@@ -2,9 +2,9 @@
  * One-shot, process-local navigation handoffs.
  *
  * Search/category handoffs deliberately never touch durable storage: they are
- * UI navigation state, not account data or search history. Welcome targets are
- * held as parsed route descriptors so a first-run reLaunch cannot become an
- * open redirect. Login targets use the same descriptor model plus an opaque
+ * UI navigation state, not account data or search history. The address of a
+ * first visit is parsed into a route descriptor, and only one that parses
+ * opens as it is. Login targets use the same descriptor model plus an opaque
  * nonce; only that bounded record is mirrored to H5 sessionStorage so Google
  * OAuth can survive a full-page trip to the provider. The record may also say
  * what the visitor was doing when the sign-in page opened. That is checked like
@@ -209,7 +209,6 @@ const LOGIN_UUID_ROUTES = new Set([
 ])
 
 let pendingHomeNavigationIntent: OwnedHomeNavigationIntent | null = null
-let pendingWelcomeReturnIntent: { nonce: string; route: ReturnRouteDescriptor } | null = null
 let pendingLoginReturnIntent: LoginReturnRecord | null = null
 // What a consumed login return carried, until the page it opened collects it.
 let pendingLoginReturnAction: {
@@ -429,25 +428,6 @@ function randomNonce(): string {
   if (randomUuid) return randomUuid.replace(/-/g, '')
   const random = Math.random().toString(36).slice(2)
   return `${Date.now().toString(36)}${random}${random}`.slice(0, 32)
-}
-
-export function stageWelcomeReturnIntent(
-  route: ReturnRouteDescriptor,
-  options: { nonce?: string } = {},
-): string | null {
-  const canonical = canonicalReturnRoute(route)
-  const reparsed = parseReturnRoute(canonical, 'welcome')
-  const nonce = options.nonce || randomNonce()
-  if (!reparsed || !NONCE_RE.test(nonce)) return null
-  pendingWelcomeReturnIntent = { nonce, route: reparsed }
-  return nonce
-}
-
-export function consumeWelcomeReturnIntent(nonce: unknown): string | null {
-  const pending = pendingWelcomeReturnIntent
-  pendingWelcomeReturnIntent = null
-  if (!pending || typeof nonce !== 'string' || pending.nonce !== nonce) return null
-  return canonicalReturnRoute(pending.route)
 }
 
 function sessionStorageApi(): Storage | null {

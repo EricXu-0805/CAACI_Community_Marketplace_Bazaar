@@ -21,7 +21,6 @@ import {
   canonicalReturnRoute,
   consumeActiveAuthorizedLoginReturnIntent,
   peekActiveAuthorizedLoginReturnIntent,
-  stageWelcomeReturnIntent,
   welcomeRouteFromLaunch,
 } from './api/navigationIntent'
 import {
@@ -1392,8 +1391,9 @@ onLaunch((launchOptions) => {
   // #ifdef H5
   startAcquisition()
   // #endif
-  // Capture the original descriptor before any welcome reLaunch can replace
-  // uni-app's launch options. H5 hash routing is authoritative when present.
+  // Read the address this visit starts on before anything below can leave it:
+  // it decides whether a first visit stays where it is. H5 hash routing is
+  // authoritative when present.
   let launchHash = ''
   // #ifdef H5
   try { launchHash = typeof window !== 'undefined' ? window.location.hash : '' } catch {}
@@ -1421,6 +1421,9 @@ onLaunch((launchOptions) => {
     '/pages/reconsent/index',
     '/pages/login/index',
     '/pages/welcome/index',
+    // The button of a meetup mail opens the inbox, which asks a signed-out
+    // reader to sign in there.
+    '/pages/messages/index',
   ]).has(launchRoutePath)
   // #ifdef H5
   installRoleButtonKeyboardAccess()
@@ -1662,20 +1665,19 @@ onLaunch((launchOptions) => {
     try {
       const routedToReset = detectAuthRecoveryAndRoute()
       if (!routedToReset && !welcomeRoutingExempt && !uni.getStorageSync('welcomed')) {
-        const welcomeIntent = welcomeReturnRoute
-          ? stageWelcomeReturnIntent(welcomeReturnRoute)
-          : null
-        const invalidReturn = !canonicalWelcomeReturn
-          && !!launchRoutePath
-          && launchRoutePath !== '/'
-          && launchRoutePath !== '/pages/index/index'
-        const params = [
-          welcomeIntent ? `intent=${encodeURIComponent(welcomeIntent)}` : '',
-          invalidReturn ? 'invalidReturn=1' : '',
-        ].filter(Boolean)
-        uni.reLaunch({
-          url: `/pages/welcome/index${params.length ? `?${params.join('&')}` : ''}`,
-        })
+        if (canonicalWelcomeReturn) {
+          // A shared link opens what it points to. That page is this visitor's
+          // introduction, so the welcome pages count as seen; the page stays
+          // open even if that cannot be stored.
+          try { uni.setStorageSync('welcomed', '1') } catch {}
+        } else {
+          const invalidReturn = !!launchRoutePath
+            && launchRoutePath !== '/'
+            && launchRoutePath !== '/pages/index/index'
+          uni.reLaunch({
+            url: `/pages/welcome/index${invalidReturn ? '?invalidReturn=1' : ''}`,
+          })
+        }
       } else if (!routedToReset) {
         // #ifdef H5
         // Cold load on an unknown hash: hashchange never fires for it, so the
