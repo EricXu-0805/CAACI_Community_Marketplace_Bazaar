@@ -274,7 +274,7 @@ test('import and refresh walk through on stock PostgreSQL', { skip: SKIP }, () =
     assert.equal(db.sql("SELECT count(*) FROM public.community_events WHERE source_type = 'campus'"), '0')
 
     // import-all-day-dst
-    const dst = JSON.parse(service(db, imports(key(2), row({ all_day: true, starts_at: '2027-03-14T06:00:00Z', ends_at: '2027-03-15T05:00:00Z' }))))
+    const dst = JSON.parse(service(db, imports(key(2), row({ all_day: true, starts_at: '2099-03-08T06:00:00Z', ends_at: '2099-03-09T05:00:00Z' }))))
     assert.equal(dst.created, true)
     assert.equal(state(db, dst.event_id, 'all_day::text'), 'true')
 
