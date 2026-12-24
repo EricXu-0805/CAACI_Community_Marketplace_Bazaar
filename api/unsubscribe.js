@@ -196,7 +196,7 @@ export default async function handler(req) {
   // never reveal that. But a genuine DB/network failure must NOT masquerade as
   // success, or the user is told "unsubscribed" while still getting mail.
   const done = () => page('已退订', "You're unsubscribed",
-    '你将不再收到玉米地的邮件提醒。', "You won't receive Cornfield email reminders anymore.")
+    '你将不再收到玉米地的邮件提醒。想再收到，可以在设置里打开。', "You won't receive Cornfield email reminders anymore. You can turn them back on in Settings.")
   const fail = () => page('退订失败', 'Unsubscribe failed',
     '请稍后重试，或在 App 设置中关闭邮件提醒。', 'Please try again later, or turn off email reminders in the app settings.')
 
