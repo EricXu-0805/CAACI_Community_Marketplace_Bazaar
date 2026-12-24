@@ -307,7 +307,7 @@ export function useTranslate() {
    * Given the text the author typed and the language they typed it in,
    * produce the complementary translations for every OTHER supported
    * locale and return a map ready to drop into jsonb columns like
-   * items.title_i18n / description_i18n / posts.content_i18n.
+   * items.title_i18n / description_i18n.
    *
    * Guarantees the source lang is always present in the returned map so
    * the frontend's `map[lang] ?? original` fallback never re-translates

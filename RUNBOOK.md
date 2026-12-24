@@ -1683,6 +1683,168 @@ database, `scripts/schema-drift-probe.mjs` lists `public.admin_list_target_repor
 that is expected, not drift. It does not compare the six redefined bodies, so only the ledger and
 `VERIFY_20261223073549_write_retries_and_meetup_followups.sql` show whether K is applied on a database.
 
+### Post translation server-owned release
+
+Run this sequence once for each database, staging first, then production, after the
+Write retries and meetup follow-ups release above has passed step 11 there. One run applies L
+alone. Migration K (`20261223073549_write_retries_and_meetup_followups`) is released before L: on each
+database the order is K, then this sequence.
+The release owner applies the reviewed files; this
+checklist does not authorize an agent to apply hosted migrations or merge a PR.
+Remove only the lines listed below, apply through the ledger-aware migrations
+endpoint under the full filename stem, and send each PRECHECK and VERIFY as its
+own request through the Management API SQL endpoint as the database owner, not
+through a read-only role: steps 3 and 6 call functions that no read-only role may
+execute, so they need the owner. Each file still
+opens its own read-only transaction. Before sending a PRECHECK or VERIFY, check that it contains
+`SET TRANSACTION READ ONLY`, ends in `ROLLBACK;` and contains no `COMMIT;`. Through it,
+a PRECHECK or VERIFY step passes only when the
+response is HTTP 200 or 201 and the body is exactly the empty JSON array `[]`; any
+other status, any other body or no response fails the step. An APPLY passes only
+when the migrations endpoint returns HTTP 200 or 201 and a fresh ledger read then
+holds its full filename stem.
+
+#### Migration bytes
+
+| Migration file | File SHA-256 | BEGIN line | COMMIT line | Sent SQL SHA-256 |
+|---|---|---:|---:|---|
+| `20261223172050_post_translation_server_owned.sql` | `599d84af8f0b31bdd8bd4a1b0bed439f3fe9adfcf12e21b402bb6916929854a4` | 6 | 165 | `e23418c606858df6e7132dfb7c4b6384b9fc7c1e6a1b95a76f7a49c7cf2432af` |
+
+#### SQL client directives
+
+| PRECHECK or VERIFY file | Remove line | File SHA-256 | Sent SQL SHA-256 |
+|---|---:|---|---|
+| `PRECHECK_20261223172050_post_translation_server_owned.sql` | 2 | `c10ec566d6ec036c35448922a5c4b9f18138c1186303a555dd561cc0cc80c30f` | `0c932ead8c04cd0f91b389c4d50a01893c7a7690a51c23b3eec11a970f77037c` |
+| `VERIFY_20261223172050_post_translation_server_owned.sql` | 8 | `bfec3c8e92e1353116fa2703a870a04b3a7f74557dfc2d7a388120cb0d1ec810` | `aa00b75b155b7440468417bfaece288a21ed13338f9ccf64dc306e1eb34be537` |
+| `VERIFY_20261223014707_block_boundary_allows_closing.sql` | 2 | `b0c980fa1e439c6ccb04d090264e55ec45dd06efc193e369f23025446d33cab3` | `9c46d0517f4fc7763b0be3c54c09c2b006b6522441e84b48cc9b68a59806aba5` |
+| `VERIFY_20261223014705_moderation_latin_word_start.sql` | 2 | `c7b5fdd7aed39023edf24c6c52215e0b36b20886dbb71ee0835a8eeca1ffbf5a` | `53187b830d84d58c319b4d6b82cf8bcca8ba57776da3b1757054cf33c105f585` |
+| `VERIFY_20261222182610_listing_sold_without_buyer.sql` | 2 | `c2cd3f6a95749ff84681645dd36a25c45fe29d238bcccb66980e96b84d849e7d` | `194524e7221d907a1d7acb1e78e0755f2b8af01918a0f82b078ff370a1ac86e1` |
+| `VERIFY_20261222180810_community_reply_survives_parent.sql` | 2 | `ff47cd6404973217b5d858dee8d132db42a6df26611bd79b850967d391048b47` | `e33a1e45c4ded6e5729e7fe06dc9e43e7367669269619cdf4b8ab5aad656f5d1` |
+| `VERIFY_20261207155104_community_campus_manual.sql` | 3 | `2ef9161b8348bda5484bdd48772d119ef9b1ddbe192e038712b7b1c12a3356f8` | `f8c9f71c9fc8a9f93f8f89ee1b75ebe351898d670249641b9a0c4219a736e528` |
+| `VERIFY_20261125004742_community_event_sync_cap.sql` | 3 | `9100124c52d6c9524b4a28ce24a9bf7b67f0dfc460f8e5f458fc2c4729b36f5d` | `f73ce24d57fc8fa638e82ef66de6efe21e163883afa0e51bbfcc95032851d1e7` |
+| `VERIFY_reply_notice_switch.sql` | 19 | `5b07b7308f7c825273af387ad15749eac8fc98947730a4bbeb0d67e5e88caa82` | `201b50abd79e145736d32e2ff3682da2d61578f1fca129ef4c80208b5d8c6ebe` |
+
+#### Before every run
+
+- `COMMUNITY_SYNC_CAMPUS_EVENTS` is not set in any Vercel environment; otherwise stop.
+- A ledger read by name must hold `20261216144317_community_public_content_invisible`, `20261222180810_community_reply_survives_parent`, `20261222182610_listing_sold_without_buyer`, `20261223014705_moderation_latin_word_start`, `20261223014707_block_boundary_allows_closing` and `20261223073549_write_retries_and_meetup_followups`; otherwise stop.
+- `SELECT singleton, enabled FROM private.community_member_event_config;` returns exactly one row with singleton true and enabled true (the member switch was turned on in both databases on 2026-12-18; if it is turned off again, change this line and step 3 before running this section); otherwise stop.
+- `SELECT singleton, enabled FROM private.community_reply_notice_config;` returns exactly one row with singleton true and enabled true (the reply switch was turned on in both databases on 2026-12-12; if it is turned off again, change this line and step 10 before running this section); otherwise stop.
+
+#### Application steps
+
+| Step | Operation | File | Expected NOTICE |
+|---:|---|---|---|
+| 1 | PRECHECK | `PRECHECK_20261223172050_post_translation_server_owned.sql` | none |
+| 2 | APPLY | `20261223172050_post_translation_server_owned.sql` | none |
+| 3 | VERIFY | `VERIFY_20261223172050_post_translation_server_owned.sql` | `community_member_events_switch\|enabled=t` |
+| 4 | VERIFY | `VERIFY_20261223014707_block_boundary_allows_closing.sql` | `block_boundary_allows_closing_verified` |
+| 5 | VERIFY | `VERIFY_20261223014705_moderation_latin_word_start.sql` | `moderation_latin_word_start_verified` |
+| 6 | VERIFY | `VERIFY_20261222182610_listing_sold_without_buyer.sql` | `listing_sold_without_buyer_verified` |
+| 7 | VERIFY | `VERIFY_20261222180810_community_reply_survives_parent.sql` | `community_reply_survives_parent_verified` |
+| 8 | VERIFY | `VERIFY_20261207155104_community_campus_manual.sql` | `community_campus_manual_verified` |
+| 9 | VERIFY | `VERIFY_20261125004742_community_event_sync_cap.sql` | `community_event_sync_cap_verified` |
+| 10 | VERIFY | `VERIFY_reply_notice_switch.sql` | `community_reply_notice_switch\|enabled=t` |
+
+In this section the Expected NOTICE column is what each file raises, with each switch notice at the state this
+section requires; a fresh psql replay prints both switches at their default, enabled=f, and the hosted endpoint
+returns no NOTICE, so there each step is judged only by the rule at the top of this section.
+The order is `20261223172050` (L). After step 10 run the two switch reads above; each
+must still return one row with enabled true. A run on a database goes from its starting
+step through step 10. Steps 4-10 are part of the release, not an optional extra: a run that
+stops after step 3 has not finished. Never run the two databases at the same time.
+Step 2 takes back one column privilege and adds one function and one trigger; it writes no row.
+Adding the trigger takes a SHARE ROW EXCLUSIVE lock on `public.posts`: writes to posts wait while
+step 2 waits for that lock (at most 5 seconds) and for the moment it holds it, and reads go on. If it
+does not get the lock, the database is unchanged and the step shows as `APPLY: absent` below.
+
+From step 2 on, `VERIFY_20261223172050_post_translation_server_owned.sql` is the file that checks what L issues,
+and it carries on every other check of three files that pin what L changes: the triggers of
+`public.posts` without the one L adds (`VERIFY_20261223073549_write_retries_and_meetup_followups.sql` and
+`VERIFY_20261216144317_community_public_content_invisible.sql`) and the column privilege L takes back
+(`VERIFY_20261112120000_community_post_topics.sql`). The three stop there by design and are not a step of
+this or any later release. The member switch line is among the checks carried on: wherever the
+Member events switch and Reply notice switch sections below name
+`VERIFY_20261223073549_write_retries_and_meetup_followups.sql`, this one is run instead.
+These are the exact first errors from deliberately running the three files, expected diagnostic results, not
+release success gates:
+
+- After `20261223172050`, VERIFY_20261223073549_write_retries_and_meetup_followups.sql:
+  `community_member_events_topic_triggers:aa_restricted_account_write:19,authoritative_public_write_boundary:23,community_events_follow_topic:17,enforce_actor_posts:7,enforce_post_translation_server_owned:7,enqueue_moderation_media_cleanup:21,guard_moderation_status:19,invalidate_post_english:19,moderate_posts:23,queue_public_post_english:29,serialize_public_write_actor:7,set_posts_updated_at:19,trg_rl_posts_before_insert:7,validate_post_topic:23`.
+- After `20261223172050`, VERIFY_20261216144317_community_public_content_invisible.sql:
+  `community_public_content_invisible_triggers:public.posts:aa_restricted_account_write:19,authoritative_public_write_boundary:23,community_events_follow_topic:17,enforce_actor_posts:7,enforce_post_translation_server_owned:7,enqueue_moderation_media_cleanup:21,guard_moderation_status:19,invalidate_post_english:19,moderate_posts:23,queue_public_post_english:29,serialize_public_write_actor:7,set_posts_updated_at:19,trg_rl_posts_before_insert:7,validate_post_topic:23`.
+- After `20261223172050`, VERIFY_20261112120000_community_post_topics.sql:
+  `community_topics_update_acl_drift:<NULL>`.
+
+The two July ACL inventories were already red before L. Their mismatch counts change from 36 to 37 and
+from 17 to 18, respectively. These exact first errors after L are expected diagnostics, not release gates;
+both files remain unchanged:
+
+- After `20261223172050`, VERIFY_20260718_reconcile_app_table_acl_boundaries.sql:
+  `verify_failed: column ACL mismatch count 37`.
+- After `20261223172050`, VERIFY_20260719151729_reconcile_plaza_base_table_acl.sql:
+  `verify_failed: Plaza column ACL mismatch count 18`.
+
+`REGRESSION_20261114015420_restricted_account_writes.sql` is unchanged. On a database that holds L, 30 of
+its 3390 cases fail by design: `B14-post-i18n`, once for each of its 30 account states, writes
+`posts.content_i18n` as a member, which L answers with 42501 for every member. The other 3360 cases pass,
+and `REGRESSION_20261223172050_post_translation_server_owned.sql` carries that check on: the author, another
+member, a visitor and an account under a restriction are all refused. Neither file is a step of this
+sequence; both write, and are for a disposable database only.
+
+On a database that holds L, `supabase/_ops/20260717143200_fix_moderation_status_enum_guard_regression.sql` stops at
+lines 69-71 with `permission denied for table posts`: it writes `posts.content_i18n` as a member, and L
+takes back that column's UPDATE privilege. This is an expected diagnostic, not a release gate. The file
+remains unchanged and is for a disposable database only.
+
+#### If a step fails
+
+Stop at the first failure. Record the HTTP status and the first line of the error.
+Do not edit the ledger, do not create, replace or drop a function or a trigger and do not grant or revoke
+a privilege by hand, and read the ledger by name before sending any APPLY again.
+
+| Failure | State of the database | Next |
+|---|---|---|
+| No answer to a PRECHECK, VERIFY or switch read | Not judged: there was no response, or the status was not 200, 201 or 400 and the body names no Postgres error. That request changed nothing, and the ledger says whether L is applied | Stop. Only with the release owner's approval, run again from the starting step the ledger gives. |
+| PRECHECK fails | This run changed nothing; `post_translation_server_owned_precheck_already_applied` means L was applied before this run, and `post_translation_server_owned_precheck_missing_k` means K was not | Stop. Fix nothing on the database; the release owner reviews the error. |
+| APPLY: committed | The ledger holds the stem | Continue at the VERIFY step: step 3. |
+| APPLY: absent | The ledger does not hold the stem after repeated reads | Stop. Only with the release owner's approval, rerun from that migration's PRECHECK. |
+| APPLY: unknown | No ledger read succeeded | Send nothing until a ledger read by name succeeds. |
+| VERIFY of L fails | L is applied but not as reviewed | Stop. Follow Migration roll-forward. |
+| Steps 4-10 or a switch read fail | L is applied | Stop. Change no switch. Revise this section and its test first. |
+
+A ledger read by name for `20261223172050_post_translation_server_owned` gives the starting step:
+
+| Ledger holds | Start at step |
+|---|---:|
+| `20261223172050_post_translation_server_owned` absent | 1 |
+| `20261223172050_post_translation_server_owned` | 3 |
+
+Migration L takes back from `authenticated` the UPDATE privilege on `posts.content_i18n` and adds
+`private.enforce_post_translation_server_owned()`, which no API role may execute, with the trigger of
+the same name on new rows of `public.posts`; it changes no table, row, index or policy and no existing
+function, trigger or other privilege. It comes after K. L and the client of the same change (branch P)
+do not depend on each other: that client sends a post's text once and writes no translation of its own,
+which is right on a database with or without L, and L needs no client change. So this sequence may run
+on both databases first and the change may merge afterwards; the order is: K has passed on both
+databases, then this sequence runs on staging, then on production, and the change merges before or
+after it. After step 2 the translations of a post are written by the server: a member's new post holds
+no translation map, or its own text under each language the map names. Maps with a wrong shape, language
+or size are still refused by the write boundary with their existing identifiers. Only a well-formed map
+with a value that differs from the post's own text is answered
+`public_write_boundary:post_content_i18n_original_only`; writing the map of an existing post is answered
+with 42501 for every member and visitor. The translation job still writes the English of a Chinese post
+and leaves the original as it was, an English post is still translated for a Chinese reader when it is
+viewed, and a post that holds only photos, the topic of a member's event and the discussion topic an
+administrator opens for an organization's event are written as before. A page that was opened before
+the client change still sends a translation of its own after publishing; on a database that holds L
+that write is refused, the page writes one console warning (`[plaza] update post translation failed`)
+and the published post is as it was. Until this sequence has passed step 2 on a database,
+`scripts/schema-drift-probe.mjs` lists the function `private.enforce_post_translation_server_owned` and
+the trigger `enforce_post_translation_server_owned` as missing there; that is expected, not drift. It
+reads no privilege, so only the ledger and `VERIFY_20261223172050_post_translation_server_owned.sql` show
+whether L is applied in full on a database.
+
 ## Reply notice switch
 
 > When: migration `20261120100354_community_watch_save_activity` has been
@@ -1740,6 +1902,10 @@ and no script.
      `supabase/_ops/VERIFY_20261223073549_write_retries_and_meetup_followups.sql` wherever this
      section names `VERIFY_20261216021530_community_member_invisible.sql`: that file stops by
      design after K, and the file of K carries its checks on and prints the same member switch line.
+     On a database where `20261223172050_post_translation_server_owned` is applied, run
+     `supabase/_ops/VERIFY_20261223172050_post_translation_server_owned.sql` instead of
+     `VERIFY_20261223073549_write_retries_and_meetup_followups.sql`: that file stops by design
+     after L, and the file of L carries its checks on and prints the same member switch line.
 2. The H5 deployment that reads this database is the P3 release or later. The
    same deployment carries `api/notification-digest.js`, which keeps both keys
    out of the digest mail.
@@ -2067,6 +2233,11 @@ On a database where `20261223073549_write_retries_and_meetup_followups` is appli
 `supabase/_ops/VERIFY_20261223073549_write_retries_and_meetup_followups.sql` wherever this section
 names `VERIFY_20261216021530_community_member_invisible.sql`, in condition 1 and in the sentence
 above: that file stops by design after K, and the file of K carries its checks on and prints the
+same switch line.
+On a database where `20261223172050_post_translation_server_owned` is applied, run
+`supabase/_ops/VERIFY_20261223172050_post_translation_server_owned.sql` instead of
+`VERIFY_20261223073549_write_retries_and_meetup_followups.sql`, in condition 1 and in the sentences
+above: that file stops by design after L, and the file of L carries its checks on and prints the
 same switch line.
 
 ## Hotfix deploy

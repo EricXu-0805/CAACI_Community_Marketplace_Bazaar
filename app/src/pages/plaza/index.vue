@@ -832,7 +832,7 @@ const defaultAvatarSrc = computed(() =>
 )
 const { currentUser, isLoggedIn, requireAuth: requireSignIn, awaitAuthReady } = useAuth()
 const replyRestricted = computed(() => isSuspensionActive(currentUser.value))
-const { posts, loading, hasMore, fetchError, fetchPosts, invalidatePosts, fetchPost, createPost, recoverCreatedPost, updatePostI18n, deletePost, toggleLike, toggleCommentLike, fetchComments, loadEarlierComments, findComment, rereadCommentsUnder, createComment, deleteComment, fetchMyActiveItems, clearPosts } = usePlaza()
+const { posts, loading, hasMore, fetchError, fetchPosts, invalidatePosts, fetchPost, createPost, recoverCreatedPost, deletePost, toggleLike, toggleCommentLike, fetchComments, loadEarlierComments, findComment, rereadCommentsUnder, createComment, deleteComment, fetchMyActiveItems, clearPosts } = usePlaza()
 const { following, followingLoaded, loadMyFollowing } = useFollow()
 const { blockedIds, ensureLoaded: ensureBlockedLoaded, reportTarget } = useModeration()
 
@@ -1442,7 +1442,6 @@ function goSeller(userId: string) {
   uni.navigateTo({ url: `/pages/seller/index?id=${userId}` })
 }
 const { uploadImagesWithDims, removeOwnedItemImages } = useItems()
-const { translateContentToAll } = useTranslate()
 const { addPostToHistory } = useHistory()
 
 async function openComposer(board?: unknown, title = '') {
@@ -2097,16 +2096,6 @@ async function onSubmitPost() {
     )
 
     finishComposerPublication(result, partialUpload)
-
-    // Fire-and-forget bilingual fill. Same strategy as the item publish
-    // flow: don't block the toast, best-effort upsert the other locale.
-    if (trimmed && result.id) {
-      translateContentToAll(trimmed, sourceLang as any)
-        .then((map) => {
-          if (Object.keys(map).length > 1) updatePostI18n(result.id, map, submitAccountToken)
-        })
-        .catch(() => console.warn('[plaza] bilingual fill skipped'))
-    }
   } catch (err: any) {
     if (newlyUploadedUrls.length > 0 && uploadAccountToken) {
       if (shouldCompensateMutationFailure(err)) {

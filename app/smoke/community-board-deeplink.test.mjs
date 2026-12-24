@@ -215,7 +215,7 @@ test('mini-program temporary HTTP photos upload while owned draft URLs are reuse
       authoredLang: () => 'en',
       composerPostId: { value: POST }, composerRetryCreate: false, confirmSuspectedAd: async () => true,
       createPost: async (_body, images) => { writes.push(images); return { id: POST, partial: false } },
-      finishComposerPublication() {}, translateContentToAll: async () => ({}), updatePostI18n() {},
+      finishComposerPublication() {},
     }
     const onSubmit = new Function(...Object.keys(dependencies),
       compile(`${submit.getText(ast)}\nreturn onSubmitPost;`))(...Object.values(dependencies))
