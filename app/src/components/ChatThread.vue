@@ -91,7 +91,6 @@
       scroll-x
       class="quick-replies"
     >
-      <view class="qr-chip" role="button" :aria-label="t('chat.qrStillAvailable')" @click="sendQuickReply(t('chat.qrStillAvailable'))">{{ t('chat.qrStillAvailable') }}</view>
       <view class="qr-chip" role="button" :aria-label="t('chat.qrLowerPrice')" @click="sendQuickReply(t('chat.qrLowerPrice'))">{{ t('chat.qrLowerPrice') }}</view>
       <view class="qr-chip" role="button" :aria-label="t('chat.qrWhenMeet')" @click="sendQuickReply(t('chat.qrWhenMeet'))">{{ t('chat.qrWhenMeet') }}</view>
       <view class="qr-chip" role="button" :aria-label="t('chat.qrMoreDetails')" @click="sendQuickReply(t('chat.qrMoreDetails'))">{{ t('chat.qrMoreDetails') }}</view>
@@ -1151,7 +1150,7 @@ async function initializeConversationAfterGate() {
     if (currentUser.value && isThreadVisible()) refreshReadState(options.id, currentUser.value.id)
 
     if (options.prefill && messages.value.length === 0 && !inputText.value && !replyToMsg.value) {
-      try { inputText.value = decodeURIComponent(options.prefill as string) } catch {}
+      try { inputText.value = decodeURIComponent(options.prefill as string) } catch { inputText.value = options.prefill as string }
     }
 
     // Torn down during the awaits above? The early subscription was already

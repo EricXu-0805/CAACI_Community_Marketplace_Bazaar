@@ -233,7 +233,7 @@ import { useFollow } from '../../composables/useFollow'
 import { usePlaza } from '../../composables/usePlaza'
 import { localizeLocation, pickupTier } from '../../composables/useCampusSpots'
 import type { Profile, Item, Post } from '../../types'
-import { listingPriceLabel, formatTime, thumbUrl, friendlyErrorMessage, navigateBackOr } from '../../utils'
+import { listingPriceLabel, formatTime, formatJoinMonth, thumbUrl, friendlyErrorMessage, navigateBackOr } from '../../utils'
 import { listingPastNote } from '../../utils/listingDetails'
 import { safeAvatarThumbUrl, sanitizeItemResources, sanitizeProfileResource } from '../../utils/publicResource'
 import UAvatar from '../../components/UAvatar.vue'
@@ -432,14 +432,7 @@ async function contactSeller() {
   }
 }
 onHide(() => { contactEpoch += 1; contactingSeller.value = false })
-const joinLabel = computed(() => {
-  if (!seller.value?.created_at) return '—'
-  const d = new Date(seller.value.created_at)
-  if (lang.value === 'zh') {
-    return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}`
-  }
-  return d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
-})
+const joinLabel = computed(() => formatJoinMonth(seller.value?.created_at, lang.value) || '\u2014')
 
 function sellerRequestIsCurrent(accountToken: AccountRequestToken | null, requestEpoch: number): boolean {
   return sellerPageMounted

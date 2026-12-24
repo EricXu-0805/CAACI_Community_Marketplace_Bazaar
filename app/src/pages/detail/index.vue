@@ -111,6 +111,7 @@
           <text v-if="item.negotiable" class="obo">{{ t('publish.obo') }}</text>
         </template>
       </view>
+      <text class="posted-at">{{ t('detail.postedAt', { time: formatTime(item.created_at) }) }}</text>
       <view class="title-row">
         <text class="title" role="heading" aria-level="1">{{ displayTitle }}</text>
         <button v-if="translationRelevant" :class="['translate-btn', { disabled: translationBusy }]" :disabled="translationBusy" :aria-label="translationActionLabel" @click="toggleTranslate">
@@ -120,6 +121,7 @@
       </view>
       <text v-if="translationUnavailable && !originalShown" class="translation-notice" role="status">{{ t('detail.translationUnavailable') }}</text>
       <view class="tags">
+        <text v-if="item.status === 'reserved'" class="tag tag-reserved">{{ t('status.reserved') }}</text>
         <text v-if="item.listing_type === 'wanted'" class="tag tag-wanted">{{ t('item.wanted') }}</text>
         <text class="tag">{{ t('cat.' + item.category) }}</text>
         <text v-if="item.listing_type !== 'wanted' && !hasCategoryDetails(item.category)" class="tag">{{ t('condition.' + item.condition) }}</text>
@@ -155,7 +157,7 @@
 
     <!-- Seller Card -->
     <view class="section seller-card" v-if="item.profile">
-      <view class="seller-row" role="button" :aria-label="item.profile.nickname" @click="goSeller(item.user_id)">
+      <view class="seller-row" role="button" :aria-label="[item.profile.nickname, sellerJoined].filter(Boolean).join(' ')" @click="goSeller(item.user_id)">
         <UAvatar :src="item.profile.avatar_url" :owner="item.user_id" :fallback="defaultAvatarSrc" :alt="item.profile.nickname || 'avatar'" class="seller-avatar" />
         <view class="seller-info">
           <view class="seller-name-row">
@@ -173,7 +175,7 @@
             <text v-if="item.profile.status_emoji" class="ss-emoji">{{ item.profile.status_emoji }}</text>
             <text v-if="item.profile.status_text" class="ss-text">{{ item.profile.status_text }}</text>
           </text>
-          <text class="seller-meta">{{ formatTime(item.created_at) }}</text>
+          <text v-if="sellerJoined" class="seller-meta">{{ sellerJoined }}</text>
         </view>
         <view class="seller-arrow"></view>
       </view>
@@ -422,7 +424,7 @@ import { useTheme } from '../../composables/useTheme'
 import { useDomKeydown } from '../../composables/useDomKeydown'
 import type { Item, Rating, TransactionRatingEligibility } from '../../types'
 
-import { formatTime, haptic, formatPrice, listingPriceLabel, navigateBackOr, thumbUrl, friendlyErrorMessage } from '../../utils'
+import { formatTime, formatJoinMonth, haptic, formatPrice, listingPriceLabel, navigateBackOr, thumbUrl, friendlyErrorMessage } from '../../utils'
 import { readNaturalDims } from '../../utils/imgStyle'
 import type { ImageDim } from '../../types'
 import { localizeLocation, pickupTier } from '../../composables/useCampusSpots'
@@ -465,6 +467,10 @@ const { isFavorited: checkFavorited, toggleFavorite: doToggleFavorite, loadMyFav
 const { reportTarget, ensureLoaded: ensureBlockedLoaded, blockedIds } = useModeration()
 
 const item = ref<Item | null>(null)
+const sellerJoined = computed(() => {
+  const month = formatJoinMonth(item.value?.profile?.created_at, lang.value)
+  return month ? t('detail.sellerJoined', { month }) : ''
+})
 // images is a nullable TEXT[] column (DEFAULT '{}' only applies on omitted
 // INSERT, not an explicit NULL), so guard it once — the carousel read
 // item.images.length directly and would throw + white-screen on a null row.
@@ -1564,6 +1570,7 @@ async function contactSeller() {
   position: relative; z-index: 5;
 }
 .price-row { display: flex; align-items: baseline; gap: 7px; }
+.posted-at { display: block; margin-top: 6px; font-size: 12px; color: var(--text-subtle); }
 /*
  * Price — the star of the detail page.
  *
@@ -1624,6 +1631,7 @@ async function contactSeller() {
   background: var(--bg-subtle); color: var(--text-secondary); border-radius: 6px;
 }
 .tag-wanted { background: var(--campus-blue); color: #fff; font-weight: 700; }
+.tag-reserved { background: var(--warning-soft); color: var(--warning-text); }
 .tag-loc {
   display: inline-flex; align-items: center; gap: 4px; padding-left: 8px;
 }

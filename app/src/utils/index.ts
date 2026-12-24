@@ -72,6 +72,16 @@ export function thumbUrl(
   return `${rendered}?${params}`
 }
 
+export function formatJoinMonth(dateStr: string | null | undefined, lang: string): string {
+  if (!dateStr) return ''
+  const d = new Date(dateStr)
+  if (!Number.isFinite(d.getTime())) return ''
+  if (lang === 'zh') {
+    return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}`
+  }
+  return d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
+}
+
 export function formatTime(dateStr: string): string {
   /* Lang-aware: zh users were seeing "3m ago" on every feed card. Re-runs on
      lang toggle because the calling components re-render off t() anyway. */
