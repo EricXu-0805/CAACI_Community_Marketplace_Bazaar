@@ -565,3 +565,82 @@ test('an edit after a lost answer still checks the same id and posts once', asyn
   expect(h.writes).toHaveLength(1)
   expect(h.posts.filter(post => post.title === RETRY_TITLE)).toHaveLength(1)
 })
+
+// A draft kept in another tab of the same account stays: this tab neither replaces nor removes it.
+const KEPT_TITLE = 'Second tab topic'
+const KEPT_TEXT = 'Written in the second tab'
+
+async function openOtherTab(page: Page, first: Awaited<ReturnType<typeof fixture>>) {
+  const other = await page.context().newPage()
+  await other.routeWebSocket(/\.supabase\.co(?:[:/]|$)/, socket => socket.close())
+  await fixture(other, 'en', first)
+  return other
+}
+
+async function keepDraft(tab: Page, title: string, text: string) {
+  await tab.locator('.topic-title-input input').fill(title)
+  await tab.locator('.comp-textarea textarea').fill(text)
+  await expect(tab.locator('.comp-count')).toContainText(String(2000 - text.length))
+  await tab.locator('.comp-cancel').click()
+  await tab.getByRole('button', { name: en['plaza.draftKeep'], exact: true }).click()
+  await expect(tab.locator('.composer-fullpage')).toHaveCount(0)
+}
+
+async function hideTab(tab: Page) {
+  await tab.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+}
+
+async function expectDraftRestored(tab: Page, title: string, text: string) {
+  await tab.getByRole('button', { name: en['plaza.write'], exact: true }).filter({ visible: true }).click()
+  await expect(tab.locator('.topic-title-input input')).toHaveValue(title)
+  await expect(tab.locator('.comp-textarea textarea')).toHaveValue(text)
+}
+
+test('a draft kept in another tab stays when an empty editor is left', async ({ page }) => {
+  const h = await fixture(page)
+  const other = await openOtherTab(page, h)
+  await keepDraft(other, KEPT_TITLE, KEPT_TEXT)
+  await hideTab(page)
+  await expectDraftRestored(other, KEPT_TITLE, KEPT_TEXT)
+})
+
+test('a draft kept in another tab stays when an editor with text is left', async ({ page }) => {
+  const h = await fixture(page)
+  await fillRetryTopic(page)
+  const other = await openOtherTab(page, h)
+  await keepDraft(other, KEPT_TITLE, KEPT_TEXT)
+  await hideTab(page)
+  await expectDraftRestored(other, KEPT_TITLE, KEPT_TEXT)
+})
+
+test('a draft kept in another tab stays when an empty editor is cancelled', async ({ page }) => {
+  const h = await fixture(page)
+  const other = await openOtherTab(page, h)
+  await keepDraft(other, KEPT_TITLE, KEPT_TEXT)
+  await page.locator('.comp-cancel').click()
+  await expect(page.locator('.composer-fullpage')).toHaveCount(0)
+  await expectDraftRestored(other, KEPT_TITLE, KEPT_TEXT)
+})
+
+test('a topic continued and kept in another tab stays when the first tab is left again', async ({ page }) => {
+  const h = await fixture(page)
+  await fillRetryTopic(page)
+  const second = await openSecondTab(page, h)
+  const longer = 'Meet at the library, then walk over to the Union for dinner together'
+  await keepDraft(second, RETRY_TITLE, longer)
+  await hideTab(page)
+  await expectDraftRestored(second, RETRY_TITLE, longer)
+})
+
+test('a kept draft comes back after a reload and keeps later edits', async ({ page }) => {
+  await fixture(page)
+  await keepDraft(page, KEPT_TITLE, KEPT_TEXT)
+  await page.reload()
+  await expectDraftRestored(page, KEPT_TITLE, KEPT_TEXT)
+  await page.locator('.comp-textarea textarea').fill('Written in the second tab, then changed')
+  await page.reload()
+  await expectDraftRestored(page, KEPT_TITLE, 'Written in the second tab, then changed')
+})

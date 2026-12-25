@@ -7,7 +7,8 @@ const page = readFileSync(new URL('../src/pages/plaza/index.vue', import.meta.ur
 const script = page.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
 const ast = ts.createSourceFile('plaza.ts', script, ts.ScriptTarget.Latest, true)
 const selected = ast.statements.filter(statement => {
-  if (ts.isFunctionDeclaration(statement) && statement.name?.text === 'saveComposerDraft') return true
+  if (ts.isFunctionDeclaration(statement)
+    && ['saveComposerDraft', 'removeComposerDraft', 'composerDraftStoredElsewhere'].includes(statement.name?.text)) return true
   return /checkpoint(?:Hidden)?ComposerDraft/.test(statement.getText(ast))
 }).map(statement => statement.getText(ast)).join('\n')
 const compiled = ts.transpileModule(selected, {
@@ -33,6 +34,9 @@ function fixture({ open = true, current = true, empty = false, photos = [], publ
     composerImages: { value: photos },
     outcomeUncertain: { value: false }, submitting: { value: publishing },
     COMPOSER_DRAFT_KEY: 'draft',
+    // As openComposer read it: the stored draft is this editor's own.
+    composerStoredDraft: JSON.stringify(state.stored),
+    readAccountPrivateStorage: () => ({ value: state.stored }),
     removeAccountPrivateStorage: () => { state.removes++; state.stored = null },
     writeAccountPrivateStorage: (_key, value) => {
       state.attempts.push(value)

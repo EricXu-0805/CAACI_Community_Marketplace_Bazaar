@@ -1235,6 +1235,9 @@ const draftRestored = ref(false)
 // True once this id has been sent: a retry then reads it back by the id alone. A restored draft
 // is not sent by being restored; it carries this mark in `submitted`.
 let composerRetryCreate = false
+// The stored draft as this editor last read or wrote it, serialized; null when there was none
+// or this editor removed it. A different stored draft was kept by another tab since.
+let composerStoredDraft: string | null = null
 type ComposerDraft = {
   postId: string
   mode: 'update' | 'topic'
@@ -1492,6 +1495,7 @@ async function openComposer(board?: unknown, title = '') {
     }
   })
   const draft = readAccountPrivateStorage<ComposerDraft | null>(COMPOSER_DRAFT_KEY, null).value
+  composerStoredDraft = draft === null ? null : JSON.stringify(draft)
   if (draft && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(draft.postId)
     && (draft.mode === 'topic' || draft.mode === 'update')
     && typeof draft.title === 'string' && typeof draft.text === 'string'
@@ -1791,7 +1795,7 @@ async function onToggleCommentLike(comment: PostComment) {
 }
 
 function saveComposerDraft(images = composerImages.value, uncertain = outcomeUncertain.value): boolean {
-  return writeAccountPrivateStorage(COMPOSER_DRAFT_KEY, {
+  const draft = {
     postId: composerPostId.value,
     mode: composerMode.value,
     title: composerTitle.value,
@@ -1802,15 +1806,30 @@ function saveComposerDraft(images = composerImages.value, uncertain = outcomeUnc
     outcomeUncertain: uncertain,
     // A checkpoint taken during a publish counts as sent.
     submitted: composerRetryCreate || uncertain,
-  } satisfies ComposerDraft)
+  } satisfies ComposerDraft
+  if (!writeAccountPrivateStorage(COMPOSER_DRAFT_KEY, draft)) return false
+  composerStoredDraft = JSON.stringify(draft)
+  return true
+}
+
+function removeComposerDraft() {
+  removeAccountPrivateStorage(COMPOSER_DRAFT_KEY)
+  composerStoredDraft = null
+}
+
+// Another tab kept a draft since this editor last read or wrote one: that draft stays.
+function composerDraftStoredElsewhere(): boolean {
+  const stored = readAccountPrivateStorage<ComposerDraft | null>(COMPOSER_DRAFT_KEY, null).value
+  return stored !== null && JSON.stringify(stored) !== composerStoredDraft
 }
 
 // #ifdef H5
-// A reload or a closed tab keeps the open editor's draft. A publish still in
-// flight is stored with an unknown result, so the editor checks it on return.
+// A reload or a closed tab keeps the open editor's draft, unless another tab kept a draft
+// since. A publish still in flight is stored with an unknown result, so the editor checks it on return.
 function checkpointComposerDraft() {
   const token = composerAccountToken
   if (!showComposer.value || !token || !isAccountRequestCurrent(token)) return
+  if (composerDraftStoredElsewhere()) return
   const uncertain = outcomeUncertain.value || submitting.value
   // Empty is judged by what would be stored: blob: photos are not, and the second write keeps none.
   const keptWithoutPhotos = uncertain || !!composerTitle.value.trim() || !!composerText.value.trim()
@@ -1822,7 +1841,7 @@ function checkpointComposerDraft() {
       return
     }
   }
-  removeAccountPrivateStorage(COMPOSER_DRAFT_KEY)
+  removeComposerDraft()
 }
 function checkpointHiddenComposerDraft() {
   if (document.visibilityState === 'hidden') checkpointComposerDraft()
@@ -1840,7 +1859,7 @@ onUnmounted(() => {
 
 function clearComposerDraft() {
   if (submitting.value) return
-  removeAccountPrivateStorage(COMPOSER_DRAFT_KEY)
+  removeComposerDraft()
   resetComposer()
   void openComposer()
 }
@@ -1849,7 +1868,7 @@ function onComposerCancel() {
   if (submitting.value) return
   if (!composerTitle.value.trim() && !composerText.value.trim()
     && !composerImages.value.length && !composerAttachedItems.value.length && !outcomeUncertain.value) {
-    removeAccountPrivateStorage(COMPOSER_DRAFT_KEY)
+    if (!composerDraftStoredElsewhere()) removeComposerDraft()
     resetComposer()
     return
   }
@@ -1862,7 +1881,7 @@ function onComposerCancel() {
         uni.showToast({ title: t('publish.draftSaveFailed'), icon: 'none' })
         return
       }
-    } else removeAccountPrivateStorage(COMPOSER_DRAFT_KEY)
+    } else removeComposerDraft()
     resetComposer()
   }
   // #ifdef MP-WEIXIN
@@ -1984,7 +2003,7 @@ function confirmSuspectedAd(): Promise<boolean> {
 
 function finishComposerPublication(result: CreatePostResult, partialUpload?: { done: number; total: number } | null) {
   const isTopic = composerMode.value === 'topic'
-  removeAccountPrivateStorage(COMPOSER_DRAFT_KEY)
+  removeComposerDraft()
   resetComposer()
   if (result.partial === 'items_failed') {
     uni.showToast({ title: t(isTopic ? 'plaza.partialPublish' : 'plaza.partialPublishUpdate'), icon: 'none', duration: 4000 })
