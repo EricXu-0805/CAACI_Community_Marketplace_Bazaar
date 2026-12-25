@@ -391,6 +391,7 @@
                 lazy-load
                 mode="aspectFit"
                 @load="onImgLoad($event, item, 0)"
+                @error="askOnceMore"
               />
               <!--
                 Photoless items get a branded, on-palette placeholder
@@ -551,7 +552,7 @@ import { pickupTier, localizeLocation } from '../../composables/useCampusSpots'
 import type { ItemCategory, ItemCondition, Item } from '../../types'
 
 import { debounce, formatTime, formatPrice, listingPriceLabel, friendlyErrorMessage, haptic, thumbUrl, BROWSE_CATEGORIES } from '../../utils'
-import { dimsToAspectStyle, readNaturalDims } from '../../utils/imgStyle'
+import { askOnceMore, dimsToAspectStyle, readNaturalDims } from '../../utils/imgStyle'
 import { regionLabel } from '../../utils/region'
 // #ifndef H5
 import { BASE_URL } from '../../config/runtime'

@@ -227,8 +227,8 @@ function queueGateNavigation() {
 
 watch([currentUser, authState, profileLoadState], queueGateNavigation)
 // Whoever signs in is no first-time visitor, whichever page the gate opens next.
-watch(authState, (state) => {
-  if (state === 'authenticated') { try { uni.setStorageSync('welcomed', '1') } catch {} }
+onAccountTransition(({ userId }) => {
+  if (userId) { try { uni.setStorageSync('welcomed', '1') } catch {} }
 })
 startRestrictionNotice()
 uni.$on('auth:resume-profile-recovery', queueGateNavigation)

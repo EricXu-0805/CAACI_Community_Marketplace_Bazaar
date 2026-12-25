@@ -332,11 +332,13 @@ test('signing in marks the welcome pages as seen, whichever gate opens in place 
   }
 })
 
-test('a signed-out visit and a sign-in that has not settled leave the welcome pages unseen', async t => {
+test('a signed-out visit leaves the welcome pages unseen, and a sign-in marks them seen before its profile is read', async t => {
   const h = await fixture(t, { app: true, state: 'initializing' })
   h.auth.authState.value = 'anonymous'
   await h.drainNavigation()
+  assert.deepEqual(h.calls.stored, [])
+  // A reload while the profile is still on its way must not lead a member through the welcome pages.
   h.startAccount('account-a')
   await h.drainNavigation()
-  assert.deepEqual(h.calls.stored, [])
+  assert.deepEqual(h.calls.stored, [['welcomed', '1']])
 })

@@ -457,7 +457,14 @@ test('one network has room for a hundred people, and its refusal names the hour 
   await answerWhenExhausted('illini-send:hourly-ip', asked)
   const network = asked.find(({ cap }) => cap === 'hourly-ip')
   assert.equal(network.seconds, 60 * 60)
-  assert.ok(network.max >= 100, `one network gets ${network.max} codes an hour`)
+  assert.ok(network.max >= 100 && network.max <= 120, `one network gets ${network.max} codes an hour`)
+  // What one account may ask for in a day, and what one address may be sent, stays small.
+  for (const cap of ['daily-user', 'daily-target']) {
+    const daily = []
+    await answerWhenExhausted(`illini-send:${cap}`, daily)
+    const { max, seconds } = daily.find(asked => asked.cap === cap)
+    assert.deepEqual({ max, seconds }, { max: 8, seconds: 24 * 60 * 60 })
+  }
   for (const [lang, hour] of [['zh', /一小时/], ['en', /an hour/]]) {
     const catalog = await readFile(new URL(`../app/src/composables/i18n/messages/${lang}.ts`, import.meta.url), 'utf8')
     assert.match(catalog.match(/'illini\.err\.network_busy': (.+)/)[1], hour)

@@ -132,7 +132,7 @@ test('a dropped connection says so, in both languages', async () => {
   for (const message of TRANSPORT) {
     assert.match(
       friendlyErrorMessage(new Error(message), 'en'),
-      /network/i,
+      /connection/i,
       `${message} should read as a connection problem in English`,
     )
     assert.match(
@@ -517,7 +517,7 @@ const OCCASIONS = [
     ['the mail of a sign-up failed', signUp, refuse(500, 'unexpected_failure', 'Error sending confirmation email')],
     ['the mail of a password reset failed', resetPassword, refuse(500, 'unexpected_failure', 'Error sending recovery email')],
   ]],
-  [/网络连接失败/, /Couldn't reach the network/, [
+  [/连不上服务器.*过几分钟再试/, /Couldn't reach the server.*in a few minutes/, [
     ['the sign-in service is down', signUp, webPage(503)],
     ['a web page instead of the sign-in service', signUp, webPage(200)],
     ['a web page with an error status', signUp, webPage(500)],
@@ -525,6 +525,7 @@ const OCCASIONS = [
     ['a web page in place of data', readTopics, webPage(200)],
     ['a web page with an error status in place of data', readTopics, webPage(500)],
     ['no answer to a database call', readTopics, noAnswer],
+    ['no connection in the mini-program', readTopics, async () => { throw new Error('request:fail timeout') }],
     ['half an answer to a database call', readTopics, halfAnAnswer],
     ["no answer from the site's own address", askOwnSite, noAnswer],
     ["half an answer from the site's own address", askOwnSite, halfAnAnswer],

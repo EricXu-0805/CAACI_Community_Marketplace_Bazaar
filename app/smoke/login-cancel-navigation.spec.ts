@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { test, expect, type Page } from '@playwright/test'
 import en from '../src/composables/i18n/messages/en'
 import zh from '../src/composables/i18n/messages/zh'
@@ -68,6 +69,14 @@ test.describe('the trip to Google', () => {
   const PASSWORD = 'Synthetic-pass-1'
   // An answer that still counted would have moved the browser within this time.
   const SETTLE = 1_500
+  const PICTURE = readFileSync('src/static/app-icon-192.png')
+  const LAMP = {
+    id: '88888888-8888-4888-8888-888888888888', user_id: '99999999-9999-4999-8999-999999999999', title: 'Desk lamp', description: '',
+    price: 15, category: 'furniture', condition: 'good', status: 'active', listing_type: 'sell', location: 'UIUC', negotiable: true,
+    images: ['https://00000000000000000000.supabase.co/storage/v1/object/public/item-images/items/99999999-9999-4999-8999-999999999999/lamp.jpg'],
+    image_dimensions: [{ w: 192, h: 192 }], view_count: 0, favorite_count: 0,
+    created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z',
+  }
 
   const emailBox = (page: Page, lang: Lang) => page.getByRole('textbox', { name: say(lang, 'login.email'), exact: true })
   const passwordBox = (page: Page) => page.locator('input[type="password"]')
@@ -174,6 +183,57 @@ test.describe('the trip to Google', () => {
     expect(visited, 'the late answer took the browser away').toEqual([])
     await expect(emailBox(page, 'en')).toHaveValue(SIGN_IN_EMAIL)
     await expect(passwordBox(page)).toHaveValue(PASSWORD)
+  })
+
+  /** Opens the login page above the listings, one of which waits for its picture, and stops the page's clock. */
+  async function openAboveFeed(page: Page) {
+    const pictures = { asked: 0, answered: false }
+    await page.clock.install({ time: new Date('2026-12-25T12:00:00Z') })
+    await page.addInitScript(() => {
+      const stop = window.stop.bind(window), counted = window as unknown as { stops: number }
+      counted.stops = 0
+      window.stop = () => { counted.stops++; stop() }
+    })
+    await anonymous(page)
+    await page.route('**/rest/v1/items?**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify([LAMP]) }))
+    await page.route('**/storage/v1/**', route => {
+      pictures.asked++
+      if (pictures.answered) return route.fulfill({ contentType: 'image/png', body: PICTURE })
+    })
+    await page.goto('/#/pages/index/index')
+    await expect(page.getByText(LAMP.title)).toBeVisible()
+    await expect.poll(() => pictures.asked).toBe(1)
+    // Reached this way, the login page lies above pages that stay loaded.
+    await page.getByRole('button', { name: say('en', 'nav.profile'), exact: true }).click()
+    await page.getByRole('button', { name: 'Sign In', exact: true }).click()
+    await expect(googleButton(page)).toBeVisible()
+    await page.clock.pauseAt(new Date('2026-12-25T12:10:00Z'))
+    return pictures
+  }
+  const stops = (page: Page) => page.evaluate(() => (window as unknown as { stops: number }).stops)
+
+  test('the picture of the page underneath, cut off as the wait ends, is there on the way back', async ({ page }) => {
+    const pictures = await openAboveFeed(page)
+    await goUnanswered(page)
+    pictures.answered = true
+    await pass(page, 11_000)
+    await expect(message(page)).toBeVisible()
+    expect(await stops(page)).toBe(1)
+    await page.clock.resume()
+    await page.getByRole('button', { name: say('en', 'a11y.back'), exact: true }).click()
+    await page.getByRole('button', { name: say('en', 'nav.home'), exact: true }).click()
+    const picture = page.locator('img.card-img')
+    await expect(picture).toBeVisible()
+    await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBeGreaterThan(0)
+  })
+
+  test('whoever leaves during the wait takes it along: nothing is cut off on the next page', async ({ page }) => {
+    await openAboveFeed(page)
+    await goUnanswered(page)
+    await page.goBack()
+    await expect(page).toHaveURL(/pages\/profile\/index$/)
+    await pass(page, 11_000)
+    expect(await stops(page)).toBe(0)
   })
 
   test('back from Google on the page as it was left, the form is usable at once and no message follows', async ({ page }) => {

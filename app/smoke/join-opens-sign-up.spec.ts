@@ -39,6 +39,7 @@ const tick = (page: Page) => note(page).locator('.u-icon')
 const returnRoute = (page: Page): Promise<unknown> =>
   page.evaluate(() => JSON.parse(sessionStorage['caaci.login-return.v1']).route)
 const codeScreen = (page: Page) => page.locator('.confirm-title')
+const kept = (page: Page) => page.evaluate(key => JSON.parse(localStorage.getItem(key) || 'null'), PENDING)
 const resend = (page: Page) => page.locator('.resend')
 const submit = (page: Page) => page.locator('.submit-btn')
 
@@ -218,7 +219,7 @@ test.describe('at 1280px', () => {
  * point here, so they are written out.
  */
 const SPAM_FOLDER = { zh: '垃圾箱', en: 'spam folder' }
-const NO_NETWORK = { zh: '网络连接失败，请检查网络后重试', en: "Couldn't reach the network. Check your connection and try again." }
+const NO_NETWORK = { zh: '连不上服务器。请检查网络，或过几分钟再试', en: "Couldn't reach the server. Check your connection, or try again in a few minutes." }
 const TOO_MANY_CODES = {
   zh: '现在要验证码的人太多，请稍后再试，最多等一小时',
   en: 'Too many people are asking for codes right now. Try again later; it can take up to an hour.',
@@ -274,13 +275,22 @@ for (const [size, device] of [['390x664', PHONE_BARS], ['1280x800', DESKTOP]] as
         const sent = await serveUnconfirmed(page)
         await signInWithPassword(page, key => say(lang, key))
         await expect(codeScreen(page)).toBeVisible()
-        await expect(page.locator('.confirm-sub')).toContainText(SIGN_IN_EMAIL)
+        const hint = page.locator('.confirm-sub')
+        // Nothing was mailed yet, so the screen does not say so, and the next visitor is not shown this address.
+        await expect(hint).toHaveText(say(lang, 'login.confirmNoCodeHint').replace('{email}', SIGN_IN_EMAIL))
+        await expectWhole(hint)
+        await expect(submit(page)).toBeInViewport({ ratio: 1 })
         await expect(resend(page)).not.toHaveClass(/disabled/)
         await page.waitForTimeout(SETTLE)
         expect(sent, 'the page asked for a mail by itself').toEqual({ mails: [], codes: [] })
+        expect(await kept(page)).toBeNull()
 
         await resend(page).click()
         await expect.poll(() => sent.mails).toEqual([{ type: 'signup', email: SIGN_IN_EMAIL }])
+        await expect(hint).toHaveText(say(lang, 'login.confirmCodeHint').replace('{email}', SIGN_IN_EMAIL))
+        await expect(resend(page)).toHaveClass(/disabled/)
+        // Now there is a mail to come back from.
+        expect(await kept(page)).toMatchObject({ email: SIGN_IN_EMAIL })
         await page.getByRole('spinbutton', { name: say(lang, 'resetPw.code'), exact: true }).fill('123456')
         await submit(page).click()
         // Signed in: the page goes where every sign-in from here goes.
@@ -300,9 +310,9 @@ for (const [size, device] of [['390x664', PHONE_BARS], ['1280x800', DESKTOP]] as
             write.call(this, name, value)
           }
         }, PENDING)
-        await openSignedOut(page, LOGIN, lang)
-        await serveUnconfirmed(page)
-        await signInWithPassword(page, key => say(lang, key))
+        await openSignedOut(page, `${LOGIN}?mode=signup`, lang)
+        await page.route('**/auth/v1/signup**', acceptSignUp)
+        await signUp(page, lang)
         await expect(codeScreen(page)).toBeVisible()
         await expect(page.locator('.confirm-sub')).toContainText(SIGN_IN_EMAIL)
         expect(await page.evaluate(() => (window as unknown as { __refused?: boolean }).__refused),

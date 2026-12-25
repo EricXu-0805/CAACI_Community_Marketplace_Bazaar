@@ -199,7 +199,7 @@
     <view v-else class="form u-rise">
       <view class="confirm-head">
         <text class="confirm-title">{{ t('login.confirmCodeTitle') }}</text>
-        <text class="confirm-sub">{{ t('login.confirmCodeHint', { email: pendingEmail }) }}</text>
+        <text class="confirm-sub">{{ t(codeMailed ? 'login.confirmCodeHint' : 'login.confirmNoCodeHint', { email: pendingEmail }) }}</text>
       </view>
       <view class="form-group">
         <text class="form-label">{{ t('resetPw.code') }}</text>
@@ -492,6 +492,7 @@ function onLegalKeydown(event: any, type: string) {
 const awaitingConfirm = ref(false)
 const pendingEmail = ref('')
 const confirmCode = ref('')
+const codeMailed = ref(true)
 const verifying = ref(false)
 const confirmResending = ref(false)
 const confirmCooldown = ref(0)
@@ -537,11 +538,6 @@ function clearPendingConfirm() {
   try { uni.removeStorageSync(PENDING_CONFIRM_KEY) } catch {}
 }
 
-function patchPendingCooldown(cooldownUntil: number) {
-  const current = readPendingConfirm()
-  if (current) writePendingConfirm({ ...current, cooldownUntil })
-}
-
 function clearConfirmCooldown() {
   if (confirmTimer) clearInterval(confirmTimer)
   confirmTimer = null
@@ -567,26 +563,29 @@ function runConfirmCooldown(cooldownUntil: number) {
   tick()
   confirmTimer = setInterval(tick, 1000)
 }
-function startConfirmCooldown() {
+// A code was just mailed to the pending address: from here the screen is worth coming back to.
+function onCodeMailed() {
   const cooldownUntil = Date.now() + 60_000
-  patchPendingCooldown(cooldownUntil)
+  codeMailed.value = true
+  writePendingConfirm({
+    email: pendingEmail.value,
+    expiresAt: Date.now() + PENDING_CONFIRM_TTL_MS,
+    cooldownUntil,
+  })
   runConfirmCooldown(cooldownUntil)
 }
+// Also opened by a sign-in with an address that was never confirmed, which mails nothing.
 function openSignupConfirmation(submittedEmail: string) {
   pendingEmail.value = submittedEmail
   confirmCode.value = ''
   verifying.value = false
   confirmResending.value = false
+  codeMailed.value = false
   awaitingConfirm.value = true
-  writePendingConfirm({
-    email: submittedEmail,
-    expiresAt: Date.now() + PENDING_CONFIRM_TTL_MS,
-    cooldownUntil: 0,
-  })
 }
 function startSignupConfirmation(submittedEmail: string) {
   openSignupConfirmation(submittedEmail)
-  startConfirmCooldown()
+  onCodeMailed()
 }
 function restoreSignupConfirmation() {
   const pending = readPendingConfirm()
@@ -668,7 +667,7 @@ async function onResendSignup() {
     if (error) throw error
     if (!mounted) return
     uni.showToast({ title: t('resetPw.resent'), icon: 'none' })
-    startConfirmCooldown()
+    onCodeMailed()
   } catch (err: any) {
     captureAuthFailure(err, 'login-resend-otp')
     if (mounted) uni.showToast({ title: friendlyErrorMessage(err, lang.value as 'en' | 'zh') || t('login.signupFail'), icon: 'none', duration: 3000 })

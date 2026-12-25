@@ -255,12 +255,14 @@ const THROWN_ENGLISH_MESSAGES: Record<string, { en: string; zh: string }> = {
  * What a dropped connection is called depends on the browser: WebKit says
  * "Load failed", Chrome "Failed to fetch", Firefox "NetworkError when
  * attempting to fetch resource". None of them is a sentence to show a student
- * on campus wifi, and none has a Chinese form. The last two are this app's own
- * time limit for an answer; a database call wraps them in an AbortError. A
- * deliberate cancellation is an AbortError too, with another message, and is
- * not in this list.
+ * on campus wifi, and none has a Chinese form. "request:fail" is WeChat's. The
+ * response timeouts are this app's own time limit for an answer; a database
+ * call wraps them in an AbortError. A deliberate cancellation is an AbortError
+ * too, with another message, and is not in this list. The last two are a web
+ * page in the place of data, such as a Wi-Fi login page: what the parser says
+ * of it, and the page itself.
  */
-const TRANSPORT_FAILURE = /load failed|failed to fetch|networkerror|network request failed|network connection was lost|request timed out|net::err_|response_(?:headers|body)_timeout|^syntaxerror: |^\s*<(?:!doctype|html)/
+const TRANSPORT_FAILURE = /load failed|failed to fetch|networkerror|network request failed|network connection was lost|request timed out|net::err_|request:fail(?! abort)|response_(?:headers|body)_timeout|^syntaxerror: |^\s*<(?:!doctype|html)/
 
 // How the sign-in service's client names an answer it could not use: a 5xx, or a page instead of
 // data, such as a Wi-Fi login page. Its message is then "{}" or a parser's complaint.
@@ -438,8 +440,8 @@ export function friendlyErrorMessage(err: any, lang: 'en' | 'zh' = 'en'): string
   }
   if (TRANSPORT_FAILURE.test(raw) || UNUSABLE_AUTH_ANSWER.test(String(err?.name || ''))) {
     return lang === 'zh'
-      ? '网络连接失败，请检查网络后重试'
-      : "Couldn't reach the network. Check your connection and try again."
+      ? '连不上服务器。请检查网络，或过几分钟再试'
+      : "Couldn't reach the server. Check your connection, or try again in a few minutes."
   }
   if (MACHINE_SENTINEL.test(rawMessage)) {
     /* Which sentinels actually reach a screen is not knowable by reading the
