@@ -938,6 +938,12 @@ onShow(() => {
 onHide(() => {
   checkpointDraft()
   if (!publishBackgroundHide) invalidateDraftDecision()
+  // An untouched form left for another page returns without its old problem lines;
+  // a switch to the background keeps them.
+  if (!publishBackgroundHide && !isDirty.value) {
+    fieldErrors.value = {}
+    focusedField.value = ''
+  }
   publishBackgroundHide = false
   publishVisible = false
   leavePublishPage()

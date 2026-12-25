@@ -205,3 +205,27 @@ test('the trip details line stays until a trip detail changes', async ({ page })
   await origin.fill('Chicago')
   await expect(error).toHaveCount(0)
 })
+
+test('an untouched form left for another tab returns without its old problem lines', async ({ page }) => {
+  await openPublishForm(page)
+  const words = publishWords.en
+  await submit(page, words['publish.submit'])
+  await expect(page.locator('.field-error')).toHaveCount(3)
+  await page.locator('.ph-title').click()
+  await page.locator('.tabbar').filter({ visible: true }).getByRole('button', { name: words['nav.home'], exact: true }).click()
+  await expect(page).not.toHaveURL(/pages\/publish\/index/)
+  await page.locator('.tabbar').filter({ visible: true }).getByRole('button', { name: words['nav.post'], exact: true }).click()
+  await expect(page).toHaveURL(/pages\/publish\/index/)
+  await expect(page.locator('.form')).toBeVisible()
+  await expect(page.locator('.field-error')).toHaveCount(0)
+  await expect(page.getByRole('textbox', { name: words['publish.titlePlaceholder'], exact: true })).toHaveAttribute('aria-invalid', 'false')
+})
+
+test('problem lines stay while the app is only in the background', async ({ page }) => {
+  await openPublishForm(page)
+  await submit(page, publishWords.en['publish.submit'])
+  await expect(page.locator('.field-error')).toHaveCount(3)
+  await setVisibility(page, 'hidden')
+  await setVisibility(page, 'visible')
+  await expect(page.locator('.field-error')).toHaveCount(3)
+})
