@@ -262,6 +262,8 @@ for (const index of [0, 1]) {
     await page.locator('#admin-tab-plaza').click()
     const picker = page.locator('.bf-picker').nth(index)
     const native = picker.locator('input[type="date"]')
+    // count() does not wait: read before the tab is drawn, it is 0 and nobody marks the picker.
+    await expect(picker).toBeVisible()
     if (await native.count()) {
       await native.evaluate(element => {
         const input = element as HTMLInputElement
