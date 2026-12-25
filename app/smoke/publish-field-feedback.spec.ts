@@ -188,3 +188,20 @@ for (const category of ['housing', 'rideshare'] as const) {
     expect(line!.y + line!.height).toBeLessThan(bar!.y)
   })
 }
+
+test('the trip details line stays until a trip detail changes', async ({ page }) => {
+  await openPublishForm(page)
+  const words = publishWords.en
+  await page.getByRole('textbox', { name: words['publish.titlePlaceholder'], exact: true }).fill('Ride to Chicago')
+  await page.getByRole('spinbutton', { name: words['publish.price'], exact: true }).fill('20')
+  await page.getByRole('button', { name: words['cat.rideshare'], exact: true }).click()
+  await submit(page, words['publish.submit'])
+  const error = page.locator('#publish-details-error')
+  await expect(error).toBeVisible()
+  const origin = page.getByRole('textbox', { name: words['listingDetails.origin'], exact: true })
+  await origin.focus()
+  await origin.blur()
+  await expect(error).toBeVisible()
+  await origin.fill('Chicago')
+  await expect(error).toHaveCount(0)
+})

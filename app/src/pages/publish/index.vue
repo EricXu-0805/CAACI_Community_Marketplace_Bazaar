@@ -428,7 +428,8 @@ watch(() => form.category, () => {
   delete fieldErrors.value.details
 })
 watch(() => form.condition, () => { delete fieldErrors.value.condition })
-watch(() => form.details, () => { delete fieldErrors.value.details }, { deep: true })
+// ListingCategoryFields emits a new object on every blur; only a changed value clears the line.
+watch(() => JSON.stringify(form.details), () => { delete fieldErrors.value.details })
 watch(() => form.listingType, () => { fieldErrors.value = {} })
 
 async function focusPublishField(field: PublishField) {
