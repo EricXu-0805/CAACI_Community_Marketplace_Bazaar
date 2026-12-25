@@ -250,6 +250,18 @@ export function applyIncomingMessage(
   return true
 }
 
+/*
+ * Opens a conversation's chat page. When that page already lies under the
+ * current one (its header opened the profile that asks for it), go back to it
+ * instead, so a conversation has one page, one live thread and one draft.
+ */
+export function openConversationPage(conversationId: string) {
+  const pages = getCurrentPages() as Array<{ route?: string; options?: Record<string, string | undefined> }>
+  const index = pages.map(page => page.route === 'pages/chat/index' && page.options?.id === conversationId).lastIndexOf(true)
+  if (index >= 0) uni.navigateBack({ delta: pages.length - 1 - index })
+  else uni.navigateTo({ url: `/pages/chat/index?id=${conversationId}` })
+}
+
 export function useMessages() {
   const { supabase } = useSupabase()
   const { t, lang } = useI18n()

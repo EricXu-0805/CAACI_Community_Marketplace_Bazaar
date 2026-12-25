@@ -231,7 +231,7 @@ import { useI18n } from '../../composables/useI18n'
 import { useModeration } from '../../composables/useModeration'
 import { useTheme } from '../../composables/useTheme'
 import { useAuth } from '../../composables/useAuth'
-import { useMessages } from '../../composables/useMessages'
+import { useMessages, openConversationPage } from '../../composables/useMessages'
 import { useFollow } from '../../composables/useFollow'
 import { usePlaza } from '../../composables/usePlaza'
 import { createOwnedLoading } from '../../composables/ownedLoading'
@@ -500,7 +500,7 @@ async function contactSeller() {
     if (!actionIsCurrent()) return
     if (!gate.ok || isBlocked(peerId)) throw new Error('conversation_unavailable')
     const conversation = await getOrCreateDirectConversation(token.userId, peerId)
-    if (actionIsCurrent()) uni.navigateTo({ url: `/pages/chat/index?id=${conversation.id}` })
+    if (actionIsCurrent()) openConversationPage(conversation.id)
   } catch (error) {
     if (actionIsCurrent()) uni.showToast({ title: friendlyErrorMessage(error, lang.value as 'en' | 'zh') || t('detail.chatFail'), icon: 'none' })
   } finally {

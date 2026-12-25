@@ -5,10 +5,12 @@ import en from '../src/composables/i18n/messages/en'
 
 /*
  * A chat page stays open under the pages opened from it. Its header opens the
- * other person's profile, and Message there opens a second chat page. Back on
+ * other person's profile, and Message there opens the direct chat: a second
+ * chat page, or the chat it came from when that is the direct chat. Back on
  * the first chat it shows its own conversation again: only its own messages,
  * what is sent there and what arrives there, and no new-message notice for the
- * conversation on screen.
+ * conversation on screen. While it lies under another chat it leaves that
+ * chat's messages and its own read state alone.
  *
  * Everything here is synthetic. A message arrives the way the hosted service
  * delivers it, as a Postgres Changes frame on a socket that completes the
@@ -93,6 +95,14 @@ async function chats(page: Page) {
   const sockets = new Set<{ route: WebSocketRoute; joined: Map<string, Binding[]> }>()
   const reads = new Map<string, number>()
   const held = new Map<string, Promise<void>>()
+  let heldSend: Promise<void> | null = null
+  // In the order the page asks for them.
+  const readStates: string[] = []
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/rpc/set_conversation_read_state')) {
+      readStates.push(request.postDataJSON().conversation_id_in)
+    }
+  })
 
   await page.addInitScript(([ref, id]) => {
     localStorage.setItem('welcomed', '1'); localStorage.setItem('lang', 'en'); localStorage.setItem('theme_pref', 'light')
@@ -145,6 +155,7 @@ async function chats(page: Page) {
       else data = [conversation(LISTING), conversation(DIRECT)]
     } else if (path.endsWith('/messages')) {
       if (request.method() === 'POST') {
+        if (heldSend) await heldSend
         const body = request.postDataJSON()
         const row: Row = { ...body, is_read: false, created_at: new Date().toISOString() }
         rows.push(row)
@@ -173,6 +184,14 @@ async function chats(page: Page) {
       held.set(conversation, new Promise<void>((resolve) => { release = resolve }))
       return () => { held.delete(conversation); release() }
     },
+    /** Leaves every sent message unanswered until the returned function is called. */
+    holdSends() {
+      let release!: () => void
+      heldSend = new Promise<void>((resolve) => { release = resolve })
+      return () => { heldSend = null; release() }
+    },
+    /** Read receipts the page has asked for in a conversation. */
+    receipts: (conversation: string) => readStates.filter(id => id === conversation).length,
     /** The other person sends a message: stored, then pushed to every channel that subscribed to it. */
     deliver(conversation: string, content: string): Row {
       const row: Row = {
@@ -240,6 +259,24 @@ function inboxPreview(page: Page, conversation: string) {
   }, conversation)
 }
 
+/** The browser tab goes to the background and comes back, as the document reports it. */
+async function hideAndShowTab(page: Page) {
+  await page.evaluate(() => {
+    let state: DocumentVisibilityState = 'hidden'
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => state === 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange'))
+    state = 'visible'
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+}
+
+/** How far the visible list is from its newest message. */
+const distanceFromNewest = (page: Page) => scroller(page).evaluate((content) => {
+  const list = content.parentElement!
+  return list.scrollHeight - list.clientHeight - list.scrollTop
+})
+
 /** From the open chat: its header, the profile's Message, and the second chat page. */
 async function openSecondChat(page: Page, second: string) {
   await shown(page, '.ch-info[role="button"]').click()
@@ -304,7 +341,7 @@ test('back from a direct chat, a listing chat shows only its own messages and se
   await expect(shown(page, '.message-list')).not.toContainText('Direct message 1')
 })
 
-test('back on a direct chat opened twice, a message in it brings no new-message notice', async ({ page }) => {
+test('Message on the profile of a direct chat goes back to that chat, with its draft and its live thread', async ({ page }) => {
   const state = await chats(page)
   await page.goto(`/#/pages/chat/index?id=${DIRECT}`)
   await expect(shown(page, '.message-list')).toContainText('Direct message 1')
@@ -313,13 +350,19 @@ test('back on a direct chat opened twice, a message in it brings no new-message 
   // The inbox may read it at the same time; then that read is the one that lands.
   await readInbox(page)
   await expect.poll(() => inboxPreview(page, DIRECT)).toBe('Direct message 1')
+  await shown(page, '.msg-input textarea').fill('A draft for this chat')
 
-  await openSecondChat(page, DIRECT)
-  await backTwice(page, DIRECT)
-  await expect(shown(page, '.msg-input textarea')).toBeVisible()
+  await shown(page, '.ch-info[role="button"]').click()
+  await expect(page).toHaveURL(new RegExp(`pages/seller/index\\?id=${PEER}`))
+  await page.getByRole('button', { name: en['seller.message'], exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`pages/chat/index\\?id=${DIRECT}`))
+  await expect.poll(() => openPages(page), 'the chat was opened a second time').toBe(1)
+  await expect(shown(page, '.msg-input textarea')).toHaveValue('A draft for this chat')
+  expect(state.joined()).toContain(threadTopic(DIRECT))
 
   const toasts = await recordToasts(page)
-  state.deliver(DIRECT, 'Direct message 2')
+  const arrived = state.deliver(DIRECT, 'Direct message 2')
+  await expect(shown(page, '.message-list')).toContainText(arrived.content)
   await expect.poll(() => inboxPreview(page, DIRECT)).toBe('Direct message 2')
   expect(await toasts(), 'a notice for the conversation on screen').toEqual([])
 
@@ -327,4 +370,72 @@ test('back on a direct chat opened twice, a message in it brings no new-message 
   state.deliver(LISTING, 'Listing message 25')
   await expect.poll(() => inboxPreview(page, LISTING)).toBe('Listing message 25')
   expect(await toasts()).toEqual([en['msg.newMessage']])
+})
+
+test('back on a chat left at its newest message, what arrived meanwhile is in view', async ({ page }) => {
+  const state = await chats(page)
+  await page.goto(`/#/pages/chat/index?id=${LISTING}`)
+  await expect(shown(page, '.message-list')).toContainText('Listing message 24')
+  await expect.poll(() => state.joined()).toEqual(expect.arrayContaining([INBOX_TOPIC, threadTopic(LISTING)]))
+  // At the newest message once the opening scroll has finished.
+  await expect.poll(() => distanceFromNewest(page)).toBeLessThan(1)
+
+  await openSecondChat(page, DIRECT)
+  await expect(shown(page, '.message-list')).toContainText('Direct message 1')
+  const arrived = state.deliver(LISTING, 'Arrived while away')
+  await backTwice(page, LISTING)
+  await expect(shown(page, '.message-list').getByText(arrived.content, { exact: true })).toBeInViewport({ ratio: 1 })
+})
+
+test('a chat under another chat leaves it alone when the tab comes back', async ({ page }) => {
+  const state = await chats(page)
+  await page.goto(`/#/pages/chat/index?id=${LISTING}`)
+  await expect(shown(page, '.message-list')).toContainText('Listing message 24')
+  await expect.poll(() => state.joined()).toEqual(expect.arrayContaining([INBOX_TOPIC, threadTopic(LISTING)]))
+  await openSecondChat(page, DIRECT)
+  await expect(shown(page, '.message-list')).toContainText('Direct message 1')
+  // The second chat writes its own receipt on opening.
+  await expect.poll(() => state.receipts(DIRECT)).toBe(1)
+  const listingReceipts = state.receipts(LISTING)
+
+  await hideAndShowTab(page)
+  // The chat in front still reads its conversation again and writes its receipt when the tab comes back.
+  await expect.poll(() => state.receipts(DIRECT)).toBe(2)
+  expect(state.receipts(LISTING), 'a receipt from the chat under the one in front').toBe(listingReceipts)
+  await expect(shown(page, '.message-list')).toContainText('Direct message 1')
+  await expect(shown(page, '.message-list')).not.toContainText('Listing message')
+})
+
+test('a send that settles under another chat stays in its own conversation', async ({ page }) => {
+  const state = await chats(page)
+  await page.goto(`/#/pages/chat/index?id=${LISTING}`)
+  await expect(shown(page, '.message-list')).toContainText('Listing message 24')
+  await expect.poll(() => state.joined()).toEqual(expect.arrayContaining([INBOX_TOPIC, threadTopic(LISTING)]))
+  const release = state.holdSends()
+  const sendArrived = page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/messages'))
+  await shown(page, '.msg-input textarea').fill('Sent before the next chat')
+  await page.getByRole('button', { name: en['a11y.sendMessage'], exact: true }).click()
+  await expect(shown(page, '.message-list')).toContainText('Sent before the next chat')
+  await sendArrived
+
+  // Nothing the second chat reads can redraw its list until it is let go.
+  const releaseSecond = state.holdReads(DIRECT)
+  await openSecondChat(page, DIRECT)
+  const listingReceipts = state.receipts(LISTING)
+  release()
+  // The first chat asks for its receipt only after its send has settled and its rows are drawn.
+  await expect.poll(() => state.receipts(LISTING)).toBeGreaterThan(listingReceipts)
+  await expect(shown(page, '.message-list'), 'the second chat shows a message of the first').not.toContainText('Sent before the next chat')
+  releaseSecond()
+  await expect(shown(page, '.message-list')).toContainText('Direct message 1')
+  await expect(shown(page, '.message-list')).not.toContainText('Sent before the next chat')
+
+  const reread = page.waitForResponse(response => {
+    const url = new URL(response.url())
+    return url.pathname.endsWith('/messages') && url.searchParams.get('conversation_id') === `eq.${LISTING}`
+  })
+  await backTwice(page, LISTING)
+  await reread
+  await expect(shown(page, '.message-list').getByText('Sent before the next chat', { exact: true })).toHaveCount(1)
+  await expect(shown(page, '.message-list')).not.toContainText('Direct message 1')
 })

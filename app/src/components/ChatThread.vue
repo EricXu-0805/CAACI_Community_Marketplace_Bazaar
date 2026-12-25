@@ -817,6 +817,16 @@ function refreshReadState(convId: string, userId: string) {
     })
 }
 
+/* A chat page stays mounted under the pages opened from it, and one of them
+   can be another chat that holds the shared timeline. The page this thread
+   mounted on is known from onMounted; until then it counts as in front. */
+let threadPage: unknown = null
+function threadPageInFront(): boolean {
+  if (!threadPage) return true
+  const pages = getCurrentPages()
+  return pages[pages.length - 1] === threadPage
+}
+
 function createOptimisticMessage(
   convId: string,
   senderId: string,
@@ -852,13 +862,14 @@ function reconcileSentMessage(sent: Message, tempId?: string) {
   const tempIndex = tempId
     ? messages.value.findIndex(m => m.id === tempId && m.conversation_id === sent.conversation_id)
     : -1
-  const canAppend = mounted && conversationId.value === sent.conversation_id
+  const canAppend = mounted && conversationId.value === sent.conversation_id && threadPageInFront()
 
   // A successful insert may resolve just after the thread unmounts. Replace a
   // surviving optimistic bubble even then; otherwise reopening the same
   // module-scoped timeline shows both the server row and an undeletable ghost.
   // Never append into an inactive/different conversation when no local row
   // remains — that would leak the old thread into the current singleton.
+  // A thread under another page may lie under a chat that holds it now.
   if (realIndex < 0 && tempIndex < 0 && !canAppend) return
 
   if (realIndex >= 0 && tempIndex === realIndex) {
@@ -1156,6 +1167,8 @@ async function initializeConversationAfterGate() {
         !isCurrentThreadSetup() ||
         typeof document === 'undefined' ||
         document.visibilityState !== 'visible' ||
+        // Under another page, the timeline and the read state are the front page's.
+        !threadPageInFront() ||
         !options.id
       ) return
       fetchMessages(options.id).then(() => {
@@ -1310,6 +1323,8 @@ async function retryConversationAccess() {
 }
 
 onMounted(async () => {
+  const pages = getCurrentPages()
+  threadPage = pages[pages.length - 1] ?? null
   // A deep link / hard refresh can mount the thread before App.onLaunch has
   // finished restoring the Supabase session. `requireAuth()` deliberately
   // does not redirect while auth is initializing, so wait for the
@@ -1339,8 +1354,10 @@ watch(conversationId, id => reportOpenConversation(id || null), { immediate: tru
  * then Message) hands that chat the shared timeline and the open-conversation
  * report. Back on screen, this thread reports its conversation again, takes
  * the timeline back with the rows it showed and reads its history again. The
- * composer, the quote and the scroll position stay as they were. A hidden
- * browser tab hides and shows the page too: nothing is torn down for that.
+ * composer, the quote and the scroll position stay as they were; when the read
+ * ends on another row than the last one shown, the list goes to the newest as
+ * for an arriving message. A hidden browser tab hides and shows the page too:
+ * nothing is torn down for that.
  */
 let shownBeforeHide: { rows: Message[]; scrollTop: number } | null = null
 
@@ -1373,9 +1390,11 @@ function onPageShow() {
     if (scroller && stillShown()) scroller.scrollTop = shown.scrollTop
   })
   // #endif
+  const lastShownId = shown?.rows[shown.rows.length - 1]?.id
   fetchMessages(id).then(() => {
     const userId = currentUser.value?.id
     if (!stillShown() || !userId) return
+    if (messages.value[messages.value.length - 1]?.id !== lastShownId) nextTick(() => scrollToBottom())
     if (isThreadVisible() && messages.value.some(m => m.sender_id !== userId && !m.is_read)) refreshReadState(id, userId)
   }).catch(() => {
     if (stillShown()) uni.showToast({ title: t('chat.fail'), icon: 'none' })
