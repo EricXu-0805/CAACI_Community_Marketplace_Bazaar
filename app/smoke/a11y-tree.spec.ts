@@ -153,6 +153,21 @@ test.describe('framework surfaces enhanced in App.vue', () => {
     await expect(page.locator('.uni-actionsheet_toggle')).toHaveCount(0)
   })
 
+  test('uni sets its own surfaces in the font of the app', async ({ page }) => {
+    // They hang on <body>, outside every page, and used to fall back to the browser's serif.
+    await page.addInitScript(() => { localStorage.setItem('welcomed', '1'); localStorage.setItem('lang', 'en') })
+    await page.goto('/#/pages/index/index', { waitUntil: 'networkidle' })
+    const show = (api: string, options: Record<string, unknown>) => page.evaluate(([name, given]) => {
+      (window as any).uni[name as string](given)
+    }, [api, options] as const)
+    await show('showToast', { title: 'Saved', icon: 'success' })
+    await expect(page.locator('.uni-toast__content')).toHaveCSS('font-family', /PingFang SC/)
+    await show('showModal', { title: 'Sign out', content: 'Are you sure?' })
+    await expect(page.locator('.uni-modal__title')).toHaveCSS('font-family', /PingFang SC/)
+    await show('showActionSheet', { itemList: ['Alpha'] })
+    await expect(page.locator('.uni-actionsheet__cell').first()).toHaveCSS('font-family', /PingFang SC/)
+  })
+
   test('uni.showModal is operable from the keyboard', async ({ page }) => {
     test.setTimeout(120_000)
     // 48 call sites, and they are the destructive ones: sign out, delete

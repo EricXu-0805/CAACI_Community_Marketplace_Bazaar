@@ -2181,6 +2181,11 @@ button:focus-visible,
 }
 
 /* #ifdef H5 */
+/* uni hangs its toast, dialog, menu and wheel on body, outside every page. */
+body {
+  font-family: var(--font-sans);
+}
+
 /* Keep touch inputs readable without restricting the user's page zoom.
    Target uni's inner controls; bare input selectors are rewritten in H5.
    Preserve larger title/description styles through the inherited 1em. */
