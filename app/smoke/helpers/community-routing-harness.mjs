@@ -73,7 +73,7 @@ export function communityRouting(target, { window, uni = {} } = {}) {
     nextTick: callback => ticks.push(callback),
     awaitAuthReady: async () => {}, currentUser: ref(null),
     composerMode: ref('topic'), COMPOSER_DRAFT_KEY: 'plaza_composer_draft_v1',
-    removeAccountPrivateStorage() {}, resetComposer() {}, t: key => key,
+    removeAccountPrivateStorage() {}, removeComposerDraft() {}, resetComposer() {}, t: key => key,
   }
   const body = [
     variable('view'), variable('homeStale'), variable('plazaAccountEpoch'),
