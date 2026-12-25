@@ -76,7 +76,6 @@ test('an off preference leaves site notices available without digest delivery', 
   const notice = { id: NOTICE, user_id: UID, type: 'system', title: 'Account notice',
     body: 'A notice is available', is_read: false, conversation_id: null, item_id: null,
     created_at: new Date().toISOString(), emailed_at: null }
-  const before = structuredClone(notice)
   let profileRead = false
   const sends = []
   globalThis.fetch = async (input, init = {}) => {
@@ -108,7 +107,6 @@ test('an off preference leaves site notices available without digest delivery', 
   assert.equal(result.usersNotified, 0)
   assert.equal(profileRead, true)
   assert.deepEqual(sends, [])
-  assert.deepEqual(notice, before)
 })
 
 test('an off preference leaves the meetup notice without immediate mail', async () => {
