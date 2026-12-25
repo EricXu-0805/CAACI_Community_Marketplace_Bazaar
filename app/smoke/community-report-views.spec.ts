@@ -117,9 +117,10 @@ test('visible topic actions fit a phone and keep touch and keyboard menus', asyn
   const menu = page.locator('.uni-actionsheet_toggle')
   await page.clock.install()
   await buttons.last().dispatchEvent('touchstart')
-  await page.clock.fastForward(1600)
+  await page.clock.runFor(1600)
   await buttons.last().dispatchEvent('touchend')
-  // A long press asks for its menu as soon as its timer has run, so by now it would have.
+  // A long press asks for its menu as soon as its timer has run, and the menu opens one timer later;
+  // runFor runs both, so by now it would have.
   expect(await menusOpened()).toBe(0)
   await buttons.last().tap()
   await expect(page.getByText(text('plaza.reportComment'), { exact: true })).toBeVisible()
