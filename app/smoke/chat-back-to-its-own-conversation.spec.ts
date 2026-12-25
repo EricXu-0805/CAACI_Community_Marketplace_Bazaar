@@ -9,8 +9,10 @@ import en from '../src/composables/i18n/messages/en'
  * chat page, or the chat it came from when that is the direct chat. Back on
  * the first chat it shows its own conversation again: only its own messages,
  * what is sent there and what arrives there, and no new-message notice for the
- * conversation on screen. While it lies under another chat it leaves that
- * chat's messages and its own read state alone.
+ * conversation on screen. While it lies under another page it leaves that
+ * page's messages alone and writes no read receipt; it still learns what
+ * became of its listing. Back in front, what arrived meanwhile comes into view
+ * and is read, and a chat closed by a block lifted meanwhile opens again.
  *
  * Everything here is synthetic. A message arrives the way the hosted service
  * delivers it, as a Postgres Changes frame on a socket that completes the
@@ -192,6 +194,8 @@ async function chats(page: Page) {
     },
     /** Read receipts the page has asked for in a conversation. */
     receipts: (conversation: string) => readStates.filter(id => id === conversation).length,
+    /** The seller sells the listing from another screen. Nothing pushes that to the page. */
+    sellItem() { item.status = 'sold' },
     /** The other person sends a message: stored, then pushed to every channel that subscribed to it. */
     deliver(conversation: string, content: string): Row {
       const row: Row = {
@@ -259,17 +263,38 @@ function inboxPreview(page: Page, conversation: string) {
   }, conversation)
 }
 
-/** The browser tab goes to the background and comes back, as the document reports it. */
-async function hideAndShowTab(page: Page) {
-  await page.evaluate(() => {
-    let state: DocumentVisibilityState = 'hidden'
-    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
-    Object.defineProperty(document, 'hidden', { configurable: true, get: () => state === 'hidden' })
+/** The browser tab goes to the background or comes back, as the document reports it. */
+async function setTab(page: Page, state: DocumentVisibilityState) {
+  await page.evaluate((next) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => next })
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => next === 'hidden' })
     document.dispatchEvent(new Event('visibilitychange'))
-    state = 'visible'
-    document.dispatchEvent(new Event('visibilitychange'))
-  })
+  }, state)
 }
+
+/** The browser tab goes to the background and comes back. */
+async function hideAndShowTab(page: Page) {
+  await setTab(page, 'hidden')
+  await setTab(page, 'visible')
+}
+
+/** Whether the shared timeline holds a message, so the thread that owns it has taken it in. */
+const inTimeline = (page: Page, id: string) => page.evaluate(async (messageId) => {
+  const modulePath = '/src/composables/useMessages.ts'
+  const { useMessages } = await import(modulePath)
+  return useMessages().messages.value.some((message: { id: string }) => message.id === messageId)
+}, id)
+
+/*
+ * Read-state writes of one conversation run one after another, so this settles
+ * only after every receipt the page has already asked for there. It writes none
+ * itself.
+ */
+const receiptsSettled = (page: Page, conversation: string) => page.evaluate(async ([id, me]) => {
+  const modulePath = '/src/composables/useMessages.ts'
+  const { useMessages } = await import(modulePath)
+  await useMessages().markAsRead(id, me, () => false)
+}, [conversation, ME] as const)
 
 /** How far the visible list is from its newest message. */
 const distanceFromNewest = (page: Page) => scroller(page).evaluate((content) => {
@@ -422,13 +447,19 @@ test('a send that settles under another chat stays in its own conversation', asy
   const releaseSecond = state.holdReads(DIRECT)
   await openSecondChat(page, DIRECT)
   const listingReceipts = state.receipts(LISTING)
+  const sendAnswered = page.waitForResponse(response => (
+    response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/messages')
+  ))
   release()
-  // The first chat asks for its receipt only after its send has settled and its rows are drawn.
-  await expect.poll(() => state.receipts(LISTING)).toBeGreaterThan(listingReceipts)
+  await (await sendAnswered).finished()
+  await receiptsSettled(page, LISTING)
+  expect(state.receipts(LISTING), 'a receipt from the chat under the one in front').toBe(listingReceipts)
   await expect(shown(page, '.message-list'), 'the second chat shows a message of the first').not.toContainText('Sent before the next chat')
   releaseSecond()
   await expect(shown(page, '.message-list')).toContainText('Direct message 1')
   await expect(shown(page, '.message-list')).not.toContainText('Sent before the next chat')
+  await receiptsSettled(page, LISTING)
+  expect(state.receipts(LISTING), 'a receipt from the chat under the one in front').toBe(listingReceipts)
 
   const reread = page.waitForResponse(response => {
     const url = new URL(response.url())
@@ -438,4 +469,80 @@ test('a send that settles under another chat stays in its own conversation', asy
   await reread
   await expect(shown(page, '.message-list').getByText('Sent before the next chat', { exact: true })).toHaveCount(1)
   await expect(shown(page, '.message-list')).not.toContainText('Direct message 1')
+})
+
+/** From the listing chat: its item card, and the listing page on top of it. */
+async function openListingPage(page: Page) {
+  await shown(page, '.item-card').click()
+  await expect(page).toHaveURL(new RegExp(`pages/detail/index\\?id=${ITEM}`))
+  await expect.poll(() => openPages(page)).toBe(2)
+}
+
+/** Back from the listing page to the listing chat. */
+async function backFromListingPage(page: Page) {
+  await shown(page, '.img-back').click()
+  await expect(page).toHaveURL(new RegExp(`pages/chat/index\\?id=${LISTING}`))
+  await expect.poll(() => openPages(page)).toBe(1)
+}
+
+test('a listing sold while its chat lies under the listing page is shown sold back on the chat', async ({ page }) => {
+  const state = await chats(page)
+  await page.goto(`/#/pages/chat/index?id=${LISTING}`)
+  await expect(shown(page, '.message-list')).toContainText('Listing message 24')
+  await expect(shown(page, '.offer-btn')).toBeVisible()
+  await openListingPage(page)
+
+  await setTab(page, 'hidden')
+  state.sellItem()
+  await setTab(page, 'visible')
+  await backFromListingPage(page)
+  await expect(shown(page, '.item-card .ic-sold')).toHaveText(en['status.sold'])
+  await expect(shown(page, '.offer-btn')).toHaveCount(0)
+})
+
+test('a message that arrives under the listing page is read once the chat is back in front', async ({ page }) => {
+  const state = await chats(page)
+  await page.goto(`/#/pages/chat/index?id=${LISTING}`)
+  await expect(shown(page, '.message-list')).toContainText('Listing message 24')
+  await expect.poll(() => state.joined()).toEqual(expect.arrayContaining([INBOX_TOPIC, threadTopic(LISTING)]))
+  // The chat writes its own receipt on opening.
+  await expect.poll(() => state.receipts(LISTING)).toBe(1)
+  await openListingPage(page)
+
+  const arrived = state.deliver(LISTING, 'Arrived on the listing page')
+  await expect.poll(() => inTimeline(page, arrived.id)).toBe(true)
+  await receiptsSettled(page, LISTING)
+  expect(state.receipts(LISTING), 'a receipt while the listing page is in front').toBe(1)
+
+  await backFromListingPage(page)
+  await expect(shown(page, '.message-list').getByText(arrived.content, { exact: true })).toBeInViewport({ ratio: 1 })
+  await expect.poll(() => state.receipts(LISTING)).toBe(2)
+})
+
+test('a chat closed by a block opens again when the block is lifted before coming back', async ({ page }) => {
+  const state = await chats(page)
+  await page.goto(`/#/pages/chat/index?id=${DIRECT}`)
+  await expect(shown(page, '.message-list')).toContainText('Direct message 1')
+  await expect.poll(() => state.joined()).toEqual(expect.arrayContaining([INBOX_TOPIC, threadTopic(DIRECT)]))
+
+  await shown(page, '.ch-info[role="button"]').click()
+  await expect(page).toHaveURL(new RegExp(`pages/seller/index\\?id=${PEER}`))
+  await shown(page, '.seller-actions').getByRole('button', { name: en['a11y.more'], exact: true }).click()
+  await page.getByText(en['chat.blockUser'], { exact: true }).click()
+  await page.locator('.uni-modal__btn_primary').click()
+  await expect(shown(page, '.blocked-state')).toBeVisible()
+  // The profile has no way to lift a block; the shared block list is what the chat follows.
+  await page.evaluate(async (id) => {
+    const modulePath = '/src/composables/useModeration.ts'
+    const { useModeration } = await import(modulePath)
+    await useModeration().unblockUser(id)
+  }, PEER)
+
+  await shown(page, '.secondary-page--seller .back-btn').click()
+  await expect(page).toHaveURL(new RegExp(`pages/chat/index\\?id=${DIRECT}`))
+  await expect.poll(() => openPages(page)).toBe(1)
+  await expect(shown(page, '.msg-input textarea'), 'the chat stays closed').toBeVisible()
+  await shown(page, '.msg-input textarea').fill('Sent after the block was lifted')
+  await page.getByRole('button', { name: en['a11y.sendMessage'], exact: true }).click()
+  await expect(shown(page, '.message-list')).toContainText('Sent after the block was lifted')
 })

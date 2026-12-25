@@ -251,9 +251,10 @@ export function applyIncomingMessage(
 }
 
 /*
- * Opens a conversation's chat page. When that page already lies under the
- * current one (its header opened the profile that asks for it), go back to it
- * instead, so a conversation has one page, one live thread and one draft.
+ * The profile's Message opens a conversation's chat page. When that page
+ * already lies under the profile (its header opened it), Message goes back to
+ * it instead, so a conversation has one page, one live thread and one draft.
+ * The listing page and an event organizer's button still open their own.
  */
 export function openConversationPage(conversationId: string) {
   const pages = getCurrentPages() as Array<{ route?: string; options?: Record<string, string | undefined> }>

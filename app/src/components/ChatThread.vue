@@ -800,10 +800,13 @@ function isThreadVisible(): boolean {
 
 /* Read receipts and the badge are best-effort follow-up work. A transient
    UPDATE/count failure must never abort chat setup or produce an unhandled
-   rejection that can terminate a uni-app event callback. */
+   rejection that can terminate a uni-app event callback. Under another page
+   no receipt is written; onPageShow writes it once this page is in front. */
 function refreshReadState(convId: string, userId: string) {
   const epoch = threadEpoch
-  const stillVisible = () => mounted && epoch === threadEpoch && conversationId.value === convId && isThreadVisible()
+  const stillVisible = () => (
+    mounted && epoch === threadEpoch && conversationId.value === convId && isThreadVisible() && threadPageInFront()
+  )
   if (!stillVisible()) return
   void markAsRead(convId, userId, stillVisible)
     .catch((error) => {
@@ -1004,7 +1007,8 @@ function applyIncomingMessage(expectedConversationId: string, newMsg: Message) {
   nextTick(() => scrollToBottom())
   // Realtime keeps delivering into a backgrounded tab. Marking on arrival told
   // the sender "read" for a message nobody had looked at; the visibilitychange
-  // handler below flushes the receipt when the thread comes back on screen.
+  // handler below and onPageShow flush the receipt when the thread comes back
+  // on screen.
   if (currentUser.value && newMsg.sender_id !== currentUser.value.id && isThreadVisible()) {
     refreshReadState(expectedConversationId, currentUser.value.id)
   }
@@ -1167,11 +1171,11 @@ async function initializeConversationAfterGate() {
         !isCurrentThreadSetup() ||
         typeof document === 'undefined' ||
         document.visibilityState !== 'visible' ||
-        // Under another page, the timeline and the read state are the front page's.
-        !threadPageInFront() ||
         !options.id
       ) return
-      fetchMessages(options.id).then(() => {
+      // Under another page, the timeline is the front page's, and
+      // refreshReadState waits until this page is in front again.
+      if (threadPageInFront()) fetchMessages(options.id).then(() => {
         if (isCurrentThreadSetup()) nextTick(() => scrollToBottom())
       }).catch(() => {})
       fetchOffers(options.id).catch(() => {})
@@ -1356,8 +1360,12 @@ watch(conversationId, id => reportOpenConversation(id || null), { immediate: tru
  * the timeline back with the rows it showed and reads its history again. The
  * composer, the quote and the scroll position stay as they were; when the read
  * ends on another row than the last one shown, the list goes to the newest as
- * for an arriving message. A hidden browser tab hides and shows the page too:
- * nothing is torn down for that.
+ * for an arriving message. When the page above was no chat, the timeline is
+ * still this thread's and the live thread kept it current: the same steps run
+ * at once, and what arrived meanwhile is read now. A chat closed because the
+ * reader blocked the other person opens again once that block is lifted. A
+ * hidden browser tab hides and shows the page too: nothing is torn down for
+ * that.
  */
 let shownBeforeHide: { rows: Message[]; scrollTop: number } | null = null
 
@@ -1378,10 +1386,26 @@ function onPageShow() {
   shownBeforeHide = null
   if (!mounted || !id) return
   reportOpenConversation(id)
+  if (blockedByCurrentUser.value && !blockedIds.value.has(otherUserId.value)) {
+    blockedByCurrentUser.value = false
+    conversationSetupStarted = false
+    void retryConversationAccess()
+    return
+  }
   if (!conversationAccessReady.value || conversationUnavailable.value) return
-  if (!resumeMessagesConversation(id, shown?.rows ?? [])) return
   const epoch = threadEpoch
   const stillShown = () => isThreadEpochCurrent(epoch) && conversationId.value === id
+  const lastShownId = shown?.rows[shown.rows.length - 1]?.id
+  const catchUp = () => {
+    const userId = currentUser.value?.id
+    if (!stillShown() || !userId) return
+    if (messages.value[messages.value.length - 1]?.id !== lastShownId) nextTick(() => scrollToBottom())
+    if (isThreadVisible() && messages.value.some(m => m.sender_id !== userId && !m.is_read)) refreshReadState(id, userId)
+  }
+  if (!resumeMessagesConversation(id, shown?.rows ?? [])) {
+    catchUp()
+    return
+  }
   // #ifdef H5
   // The page is put back into the document after this hook.
   if (shown) nextTick(() => {
@@ -1390,13 +1414,7 @@ function onPageShow() {
     if (scroller && stillShown()) scroller.scrollTop = shown.scrollTop
   })
   // #endif
-  const lastShownId = shown?.rows[shown.rows.length - 1]?.id
-  fetchMessages(id).then(() => {
-    const userId = currentUser.value?.id
-    if (!stillShown() || !userId) return
-    if (messages.value[messages.value.length - 1]?.id !== lastShownId) nextTick(() => scrollToBottom())
-    if (isThreadVisible() && messages.value.some(m => m.sender_id !== userId && !m.is_read)) refreshReadState(id, userId)
-  }).catch(() => {
+  fetchMessages(id).then(catchUp).catch(() => {
     if (stillShown()) uni.showToast({ title: t('chat.fail'), icon: 'none' })
   })
 }
