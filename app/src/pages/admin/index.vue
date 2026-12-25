@@ -4828,10 +4828,12 @@ function showModerationReason(prompt: ModerationReasonPrompt) {
   reasonText.value = ''
   reasonPrompt.value = prompt
   if (typeof document === 'undefined') return
-  reasonOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null
   const epoch = ++reasonFocusEpoch
   nextTick(() => {
-    if (epoch === reasonFocusEpoch && reasonPrompt.value) resolveHtmlElement(reasonDialogEl.value)?.focus()
+    if (epoch !== reasonFocusEpoch || !reasonPrompt.value) return
+    // Not earlier: a menu item that led here has only now given focus back to what opened the menu.
+    reasonOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    resolveHtmlElement(reasonDialogEl.value)?.focus()
   })
 }
 function closeReasonPrompt(restoreFocus = true) {

@@ -80,6 +80,13 @@ async function feedFixture(page: Page, rows: ReturnType<typeof feedRows>, hidden
   return { reads, start() { active = true; reads.length = 0 } }
 }
 
+const feedScroller = (page: Page) => page.locator('.feed').evaluateHandle(root =>
+  [root, ...root.querySelectorAll('*')].find(node => {
+    const element = node as HTMLElement
+    return /(auto|scroll)/.test(getComputedStyle(element).overflowY)
+      && element.scrollHeight > element.clientHeight + 4
+  }) as HTMLElement)
+
 for (const width of [390, 1280]) {
   for (const sort of ['latest', 'recommended']) {
     test(`W3 home: sparse ${sort} reaches its end without a scroll at ${width}`, async ({ page }, testInfo) => {
@@ -126,14 +133,9 @@ for (const width of [390, 1280]) {
         await expect.poll(() => cards.count(), { timeout: 30_000 }).toBeGreaterThanOrEqual(20)
         expect(server.reads.length, 'large batches reach the first visible page economically').toBeLessThanOrEqual(retry ? 28 : 24)
         await page.screenshot({ path: testInfo.outputPath(`prefix-first-${retry}-${width}.png`), animations: 'disabled' })
-        const scroller = await page.locator('.feed').evaluateHandle(root =>
-          [root, ...root.querySelectorAll('*')].find(node => {
-            const element = node as HTMLElement
-            return /(auto|scroll)/.test(getComputedStyle(element).overflowY)
-              && element.scrollHeight > element.clientHeight + 4
-          }) as HTMLElement)
+        const scroller = await feedScroller(page)
         // uni's scroll-view drops a "reached the bottom" that comes within 200 ms of the last one, and
-        // this fixture answers faster than that; no later scroll would then ask for the next page.
+        // this fixture answers faster than that; the page would then look for itself a little later.
         const scrollToEnd = async () => {
           await page.waitForTimeout(250)
           await scroller.evaluate(element => { element.scrollTop = element.scrollHeight })
@@ -159,3 +161,42 @@ for (const width of [390, 1280]) {
     })
   }
 }
+
+// uni's scroll-view measures the 200 ms with the scroll event's own time. One and the same time for all of
+// them makes it drop every "reached the bottom" after the first, as it does when they come close together.
+test('the list goes on when uni drops a "reached the bottom"', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.addInitScript(() => {
+    const time = Object.getOwnPropertyDescriptor(Event.prototype, 'timeStamp')!.get!
+    Object.defineProperty(Event.prototype, 'timeStamp', {
+      configurable: true,
+      get() { return this.type === 'scroll' ? 1000 : time.call(this) },
+    })
+  })
+  const server = await feedFixture(page, feedRows(70, () => true), true)
+  await page.goto('/#/pages/index/index', { waitUntil: 'networkidle' })
+  server.start()
+  await page.locator('.discovery-controls').getByRole('button', { name: text('sort.latest'), exact: true }).click()
+  const cards = page.locator('.feed .card:not(.skeleton-card)')
+  await expect(cards).toHaveCount(20)
+  const scroller = await feedScroller(page)
+
+  // Resting in the middle of the list asks for nothing.
+  const read = server.reads.length
+  await scroller.evaluate(element => { element.scrollTop = 300 })
+  await page.waitForTimeout(600)
+  expect(server.reads).toHaveLength(read)
+
+  for (const count of [40, 60, 70]) {
+    await scroller.evaluate(element => { element.scrollTop = element.scrollHeight })
+    await expect(cards).toHaveCount(count)
+  }
+  await expect(page.locator('.feed .tip').filter({ hasText: text('home.endOf') })).toContainText('70')
+
+  // Nor does resting at its real end.
+  const all = server.reads.length
+  await scroller.evaluate(element => { element.scrollTop = 300 })
+  await scroller.evaluate(element => { element.scrollTop = element.scrollHeight })
+  await page.waitForTimeout(600)
+  expect(server.reads).toHaveLength(all)
+})

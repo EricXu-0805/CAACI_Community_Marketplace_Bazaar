@@ -177,7 +177,8 @@ function errToast(errCode: string) {
   const key = `illini.err.${errCode}`
   const msg = t(key)
   // Fall back to a generic message if the code has no dedicated string.
-  uni.showToast({ title: msg === key ? t('illini.err.generic') : msg, icon: 'none', duration: 2800 })
+  // The sentence for a busy network names two ways on, and nothing brings it back.
+  uni.showToast({ title: msg === key ? t('illini.err.generic') : msg, icon: 'none', duration: errCode === 'network_busy' ? 8000 : 2800 })
 }
 
 function flowIsCurrent(accountToken: AccountRequestToken, requestEpoch: number): boolean {
