@@ -338,6 +338,12 @@ test('a dialog put in the place of an open one can be answered with the keyboard
   await page.keyboard.press('Tab')
   expect(await focused(page)).toBe('Cancel')
 
+  // The next question has the same title and the same two buttons.
+  await page.keyboard.press('Tab')
+  expect(await focused(page)).toBe('OK')
+  await showDialog(page, { title: 'Delete?', content: 'Its replies go too.' })
+  await waitForFocus(page, 'Cancel')()
+
   await showDialog(page, { content: 'Saved.', showCancel: false })
   await waitForFocus(page, 'OK')()
   await expect(dialog(page), 'the name of the dialog before').not.toHaveAttribute('aria-labelledby')

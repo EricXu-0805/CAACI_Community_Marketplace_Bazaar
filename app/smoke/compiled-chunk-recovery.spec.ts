@@ -66,7 +66,7 @@ test('a missing compiled route reloads once and restores the requested journey',
   await expect(page.getByText('The connection timed out, click the screen to try again.')).toHaveCount(0)
 })
 
-test('a new version is announced, but not in the place of a question already asked', async ({ page }) => {
+test('a new version is announced until it is answered, never in the place of a question already asked', async ({ page }) => {
   await installTopicFixture(page)
   let released = false
   await page.route(url => url.pathname === '/' && url.searchParams.has('_v'), route => released
@@ -80,14 +80,30 @@ test('a new version is announced, but not in the place of a question already ask
   ])
   released = true
 
-  await page.locator('[role="button"][aria-label="Sign Out"]').first().click()
+  const signOut = page.locator('[role="button"][aria-label="Sign Out"]').first()
+  await signOut.click()
   await expect(title).toHaveText(text('settings.signOutTitle'))
   await comeBack()
   await page.waitForTimeout(500)
   await expect(title, 'the notice took the place of the question').toHaveText(text('settings.signOutTitle'))
 
-  await page.locator('uni-modal .uni-modal__btn_default').click()
-  await expect(page.locator('uni-modal')).toBeHidden()
+  const no = async () => {
+    await page.locator('uni-modal .uni-modal__btn_default').click()
+    await expect(page.locator('uni-modal')).toBeHidden()
+  }
+  await no()
   await comeBack()
   await expect(title).toHaveText(text('app.updateTitle'))
+
+  // A request that was under way can end with a question of its own.
+  await signOut.dispatchEvent('click')
+  await expect(title).toHaveText(text('settings.signOutTitle'))
+  await no()
+  await comeBack()
+  await expect(title, 'the notice nobody answered never came back').toHaveText(text('app.updateTitle'))
+
+  await no()
+  await comeBack()
+  await page.waitForTimeout(500)
+  await expect(page.locator('uni-modal'), 'the same version was announced again').toBeHidden()
 })

@@ -1364,17 +1364,17 @@ function installModalKeyboardAccess() {
   if (modalA11yInstalled || typeof document === 'undefined') return
   modalA11yInstalled = true
 
-  // The open dialog, and how many buttons it had.
-  const enhanced = new WeakMap<HTMLElement, number>()
+  // The open dialog, and what it said.
+  const enhanced = new WeakMap<HTMLElement, string>()
   const sweep = () => {
     document.querySelectorAll<HTMLElement>(MODAL_HOST).forEach((host) => {
       if (getComputedStyle(host).display === 'none') { enhanced.delete(host); return }
       const before = enhanced.get(host)
-      const count = exposeModal(host)
-      enhanced.set(host, count)
+      const now = `${exposeModal(host)} ${host.textContent}`
+      enhanced.set(host, now)
       if (before === undefined) enhanceModal(host, focusedElement())
-      // With one button more, focus is on the one that goes ahead; with one less, it was on the one that is gone.
-      else if (before !== count) (modalCancel(host) || modalButtons(host)[0])?.focus()
+      // Another question in the same element: focus may still be on the button that agreed to the last one.
+      else if (before !== now) (modalCancel(host) || modalButtons(host)[0])?.focus()
     })
   }
   new MutationObserver(sweep).observe(document.body, {
@@ -1708,10 +1708,9 @@ onLaunch((launchOptions) => {
         return m ? m[1] : null
       }
       const bootHash = entryHash()
-      let prompting = false
-      let promptedHash: string | null = null
+      let answeredHash: string | null = null
       const checkVersion = async () => {
-        if (!bootHash || prompting) return
+        if (!bootHash) return
         try {
           const response = await platformFetch(`/?_v=${Date.now()}`, { cache: 'no-store' })
           if (!response.ok) return
@@ -1723,19 +1722,17 @@ onLaunch((launchOptions) => {
           const live = m ? m[1] : null
           // A question already on the screen would be replaced by this one, and whoever asked it
           // would wait for an answer for ever. The next return to the tab asks again.
-          if (live && live !== bootHash && live !== promptedHash && !dialogOpen()) {
-            prompting = true
-            promptedHash = live
+          if (live && live !== bootHash && live !== answeredHash && !dialogOpen()) {
             uni.showModal({
               title: t('app.updateTitle'),
               content: t('app.updateAvailable'),
               confirmText: t('app.updateNow'),
               cancelText: t('app.updateLater'),
+              // Only an answer counts: a question that takes the notice's place leaves it without one.
               success: (res) => {
-                prompting = false
+                answeredHash = live
                 if (res.confirm) { try { window.location.reload() } catch {} }
               },
-              fail: () => { prompting = false },
             })
           }
         } catch {}
