@@ -1982,7 +1982,7 @@ after the merge, publish H5 under supervision.
 
 ### Email reminder switch release
 
-no hosted database before the owner's word; after N: O on staging, then production, then merge, then supervised H5. Merged before staging has O, main's RPC check goes red and stops every release; this PR's own checks do not show it
+first staging, then a read-only comparison with production, then production; a mismatch or a stop waits for the owner; after N: O on staging, then production, then merge, then supervised H5. Merged before staging has O, main's RPC check goes red and stops every release; this PR's own checks do not show it
 
 Run this sequence once for each database, staging first, then production, after the
 Write limits and moderation release above has passed step 10 there. One run applies O
