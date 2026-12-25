@@ -87,7 +87,7 @@
 
       <view id="publish-title-field" class="form-group title-group">
         <text class="field-label">{{ t('publish.titleLabel') }}</text>
-        <input :disabled="submitting" v-model="form.title" :focus="focusedField === 'title'" :aria-describedby="fieldErrors.title ? 'publish-title-error' : undefined" :aria-invalid="fieldErrors.title ? 'true' : 'false'" :placeholder="t(form.listingType === 'wanted' ? 'publish.wantedTitleExample' : 'publish.titleExample')" :aria-label="form.listingType === 'wanted' ? t('publish.wantedTitlePlaceholder') : t('publish.titlePlaceholder')" maxlength="50" class="form-input title-input" @focus="onFieldFocus" @blur="onFieldBlur" />
+        <input :disabled="submitting" v-model="form.title" :focus="focusedField === 'title'" :aria-describedby="fieldErrors.title ? 'publish-title-error' : undefined" :aria-invalid="fieldErrors.title ? 'true' : 'false'" :placeholder="t(form.listingType === 'wanted' ? 'publish.wantedTitleExample' : 'publish.titleExample')" :aria-label="form.listingType === 'wanted' ? t('publish.wantedTitlePlaceholder') : t('publish.titlePlaceholder')" maxlength="50" class="form-input title-input" @focus="onFieldFocus" @blur="onFieldBlur('title')" />
         <text v-if="fieldErrors.title" id="publish-title-error" class="field-error" role="alert">{{ fieldErrors.title }}</text>
         <text class="char-count">{{ form.title.length }}/50</text>
       </view>
@@ -97,7 +97,7 @@
           <text class="label">{{ form.listingType === 'wanted' ? t('publish.budget') : t('publish.price') }}</text>
           <view class="price-input">
             <text class="currency">$</text>
-            <input :disabled="submitting" v-model="form.price" :focus="focusedField === 'price'" :aria-describedby="fieldErrors.price ? 'publish-price-error' : undefined" :aria-invalid="fieldErrors.price ? 'true' : 'false'" type="digit" :placeholder="form.listingType === 'wanted' ? t('publish.budgetPlaceholder') : '0.00'" :aria-label="form.listingType === 'wanted' ? t('publish.budget') : t('publish.price')" class="form-input" @focus="onFieldFocus" @blur="onFieldBlur" />
+            <input :disabled="submitting" v-model="form.price" :focus="focusedField === 'price'" :aria-describedby="fieldErrors.price ? 'publish-price-error' : undefined" :aria-invalid="fieldErrors.price ? 'true' : 'false'" type="digit" :placeholder="form.listingType === 'wanted' ? t('publish.budgetPlaceholder') : '0.00'" :aria-label="form.listingType === 'wanted' ? t('publish.budget') : t('publish.price')" class="form-input" @focus="onFieldFocus" @blur="onFieldBlur('price')" />
           </view>
         </view>
         <text v-if="fieldErrors.price" id="publish-price-error" class="field-error" role="alert">{{ fieldErrors.price }}</text>
@@ -185,7 +185,7 @@
 
       <view id="publish-description-field" class="form-group description-group">
         <text class="field-label">{{ t('publish.descriptionOptional') }}</text>
-        <textarea :disabled="submitting" v-model="form.description" :focus="focusedField === 'description'" :aria-describedby="fieldErrors.description ? 'publish-description-error' : undefined" :aria-invalid="fieldErrors.description ? 'true' : 'false'" :placeholder="t(form.listingType === 'wanted' ? 'publish.wantedDescPlaceholder' : 'publish.descPlaceholder')" :aria-label="t(form.listingType === 'wanted' ? 'publish.wantedDescPlaceholder' : 'publish.descPlaceholder')" maxlength="500" class="form-textarea" @focus="onFieldFocus" @blur="onFieldBlur" />
+        <textarea :disabled="submitting" v-model="form.description" :focus="focusedField === 'description'" :aria-describedby="fieldErrors.description ? 'publish-description-error' : undefined" :aria-invalid="fieldErrors.description ? 'true' : 'false'" :placeholder="t(form.listingType === 'wanted' ? 'publish.wantedDescPlaceholder' : 'publish.descPlaceholder')" :aria-label="t(form.listingType === 'wanted' ? 'publish.wantedDescPlaceholder' : 'publish.descPlaceholder')" maxlength="500" class="form-textarea" @focus="onFieldFocus" @blur="onFieldBlur('description')" />
         <text v-if="fieldErrors.description" id="publish-description-error" class="field-error" role="alert">{{ fieldErrors.description }}</text>
         <text class="field-guidance">{{ t('publish.guide.' + (form.listingType === 'wanted' ? 'wanted' : form.category || 'general')) }}</text>
         <text class="char-count">{{ form.description.length }}/500</text>
@@ -393,9 +393,13 @@ function onFieldFocus() {
   if (typingT) clearTimeout(typingT)
   fieldFocused.value = true
 }
-function onFieldBlur() {
+function onFieldBlur(field?: PublishField) {
   if (typingT) clearTimeout(typingT)
   typingT = setTimeout(() => { fieldFocused.value = false }, 120)
+  // A field focused for its problem keeps :focus until it is left, or a rebuilt form
+  // focuses it again. Only its own blur clears it: focusPublishField moves the focus
+  // from one field to the next, and the field it leaves blurs after that.
+  if (field && focusedField.value === field) focusedField.value = ''
 }
 
 const form = reactive({
@@ -895,6 +899,10 @@ async function preparePublishPage() {
 function leavePublishPage() {
   publishShowVersion += 1
   publishReady.value = false
+  // The form is taken down: no field in it has focus now, and none takes it on return.
+  focusedField.value = ''
+  if (typingT) clearTimeout(typingT)
+  fieldFocused.value = false
   removeTabGuard()
 }
 

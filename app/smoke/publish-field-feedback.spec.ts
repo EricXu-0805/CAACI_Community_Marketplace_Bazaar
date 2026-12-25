@@ -129,3 +129,45 @@ test('the price advisory still asks for confirmation', async ({ page }) => {
   expect(writes).toEqual([])
   await expect(page.locator('.title-input input')).toHaveValue('Desk lamp')
 })
+
+async function setVisibility(page: Page, state: 'hidden' | 'visible') {
+  await page.evaluate(state => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, state)
+  if (state === 'hidden') await expect(page.locator('.form')).toHaveCount(0)
+  else await expect(page.locator('.form')).toBeVisible()
+}
+
+test('a corrected field does not take the focus back when the page returns', async ({ page }) => {
+  await openPublishForm(page)
+  const words = publishWords.en
+  await submit(page, words['publish.submit'])
+  const title = page.getByRole('textbox', { name: words['publish.titlePlaceholder'], exact: true })
+  await expect(title).toBeFocused()
+  await title.fill('Desk lamp')
+  const description = page.locator('.description-group textarea')
+  await description.click()
+  await expect(description).toBeFocused()
+  await setVisibility(page, 'hidden')
+  await setVisibility(page, 'visible')
+  await expect(title).not.toBeFocused()
+  await expect(page.locator('.submit-bar')).toBeVisible()
+  await expect(page.locator('.tabbar').filter({ visible: true })).toHaveCount(1)
+})
+
+test('the next field with a problem keeps the focus it is given', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await openPublishForm(page)
+  const words = publishWords.en
+  const publish = page.locator('.submit-bar').getByRole('button', { name: words['publish.submit'], exact: true })
+  await publish.click()
+  const title = page.getByRole('textbox', { name: words['publish.titlePlaceholder'], exact: true })
+  await expect(title).toBeFocused()
+  await title.fill('Desk lamp')
+  await publish.click()
+  const price = page.getByRole('spinbutton', { name: words['publish.price'], exact: true })
+  await expect(price).toBeFocused()
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  await expect(price).toBeFocused()
+})
