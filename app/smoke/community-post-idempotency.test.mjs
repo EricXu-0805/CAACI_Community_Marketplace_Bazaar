@@ -75,6 +75,30 @@ async function fixture({ writeError, readError, commitBeforeError = false, local
   return { ...state, state, scope, ...module, plaza: module.usePlaza() }
 }
 
+// The editor restores a stored draft; what it then passes as retryCreate is what createPost decides by.
+async function restoredRetryCreate(draft) {
+  const script = source('pages/plaza/index.vue').match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1]
+  const ast = ts.createSourceFile('plaza.ts', script, ts.ScriptTarget.Latest, true)
+  const open = ast.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'openComposer')
+  const token = { userId: 'user-a', generation: 1 }
+  const scope = {
+    awaitAuthReady: async () => {}, requireAuth: () => true, currentUser: { value: { id: 'user-a' } },
+    isSuspensionActive: () => false, composerDialogOpener: null, activeElement: () => null,
+    composerSessionId: 0, composerAccountToken: null, captureAccountRequest: () => token, isAccountRequestCurrent: () => true,
+    createClientMessageId: () => 'new-post', composerRetryCreate: false, selectedCategory: { value: null },
+    POST_CATEGORIES: ['campus-life'], nextTick: () => {}, t: key => key,
+    readAccountPrivateStorage: () => ({ value: draft }), COMPOSER_DRAFT_KEY: 'plaza_composer_draft_v1',
+  }
+  for (const name of ['composerPostId', 'outcomeUncertain', 'publicationMissing', 'draftRestored', 'composerMode',
+    'composerTitle', 'composerCategory', 'composerErrors', 'composerText', 'composerImages', 'composerAttachedItems',
+    'showAttachSheet', 'composerFocused', 'showComposer']) scope[name] = { value: null }
+  const body = ts.transpileModule(open.getText(ast), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+  const runtime = new Function(...Object.keys(scope), `${body}\nreturn { openComposer, retryCreate: () => composerRetryCreate }`)(...Object.values(scope))
+  await runtime.openComposer()
+  assert.equal(scope.composerPostId.value, draft.postId)
+  return runtime.retryCreate()
+}
+
 test('response lost after INSERT retries the same post id and leaves exactly one row', async () => {
   const h = await fixture({ writeError: new Error('response lost'), readError: new Error('offline'), commitBeforeError: true })
   await assert.rejects(h.plaza.createPost('Body', [], [], topic), error => error.mutationCommitState === 'unknown')
@@ -197,8 +221,14 @@ test('a first create whose id holds another topic of this account is not taken a
     error => error.message === 'post_id_taken' && error.mutationCommitState === 'not_committed')
   assert.equal(h.reads.length, 1)
   assert.deepEqual(h.readPendingPostItems('user-a', POST), ['item-9'])
-  // A retry after an unknown answer is decided by the id alone.
-  assert.deepEqual(await h.plaza.createPost('Body', [], [], { ...topic, retryCreate: true }), { id: POST, partial: false })
+  // Only an id that was sent is decided by the id alone. A draft stored before its id was sent
+  // (another tab may have used the id since) is compared again; one stored without the mark counts as sent.
+  const draft = { postId: POST, mode: 'topic', title: 'Study group', category: 'campus-life', text: 'Body', itemIds: [], images: [], outcomeUncertain: false }
+  await assert.rejects(h.plaza.createPost('Body', [], [], { ...topic, retryCreate: await restoredRetryCreate({ ...draft, submitted: false }) }),
+    error => error.message === 'post_id_taken')
+  for (const stored of [{ ...draft, submitted: true }, draft]) {
+    assert.deepEqual(await h.plaza.createPost('Body', [], [], { ...topic, retryCreate: await restoredRetryCreate(stored) }), { id: POST, partial: false })
+  }
 })
 
 test('a first create whose id holds the same topic is posted, spaces aside', async () => {

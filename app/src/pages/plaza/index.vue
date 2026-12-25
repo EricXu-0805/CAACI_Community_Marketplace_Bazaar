@@ -1232,6 +1232,8 @@ const composerPostId = ref('')
 const outcomeUncertain = ref(false)
 const publicationMissing = ref(false)
 const draftRestored = ref(false)
+// True once this id has been sent: a retry then reads it back by the id alone. A restored draft
+// is not sent by being restored; it carries this mark in `submitted`.
 let composerRetryCreate = false
 type ComposerDraft = {
   postId: string
@@ -1242,6 +1244,7 @@ type ComposerDraft = {
   itemIds: string[]
   images: string[]
   outcomeUncertain: boolean
+  submitted: boolean
 }
 const composerTitle = ref('')
 const composerCategory = ref<PostCategory | null>(null)
@@ -1506,7 +1509,8 @@ async function openComposer(board?: unknown, title = '') {
       price: 0, status: 'active', listing_type: 'sell',
     }))
     outcomeUncertain.value = draft.outcomeUncertain === true
-    composerRetryCreate = true
+    // A draft stored before this mark existed counts as sent.
+    composerRetryCreate = draft.submitted !== false
     draftRestored.value = true
     const token = composerAccountToken
     const sessionId = composerSessionId
@@ -1796,6 +1800,8 @@ function saveComposerDraft(images = composerImages.value, uncertain = outcomeUnc
     itemIds: composerAttachedItems.value.map(item => item.id),
     images: images.filter(image => !image.startsWith('blob:')),
     outcomeUncertain: uncertain,
+    // A checkpoint taken during a publish counts as sent.
+    submitted: composerRetryCreate || uncertain,
   } satisfies ComposerDraft)
 }
 

@@ -14,7 +14,7 @@ const compiled = ts.transpileModule(selected, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 }).outputText
 
-function fixture({ open = true, current = true, empty = false, photos = [], publishing = false, full = false } = {}) {
+function fixture({ open = true, current = true, empty = false, photos = [], publishing = false, full = false, sent = false } = {}) {
   const token = { userId: 'account-a', generation: 1 }
   const window = new EventTarget()
   const document = Object.assign(new EventTarget(), { visibilityState: 'visible' })
@@ -24,7 +24,7 @@ function fixture({ open = true, current = true, empty = false, photos = [], publ
     window, document, onUnmounted: cleanup => cleanups.push(cleanup), watch: () => {},
     showComposer: { value: open }, composerAccountToken: token,
     isAccountRequestCurrent: candidate => current && candidate === token,
-    composerPostId: { value: '33333333-3333-4333-8333-333333333333' },
+    composerPostId: { value: '33333333-3333-4333-8333-333333333333' }, composerRetryCreate: sent,
     composerMode: { value: 'topic' },
     composerTitle: { value: empty ? '' : 'Study group' },
     composerCategory: { value: 'campus-life' },
@@ -50,7 +50,7 @@ test('page departure keeps the current topic draft', () => {
   h.window.dispatchEvent(new Event('pagehide'))
   assert.deepEqual(h.state.stored, {
     postId: h.scope.composerPostId.value, mode: 'topic', category: 'campus-life',
-    title: 'Study group', text: 'Meet at the library', itemIds: [], images: [], outcomeUncertain: false,
+    title: 'Study group', text: 'Meet at the library', itemIds: [], images: [], outcomeUncertain: false, submitted: false,
   })
 })
 
@@ -89,7 +89,14 @@ test('a publishing checkpoint retains its post identity and an unknown outcome',
   h.window.dispatchEvent(new Event('pagehide'))
   assert.equal(h.state.stored.postId, h.scope.composerPostId.value)
   assert.equal(h.state.stored.outcomeUncertain, true)
+  assert.equal(h.state.stored.submitted, true)
   assert.equal(h.scope.outcomeUncertain.value, false)
+})
+
+test('a draft whose id was sent records it', () => {
+  const h = fixture({ sent: true })
+  assert.equal(h.save(), true)
+  assert.equal(h.state.stored.submitted, true)
 })
 
 test('closed editors and old accounts leave storage alone', () => {

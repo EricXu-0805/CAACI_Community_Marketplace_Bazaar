@@ -605,6 +605,7 @@ export function usePlaza() {
     attachedItemIds: string[] = [],
     extras: {
       postId?: string
+      /** This id was sent before and its answer is unknown: a post found under it is this one. */
       retryCreate?: boolean
       title?: string | null
       category?: PostCategory | null

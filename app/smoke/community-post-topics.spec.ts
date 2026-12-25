@@ -507,6 +507,48 @@ test('two tabs posting the same draft leave one topic', async ({ page }) => {
   expect(h.posts.filter(post => post.title === RETRY_TITLE)).toHaveLength(1)
 })
 
+// Whichever tab posts first, the other tab's different topic stays in its editor and posts under a new id.
+async function expectLaterTopicKept(tab: Page, h: Awaited<ReturnType<typeof fixture>>, title: string, text: string) {
+  const takenId = String(h.writes[0].id)
+  await tab.locator('.comp-submit').click()
+  await expect(tab.locator('.composer-notice[role="status"]'), 'the later topic stays in its editor').toHaveText(en['plaza.publishNotFound'])
+  await expect(tab.locator('.topic-title-input input')).toHaveValue(title)
+  await expect(tab.locator('.comp-textarea textarea')).toHaveValue(text)
+  await tab.locator('.comp-submit').click()
+  await expect(tab).toHaveURL(/pages\/post\/index/)
+  expect(h.writes.at(-1)!.id).not.toBe(takenId)
+  expect(h.posts.filter(post => post.title === RETRY_TITLE)).toHaveLength(1)
+  expect(h.posts.filter(post => post.title === 'Second tab topic')).toHaveLength(1)
+}
+
+test('two tabs with one draft each keep both topics when the first tab posts first', async ({ page }) => {
+  const h = await fixture(page)
+  await fillRetryTopic(page)
+  const second = await openSecondTab(page, h)
+  await second.locator('.topic-title-input input').fill('Second tab topic')
+  await second.locator('.comp-textarea textarea').fill('Written in the second tab')
+  await page.locator('.comp-submit').click()
+  await expect(page).toHaveURL(/pages\/post\/index/)
+  await expectLaterTopicKept(second, h, 'Second tab topic', 'Written in the second tab')
+})
+
+test('two tabs with one draft each keep both topics when the first tab reloads after the second posts', async ({ page }) => {
+  const h = await fixture(page)
+  await fillRetryTopic(page)
+  const second = await openSecondTab(page, h)
+  await second.locator('.topic-title-input input').fill('Second tab topic')
+  await second.locator('.comp-textarea textarea').fill('Written in the second tab')
+  await second.locator('.comp-submit').click()
+  await expect(second).toHaveURL(/pages\/post\/index/)
+  // The first tab is left again, which stores its draft once more, and is then reloaded.
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  expect(await page.evaluate(() => localStorage.getItem('plaza_composer_draft_v1') || '')).toContain('Meet at the library')
+  await page.reload()
+  await page.getByRole('button', { name: en['plaza.write'], exact: true }).filter({ visible: true }).click()
+  await expect(page.locator('.topic-title-input input')).toHaveValue(RETRY_TITLE)
+  await expectLaterTopicKept(page, h, RETRY_TITLE, 'Meet at the library')
+})
+
 test('an edit after a lost answer still checks the same id and posts once', async ({ page }) => {
   const h = await fixture(page)
   await fillRetryTopic(page)
