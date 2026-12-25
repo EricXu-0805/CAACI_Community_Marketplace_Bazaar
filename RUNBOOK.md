@@ -2057,6 +2057,10 @@ Restricted accounts and existing nicknames can keep choosing their own reminders
 
 O changes no frozen VERIFY result or first reported object in the full local replay.
 The existing diagnostic hand-overs remain in force; no new hand-over is needed.
+The two July ACL inventory diagnostics and the two frozen regression exceptions recorded in the
+L section remain in force. In particular, `REGRESSION_20261114015420_restricted_account_writes.sql`
+still has exactly the 30 `B14-post-i18n` cases described there; its other 3360 cases must pass.
+The remaining frozen regression outcomes must stay the same before and after O.
 `REGRESSION_20261224165903_email_reminder_switch.sql` writes rollback-only fixtures and is
 for a disposable database only; it is not a step of this hosted sequence.
 
