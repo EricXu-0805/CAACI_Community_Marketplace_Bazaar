@@ -62,9 +62,10 @@ const LEGACY = { id: '22222222-2222-4222-8222-222222222222', user_id: UID, conte
   images: [], like_count: 0, comment_count: 0, created_at: '2026-11-01T00:00:00Z', profile: PROFILE, status: 'active' }
 const TOPIC = { ...LEGACY, id: '33333333-3333-4333-8333-333333333333', title: 'Quantum study group', category: 'campus-life', content: 'Meet at the library' }
 
-async function fixture(page: Page, lang: 'en' | 'zh' = 'en') {
-  const writes: Record<string, unknown>[] = [], searches: Record<string, unknown>[] = []
-  const posts = [TOPIC, LEGACY]
+// A second tab of the same account passes the first tab's writes and posts, so both see one table.
+async function fixture(page: Page, lang: 'en' | 'zh' = 'en', shared = { writes: [] as Record<string, unknown>[], posts: [TOPIC, LEGACY] }) {
+  const { writes, posts } = shared
+  const searches: Record<string, unknown>[] = []
   const behavior = { failPublish: false, failRecovery: false, persistOnFailure: true, holdPublish: null as Promise<void> | null, suspectedAd: false }
   await openPlazaComposer(page, async () => {
     await page.route(/\/api\/(moderate|translate)(?:\?|$)/, route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ flagged: false, categories: behavior.suspectedAd ? ['spam_ad'] : [] }) }))
@@ -77,6 +78,9 @@ async function fixture(page: Page, lang: 'en' | 'zh' = 'en') {
       let body: unknown
       if (request.method() === 'POST') {
         const payload = request.postDataJSON(); writes.push(payload)
+        if (posts.some(post => post.id === payload.id)) {
+          return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: '23505', message: 'duplicate key value violates unique constraint' }) })
+        }
         const post = { ...LEGACY, ...payload }
         if (!behavior.failPublish || behavior.persistOnFailure) posts.unshift(post)
         if (behavior.holdPublish) await behavior.holdPublish
@@ -94,7 +98,7 @@ async function fixture(page: Page, lang: 'en' | 'zh' = 'en') {
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
     })
   }, lang)
-  return { writes, searches, behavior }
+  return { writes, searches, behavior, posts }
 }
 
 for (const lang of ['en', 'zh'] as const) {
@@ -450,3 +454,72 @@ for (const [lang, width] of [['en', 390], ['en', 1280], ['zh', 390]] as const) {
     })
   }
 }
+
+async function openSecondTab(page: Page, first: Awaited<ReturnType<typeof fixture>>) {
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  const second = await page.context().newPage()
+  await second.routeWebSocket(/\.supabase\.co(?:[:/]|$)/, socket => socket.close())
+  await fixture(second, 'en', first)
+  await expect(second.locator('.topic-title-input input')).toHaveValue(RETRY_TITLE)
+  return second
+}
+
+test('two tabs with one draft each keep their own topic', async ({ page }) => {
+  const h = await fixture(page)
+  await fillRetryTopic(page)
+  const second = await openSecondTab(page, h)
+  await second.locator('.topic-title-input input').fill('Second tab topic')
+  await second.locator('.comp-textarea textarea').fill('Written in the second tab')
+  await second.locator('.comp-submit').click()
+  await expect(second).toHaveURL(/pages\/post\/index/)
+  expect(h.writes).toHaveLength(1)
+  const takenId = h.writes[0].id
+  await page.locator('.comp-submit').click()
+  await expect(page.locator('.composer-notice')).toHaveText(en['plaza.publishNotFound'])
+  await expect(page).toHaveURL(/pages\/plaza\/index/)
+  await expect(page.locator('.topic-title-input input')).toHaveValue(RETRY_TITLE)
+  await expect(page.locator('.comp-textarea textarea')).toHaveValue('Meet at the library')
+  await expect(page.locator('.comp-submit')).toHaveText(en['plaza.submit'])
+  expect(h.writes).toHaveLength(2)
+  const stored = await page.evaluate(() => localStorage.getItem('plaza_composer_draft_v1') || '')
+  expect(stored).toContain('Meet at the library')
+  expect(stored).not.toContain(String(takenId))
+  await page.locator('.comp-submit').click()
+  await expect(page).toHaveURL(/pages\/post\/index/)
+  expect(h.writes).toHaveLength(3)
+  expect(h.writes[2].id).not.toBe(takenId)
+  expect(h.posts.filter(post => post.title === RETRY_TITLE)).toHaveLength(1)
+  expect(h.posts.filter(post => post.title === 'Second tab topic')).toHaveLength(1)
+})
+
+test('two tabs posting the same draft leave one topic', async ({ page }) => {
+  const h = await fixture(page)
+  await fillRetryTopic(page)
+  const second = await openSecondTab(page, h)
+  await second.locator('.comp-submit').click()
+  await expect(second).toHaveURL(/pages\/post\/index/)
+  const takenId = String(h.writes[0].id)
+  await page.locator('.comp-submit').click()
+  await expect(page).toHaveURL(new RegExp(`pages/post/index.*id=${takenId}`))
+  expect(h.posts.filter(post => post.title === RETRY_TITLE)).toHaveLength(1)
+})
+
+test('an edit after a lost answer still checks the same id and posts once', async ({ page }) => {
+  const h = await fixture(page)
+  await fillRetryTopic(page)
+  h.behavior.failPublish = true
+  h.behavior.failRecovery = true
+  await page.locator('.comp-submit').click()
+  await expect(page.locator('.comp-submit')).toHaveText(en['plaza.checkPublished'])
+  const postId = String(h.writes[0].id)
+  await page.locator('.comp-textarea textarea').fill('Meet at the library at noon')
+  h.behavior.failPublish = false
+  h.behavior.failRecovery = false
+  await page.locator('.comp-submit').click()
+  await expect(page).toHaveURL(new RegExp(`pages/post/index.*id=${postId}`))
+  expect(h.writes).toHaveLength(1)
+  expect(h.posts.filter(post => post.title === RETRY_TITLE)).toHaveLength(1)
+})

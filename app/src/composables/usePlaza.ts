@@ -719,7 +719,17 @@ export function usePlaza() {
       if (extras.postId && (res.error || !res.data) && (extras.retryCreate || duplicateId
         || res.error?.message?.includes('duplicate_post')
         || !res.data && !isDefinitiveMutationRejection(res.error))) {
+        // A first create answered 23505 may meet another topic of this account under the same id
+        // (two tabs kept one draft). Only the same title, board and text count as this one posted.
+        const pendingBefore = duplicateId && !extras.retryCreate ? readPendingPostItems(userId, extras.postId) : null
         const recovered = await recoverCreatedPost(extras.postId, attachedItemIds, accountToken)
+        const found = recovered && pendingBefore ? posts.value.find(row => row.id === extras.postId) : null
+        if (found && pendingBefore && ((found.title ?? '').trim() !== (topic.title ?? '').trim()
+          || (found.category ?? '') !== (topic.category ?? '')
+          || (found.content ?? '').trim() !== payloadContent.trim())) {
+          rememberPendingPostItems(userId, extras.postId, pendingBefore)
+          throw mutationOutcomeError(new Error('post_id_taken'), 'not_committed')
+        }
         if (recovered) return recovered
         absent = true
       }

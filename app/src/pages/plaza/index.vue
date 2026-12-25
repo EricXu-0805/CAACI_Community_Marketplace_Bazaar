@@ -2166,6 +2166,13 @@ async function onSubmitPost() {
     }
     composerPostId.value = createClientMessageId()
     composerRetryCreate = false
+    // Another topic of this account holds the id (two tabs kept one draft). This text did not
+    // post: it stays under a new id, and the next press sends it.
+    if (err?.message === 'post_id_taken') {
+      publicationMissing.value = true
+      saveComposerDraft()
+      return
+    }
     const restrictedUntil = /^suspension_active:[^:]+:(.+)$/.exec(err?.message || '')?.[1]
     const restrictionDate = restrictedUntil ? new Date(restrictedUntil) : null
     uni.showToast({

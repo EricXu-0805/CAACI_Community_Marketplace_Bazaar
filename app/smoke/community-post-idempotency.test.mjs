@@ -188,3 +188,22 @@ test('account-owned composer drafts are erased on account switch and sign out', 
   privacy.reconcileAccountPrivateStorage(null, 'user-b', storage)
   assert.equal(values.has(key), false)
 })
+
+test('a first create whose id holds another topic of this account is not taken as posted', async () => {
+  const h = await fixture({ writeError: { code: '23505', message: 'duplicate key' } })
+  h.rows.set(POST, { id: POST, user_id: 'user-a', title: 'Other group', category: 'campus-life', content: 'Other body', images: [], post_items: [] })
+  h.rememberPendingPostItems('user-a', POST, ['item-9'])
+  await assert.rejects(h.plaza.createPost('Body', [], ['item-1'], topic),
+    error => error.message === 'post_id_taken' && error.mutationCommitState === 'not_committed')
+  assert.equal(h.reads.length, 1)
+  assert.deepEqual(h.readPendingPostItems('user-a', POST), ['item-9'])
+  // A retry after an unknown answer is decided by the id alone.
+  assert.deepEqual(await h.plaza.createPost('Body', [], [], { ...topic, retryCreate: true }), { id: POST, partial: false })
+})
+
+test('a first create whose id holds the same topic is posted, spaces aside', async () => {
+  const h = await fixture({ writeError: { code: '23505', message: 'duplicate key' } })
+  h.rows.set(POST, { id: POST, user_id: 'user-a', title: ' Study group ', category: 'campus-life', content: 'Body ', images: [], post_items: [] })
+  assert.deepEqual(await h.plaza.createPost(' Body', [], [], topic), { id: POST, partial: false })
+  assert.equal(h.reads.length, 1)
+})
