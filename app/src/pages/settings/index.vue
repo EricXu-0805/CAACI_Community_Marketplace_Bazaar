@@ -331,9 +331,11 @@ async function onToggleEmailReminders() {
   emailRemindersSaving.value = true
   try {
     const { error } = await supabase.rpc('set_my_email_reminders', { p_on: nextOn })
-    if (!flowStillCurrent() || !currentUser.value) return
     if (error) throw error
-    currentUser.value.email_digest_opt_out = !nextOn
+    // The choice is the account's: it is kept also when Settings has been left meanwhile.
+    if (currentUser.value?.id === accountToken.userId && isAccountRequestCurrent(accountToken)) {
+      currentUser.value.email_digest_opt_out = !nextOn
+    }
   } catch (error) {
     if (flowStillCurrent()) {
       uni.showToast({ title: friendlyErrorMessage(error, lang.value as 'en' | 'zh') || t('error.actionFailed'), icon: 'none' })

@@ -388,9 +388,33 @@ const syncPhoneViewport = () => { phoneViewport.value = isPhoneViewport() }
 if (typeof window !== 'undefined') window.addEventListener('resize', syncPhoneViewport)
 onUnmounted(() => { if (typeof window !== 'undefined') window.removeEventListener('resize', syncPhoneViewport) })
 // #endif
-const typing = computed(() => fieldFocused.value && phoneViewport.value)
+/*
+ * After a refused Post both bars stay where they are for a moment although its problem field
+ * now has the focus: the second tap of a double tap meets Post again, not whatever the form,
+ * scrolled to that field, brought under the finger. A field the member taps hides them at once.
+ */
+const REFUSED_POST_HOLD_MS = 800
+const barsHeld = ref(false)
+let barsHeldT: ReturnType<typeof setTimeout> | null = null
+// The refused Post's own focus on a text field is not a member's tap; it ends nothing.
+let refusalFocusPending = false
+function holdBarsAfterRefusal(field: PublishField) {
+  if (barsHeldT) clearTimeout(barsHeldT)
+  barsHeld.value = true
+  refusalFocusPending = field === 'title' || field === 'description' || field === 'price'
+  barsHeldT = setTimeout(releaseBars, REFUSED_POST_HOLD_MS)
+}
+function releaseBars() {
+  if (barsHeldT) clearTimeout(barsHeldT)
+  barsHeldT = null
+  barsHeld.value = false
+  refusalFocusPending = false
+}
+const typing = computed(() => fieldFocused.value && phoneViewport.value && !barsHeld.value)
 function onFieldFocus() {
   if (typingT) clearTimeout(typingT)
+  if (refusalFocusPending) refusalFocusPending = false
+  else releaseBars()
   fieldFocused.value = true
 }
 function onFieldBlur(field?: PublishField) {
@@ -804,6 +828,7 @@ function resetPublishMemoryState() {
     clearTimeout(typingT)
     typingT = null
   }
+  releaseBars()
   fieldFocused.value = false
   removeTabGuard()
   resetForm()
@@ -897,6 +922,7 @@ function leavePublishPage() {
   // The form is taken down: no field in it has focus now, and none takes it on return.
   focusedField.value = ''
   if (typingT) clearTimeout(typingT)
+  releaseBars()
   fieldFocused.value = false
   removeTabGuard()
 }
@@ -928,6 +954,7 @@ function destroyPublishPage() {
     clearTimeout(typingT)
     typingT = null
   }
+  releaseBars()
   fieldFocused.value = false
   removeTabGuard()
   resetForm()
@@ -1129,6 +1156,7 @@ async function onSubmit() {
   fieldErrors.value = errors
   const first = (['title', 'price', 'category', 'condition', 'details', 'description'] as const).find(field => errors[field])
   if (first) {
+    holdBarsAfterRefusal(first)
     await focusPublishField(first)
     return
   }

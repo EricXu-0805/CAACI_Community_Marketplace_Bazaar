@@ -13,6 +13,8 @@ import en from '../src/composables/i18n/messages/en'
  * page's messages alone and writes no read receipt; it still learns what
  * became of its listing. Back in front, what arrived meanwhile comes into view
  * and is read, and a chat closed by a block lifted meanwhile opens again.
+ * A history that does not load, on opening or back in front, is reported as
+ * not loaded.
  *
  * Everything here is synthetic. A message arrives the way the hosted service
  * delivers it, as a Postgres Changes frame on a socket that completes the
@@ -99,6 +101,8 @@ async function chats(page: Page) {
   const sockets = new Set<{ route: WebSocketRoute; joined: Map<string, Binding[]> }>()
   const reads = new Map<string, number>()
   const held = new Map<string, Promise<void>>()
+  const failing = new Set<string>()
+  const heldJoins = new Map<string, Promise<void>>()
   let heldSend: Promise<void> | null = null
   // In the order the page asks for them.
   const readStates: string[] = []
@@ -121,11 +125,13 @@ async function chats(page: Page) {
   await page.routeWebSocket(/supabase\.co/, (route) => {
     const socket = { route, joined: new Map<string, Binding[]>() }
     sockets.add(socket)
-    route.onMessage((message) => {
+    route.onMessage(async (message) => {
       if (typeof message !== 'string') return
       const [joinRef, ref, topic, event, payload] = JSON.parse(message)
       let response: object = {}
       if (event === 'phx_join') {
+        const wait = heldJoins.get(topic)
+        if (wait) await wait
         const bindings = (payload.config?.postgres_changes || [])
           .map((filter: object, index: number) => ({ ...filter, id: index + 1 }))
         socket.joined.set(topic, bindings)
@@ -170,6 +176,9 @@ async function chats(page: Page) {
           reads.set(conversationId, (reads.get(conversationId) || 0) + 1)
           const wait = held.get(conversationId)
           if (wait) await wait
+          if (failing.has(conversationId)) {
+            return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'unavailable' }) })
+          }
         }
         data = messageRows(url)
       }
@@ -188,6 +197,14 @@ async function chats(page: Page) {
       held.set(conversation, new Promise<void>((resolve) => { release = resolve }))
       return () => { held.delete(conversation); release() }
     },
+    /** Leaves every join of the topic unanswered until the returned function is called. */
+    holdJoin(topic: string) {
+      let release!: () => void
+      heldJoins.set(topic, new Promise<void>((resolve) => { release = resolve }))
+      return () => { heldJoins.delete(topic); release() }
+    },
+    /** Every history read of the conversation fails from here on. */
+    failReads(conversation: string) { failing.add(conversation) },
     /** Leaves every sent message unanswered until the returned function is called. */
     holdSends() {
       let release!: () => void
@@ -570,4 +587,35 @@ test('a conversation marked unread, covered before it has opened, is read once t
   await expect.poll(() => state.receipts(LISTING)).toBe(1)
   await receiptsSettled(page, LISTING)
   expect(state.receipts(LISTING)).toBe(1)
+})
+
+test('a history that does not load on opening is reported as not loaded', async ({ page }) => {
+  const state = await chats(page)
+  // Until its own channel is joined, the opening read is the conversation's only history read.
+  const releaseJoin = state.holdJoin(threadTopic(LISTING))
+  const release = state.holdReads(LISTING)
+  await page.goto(`/#/pages/chat/index?id=${LISTING}`)
+  await expect.poll(() => state.reads(LISTING)).toBe(1)
+  const toasts = await recordToasts(page)
+  state.failReads(LISTING)
+  release()
+  await expect.poll(toasts).toEqual([en['error.loadFailed']])
+  expect(state.reads(LISTING)).toBe(1)
+  releaseJoin()
+  await expect(shown(page, '.msg-input textarea')).toBeVisible()
+})
+
+test('a history that does not load when the chat is back in front is reported as not loaded', async ({ page }) => {
+  const state = await chats(page)
+  await page.goto(`/#/pages/chat/index?id=${LISTING}`)
+  await expect(shown(page, '.message-list')).toContainText('Listing message 24')
+  await openSecondChat(page, DIRECT)
+  const readsBefore = state.reads(LISTING)
+  state.failReads(LISTING)
+  const toasts = await recordToasts(page)
+  await backTwice(page, LISTING)
+  await expect.poll(() => state.reads(LISTING)).toBeGreaterThan(readsBefore)
+  await expect.poll(toasts).toEqual([en['error.loadFailed']])
+  // What the chat showed before stays on screen.
+  await expect(shown(page, '.message-list')).toContainText('Listing message 24')
 })

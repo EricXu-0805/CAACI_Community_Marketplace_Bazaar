@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { messages } from '../src/composables/i18n/messages'
-import { BUYER, CONV, ITEM, SELLER } from './listing-trust-fixture'
+import { BUYER, CONV, ITEM, SELLER, listingFixture } from './listing-trust-fixture'
 import { dealFixture } from './chat-deal-fixture'
 
 for (const lang of ['zh', 'en'] as const) {
@@ -74,4 +74,39 @@ for (const lang of ['zh', 'en'] as const) {
     await expect(page.locator('.offer-card')).toBeVisible()
     await expect(page.locator('.deal-line, .deal-advice')).toHaveCount(0)
   })
+}
+
+// On the listing page, sublet and ride advice is for the one who pays, as in the chat.
+for (const lang of ['zh', 'en'] as const) {
+  const copy = messages[lang]!
+  const cases = [
+    { category: 'housing', kind: 'sell', viewer: 'owner', advice: false },
+    { category: 'rideshare', kind: 'sell', viewer: 'owner', advice: false },
+    { category: 'housing', kind: 'wanted', viewer: 'visitor', advice: false },
+    { category: 'rideshare', kind: 'wanted', viewer: 'visitor', advice: false },
+    { category: 'rideshare', kind: 'wanted', viewer: 'signed out', advice: false },
+    { category: 'housing', kind: 'sell', viewer: 'visitor', advice: true },
+    { category: 'housing', kind: 'sell', viewer: 'signed out', advice: true },
+    { category: 'rideshare', kind: 'wanted', viewer: 'owner', advice: true },
+    { category: 'furniture', kind: 'sell', viewer: 'owner', advice: true },
+    { category: 'furniture', kind: 'wanted', viewer: 'visitor', advice: true },
+  ]
+  for (const c of cases) {
+    test(`${c.advice ? 'control ' : ''}listing advice ${lang} ${c.category} ${c.kind} ${c.viewer}`, async ({ page }) => {
+      await listingFixture(page, {
+        lang, owner: c.viewer === 'owner', anonymous: c.viewer === 'signed out',
+        item: { category: c.category, listing_type: c.kind },
+      })
+      await page.goto(`/#/pages/detail/index?id=${ITEM}`)
+      await expect(page.locator('.tags')).toContainText(copy[`cat.${c.category}`])
+      // The page knows whose listing it is once the visitor's Report button is settled.
+      await expect(page.locator('.action-bar').getByRole('button', { name: copy['detail.report'], exact: true }))
+        .toHaveCount(c.viewer === 'owner' ? 0 : 1)
+      if (c.advice) {
+        const key = c.category === 'housing' ? 'listingDetails.paymentHousing'
+          : c.category === 'rideshare' ? 'listingDetails.paymentRide' : 'listingDetails.paymentItem'
+        await expect(page.locator('.safety-tip .st-text')).toHaveText(copy[key])
+      } else await expect(page.locator('.safety-tip')).toHaveCount(0)
+    })
+  }
 }

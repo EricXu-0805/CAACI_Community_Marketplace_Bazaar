@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Locator, type Page } from '@playwright/test'
 import { openPublishForm, publishWords } from './publish-field-fixture'
 
 test.use({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' })
@@ -228,4 +228,97 @@ test('problem lines stay while the app is only in the background', async ({ page
   await setVisibility(page, 'hidden')
   await setVisibility(page, 'visible')
   await expect(page.locator('.field-error')).toHaveCount(3)
+})
+
+test.describe('a second tap on Post meets Post again', () => {
+  test.use({ hasTouch: true, isMobile: true })
+  const words = publishWords.en
+  const start = new Date('2026-12-25T12:00:00Z')
+
+  // The page clock runs until the form is ready, then stands still: the bars' timing is
+  // driven by runFor alone.
+  async function openTouchForm(page: Page, width: number, height: number, prepare?: () => Promise<void>) {
+    await page.setViewportSize({ width, height })
+    await page.clock.install({ time: start })
+    const writes = await openPublishForm(page)
+    if (prepare) await prepare()
+    await page.locator('.ph-title').tap()
+    await expect(page.locator('.submit-bar')).toBeVisible()
+    await page.clock.pauseAt(new Date(start.getTime() + 10 * 60_000))
+    return writes
+  }
+
+  async function tapPost(page: Page, name: string) {
+    const box = await page.locator('.submit-bar').getByRole('button', { name, exact: true }).boundingBox()
+    const point = { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 }
+    await page.touchscreen.tap(point.x, point.y)
+    return point
+  }
+
+  async function expectBars(page: Page, shown: boolean) {
+    await expect(page.locator('.submit-bar')).toBeVisible({ visible: shown })
+    await expect(page.locator('.tabbar').filter({ visible: true })).toHaveCount(shown ? 1 : 0)
+  }
+
+  async function doubleTapPost(page: Page, writes: string[], post: string, first: Locator, values: Record<string, string>) {
+    const point = await tapPost(page, post)
+    await expect(first).toBeFocused()
+    const problems = await page.locator('.field-error').count()
+    await page.clock.runFor(160)
+    await page.touchscreen.tap(point.x, point.y)
+    for (const [field, value] of Object.entries(values)) {
+      await expect(page.locator(`#publish-${field}-field .field-value`)).toHaveText(value)
+    }
+    await expect(page.locator('.field-error')).toHaveCount(problems)
+    expect(writes).toEqual([])
+    await expect(first).toBeFocused()
+    await expectBars(page, true)
+    await page.clock.runFor(800)
+    await expectBars(page, false)
+    await expect(first).toBeFocused()
+  }
+
+  test('a listing with a title and a category', async ({ page }) => {
+    const writes = await openTouchForm(page, 390, 844, async () => {
+      await page.getByRole('textbox', { name: words['publish.titlePlaceholder'], exact: true }).fill('Desk lamp')
+      await page.getByRole('button', { name: words['cat.furniture'], exact: true }).tap()
+    })
+    await doubleTapPost(page, writes, words['publish.submit'],
+      page.getByRole('spinbutton', { name: words['publish.price'], exact: true }),
+      { category: words['cat.furniture'], condition: words['publish.conditionSelect'] })
+    await expect(page.locator('#publish-condition-error')).toBeVisible()
+  })
+
+  test('an empty wanted post', async ({ page }) => {
+    const writes = await openTouchForm(page, 412, 732, async () => {
+      await page.getByRole('button', { name: words['publish.typeWanted'], exact: true }).tap()
+    })
+    await doubleTapPost(page, writes, words['home.publishWanted'],
+      page.getByRole('textbox', { name: words['publish.wantedTitlePlaceholder'], exact: true }),
+      { category: words['publish.categorySelect'] })
+    await expect(page.locator('#publish-category-error')).toBeVisible()
+  })
+
+  test('after one tap the bars leave for typing', async ({ page }) => {
+    await openTouchForm(page, 390, 844)
+    await tapPost(page, words['publish.submit'])
+    const title = page.getByRole('textbox', { name: words['publish.titlePlaceholder'], exact: true })
+    await expect(title).toBeFocused()
+    await expectBars(page, true)
+    await page.clock.runFor(1000)
+    await expectBars(page, false)
+    await expect(title).toBeFocused()
+  })
+
+  test('a field the member taps hides the bars at once', async ({ page }) => {
+    await openTouchForm(page, 390, 844)
+    await tapPost(page, words['publish.submit'])
+    await expect(page.getByRole('textbox', { name: words['publish.titlePlaceholder'], exact: true })).toBeFocused()
+    const price = page.getByRole('spinbutton', { name: words['publish.price'], exact: true })
+    await price.tap()
+    await page.keyboard.type('25')
+    await expect(price).toBeFocused()
+    await expect(price).toHaveValue('25')
+    await expectBars(page, false)
+  })
 })

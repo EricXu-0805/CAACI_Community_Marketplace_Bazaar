@@ -15,6 +15,18 @@ export interface ListingDetailForm {
   origin: string; destination: string; departure_date: string; departure_time: string; seats: string
 }
 export const hasCategoryDetails = (category: string | undefined) => category === 'housing' || category === 'rideshare'
+/**
+ * Sublet and ride advice is for the one who pays: the owner of a wanted listing, otherwise anyone
+ * else, signed in or not. Advice on other things is for both. Shared by the listing page and the chat.
+ */
+export function seesPaymentAdvice(
+  item: { category?: string; listing_type?: string; user_id?: string },
+  viewerId: string | undefined,
+): boolean {
+  if (!hasCategoryDetails(item.category)) return true
+  const ownsListing = !!viewerId && viewerId === item.user_id
+  return item.listing_type === 'wanted' ? ownsListing : !ownsListing
+}
 // What to check before paying, by kind of deal; shared by the listing page and the chat.
 export function listingPaymentAdvice(category: string | undefined, t: (key: string) => string): string {
   if (category === 'housing') return t('listingDetails.paymentHousing')

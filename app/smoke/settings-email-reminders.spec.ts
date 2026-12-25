@@ -8,7 +8,7 @@ const UID = 'd7200000-0000-4000-8000-000000000001'
 const REF = supabaseRefForBuild()
 
 async function settingsFixture(page: Page, options: {
-  lang?: 'en' | 'zh'; off?: boolean; placeholder?: boolean; fail?: boolean
+  lang?: 'en' | 'zh'; off?: boolean; placeholder?: boolean; fail?: boolean; answer?: Promise<void>
 } = {}) {
   const lang = options.lang || 'en'
   const email = options.placeholder ? 'wx_fixture' + '@wechat.placeholder' : 'member@example.invalid'
@@ -36,6 +36,7 @@ async function settingsFixture(page: Page, options: {
     if (path.endsWith('/rpc/set_my_email_reminders')) {
       const body = route.request().postDataJSON()
       writes.push(body)
+      if (options.answer) await options.answer
       if (options.fail) {
         await route.fulfill({ status: 503, json: { message: 'unavailable' } })
       } else {
@@ -98,6 +99,30 @@ for (const lang of ['en', 'zh'] as const) {
     await row.click()
     await expect(row).toHaveAttribute('aria-pressed', 'true')
     expect(writes).toEqual([{ p_on: false }, { p_on: true }])
+  })
+
+  test(`a choice answered after leaving settings shows when settings opens again (${lang})`, async ({ page }) => {
+    let answer!: () => void
+    const answered = new Promise<void>((resolve) => { answer = resolve })
+    const { profile, writes } = await settingsFixture(page, { lang, answer: answered })
+    const name = messages[lang]!['settings.emailReminders'] || 'Email reminders'
+    const row = page.getByRole('button', { name, exact: true })
+    await expect(row).toHaveAttribute('aria-pressed', 'true')
+    const asked = page.waitForRequest(request => request.url().includes('/rpc/set_my_email_reminders'))
+    await row.click()
+    await asked
+    await page.locator('.secondary-page--settings .back-btn').click()
+    await expect(page).toHaveURL(/pages\/profile\/index/)
+    await expect(row).toHaveCount(0)
+    const arrived = page.waitForResponse(response => response.url().includes('/rpc/set_my_email_reminders'))
+    answer()
+    await arrived
+    expect(profile.email_digest_opt_out).toBe(true)
+    await page.locator('.menu-row').and(page.getByRole('button', { name: messages[lang]!['settings.title'], exact: true })).click()
+    await expect(page.getByRole('heading', { name: messages[lang]!['settings.title'], exact: true })).toBeVisible()
+    await expect(row).toHaveAttribute('aria-pressed', 'false')
+    await expect(row).toContainText(messages[lang]!['settings.emailRemindersOff'] || 'Off')
+    expect(writes).toEqual([{ p_on: false }])
   })
 
   test(`a refused choice keeps the current state (${lang})`, async ({ page }) => {
