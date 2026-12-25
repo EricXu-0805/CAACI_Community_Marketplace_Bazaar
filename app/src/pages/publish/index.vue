@@ -399,7 +399,13 @@ function onFieldBlur(field?: PublishField) {
   // A field focused for its problem keeps :focus until it is left, or a rebuilt form
   // focuses it again. Only its own blur clears it: focusPublishField moves the focus
   // from one field to the next, and the field it leaves blurs after that.
-  if (field && focusedField.value === field) focusedField.value = ''
+  if (!field || focusedField.value !== field) return
+  // #ifdef H5
+  // The window itself losing focus blurs the field too. That is not leaving it: the field keeps
+  // :focus and takes the typing again when the window returns.
+  if (!document.hasFocus()) return
+  // #endif
+  focusedField.value = ''
 }
 
 const form = reactive({
