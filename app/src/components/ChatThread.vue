@@ -1198,7 +1198,7 @@ async function initializeConversationAfterGate() {
     try {
       await fetchMessages(options.id)
     } catch {
-      if (isCurrentThreadSetup()) uni.showToast({ title: t('chat.fail'), icon: 'none' })
+      if (isCurrentThreadSetup()) uni.showToast({ title: t('error.loadFailed'), icon: 'none' })
     }
     try { await fetchOffers(options.id) } catch { /* offers are additive — never block the chat */ }
     try { await fetchMeetups(options.id) } catch { /* meetups are additive — never block the chat */ }
@@ -1424,7 +1424,7 @@ function onPageShow() {
   })
   // #endif
   fetchMessages(id).then(catchUp).catch(() => {
-    if (stillShown()) uni.showToast({ title: t('chat.fail'), icon: 'none' })
+    if (stillShown()) uni.showToast({ title: t('error.loadFailed'), icon: 'none' })
   })
 }
 

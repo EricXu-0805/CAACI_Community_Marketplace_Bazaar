@@ -113,7 +113,7 @@ test('no way of sending a message swallows the reason', () => {
   // Control: the file still contains a deliberate generic toast — the failed
   // history fetch during thread setup, which is a read and keeps its own copy.
   // If this stops matching, the sweep above has quietly become vacuous.
-  assert.ok(catchBodies(source).some(body => body.includes("t('chat.fail')")),
+  assert.ok(catchBodies(source).some(body => body.includes("t('error.loadFailed')")),
     'expected the setup read to still be the one generic chat toast')
 })
 
