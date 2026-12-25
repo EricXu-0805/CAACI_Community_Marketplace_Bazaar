@@ -30,6 +30,7 @@ export interface Profile {
   id: string
   phone: string | null
   email: string | null
+  email_digest_opt_out?: boolean
   wechat_openid: string | null
   nickname: string
   avatar_url: string
