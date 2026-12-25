@@ -102,7 +102,8 @@ async function publishWith(page: Page, title: string, photo: Buffer | Buffer[] =
   await page.route('**/*.supabase.co/**', async route => {
     const url = route.request().url()
     if (url.includes('/storage/v1/object')) {
-      uploads.push(url)
+      // An upload is a POST; the cleanup after a publish removes objects with another method.
+      if (route.request().method() === 'POST') uploads.push(url)
       return route.fulfill({ status: 200, contentType: 'application/json', body: '{"Key":"items/x/a.png"}' })
     }
     if (route.request().method() === 'POST' && url.includes('/rest/v1/items')) {
@@ -134,27 +135,37 @@ async function publishWith(page: Page, title: string, photo: Buffer | Buffer[] =
     await page.locator('.pill-grid .sel-pill').first().click()
   }
 
-  const result = fieldError
-    ? expect(page.locator('.field-error')).toBeVisible()
-    : page.waitForResponse(response => response.request().method() === 'POST'
-      && new URL(response.url()).pathname === '/rest/v1/items', { timeout: 15_000 })
-  await page.locator('uni-view.u-btn-primary:has-text("Post Item")').first().click()
+  const publish = () => page.locator('uni-view.u-btn-primary:has-text("Post Item")').first().click()
+  let error = ''
+  if (fieldError) {
+    // A refused title stops the publish. Correct it and publish, so that an
+    // upload started after the refusal is counted as well.
+    await publish()
+    await expect(page.locator('.field-error')).toBeVisible()
+    error = (await page.locator('.field-error').allTextContents()).join(' ')
+    await inputs.nth(0).fill('Desk lamp barely used')
+    // Leave the field: on a phone the publish bar is hidden while a field has focus.
+    await page.locator('.ph-title').click()
+  }
+  const result = page.waitForResponse(response => response.request().method() === 'POST'
+    && new URL(response.url()).pathname === '/rest/v1/items', { timeout: 15_000 })
+  await publish()
   await result
 
   const readToast = () => page.evaluate(() =>
     [...document.querySelectorAll('uni-toast, .uni-toast')].map(e => e.textContent!.trim()).filter(Boolean).join(' | '))
   // The publish ends with a toast, success or failure; read it only once it is there.
-  if (!fieldError) await expect.poll(readToast, { timeout: 15_000 }).not.toBe('')
+  await expect.poll(readToast, { timeout: 15_000 }).not.toBe('')
   const toast = await readToast()
-  const error = await page.locator('.field-error').allTextContents()
-  return { uploads: uploads.length, listingWrites: listingWrites.length, toast, error: error.join(' ') }
+  return { uploads: uploads.length, listingWrites: listingWrites.length, toast, error }
 }
 
 test('a title too short to publish costs no photo upload', async ({ page }) => {
-  const { uploads, error } = await publishWith(page, '\u684c', PNG, true)
+  const { uploads, listingWrites, error } = await publishWith(page, '\u684c', PNG, true)
 
-  expect(uploads, 'the photo was uploaded before the title was checked').toBe(0)
   expect(error, 'the field carries its validation feedback').toMatch(/Title/i)
+  expect(listingWrites, 'the corrected listing was published once').toBe(1)
+  expect(uploads, 'each photo is uploaded once, after the title is valid').toBe(1)
 })
 
 /**
