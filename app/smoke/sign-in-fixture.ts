@@ -10,6 +10,13 @@ import { supabaseRefForBuild } from './supabase-ref'
  */
 export const SIGN_IN_EMAIL = 'reader@example.test'
 
+/** The session the sign-in service answers with. Only for a page whose WebSockets are closed, as serveSignIn does. */
+export const sessionFor = (user: string = READER) => ({
+  access_token: 'stub', token_type: 'bearer', expires_in: 3600,
+  expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'r',
+  user: { id: user, email: SIGN_IN_EMAIL, aud: 'authenticated', role: 'authenticated' },
+})
+
 export interface SignInFixture {
   /** What the profile read answers. A test may change it between two reads. */
   profile: Record<string, unknown>
@@ -30,14 +37,7 @@ export async function serveSignIn(page: Page, options: { readonly user?: string 
   await page.routeWebSocket(/\.supabase\.co(?:[:/]|$)/, socket => socket.close())
   await page.route('**/auth/v1/token?**', route => {
     fixture.grants.push(new URL(route.request().url()).searchParams.get('grant_type') || '')
-    return route.fulfill({
-      status: 200, contentType: 'application/json',
-      body: JSON.stringify({
-        access_token: 'stub', token_type: 'bearer', expires_in: 3600,
-        expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'r',
-        user: { id: user, email: SIGN_IN_EMAIL, aud: 'authenticated', role: 'authenticated' },
-      }),
-    })
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(sessionFor(user)) })
   })
   await page.route('**/rest/v1/rpc/get_my_profile', route => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify(fixture.profile),

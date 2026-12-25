@@ -2,7 +2,7 @@ import { test, expect, type Locator, type Page, type Route } from '@playwright/t
 import en from '../src/composables/i18n/messages/en'
 import zh from '../src/composables/i18n/messages/zh'
 import { installTopicFixture, READER, TOPIC } from './community-topic-fixture'
-import { serveSignIn, signInWithPassword, SIGN_IN_EMAIL } from './sign-in-fixture'
+import { serveSignIn, sessionFor, signInWithPassword, SIGN_IN_EMAIL } from './sign-in-fixture'
 
 /*
  * D-72 item 2 (SPEC 5.2): "Join" opens the login page on its sign-up tab and "Sign in" on its
@@ -103,10 +103,7 @@ async function serveUnconfirmed(page: Page) {
   })
   await page.route('**/auth/v1/verify**', route => {
     sent.codes.push(read(route))
-    return answer(route, {
-      access_token: 'stub', token_type: 'bearer', expires_in: 3600, refresh_token: 'r',
-      user: { id: READER, email: SIGN_IN_EMAIL, aud: 'authenticated', role: 'authenticated' },
-    })
+    return answer(route, sessionFor())
   })
   return sent
 }
