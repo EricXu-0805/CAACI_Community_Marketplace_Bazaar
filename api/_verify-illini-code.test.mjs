@@ -186,23 +186,28 @@ for (const [name, limiterResponse] of [
   })
 }
 
-for (const [name, malformedResponse] of [
+for (const [name, malformedResponse, cap, capsAsked] of [
   ['malformed JSON value', () => json({ allowed: true })],
   ['null JSON value', () => json(null)],
   ['invalid JSON', () => new Response('not-json', { status: 200 })],
-]) {
-  test(`Illini code send rejects a ${name} daily limiter response`, async () => {
+].flatMap(answer => [
+  // The network's cap is asked alone, so without its answer nothing counts against the person or
+  // the address. Their two daily caps are asked together.
+  [...answer, 'hourly-ip', 2],
+  [...answer, 'daily-user', 4],
+  [...answer, 'daily-target', 4],
+])) {
+  test(`Illini code send rejects a ${name} ${cap} limiter response`, async () => {
     const calls = []
     let limiterCallCount = 0
-    globalThis.fetch = async (input) => {
+    globalThis.fetch = async (input, init) => {
       const url = new URL(input instanceof Request ? input.url : String(input))
       calls.push(url)
       if (url.pathname === '/auth/v1/user') return json({ id: USER_ID })
       if (url.pathname === '/rest/v1/rpc/edge_rate_hit') {
         limiterCallCount += 1
-        if (limiterCallCount === 1) return json(true)
-        if (limiterCallCount === 2) return malformedResponse()
-        return json(true)
+        const bucket = JSON.parse(init.body).bucket_in
+        return bucket.startsWith(`illini-send:${cap}:`) ? malformedResponse() : json(true)
       }
       throw new Error(`unexpected fetch ${url}`)
     }
@@ -223,7 +228,7 @@ for (const [name, malformedResponse] of [
 
     assert.equal(response.status, 503)
     assert.deepEqual(await response.json(), { error: 'rate_limit_unavailable' })
-    assert.equal(limiterCallCount, 4)
+    assert.equal(limiterCallCount, capsAsked)
     assert.equal(calls.some(url => url.pathname === '/rest/v1/profiles'), false)
     assert.equal(calls.some(url => url.pathname === '/rest/v1/illini_verifications'), false)
     assert.equal(calls.some(url => url.hostname === 'api.resend.com'), false)
@@ -266,7 +271,7 @@ test('Illini send limiter uses domain-separated HMAC buckets and a trusted netwo
     if (url.pathname === '/rest/v1/rpc/edge_rate_hit') {
       limiterCalls += 1
       limiterBodies.push(JSON.parse(init.body))
-      return limiterCalls === 1 ? json(true) : json(false)
+      return limiterCalls === 4 ? json(false) : json(true)
     }
     throw new Error(`unexpected fetch ${url}`)
   }
@@ -294,15 +299,15 @@ test('Illini send limiter uses domain-separated HMAC buckets and a trusted netwo
     .digest('hex')
   assert.deepEqual(buckets, [
     `illini-send:cooldown:${expected('illini-send:user', USER_ID)}`,
+    `illini-send:hourly-ip:${expected('illini-send:network', '203.0.113.10')}`,
     `illini-send:daily-user:${expected('illini-send:user', USER_ID)}`,
     `illini-send:daily-target:${expected('illini-send:target', 'student@illinois.edu')}`,
-    `illini-send:hourly-ip:${expected('illini-send:network', '203.0.113.10')}`,
   ])
   for (const bucket of buckets) {
     assert.doesNotMatch(bucket, /203\.0\.113\.10|198\.51\.100\.99|student@illinois\.edu/)
   }
   assert.notEqual(
-    buckets.at(-1),
+    buckets[1],
     `illini-send:hourly-ip:${createHash('sha256').update('203.0.113.10').digest('hex')}`,
   )
 })
@@ -366,44 +371,46 @@ test('verification maps an RPC network failure to a retryable 503', async () => 
   assert.deepEqual(await response.json(), { error: 'verification_unavailable' })
 })
 
+/** What a request for a code is answered when one cap is used up; `asked` collects the caps it counted in. */
+async function answerWhenExhausted(exhaustedBucketPrefix, asked = []) {
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input))
+    if (url.pathname === '/auth/v1/user') return json({ id: USER_ID })
+    if (url.pathname === '/rest/v1/rpc/edge_rate_hit') {
+      const { bucket_in: bucket, max_in: max, window_secs_in: seconds } = JSON.parse(init.body)
+      asked.push({ cap: bucket.split(':')[1], max, seconds })
+      return json(!bucket.startsWith(exhaustedBucketPrefix))
+    }
+    if (url.pathname === '/rest/v1/profiles') return json([{ is_illini_verified: false }])
+    throw new Error(`unexpected fetch ${url}`)
+  }
+  const handler = await loadHandler({
+    ...supabaseEnv,
+    RESEND_API_KEY: 'resend-key',
+  }, SEND_API_URL)
+  const response = await handler(new Request('https://app.test/api/auth/send-illini-code', {
+    method: 'POST',
+    headers: {
+      Authorization: BEARER,
+      'Content-Type': 'application/json',
+      'x-forwarded-for': '203.0.113.9',
+    },
+    body: JSON.stringify({ email: 'student@illinois.edu' }),
+  }))
+  return { status: response.status, ...(await response.json()) }
+}
+
 /**
  * Three caps guard this endpoint and one of them is not the caller's.
  *
- * The per-IP bucket is 24/hour and shared: campus wifi NATs a whole building
- * behind one egress address, which is where this beta runs. Answering
- * 'daily_cap' there told the 25th student in an hour that their own quota was
- * spent and to come back tomorrow — wrong about whose limit it was, and wrong
- * about the hour it actually resets in, so they stop trying for a day when ten
- * minutes would have worked.
+ * The per-IP bucket is shared: campus wifi NATs a whole building behind one
+ * egress address, which is where this beta runs. Answering 'daily_cap' there
+ * tells somebody that their own quota is spent and to come back tomorrow —
+ * wrong about whose limit it is, and wrong about the hour it actually resets
+ * in, so they stop trying for a day when another network would have worked at
+ * once.
  */
 test('a cap that belongs to the shared network is not reported as the caller’s own', async () => {
-  async function answerWhenExhausted(exhaustedBucketPrefix) {
-    globalThis.fetch = async (input, init) => {
-      const url = new URL(input instanceof Request ? input.url : String(input))
-      if (url.pathname === '/auth/v1/user') return json({ id: USER_ID })
-      if (url.pathname === '/rest/v1/rpc/edge_rate_hit') {
-        const bucket = JSON.parse(init.body).bucket_in
-        return json(!bucket.startsWith(exhaustedBucketPrefix))
-      }
-      if (url.pathname === '/rest/v1/profiles') return json([{ is_illini_verified: false }])
-      throw new Error(`unexpected fetch ${url}`)
-    }
-    const handler = await loadHandler({
-      ...supabaseEnv,
-      RESEND_API_KEY: 'resend-key',
-    }, SEND_API_URL)
-    const response = await handler(new Request('https://app.test/api/auth/send-illini-code', {
-      method: 'POST',
-      headers: {
-        Authorization: BEARER,
-        'Content-Type': 'application/json',
-        'x-forwarded-for': '203.0.113.9',
-      },
-      body: JSON.stringify({ email: 'student@illinois.edu' }),
-    }))
-    return { status: response.status, ...(await response.json()) }
-  }
-
   const network = await answerWhenExhausted('illini-send:hourly-ip')
   const mine = await answerWhenExhausted('illini-send:daily-user')
   const target = await answerWhenExhausted('illini-send:daily-target')
@@ -416,6 +423,45 @@ test('a cap that belongs to the shared network is not reported as the caller’s
   assert.deepEqual(mine, { status: 429, error: 'daily_cap' })
   assert.deepEqual(target, { status: 429, error: 'daily_cap' })
   assert.deepEqual(cooldown, { status: 429, error: 'cooldown' })
+})
+
+/*
+ * A refused request still counts in every cap it was asked of. So the network
+ * is asked before the daily caps: whoever is turned away because the building
+ * is full keeps their own codes for the day. And it is asked after the
+ * cooldown, or one account pressing fast would fill it for the building.
+ */
+test('a full network leaves the daily codes of the person it turns away alone', async () => {
+  const capsAsked = async (exhausted) => {
+    const asked = []
+    const { error } = await answerWhenExhausted(`illini-send:${exhausted}`, asked)
+    return { error, caps: asked.map(({ cap }) => cap) }
+  }
+  assert.deepEqual(await capsAsked('hourly-ip'), { error: 'network_busy', caps: ['cooldown', 'hourly-ip'] })
+
+  // The controls: the network is asked once by everybody who gets past the
+  // cooldown, and by nobody who does not.
+  const mine = await capsAsked('daily-user')
+  assert.equal(mine.error, 'daily_cap')
+  assert.equal(mine.caps.filter(cap => cap === 'hourly-ip').length, 1)
+  assert.deepEqual(await capsAsked('cooldown'), { error: 'cooldown', caps: ['cooldown'] })
+})
+
+/*
+ * An evening event puts a hundred people behind one address, and all of them
+ * ask within the hour. Whoever is still turned away is told how long that can
+ * last, so the sentence and the window have to name the same time.
+ */
+test('one network has room for a hundred people, and its refusal names the hour it lasts', async () => {
+  const asked = []
+  await answerWhenExhausted('illini-send:hourly-ip', asked)
+  const network = asked.find(({ cap }) => cap === 'hourly-ip')
+  assert.equal(network.seconds, 60 * 60)
+  assert.ok(network.max >= 100, `one network gets ${network.max} codes an hour`)
+  for (const [lang, hour] of [['zh', /一小时/], ['en', /an hour/]]) {
+    const catalog = await readFile(new URL(`../app/src/composables/i18n/messages/${lang}.ts`, import.meta.url), 'utf8')
+    assert.match(catalog.match(/'illini\.err\.network_busy': (.+)/)[1], hour)
+  }
 })
 
 /*
