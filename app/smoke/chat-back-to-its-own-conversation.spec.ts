@@ -56,6 +56,8 @@ async function chats(page: Page) {
   // Enough of the listing conversation to scroll.
   for (let n = 1; n <= 24; n++) seed(LISTING, `Listing message ${n}`, n)
   seed(DIRECT, 'Direct message 1', 30)
+  // Conversations the reader marked as unread by hand: every message is read.
+  const markedUnread = new Set<string>()
 
   const conversation = (id: string) => {
     const direct = id === DIRECT
@@ -64,7 +66,7 @@ async function chats(page: Page) {
       id, is_direct: direct, item_id: direct ? null : ITEM, item: direct ? null : item, buyer_id: ME, seller_id: PEER,
       buyer: me, seller: peer, created_at: '2026-09-16T10:00:00Z', last_message_at: latest.created_at,
       is_pinned_buyer: false, is_pinned_seller: false, is_muted_buyer: false, is_muted_seller: false,
-      is_unread_buyer: false, is_unread_seller: false, latest_messages: [latest], unread_messages: [],
+      is_unread_buyer: markedUnread.has(id), is_unread_seller: false, latest_messages: [latest], unread_messages: [],
     }
   }
   // PostgREST's own predicates, so a poll that takes over from the socket does not replay history.
@@ -194,6 +196,8 @@ async function chats(page: Page) {
     },
     /** Read receipts the page has asked for in a conversation. */
     receipts: (conversation: string) => readStates.filter(id => id === conversation).length,
+    /** The reader marks the conversation as unread by hand. */
+    markUnread(conversation: string) { markedUnread.add(conversation) },
     /** The seller sells the listing from another screen. Nothing pushes that to the page. */
     sellItem() { item.status = 'sold' },
     /** The other person sends a message: stored, then pushed to every channel that subscribed to it. */
@@ -545,4 +549,25 @@ test('a chat closed by a block opens again when the block is lifted before comin
   await shown(page, '.msg-input textarea').fill('Sent after the block was lifted')
   await page.getByRole('button', { name: en['a11y.sendMessage'], exact: true }).click()
   await expect(shown(page, '.message-list')).toContainText('Sent after the block was lifted')
+})
+
+test('a conversation marked unread, covered before it has opened, is read once the chat is back in front', async ({ page }) => {
+  const state = await chats(page)
+  state.markUnread(LISTING)
+  const release = state.holdReads(LISTING)
+  await page.goto(`/#/pages/chat/index?id=${LISTING}`)
+  await expect(shown(page, '.item-card')).toBeVisible()
+  await expect.poll(() => state.reads(LISTING)).toBeGreaterThan(0)
+  await openListingPage(page)
+
+  release()
+  // The opening joins the conversation's presence channel right after it asks for its receipt.
+  await expect.poll(() => state.joined()).toContain(`realtime:conversation:${LISTING}`)
+  await receiptsSettled(page, LISTING)
+  expect(state.receipts(LISTING), 'a receipt while the listing page is in front').toBe(0)
+
+  await backFromListingPage(page)
+  await expect.poll(() => state.receipts(LISTING)).toBe(1)
+  await receiptsSettled(page, LISTING)
+  expect(state.receipts(LISTING)).toBe(1)
 })

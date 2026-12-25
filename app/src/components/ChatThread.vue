@@ -719,6 +719,7 @@ function resetThreadPrivateState() {
   loadingEarlier.value = false
   earlierFailed.value = false
   threadEpoch += 1
+  receiptOwed = false
   reportLoading.cancel()
   conversationSetupStarted = false
   teardownThreadSubscriptions()
@@ -801,13 +802,19 @@ function isThreadVisible(): boolean {
 /* Read receipts and the badge are best-effort follow-up work. A transient
    UPDATE/count failure must never abort chat setup or produce an unhandled
    rejection that can terminate a uni-app event callback. Under another page
-   no receipt is written; onPageShow writes it once this page is in front. */
+   no receipt is written; it is owed, and onPageShow writes it once this page
+   is in front. A hidden tab owes nothing here: onVisible asks again. */
+let receiptOwed = false
 function refreshReadState(convId: string, userId: string) {
   const epoch = threadEpoch
-  const stillVisible = () => (
-    mounted && epoch === threadEpoch && conversationId.value === convId && isThreadVisible() && threadPageInFront()
-  )
+  const stillVisible = () => {
+    if (!mounted || epoch !== threadEpoch || conversationId.value !== convId || !isThreadVisible()) return false
+    if (threadPageInFront()) return true
+    receiptOwed = true
+    return false
+  }
   if (!stillVisible()) return
+  receiptOwed = false
   void markAsRead(convId, userId, stillVisible)
     .catch((error) => {
       reportBackgroundFailure('chat.markAsRead', error)
@@ -1400,7 +1407,9 @@ function onPageShow() {
     const userId = currentUser.value?.id
     if (!stillShown() || !userId) return
     if (messages.value[messages.value.length - 1]?.id !== lastShownId) nextTick(() => scrollToBottom())
-    if (isThreadVisible() && messages.value.some(m => m.sender_id !== userId && !m.is_read)) refreshReadState(id, userId)
+    if (isThreadVisible() && (receiptOwed || messages.value.some(m => m.sender_id !== userId && !m.is_read))) {
+      refreshReadState(id, userId)
+    }
   }
   if (!resumeMessagesConversation(id, shown?.rows ?? [])) {
     catchUp()
