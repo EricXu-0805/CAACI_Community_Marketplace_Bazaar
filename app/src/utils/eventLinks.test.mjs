@@ -107,9 +107,16 @@ test('official topic addresses keep their text and supply an https destination',
       const text = [
         ['member', 'illinois.edu'].join('@'), ['member', 'cs.illinois.edu'].join('@'),
         '@illinois.edu', 'illinois.edu@', 'cpsc.gov/Recalls@', 'chsi.com.cn', '2.5km', 'a.m.', 'v1.2',
+        ['member', 'illinois.edu'].join('\uff20'), 'cpsc.gov/Recalls\uff20',
       ].join('\n')
       assert.deepEqual(client.splitOfficialTopicLinks?.(text), [{ text }])
       assert.deepEqual(client.splitOfficialTopicLinks?.(''), [])
+    })
+    await t.test(`${platform}: a list number at the start of a line stays outside the link`, () => {
+      assert.deepEqual(client.splitOfficialTopicLinks?.('Steps\n1.mtd.org\n12.cpsc.gov/Recalls'), [
+        { text: 'Steps\n1.' }, { text: 'mtd.org', href: 'https://mtd.org' }, { text: '\n12.' },
+        { text: 'cpsc.gov/Recalls', href: 'https://cpsc.gov/Recalls' },
+      ])
     })
   }
 })

@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { messages } from '../src/composables/i18n/messages'
-import { CONV, ITEM } from './listing-trust-fixture'
+import { BUYER, CONV, ITEM, SELLER } from './listing-trust-fixture'
 import { dealFixture } from './chat-deal-fixture'
 
 for (const lang of ['zh', 'en'] as const) {
@@ -50,6 +50,22 @@ for (const lang of ['zh', 'en'] as const) {
     }
     expect(new Set(shown).size).toBe(3)
     expect(shown).toEqual([copy['listingDetails.paymentHousing'], copy['listingDetails.paymentRide'], copy['listingDetails.paymentItem']])
+  })
+
+  test(`payment advice ${lang} stands only under the latest accepted offer`, async ({ page }) => {
+    await dealFixture(page, { lang, category: 'furniture' })
+    const offer = (id: string, price: number, at: string) => ({
+      id, conversation_id: CONV, item_id: ITEM, from_user: BUYER, to_user: SELLER, price, status: 'accepted',
+      parent_offer_id: null, note: null, created_at: at, updated_at: at, expires_at: '2027-01-13T17:00:00Z',
+    })
+    await page.route('**/rest/v1/offers?**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify([
+      offer('55555555-5555-4555-8555-555555555555', 70, '2027-01-12T16:00:00Z'),
+      offer('66666666-6666-4666-8666-666666666666', 75, '2027-01-12T17:00:00Z'),
+    ]) }))
+    await page.goto(`/#/pages/chat/index?id=${CONV}`)
+    await expect(page.locator('.deal-pill')).toHaveCount(2)
+    await expect(page.locator('.deal-line, .deal-advice')).toHaveClass([/deal-line/, /deal-line/, /deal-advice/])
+    await expect(page.locator('.deal-advice')).toHaveText(copy['listingDetails.paymentItem'])
   })
 
   test(`control pending offer ${lang} has no agreement advice`, async ({ page }) => {

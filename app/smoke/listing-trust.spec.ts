@@ -66,12 +66,12 @@ for (const lang of ['zh', 'en'] as const) {
     await expect(page.locator('.tags > .tag').first()).toHaveText(copy['status.reserved'], { timeout: 2000 })
   })
 
-  for (const title of ['Study desk', 'Desk 50%']) test(`first message ${lang} ${title} and remaining quick replies`, async ({ page }) => {
+  for (const title of ['Study desk', 'Desk 50%', 'Desk $$ $&']) test(`first message ${lang} ${title} and remaining quick replies`, async ({ page }) => {
     await listingFixture(page, { lang, item: { title } })
     await page.goto(`/#/pages/detail/index?id=${ITEM}`)
     await page.getByRole('button', { name: copy['detail.chat'], exact: true }).click()
     await expect(page.locator('.msg-input textarea')).toBeVisible()
-    await expect(page.locator('.msg-input textarea')).toHaveValue(copy['chat.prefillInterest'].replace('{title}', title), { timeout: 2000 })
+    await expect(page.locator('.msg-input textarea')).toHaveValue(copy['chat.prefillInterest'].replace('{title}', () => title), { timeout: 2000 })
     await expect(page.locator('.qr-chip')).toHaveText([
       copy['chat.qrLowerPrice'], copy['chat.qrWhenMeet'], copy['chat.qrMoreDetails'],
     ], { timeout: 2000 })

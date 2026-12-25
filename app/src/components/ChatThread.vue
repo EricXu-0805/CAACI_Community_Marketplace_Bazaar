@@ -169,7 +169,7 @@
               @click="confirmAcceptedOfferSale(entry.offer)"
             >{{ t('chat.confirmSoldWithOffer') }}</text>
           </view>
-          <text v-if="entry.offer.status === 'accepted' && dealAdvice" class="deal-advice">{{ dealAdvice }}</text>
+          <text v-if="entry.offer.id === lastAcceptedOfferId && dealAdvice" class="deal-advice">{{ dealAdvice }}</text>
         </template>
 
         <!-- ===== Meetup entry (structured scheduling, migration 052) ===== -->
@@ -2244,6 +2244,14 @@ const hasConfirmedMeetup = computed(() =>
 const itemAllowsTransaction = computed(() =>
   itemInfo.value?.status === 'active' || itemInfo.value?.status === 'reserved',
 )
+// The advice stands once, under the latest accepted offer in the timeline.
+const lastAcceptedOfferId = computed(() => {
+  for (let i = timeline.value.length - 1; i >= 0; i--) {
+    const entry = timeline.value[i]
+    if (entry.kind === 'offer' && entry.offer.status === 'accepted') return entry.offer.id
+  }
+  return ''
+})
 // Sublet and ride advice is for the one who pays: the owner of a wanted
 // listing, otherwise the other person. Advice on other things is for both.
 const dealAdvice = computed(() => {

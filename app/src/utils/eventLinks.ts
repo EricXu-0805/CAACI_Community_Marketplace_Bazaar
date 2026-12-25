@@ -6,12 +6,18 @@ export function splitOfficialTopicLinks(value: string): Array<{ text: string; hr
   let cursor = 0
   let match: RegExpExecArray | null
   while ((match = address.exec(value))) {
-    const start = match.index
+    let start = match.index
     const end = start + match[0].length
-    if (/[a-z0-9@._~%/?#=&+-]/i.test(value[start - 1] || '')
-      || /[a-z0-9@_~%/?#=&+-]/i.test(value[end] || '')
+    if (/[a-z0-9@\uFF20._~%/?#=&+-]/i.test(value[start - 1] || '')
+      || /[a-z0-9@\uFF20_~%/?#=&+-]/i.test(value[end] || '')
       || (value[end] === '.' && /[a-z0-9-]/i.test(value[end + 1] || ''))) continue
-    const text = match[0].replace(/[.?]+$/, '')
+    let text = match[0].replace(/[.?]+$/, '')
+    // A list number at the start of a line ("1.mtd.org") stays outside the link.
+    const number = start === 0 || value[start - 1] === '\n' ? /^\d{1,2}\./.exec(text) : null
+    if (number) {
+      start += number[0].length
+      text = text.slice(number[0].length)
+    }
     const host = text.split(/[/?#]/)[0]
     if (!/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:edu|gov|org|com|us)$/i.test(host)) continue
     if (start > cursor) parts.push({ text: value.slice(cursor, start) })

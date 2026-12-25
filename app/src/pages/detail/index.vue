@@ -1408,7 +1408,7 @@ async function contactSeller() {
     const conversation = await getOrCreateConversation(itemId, buyerId, sellerId)
     if (!actionIsCurrent()) return
     const prefillKey = listingType === 'wanted' ? 'chat.prefillHave' : 'chat.prefillInterest'
-    const prefill = encodeURIComponent(t(prefillKey).replace('{title}', itemTitle))
+    const prefill = encodeURIComponent(t(prefillKey, { title: itemTitle }))
     uni.navigateTo({ url: `/pages/chat/index?id=${conversation.id}&prefill=${prefill}` })
   } catch (error) {
     if (!actionIsCurrent()) return
