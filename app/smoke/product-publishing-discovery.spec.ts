@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { CURRENT_CONSENT_VERSION } from '../src/legal'
 import { supabaseRefForBuild } from './supabase-ref'
 import { CAMPUS_LOCATION_TERMS, matchesListingLocation } from '../src/utils/listingLocation'
+import en from '../src/composables/i18n/messages/en'
 const auditTheme = process.env.PRODUCT_AUDIT_THEME === 'dark' ? 'dark' : 'light'
 test.use({ browserName: process.env.PRODUCT_AUDIT_BROWSER === 'chromium' ? 'chromium' : 'webkit', colorScheme: auditTheme })
 const UID='11111111-1111-4111-8111-111111111111', REF=supabaseRefForBuild()
@@ -638,6 +639,22 @@ test('discovery: recommendation order stays fixed across pages without uploading
  await expect(page.locator('.card-title')).toHaveCount(25);expect(calls).toHaveLength(1)
  await expect(page.getByRole('button',{name:'Browse all latest listings',exact:true})).toBeVisible()
  const titles=await page.locator('.card-title').allTextContents();expect(new Set(titles).size).toBe(titles.length)
+})
+
+test('discovery: only a listing from the last 30 days is called recently listed',async({page})=>{
+ const now=new Date('2026-11-27T16:00:00Z'),daysAgo=(days:number)=>new Date(now.getTime()-days*86400000).toISOString()
+ await page.clock.setFixedTime(now)
+ await fixture(page)
+ const picks=[{title:'Older recent pick',days:80,reason:'recent'},{title:'Newer recent pick',days:3,reason:'recent'},{title:'Older interest pick',days:80,reason:'interest'}]
+ const rows=picks.map((pick,i)=>({...base,id:`55555555-5555-4555-8555-${String(i).padStart(12,'0')}`,title:pick.title,title_i18n:null,images:[],created_at:daysAgo(pick.days)}))
+ await page.route('**/rest/v1/rpc/browse_listing_ids',r=>r.fulfill({json:rows.map((row,i)=>({id:row.id,reason:picks[i].reason}))}))
+ await page.route('**/rest/v1/items?**',r=>{const ids=new URL(r.request().url()).searchParams.get('id');return ids?.startsWith('in.')?r.fulfill({json:rows.filter(row=>ids.includes(row.id))}):r.fallback()})
+ await page.goto('/#/');await page.getByRole('button',{name:'For you',exact:true}).click()
+ const reason=(title:string)=>page.locator('.card').filter({hasText:title}).locator('.discovery-reason')
+ await expect(page.locator('.card-title')).toHaveCount(3)
+ await expect(reason('Newer recent pick')).toHaveText(en['discovery.reason.recent'])
+ await expect(reason('Older interest pick')).toHaveText(en['discovery.reason.interest'])
+ await expect(reason('Older recent pick')).toHaveCount(0)
 })
 
 test('discovery: denied nearby location preserves area; manual choice works',async({page})=>{

@@ -70,7 +70,7 @@
         </template>
         <template v-else>
           <text class="cx-login" role="button" @click="emit('login')">{{ t('home.signIn') }}</text>
-          <text class="cx-join" role="button" @click="emit('login')">{{ t('home.join') }}</text>
+          <text class="cx-join" role="button" @click="emit('login', 'signup')">{{ t('home.join') }}</text>
         </template>
       </view>
     </view>
@@ -147,7 +147,8 @@ const emit = defineEmits<{
   (event: 'all'): void
   (event: 'board', category: PostCategory): void
   (event: 'compose'): void
-  (event: 'login'): void
+  /** Join asks for the sign-up tab; Sign in sends no value. */
+  (event: 'login', mode?: 'signup'): void
   (event: 'update:search', value: string): void
   (event: 'search-input'): void
   (event: 'search-submit'): void

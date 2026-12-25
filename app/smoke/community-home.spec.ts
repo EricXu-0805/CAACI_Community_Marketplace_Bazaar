@@ -380,7 +380,7 @@ for (const size of [PHONE, DESKTOP]) {
         await expect(board(page, 'campus-life').locator('.ch-row').nth(1).locator('.ch-meta > *')).toHaveText(['待回答', '·', '40 分钟前'])
 
         const market = page.locator('.ch [data-block="market"]')
-        await expect(market.locator('.ch-bname')).toHaveText('二手新上架')
+        await expect(market.locator('.ch-bname')).toHaveText('\u4e8c\u624b')
         await expect(market.locator('.ch-tile')).toHaveCount(7)
         await expect(market.locator('.ch-tile').last()).toHaveText('看全部二手')
         await expect(market.locator('.ch-price').first()).toHaveText('$35')
@@ -431,7 +431,7 @@ for (const size of [PHONE, DESKTOP]) {
         await expect(latest.locator('.ch-sec-t')).toHaveCount(0)
         await expect(latest.locator('.ch-more')).toHaveText('查看全部讨论')
         await expect(board(page, 'local-deals').locator('[data-post-id]')).toHaveCount(0)
-        await expect(board(page, 'local-deals').locator('.ch-fill')).toHaveText('适合在这里问：火锅、超市、生日蛋糕 发第一帖 ›')
+        await expect(board(page, 'local-deals').locator('.ch-fill')).toHaveText('\u9002\u5408\u5728\u8fd9\u91cc\u95ee\uff1a\u706b\u9505\u3001\u8d85\u5e02\u3001\u751f\u65e5\u86cb\u7cd5 \u53d1\u8bdd\u9898 \u203a')
         await expect(page.locator('.ch [data-block="market"] .ch-tile')).toHaveText([/Item 0/, /Item 1/, '发布第一件 ›', '看全部二手'])
       })
 
@@ -520,7 +520,7 @@ for (const size of [PHONE, DESKTOP]) {
       test('the notice for visitors closes and stays closed on this device', async ({ page }) => {
         await openHome(page, { posts: posts20.map(post => asRow(post)), items: PLAIN_ITEMS })
         await expect(page.locator('.ch-guest-t')).toHaveText('伊利诺伊华人论坛，现开放香槟地区')
-        await expect(page.locator('.ch-guest').getByRole('button', { name: '用校园邮箱加入', exact: true })).toBeVisible()
+        await expect(page.locator('.ch-guest').getByRole('button', { name: '\u52a0\u5165', exact: true })).toBeVisible()
         await page.locator('.ch-guest').getByRole('button', { name: '关闭', exact: true }).click()
         await expect(page.locator('.ch-guest')).toHaveCount(0)
         await page.reload({ waitUntil: 'networkidle' })

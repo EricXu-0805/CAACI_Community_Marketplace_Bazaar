@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { installMemberEvents, EVENT_ID, NOW } from './community-member-event-fixture'
+import { text } from './community-topic-fixture'
 import { visualAudit } from './visual-audit'
 
 async function fixture(page: Page, options: { lang?: 'zh' | 'en'; theme?: 'light' | 'dark'; guest?: boolean; open?: boolean } = {}) {
@@ -246,6 +247,17 @@ test.describe('desktop event login return', () => {
       await page.goto('/#' + scenario.path + scenario.query, { waitUntil: 'networkidle' })
       await header(page).locator('.cx-login').click()
       await expect(page).toHaveURL(/pages\/login\/index\?intent=[A-Za-z0-9_-]{12,80}$/)
+      const route: unknown = await page.evaluate(() => JSON.parse(sessionStorage['caaci.login-return.v1']).route)
+      expect(route).toEqual({ path: scenario.path, params: scenario.params })
+    })
+
+    // D-72 item 2: Join opens the same page on its sign-up tab, with the same way back.
+    test(`${scenario.name} header Join opens the sign-up tab with the same return target`, async ({ page }) => {
+      await fixture(page, { guest: true, open: scenario.open })
+      await page.goto('/#' + scenario.path + scenario.query, { waitUntil: 'networkidle' })
+      await header(page).locator('.cx-join').click()
+      await expect(page).toHaveURL(/pages\/login\/index\?intent=[A-Za-z0-9_-]{12,80}&mode=signup$/)
+      await expect(page.getByRole('tab', { name: text('login.signUp'), exact: true })).toHaveAttribute('aria-selected', 'true')
       const route: unknown = await page.evaluate(() => JSON.parse(sessionStorage['caaci.login-return.v1']).route)
       expect(route).toEqual({ path: scenario.path, params: scenario.params })
     })

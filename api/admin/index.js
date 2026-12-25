@@ -614,12 +614,32 @@ const COMMUNITY_POST_CATEGORIES = new Set([
   'campus-life', 'settling-market', 'alumni-career', 'events-social', 'local-deals',
 ])
 /*
- * The official account (E6). set_post_official sends it to the database, which
- * accepts the mark only on that account's topics. It comes from configuration
- * and never from a request. Until it is configured the action is refused by
- * name before anything is read or written.
+ * The official accounts (E6): one profile id, or several separated by commas.
+ * set_post_official sends one of them to the database, which accepts the mark
+ * only on that account's topics; create_event_discussion writes as the first.
+ * They come from configuration and never from a request. Until every part is a
+ * profile id both actions are refused by name before anything is read or written.
  */
-const COMMUNITY_OFFICIAL_PROFILE_ID = env('COMMUNITY_OFFICIAL_PROFILE_ID').toLowerCase()
+const COMMUNITY_OFFICIAL_PROFILE_IDS = env('COMMUNITY_OFFICIAL_PROFILE_ID').toLowerCase().split(',').map(id => id.trim())
+
+/*
+ * The account a topic is marked as. One account is sent as it is and nothing is
+ * read. With several, the topic's author is read first and sent when it is one
+ * of them; any other author, and an id that names no topic, go out as the first
+ * account, so the database still refuses them by its own name. A read that
+ * fails throws before anything is written.
+ */
+async function officialProfileFor(postId) {
+  const [first, ...others] = COMMUNITY_OFFICIAL_PROFILE_IDS
+  if (others.length === 0) return first
+  const { response, text } = await adminFetch(
+    `${SUPABASE_URL}/rest/v1/posts?id=eq.${postId}&select=user_id`,
+    { headers: supabaseHeaders(SERVICE_KEY) },
+  )
+  if (!response.ok) throw codedError('admin_upstream_failed')
+  const author = parseUpstreamArray(text)[0]?.user_id
+  return COMMUNITY_OFFICIAL_PROFILE_IDS.includes(author) ? author : first
+}
 
 /*
  * A takedown hides the row and does nothing to the photo.
@@ -1956,10 +1976,10 @@ async function handleCommunityGovernance(request, auth, body) {
     })
   }
   if (action === 'set_post_official') {
-    if (!isUuid(COMMUNITY_OFFICIAL_PROFILE_ID)) return json({ error: 'official_profile_not_configured' }, 409)
+    if (!COMMUNITY_OFFICIAL_PROFILE_IDS.every(isUuid)) return json({ error: 'official_profile_not_configured' }, 409)
     return json(await executeAdminMutation(request, auth, {
       action, post_id: body.post_id, official: body.official, reason,
-      official_profile_id: COMMUNITY_OFFICIAL_PROFILE_ID,
+      official_profile_id: await officialProfileFor(body.post_id),
     }))
   }
   if (action === 'set_post_category') {
@@ -1985,11 +2005,11 @@ async function handleEventGovernance(request, auth, body) {
   if (!isModerationReason(body.reason)) return json({ error: 'invalid_reason' }, 400)
   const reason = normalizedModerationReason(body.reason)
   if (action === 'create_event_discussion') {
-    // The topic is written as the official account (E6). Until that is
+    // The topic is written as the first official account (E6). Until they are
     // configured the action is refused by name before anything is written.
-    if (!isUuid(COMMUNITY_OFFICIAL_PROFILE_ID)) return json({ error: 'official_profile_not_configured' }, 409)
+    if (!COMMUNITY_OFFICIAL_PROFILE_IDS.every(isUuid)) return json({ error: 'official_profile_not_configured' }, 409)
     return json(await executeAdminMutation(request, auth, {
-      action, event_id: body.event_id, reason, official_profile_id: COMMUNITY_OFFICIAL_PROFILE_ID,
+      action, event_id: body.event_id, reason, official_profile_id: COMMUNITY_OFFICIAL_PROFILE_IDS[0],
     }))
   }
   return json(await executeAdminMutation(request, auth, { action, event_id: body.event_id, reason }))

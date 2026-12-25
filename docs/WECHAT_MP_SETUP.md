@@ -98,7 +98,7 @@ WXSS/运行时正确的充分证据。
 分包根目录下的代码只能被该目录内引用，否则微信运行时找不到文件，而类型检查和 H5 构建
 都发现不了；`app/smoke/mini-program-subpackage-routes.test.mjs` 检查这一条和全部路径。
 
-留在主包的非 tab 页：`pages/welcome`（首次启动由 `App.onLaunch` 直接 reLaunch 过去）；
+留在主包的非 tab 页：`pages/welcome`（首次从首页、空地址或认不出的地址启动时由 `App.onLaunch` 直接 reLaunch 过去）；
 `pages/reconsent`、`pages/suspended`、`pages/profile-recovery`（`App.vue` 的门禁自动跳转，
 并把其他跳转都改写到这里，不能再依赖一次下载）；`pages/chat`（约 2 KB，正文 `ChatThread`
 因消息 tab 留在主包）；`pages/publish/edit`、`pages/profile/edit`（与 tab 页同目录，分包

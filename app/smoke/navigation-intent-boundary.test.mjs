@@ -109,8 +109,10 @@ test('welcome launch capture restores canonical product and post deep links', ()
   )
 
   assert.match(appSource, /welcomeRouteFromLaunch\(launchOptions, launchHash\)/)
-  assert.match(appSource, /stageWelcomeReturnIntent/)
-  assert.match(welcomeSource, /consumeWelcomeReturnIntent/)
+  // D-72 item 1: an address the parser accepts opens as it is, so nothing is kept for the welcome pages.
+  for (const source of [appSource, welcomeSource, intentSource]) {
+    assert.doesNotMatch(source, /(?:stage|consume)WelcomeReturnIntent/)
+  }
 })
 
 test('welcome launch capture restores Plaza and still rejects unknown no-param routes', () => {
@@ -160,6 +162,18 @@ test('login return uses an opaque nonce and defaults direct login to home', () =
   assert.match(loginSource, /peekAuthorizedLoginReturnIntent/)
   assert.match(appSource, /consumeActiveAuthorizedLoginReturnIntent/)
   assert.match(loginSource, /destination \|\| '\/pages\/index\/index'/)
+})
+
+// D-72 item 2: "Join" asks the login page for its sign-up tab. One value does that, and nothing else.
+test('the login address names the sign-up tab for the value signup alone', () => {
+  const nonce = 'nonce-1234567890'
+  assert.equal(intent.buildLoginRoute(nonce, 'signup'), `/pages/login/index?intent=${nonce}&mode=signup`)
+  assert.equal(intent.buildLoginRoute(null, 'signup'), '/pages/login/index?mode=signup')
+  // A handler bound to a click is handed the click itself; that, like any other spelling, changes nothing.
+  for (const other of ['login', 'SIGNUP', { type: 'click' }]) {
+    assert.equal(intent.buildLoginRoute(nonce, other), `/pages/login/index?intent=${nonce}`)
+    assert.equal(intent.buildLoginRoute(null, other), '/pages/login/index')
+  }
 })
 
 test('protected actions recover the current target on H5 and mini-program page shapes', () => {
@@ -321,8 +335,8 @@ test('event login returns accept only the three event routes and canonical detai
   const detailPath = '/pages/event/detail/index'
   const detailTarget = `${detailPath}?id=${upperId}`
   const canonicalDetail = `${detailPath}?id=${lowerId}`
-  // The list and an event are read without an account, so a first visit returns to them (D-70 V3).
-  // Starting an event needs a sign-in and stays out of the first-visit return.
+  // The list and an event are read without an account, so a first visit opens them (D-70 V3, D-72).
+  // Starting an event needs a sign-in, so a first visit does not open it.
   for (const [target, route, firstVisit] of [
     ['/pages/events/index', { path: '/pages/events/index', params: {} }, true],
     ['/pages/event/create/index', { path: '/pages/event/create/index', params: {} }, false],
@@ -355,7 +369,7 @@ test('event login returns accept only the three event routes and canonical detai
 /*
  * D-70 V3. SPEC 4.4 gives each view of the community an address, and a topic's address may name
  * one reply. A reply notice opens its topic at the instant of the reply instead. A first visit
- * and a sign-in both come back to those addresses, each parameter checked on its own.
+ * opens those addresses and a sign-in comes back to them, each parameter checked on its own.
  */
 const compiledModule = async path => {
   const source = await readFile(new URL(path, import.meta.url), 'utf8')

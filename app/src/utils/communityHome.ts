@@ -70,8 +70,8 @@ export interface HomeSections {
 const DAY = 86_400_000
 /**
  * The filler uses the same catalog messages on home cards and board pages.
- * SPEC 7 joins them differently: 「适合在这里问：{话题} 发第一帖 ›」 and
- * "Good for: {topics} · Post the first one ›".
+ * SPEC 7 joins the topics and action with a space in Chinese, and with a
+ * middle dot between spaces in English.
  */
 export function boardFiller(category: PostCategory, t: (key: string) => string, lang: string): string {
   const zh = lang === 'zh'
@@ -136,7 +136,13 @@ export function buildHomeSections(
   const visible = [...new Map(candidates.filter(p => p.status === 'active').map(p => [p.id, p])).values()]
   const topics = visible.filter(p => p.title && p.category && POST_CATEGORIES.includes(p.category)).sort(newest)
   const inWeek = (p: HomePost) => Date.parse(p.created_at) >= nowMs - 7 * DAY && Date.parse(p.created_at) <= nowMs
-  const officialIds = new Set(topics.filter(p => p.is_official).slice(0, 3).map(p => p.id))
+  // Guides keep their place, five at most; other official topics only bring
+  // the page up to three official topics in all. A pinned official topic is the
+  // operator's own choice and stays whatever that cap says.
+  const official = topics.filter(p => p.is_official)
+  const guides = official.filter(p => p.is_featured).slice(0, 5)
+  const others = official.filter(p => !p.is_featured).slice(0, Math.max(0, 3 - guides.length))
+  const officialIds = new Set([...guides, ...others, ...official.filter(p => p.is_pinned)].map(p => p.id))
   const allowed = topics.filter(p => !p.is_official || officialIds.has(p.id))
   const used = new Set<string>()
   // SPEC 5.5, from P3.4: nobody but the author has replied, and it was posted within 30 days.
@@ -212,7 +218,7 @@ export function buildHomeSections(
     .sort(newest).slice(0, viewport === 'desktop' ? 3 : 6)
   const market: HomeMarketCard = {
     kind: 'market',
-    title: { key: viewport === 'desktop' ? 'home.market' : 'home.marketNew' },
+    title: { key: viewport === 'desktop' ? 'home.market' : 'home.navMarket' },
     items: marketItems,
     ...(marketItems.length < (viewport === 'desktop' ? 3 : 6)
       ? { filler: { key: 'home.marketFill' } } : {}),

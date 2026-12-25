@@ -162,6 +162,37 @@ test('the official account id is normalised before it is sent', async () => {
   assert.equal(mutations(calls)[0].p_payload.official_profile_id, OFFICIAL_ID)
 })
 
+// D-72 item 6 e: with several official accounts the discussion is written as the first.
+const SECOND_OFFICIAL_ID = '66666666-6666-4666-8666-666666666666'
+
+test('with two official accounts, the discussion topic is written as the first one', async () => {
+  for (const [first, second] of [[OFFICIAL_ID, SECOND_OFFICIAL_ID], [SECOND_OFFICIAL_ID, OFFICIAL_ID]]) {
+    const calls = []
+    // The wrapper refuses any other business call, so nothing else is read for this action.
+    globalThis.fetch = authenticatedFetch(calls, wrapper(DISCUSSION))
+    const handler = await loadHandler(` ${first} ,  ${second.toUpperCase()} `)
+    const response = await handler(request({ action: 'create_event_discussion', ...BODY }))
+    assert.equal(response.status, 200, first)
+    assert.deepEqual(await response.json(), DISCUSSION)
+    assert.deepEqual(mutations(calls).map(call => call.p_payload), [{ ...BODY, official_profile_id: first }])
+  }
+})
+
+test('control: a list with a part that is no id counts as not configured, and no discussion is written', async () => {
+  const lists = [
+    `${OFFICIAL_ID},${SECOND_OFFICIAL_ID},not-a-uuid`, `${OFFICIAL_ID},${SECOND_OFFICIAL_ID},`,
+    `${OFFICIAL_ID},,${SECOND_OFFICIAL_ID}`, `,${OFFICIAL_ID}`, ',',
+  ]
+  for (const official of lists) {
+    const calls = []
+    globalThis.fetch = authenticatedFetch(calls, wrapper(DISCUSSION))
+    const handler = await loadHandler(official)
+    const response = await handler(request({ action: 'create_event_discussion', ...BODY }))
+    assert.deepEqual([response.status, await response.json()], [409, { error: 'official_profile_not_configured' }], official)
+    assert.deepEqual(writes(calls), [])
+  }
+})
+
 test('malformed event requests are answered locally', async () => {
   const cases = Object.keys(ACTIONS).flatMap(action => [
     [{ action, reason: REASON }, 'missing_args'],
