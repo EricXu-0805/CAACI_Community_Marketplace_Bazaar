@@ -211,6 +211,44 @@ test.describe('the trip to Google', () => {
     await expect(message(page)).toHaveCount(0)
   })
 
+  test('back on the page during the wait, the answer to the question from before leaves it alone', async ({ page }) => {
+    const google = await typeInto(page, 'en', 'login')
+    await tapGoogle(page)
+    await expect.poll(() => google.questions).toBe(1)
+    await showPage(page, true)
+    await expectForm(page, 'en', 'usable')
+
+    google.answer()
+    await expect.poll(() => google.answered).toBe(1)
+    await page.clock.runFor(1_000)
+    await page.waitForTimeout(SETTLE)
+    expect(google.trips, 'the old answer took the browser away').toBe(0)
+    await expect(message(page)).toHaveCount(0)
+    await expect(emailBox(page, 'en')).toHaveValue(SIGN_IN_EMAIL)
+
+    // The next tap asks again, and its answer counts.
+    await tapGoogle(page)
+    await expect(page).toHaveTitle('Google')
+    expect(google).toMatchObject({ questions: 2, trips: 1 })
+  })
+
+  test('a trip that comes to nothing gives the form back after ten seconds, without a message', async ({ page }) => {
+    const google = await typeInto(page, 'en', 'login')
+    await page.unroute(AUTHORIZE)
+    await page.route(AUTHORIZE, route => { google.trips++; return route.abort('aborted') })
+    google.answer()
+    await tapGoogle(page)
+    await expect.poll(() => google.trips).toBe(1)
+    await page.clock.runFor(9_000)
+    await expectForm(page, 'en', 'locked')
+    await page.clock.runFor(2_000)
+    await expectForm(page, 'en', 'usable')
+    await expect(message(page)).toHaveCount(0)
+    await page.clock.runFor(1_000)
+    await expect(emailBox(page, 'en')).toHaveValue(SIGN_IN_EMAIL)
+    await expect(passwordBox(page)).toHaveValue(PASSWORD)
+  })
+
   test("control: an answer takes the browser to Google, under the site's own Content-Security-Policy", async ({ page }) => {
     const { headers } = JSON.parse(readFileSync('../vercel.json', 'utf8'))
     const policy = headers[0].headers.find((header: { key: string }) => header.key === 'Content-Security-Policy').value

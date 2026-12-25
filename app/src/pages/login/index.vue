@@ -345,6 +345,9 @@ const inWechatBrowser = typeof navigator !== 'undefined' && /MicroMessenger/i.te
 // vercel.json allows this one address and no other of Google's.
 const GOOGLE_QUESTION = 'https://accounts.google.com/generate_204'
 const GOOGLE_ANSWER_WAIT_MS = 10_000
+// The trip itself may still come to nothing, or be cut short: the form is not locked for longer than this.
+const GOOGLE_TRIP_WAIT_MS = 10_000
+let googleTap = 0
 async function googleAnswers() {
   const question = new AbortController()
   const timer = setTimeout(() => question.abort(), GOOGLE_ANSWER_WAIT_MS)
@@ -358,9 +361,12 @@ async function googleAnswers() {
     clearTimeout(timer)
   }
 }
-// Back from Google: the browser may show this very page again, as it was left.
+// Back from Google, or from wherever the visitor went during the wait: the browser may show this very
+// page again, as it was left. An answer that is still to come must not take it away then.
 function onPageShow(event: PageTransitionEvent) {
-  if (event.persisted) googleLoading.value = false
+  if (!event.persisted) return
+  googleTap++
+  googleLoading.value = false
 }
 if (typeof window !== 'undefined') window.addEventListener('pageshow', onPageShow)
 // #endif
@@ -574,6 +580,9 @@ function runConfirmCooldown(cooldownUntil: number) {
 }
 // A code was just mailed to the pending address: from here the screen is worth coming back to.
 function onCodeMailed() {
+  // The answer may come after the visitor has left, and signed in or signed up with another address since.
+  const kept = readPendingConfirm()
+  if (!mounted && (currentUser.value || (kept && kept.email !== pendingEmail.value))) return
   const cooldownUntil = Date.now() + 60_000
   codeMailed.value = true
   writePendingConfirm({
@@ -785,12 +794,13 @@ async function onSignInWithGoogle() {
   if (typeof window === 'undefined') return
   googleLoading.value = true
   formError.value = ''
+  const tap = ++googleTap
   const redirectTo = loginIntentNonce
     ? `${window.location.origin}/#${buildLoginRoute(loginIntentNonce)}`
     : `${window.location.origin}/`
   try {
     const answered = await googleAnswers()
-    if (!mounted) return
+    if (!mounted || tap !== googleTap) return
     if (!answered) {
       googleLoading.value = false
       formError.value = t('login.googleUnreachable')
@@ -818,11 +828,12 @@ async function onSignInWithGoogle() {
      * be racing with the page navigation. The success "toast" is the
      * Google sign-in screen the user is about to see.
      *
-     * googleLoading.value stays true on success — the page navigates
-     * away to Google before any reset matters; on return the page
-     * re-mounts fresh with googleLoading reset to its initial false,
-     * or is shown again as it was left, and onPageShow resets it.
+     * googleLoading.value stays true while the page navigates away to
+     * Google; on return the page re-mounts fresh with googleLoading
+     * reset to its initial false, or is shown again as it was left,
+     * and onPageShow resets it.
      */
+    setTimeout(() => { if (tap === googleTap) googleLoading.value = false }, GOOGLE_TRIP_WAIT_MS)
   } catch (err: any) {
     // As with a refusal above: what was thrown is reported, and the toast is the dictionary
     // sentence alone.

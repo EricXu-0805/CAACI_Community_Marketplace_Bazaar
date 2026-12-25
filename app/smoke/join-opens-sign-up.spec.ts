@@ -386,25 +386,72 @@ test.describe('a code that was typed', () => {
   }
 })
 
-test('whoever leaves while a new code is asked for finds the code screen again', async ({ page }) => {
-  await openSignedOut(page, '/pages/profile/index')
-  await page.getByRole('button', { name: say('en', 'login.signIn'), exact: true }).click()
-  await serveUnconfirmed(page)
-  let answerResend = () => {}
-  const held = new Promise<void>(resolve => { answerResend = resolve })
-  await page.route('**/auth/v1/resend**', async route => { await held; await answer(route, {}) })
-  await signInWithPassword(page)
-  await expect(codeScreen(page)).toBeVisible()
-  const asked = page.waitForRequest('**/auth/v1/resend**')
-  await resend(page).click()
-  await asked
-  await page.goBack()
-  await expect(page).toHaveURL(/pages\/profile\/index$/)
-  answerResend()
-  await expect.poll(() => kept(page)).toMatchObject({ email: SIGN_IN_EMAIL })
-  await page.getByRole('button', { name: say('en', 'login.signIn'), exact: true }).click()
-  await expect(codeScreen(page)).toBeVisible()
-  await expect(resend(page)).toHaveClass(/disabled/)
+test.describe('left while a new code is asked for', () => {
+  const PROFILE = /pages\/profile\/index$/
+  const signIn = (page: Page) => page.getByRole('button', { name: say('en', 'login.signIn'), exact: true })
+
+  /** Asks for a new code and goes back to the profile page before the answer, which the returned function lets through. */
+  async function leaveEarly(page: Page) {
+    await openSignedOut(page, '/pages/profile/index')
+    await signIn(page).click()
+    await serveUnconfirmed(page)
+    let letThrough = () => {}
+    const held = new Promise<void>(resolve => { letThrough = resolve })
+    await page.route('**/auth/v1/resend**', async route => { await held; await answer(route, {}) })
+    await signInWithPassword(page)
+    await expect(codeScreen(page)).toBeVisible()
+    const asked = page.waitForRequest('**/auth/v1/resend**')
+    await resend(page).click()
+    await asked
+    await page.goBack()
+    await expect(page).toHaveURL(PROFILE)
+    return async () => {
+      const answered = page.waitForResponse('**/auth/v1/resend**')
+      letThrough()
+      await answered
+    }
+  }
+  // An answer that still counted would have been written down within this time.
+  const SETTLE = 1_000
+
+  test('the code screen is there again', async ({ page }) => {
+    const answerResend = await leaveEarly(page)
+    await answerResend()
+    await expect.poll(() => kept(page)).toMatchObject({ email: SIGN_IN_EMAIL })
+    await signIn(page).click()
+    await expect(codeScreen(page)).toBeVisible()
+    await expect(resend(page)).toHaveClass(/disabled/)
+  })
+
+  test('a sign-up with another address since then keeps its place', async ({ page }) => {
+    const answerResend = await leaveEarly(page)
+    await page.route('**/auth/v1/signup**', acceptSignUp)
+    await signIn(page).click()
+    await tab(page, 'login.signUp').click()
+    await page.getByRole('textbox', { name: say('en', 'login.nickname'), exact: true }).fill('Reader')
+    await page.getByRole('checkbox').click()
+    await emailBox(page, 'en').fill(LONG_ADDRESS)
+    await page.locator('input[type="password"]').fill('Synthetic-pass-1')
+    await submit(page).click()
+    await expect(codeScreen(page)).toBeVisible()
+    await expect.poll(() => kept(page)).toMatchObject({ email: LONG_ADDRESS })
+    await answerResend()
+    await page.waitForTimeout(SETTLE)
+    expect(await kept(page)).toMatchObject({ email: LONG_ADDRESS })
+  })
+
+  test('a sign-in since then leaves nothing to come back to', async ({ page }) => {
+    const answerResend = await leaveEarly(page)
+    // The next password is taken.
+    await page.unroute('**/auth/v1/token?grant_type=password')
+    await signIn(page).click()
+    await signInWithPassword(page)
+    await expect(page).toHaveURL(PROFILE)
+    await expect(signIn(page)).toHaveCount(0)
+    await answerResend()
+    await page.waitForTimeout(SETTLE)
+    expect(await kept(page)).toBeNull()
+  })
 })
 
 test.describe('controls for the code screen', () => {
