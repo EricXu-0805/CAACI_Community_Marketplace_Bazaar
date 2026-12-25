@@ -11211,3 +11211,38 @@ REJECTED | anon posts a topic | 42501 | permission denied for table posts
 - 门禁 A-1 跑在 6c5357a6：install、type-check、H5 构建、打包后验收 124 条通过、两个小程序构建、全量公开 smoke 1091 条通过 1 条原有跳过 0 失败（50.9 分钟）、CI 边界 3849 条（3848 通过、0 失败、1 跳过）。fetch 后 origin/main 已有 #409（28c4cea4，只改 home-listing-progress.spec.ts），照 supervisor 指示 merge --no-ff 并入（2faf45ce），在合并提交上补跑 type-check、home-listing-progress.spec.ts（8 条通过）与 CI 边界（3849 条，3848 通过、0 失败、1 跳过），d72-checks 通过；全量里那个文件没有红，不用记「已知，#409」。
 - 推送 代码第 1 次（A 预算 1/4）：head 2faf45ceca39d4268c1aae24e842984d7ad85d50，持容器锁推送（pre-push 钩子运行时没有容器）；r11、17d 扫描（基准 5b7cab3a）与 pre-push 钩子通过，ls-remote 与本地一致。
 - 草稿 PR #412（草稿，base main），第一行「After merge: supervised H5, release 1」，写明本批不依赖线上官方账号、没有试真机。下一条: B、C 合成
+### L896 · 2026-12-24 18:48 CT · 【supervisor 指示】A 第一轮复审（2faf45ce）
+- 三位读者：没有 blocker、major。A 下一次代码推送带三处：（1）第 1 项 a 的副作用：登录成功的人不是首次访客，login/index.vue 的 scheduleHomeRedirect 照 App.vue:1672 写 `welcomed` = '1'（try，存储拒绝就忽略），未登录停在收件箱时仍不写；红例在 shared-links-return-after-welcome-and-sign-in.spec.ts。（2）第 6 项 a 前后矛盾，裁定置顶优先：置顶的官方话题不受三条上限，communityHome.ts:145 的 officialIds 只加 `...official.filter(p => p.is_pinned)`，改正 :139 的注释；红例在 community-home-sections.test.mjs，两种布局。（3）index/index.vue:1713 的样式注释改为 For sale。第 1、2 点各在 STATUS 记一行。
+- 推送时机：等 #411、#410 进 main，supervisor 发来新的 main 之后，A 合并 main 一次，跑合并与这三点影响到的门禁，推一次，PR 正文随之更新；#410 在 App.vue 里挨着 A 的行，有冲突就两边都留。B、C、S 照计划进行，之后也要用同一个 main。
+- 照做：从 2faf45ce 建本地 wip/d72-a7-20261224（~/work/d72-a7，不推送），由子任务 A7（unspecified-high）做，每点一个提交。下一条: [OMO自决]
+### L897 · 2026-12-24 18:48 CT · 【问 supervisor】A 第 2 点与 6 c 钉住的对照用例冲突
+- community-home-sections.test.mjs:123（base 上是 :122，D-72 第 6 项 c 写明「:122 and :364, not edited」）把第五个官方话题设为置顶，并断言旧的置顶话题不能突破最新三条的上限；照第 2 点的裁定改，这条必红。按开工指示「目标在代码里不成立」先问：建议只改与新裁定相反的断言。
+- 30 分钟内没有答复：第 2 点没有做，挂起；A 第二次推送之前再问。A7 只做第 1、3 点。下一条: C 合成
+### L898 · 2026-12-24 18:48 CT · D-72 C：合成（第 12、13 项）
+- task_id: D-72.12、D-72.13；提交（从 wip cherry-pick，作者与提交者都是 OMO）：8ed20c98 第 12 项、6ad75bc5 第 13 项；之后照 supervisor 指示 `merge --no-ff` 并入 origin/main 28c4cea4（#409，只改 home-listing-progress.spec.ts），合并提交 ba0a0e20；d72-checks 通过（只动裁定 2 里 C 的文件，新增源码和测试行只用 ASCII）。
+- 主会话逐行核过钉住的行：`if (!hasVisibleText(form.title))`、唯一一处 t('publish.needTitle')、checkContent 里标题在描述之前；13 a 里 onComposerCancel 空分支在 resetComposer() 之前内联 removeAccountPrivateStorage(COMPOSER_DRAFT_KEY)。12 h「有内容时先问草稿」由页面已有的 switchTab 拦截器保证。
+- 红与绿、看图、中断：第 12 项：在 5b7cab3a 上红 18 条（选项不默认展开、没有字段下的提示、顺序不对、没有提问那一行），绿 37 条，node 对照 19 个文件改前改后都是 466/466；第 13 项：红（刷新后表单为空、清空的草稿又回来）、对话框测试 [save, remove, close] = [0, 1, 1]，绿 39 条，node 805/805 → 827/827；截图 390×844 与 1280×800、中英文、需要时深浅两色，逐张看过；C 的子任务因模型用量上限停下，由 unspecified-high 子任务 Cr 按它留下的笔记接手，红在原码上重取。下一条: C 两审一驳
+### L899 · 2026-12-24 18:48 CT · D-72 C：两审一驳与修复
+- 规则审：CR1（拼车明细里的输入框没有 aria-describedby、aria-invalid）、CR2（STATUS 要写明第 13 项 c 的三条限制）。缺陷审：CD1（小程序滚到第一个问题时，目标落在吸顶页头下面）、CD2（换分类时成色那行提示被误删）、CD3（发布中存下的「结果未知」在确定失败后没有改写）、CD4（一个测试在插入请求返回时就读提示，查不到之后的报错提示）。
+- 反驳：CD1 成立、major；CD2、CD3、CD4、CR1 成立、minor；CR2 属于材料，不挡代码推送，收尾前写进 STATUS（本次材料推送已写）。
+- 修复：CD1 至 CD4 在推送前修，提交 a71980c8 CD2（先红后绿）、ae3efc78 CD1（只在小程序，以构建验证）、a3225b9b CD3（先红后绿）、22876735 CD4（只改测试）。下一条: [OMO自决]
+### L900 · 2026-12-24 18:48 CT · [OMO自决] D-72 C：CR1 不改
+- task_id: D-72.12 b；选择：拼车明细的输入框不加 aria-invalid，错误说明挂在明细这一组上。理由：要改就得动 ListingCategoryFields.vue，它也给编辑页用，而 D-72 第 12 项写明 edit.vue 不动；12 c 也把住房和拼车当作一组（只滚动不聚焦）；这一行提示是 role="alert"，读屏会读出来。撤回：supervisor 要求时，在明细组件里按组件属性接上错误 id 与 invalid 状态，编辑页不传。下一条: supervisor 指示（新 main）
+### L901 · 2026-12-24 18:48 CT · 【supervisor 指示】新 main、A 第 2 点、B 和 C 的 main、按键测试
+- main = cd69ea56（#411 测试时限与一处日期；#410 App.vue 里按键怎样作用于 uni 的对话框、菜单和滚轮）。A 在 2faf45ce 上的 CI 全绿，第一轮没有 major。A 合并 main 一次，带上上一条的三处，App.vue 两边都留；跑合并与三处影响到的门禁（App.vue 包括 key-press-answers-once.spec.ts 和 page-keyboard-controls.spec.ts）；推一次，改 #412 正文；supervisor 的复审随推送自动开始，有发现在 05:05Z 之后。B 和 C 第一次推送之前合并同一个 main，首轮复审也随推送开始。S 不动。
+- #410 的规矩：uni 在 Enter 和 Escape 松开时才动作，用 press(...) 打开对话框、菜单或滚轮的测试会在它出现之前就松开，看不出这一类毛病；本批凡是新写的、用键盘打开东西的测试，按下、等它出现、再松开（key-press-answers-once.spec.ts 里的 pressToOpen()）。
+- 第 2 点答复：「置顶优先」推翻了 community-home-sections.test.mjs :122、:123 对那条置顶话题的断言；只改那一处预期，别的不动，在 STATUS 和 PR 里写明原因；「你们现有的用例不改」对这一条说错了，对其余仍然成立；不必再问。下一条: A 第二次推送
+### L902 · 2026-12-24 18:48 CT · D-72 A：复审三处、合并 main 与第二次推送
+- 第 1 处 8b144511：login/index.vue 的 scheduleHomeRedirect 开头照 App.vue:1672 写 `try { uni.setStorageSync('welcomed', '1') } catch {}`；红（收件箱登录、打开个人页、刷新后落到欢迎页 ?invalidReturn=1）与绿（shared-links spec 32 条、node 607 条、type-check、小程序构建）都在 $EV/A7。第 3 处 235eef3c：只改那条样式注释的两个词。第 2 处 b2dadb7a：communityHome.ts 的 officialIds 只加 `...official.filter(p => p.is_pinned)`，改正 :139 的注释；community-home-sections.test.mjs 新增两种布局的置顶用例与不置顶的对照，:123 那条只改置顶话题那一处预期（不把它算进最新三条，并要求它在页面上）；红 2 条、绿 31 条。
+- 合并：`merge --no-ff` origin/main cd69ea56，合并提交 e175a04b，App.vue 没有冲突。合并后 #410 的 key-press-answers-once.spec.ts 里「Escape in the composer」一条按空位按钮的旧字（Post the first one）找按钮，而第 6 项把这个按钮改成 home.firstPost「发话题 ›」/「New topic ›」，门禁 A-2 因此红 1 条；只把那一行改成从词典取字（5ffa6c19），该文件其余不动。d72-checks 通过。
+- 门禁 A-2（b2dadb7a）：A-2 跑在 b2dadb7a：type-check、H5 构建、打包后验收 124 条通过、两个小程序构建，合并与三处影响到的 19 个公开 smoke spec 359 条通过、1 条原有跳过、1 条失败（#410 那条用例按旧字找按钮）；改那一行后 A-2b 跑在 5ffa6c19：type-check、key-press-answers-once.spec.ts 16 条通过、CI 边界 3851 条（3850 通过、0 失败、1 跳过）。
+- 推送 代码第 2 次（A 预算 2/4）：head 5ffa6c1906b49d084aa7514a497e1b59edb6b4e6，持容器锁推送；r11（已认 supervisor 的 #409、#411、#410）、17d 扫描（基准 2faf45ce，diff-base e175a04b）与 pre-push 钩子通过，ls-remote 与本地一致；#412 正文随之更新并读回（草稿、base main、head 5ffa6c19）。
+- #412 正文：加「首轮复审后的改动」一节，写明三处与那条测试预期为什么改；第 1、6 项两句随之更新。下一条: [OMO自决]
+### L903 · 2026-12-24 18:48 CT · [OMO自决] D-72 A：注释行里原有的长破折号；#410 测试里那一行定位
+- task_id: supervisor 第 3 处；规则：新增源码和测试行只用 ASCII。选择：index/index.vue:1713 那行注释只把「On sale」改成「For sale」，行里原有的「—」保留，d72-checks 因此把这一行算作新增的非 ASCII 行。理由：supervisor 只要求改这两个词。撤回：supervisor 要求时换成 ASCII 的「-」。
+- 选择 2：合并后 key-press-answers-once.spec.ts:164 的按钮定位从 `/Post the first one/` 改为 `text('home.firstPost')`。理由：这是合并带来的语义冲突（#410 写在旧字上，第 6 项按 D-72 改了字），照「两边都留」只让这一行跟上新字，取字方式与同文件其他行一致；不是冻结或钉住的测试。撤回：supervisor 另有写法时照改。下一条: C 第一次推送
+### L904 · 2026-12-24 18:48 CT · D-72 C：修复、合并 main 与第一次推送、草稿 PR
+- 修复（Cr，从 wip cherry-pick）：a71980c8 CD2（先红后绿）、ae3efc78 CD1（只在小程序，以构建验证）、a3225b9b CD3（先红后绿）、22876735 CD4（只改测试）；之后 `merge --no-ff` origin/main cd69ea56。门禁 C-1（ba0a0e20）：install、type-check、两个小程序构建通过，全量公开 smoke 1066 条通过、1 条原有跳过、1 条在宿主机负载高时于准备阶段超时（guest-reply 话题页用例）；打包后验收的预览服务器 30 秒内没起来，没有跑用例；这两处在下面重跑。
+- 门禁 C-1r（841a8e55）：type-check、H5 构建、打包后验收 124 条通过、两个小程序构建，打开发布页或社区页的 42 个公开 smoke spec 加 #410、#411 的按键与 token-refresh spec 共 668 条通过、1 条原有跳过、0 失败（包括 C-1 里超时的那条话题页用例），CI 边界 3838 条（3837 通过、0 失败、1 跳过）。
+- 推送 代码第 1 次（C 预算 1/4）：head 841a8e550d14fa0b808cef25c32466d9c1d63afe，持容器锁推送；r11 起初停在 main_other（脚本只认 #409），改为认 supervisor 的 #409、#411、#410 后通过；17d 扫描（基准 5b7cab3a，diff-base ba0a0e20、841a8e55）与 pre-push 钩子通过，ls-remote 与本地一致。
+- 草稿 PR #413（草稿，base main），第一行「After merge: supervised H5, release 2」，写明没有试真机。下一条: B 合成

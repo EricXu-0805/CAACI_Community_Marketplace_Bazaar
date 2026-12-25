@@ -29,6 +29,14 @@ D-58已完成：FINAL与STATUS同提交baa2695，L369收尾7ecac74；目标已�
 
 D-71's three PRs are merged; L and N are on both databases. This batch comes from the fifth audit (2026-12-24): what a newcomer meets in the first days. Each proposal was checked twice against the code, by reading only: no test, build, browser or phone. No stored data is repaired.
 
+## D-72 本批不做与已知限制（D-72 第 1 项 f、第 6 项 d、第 13 项 c 要求写明）
+
+- 第 1 项 f：未登录、从链接进来的手机读者，只有话题页的页头有语言按钮；商品、卖家、活动和板块页本批不加。
+- 第 6 项 d：新手指南没有单独的读取；没有置顶的指南一旦不在首页读到的那批话题里（useCommunityHome.ts:96），仍会从首页离开。
+- 第 1 项 a（supervisor 复审后补）：登录成功的人不再算首次访客，此后刷新或直接打开地址都留在原页；未登录停在收件箱时仍不记。
+- 第 6 项 a（supervisor 复审后裁定）：置顶是运营者自己的选择，置顶的官方话题不受“官方话题最多三条”的上限；community-home-sections.test.mjs 里原先断言“较旧的置顶官方话题不上首页”的那一条预期被这条裁定推翻，只改了这一条，其余用例不变。
+- 第 13 项 c：话题草稿在 H5 上刷新或关页后保留，但有三条限制：用 blob 地址暂存的照片可能丢失；微信里划走页面的情况没有试过；同一账号开两个标签页时，后存的那一份为准。
+
 ## 第二十五批开工背景（D-71 第 0 项，逐字照录）
 
 D-70 的两个 PR 都已由 supervisor 在号池上复审：#405（K）没有发现，已合并；#404 提出的几条已改，已合并，最后几条小的收进第 13 项 g。G、H、I、J、K 都已上两库。本批来自 2026-12-23 的第四轮排查，按七个方向（卖家与评价、内容多了以后、时间、滥用、外部预览、多设备、运维告警）提出 18 条，由第二个子任务逐条复核，15 条成立，supervisor 又对过代码；另外收进 FINAL 第二十四批 ⑦ 里的第 9、12、13、14、15 条。本批不修存量数据。下面几个函数在 staging 与生产上的 md5(prosrc) 一致：enforce_public_write_payload_boundary 69c9510d4a9a8d0d4ec7f90d549b9e7a、propose_meetup（5 个参数）f12395a1a79372db206037846e552d84、reschedule_accepted_meetup（5 个参数）9dc04ae646fe8daeb64fc82c5100f550、finish_listing_translation fc9a21ef09f6d6bbaa292d72a79a3ddd、release_notification_email_delivery bd4699084b7f287436eeae97e9e29a7e、capture_report_target_snapshot 299b759951355b171870963af375c3f8、handle_new_user 682952153ab8cf2f8bc4a3b72da23177；K 之后 make_offer（4 个参数）c8aac4363588760326680d528cb6fc33、respond_to_offer（5 个参数）09ba7920ed5fa6d9900e7e0c8b66f2ce、respond_to_meetup（6 个参数）e57f36342fa8fdb810c5b9ec6c3b9b09。线上另有旧参数个数的重载，成员已无执行权限，本批不动它们。
