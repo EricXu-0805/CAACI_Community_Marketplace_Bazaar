@@ -5,7 +5,7 @@ import { CURRENT_CONSENT_VERSION } from '../src/legal'
 import { supabaseRefForBuild } from './supabase-ref'
 import en from '../src/composables/i18n/messages/en'
 import zh from '../src/composables/i18n/messages/zh'
-import { serveSignIn, signInWithPassword } from './sign-in-fixture'
+import { serveSignIn, signInWithPassword, SIGN_IN_EMAIL } from './sign-in-fixture'
 import { messages as copyByLanguage } from '../src/composables/i18n/messages'
 import { dealFixture } from './chat-deal-fixture'
 
@@ -64,6 +64,20 @@ async function fixture(page: Page, options: { anonymous?: boolean; blocked?: boo
     return send([])
   })
   return { writes, conversations, messages }
+}
+
+// Counts the menus and dialogs the page asks for from here on: a closed one stays in the page.
+async function countQuestions(page: Page) {
+  await page.evaluate(() => {
+    type Ask = (options: unknown) => unknown
+    const host = window as unknown as { uni: { showActionSheet: Ask; showModal: Ask }; __asked: number }
+    host.__asked = 0
+    for (const name of ['showActionSheet', 'showModal'] as const) {
+      const ask = host.uni[name]
+      host.uni[name] = options => { host.__asked += 1; return ask.call(host.uni, options) }
+    }
+  })
+  return () => page.evaluate(() => (window as unknown as { __asked: number }).__asked)
 }
 
 async function capture(page: Page, name: string) {
@@ -176,7 +190,7 @@ test.describe('profile moderation', () => {
 
   for (const width of [390, 1180, 1280]) test(`three profile actions fit at ${width}px with a keyboard menu`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 })
-    await fixture(page)
+    const f = await fixture(page)
     await page.goto(`/#/pages/seller/index?id=${PEER}`)
     const actions = page.locator('.seller-actions [role=button]')
     await expect(actions).toHaveCount(3)
@@ -190,24 +204,43 @@ test.describe('profile moderation', () => {
       expect(box.overflow).toBe(false)
     }
     expect(boxes[2].width).toBeGreaterThanOrEqual(40)
-    const more = actions.last()
-    await more.focus()
-    await page.keyboard.press('Enter')
+    const asked = await countQuestions(page)
+    const menu = page.locator('.uni-actionsheet_toggle')
+    // Held until the menu is up, then let go: the release leaves it open with nothing chosen.
+    await actions.last().focus()
+    await page.keyboard.down('Enter')
+    await expect(page.getByText(en['report.reportUser'], { exact: true })).toBeVisible()
+    await page.keyboard.up('Enter')
+    await expect(menu).toHaveCount(1)
     await expect(page.getByText(en['report.reportUser'], { exact: true })).toBeVisible()
     await expect(page.getByText(en['chat.blockUser'], { exact: true })).toBeVisible()
+    expect(await asked()).toBe(1)
+    // Wide screens show the menu without its cancel row.
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+    expect(await asked()).toBe(1)
+    expect(f.writes.filter(write => /\/(?:reports|blocks)$/.test(write.path))).toEqual([])
   })
 
-  test('an account transition closes the open profile menu without a write', async ({ page }) => {
+  test('a profile menu left open across an account change does nothing', async ({ page }) => {
     const f = await fixture(page)
     await page.goto(`/#/pages/seller/index?id=${PEER}`)
     await page.locator('.seller-actions').getByRole('button', { name: en['a11y.more'], exact: true }).click()
     await expect(page.getByText(en['report.reportUser'], { exact: true })).toBeVisible()
-    await page.evaluate(async () => {
+    const asked = await countQuestions(page)
+    await serveSignIn(page, { user: '66666666-6666-4666-8666-666666666666' })
+    await page.evaluate(async email => {
       const modulePath = '/src/composables/useAuth.ts'
       const { useAuth } = await import(modulePath)
       await useAuth().signOut({ redirect: false })
-    })
-    await expect(page.locator('uni-actionsheet')).toBeHidden()
+      const { error } = await useAuth().signIn(email, 'Synthetic-pass-1')
+      if (error) throw error
+    }, SIGN_IN_EMAIL)
+    // The profile is shown again for the account now signed in, with the menu still open over it.
+    await expect(page.locator('.seller-actions')).toBeVisible()
+    await page.getByText(en['report.reportUser'], { exact: true }).click()
+    await expect(page.locator('.uni-actionsheet_toggle')).toHaveCount(0)
+    expect(await asked()).toBe(0)
     expect(f.writes.filter(write => /\/(?:reports|blocks)$/.test(write.path))).toEqual([])
   })
 

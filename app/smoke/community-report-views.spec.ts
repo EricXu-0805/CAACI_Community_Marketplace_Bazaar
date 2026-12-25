@@ -88,6 +88,11 @@ test('visible topic actions fit a phone and keep touch and keyboard menus', asyn
     { ...UPDATE_REPLY, post_id: TOPIC.id },
     { ...UPDATE_REPLY, id: '44444444-4444-4444-8444-000000000002', post_id: TOPIC.id, parent_comment_id: UPDATE_REPLY.id },
   ])))
+  const reports: unknown[] = []
+  await page.route(/\/rest\/v1\/reports(?:\?|$)/, route => {
+    if (route.request().method() === 'POST') reports.push(route.request().postDataJSON())
+    return route.fulfill(answer([], 201))
+  })
   await page.goto(topicUrl())
   const header = page.locator('.header')
   await expect(header.locator('.more-btn')).toBeVisible()
@@ -101,17 +106,38 @@ test('visible topic actions fit a phone and keep touch and keyboard menus', asyn
   await page.locator('.uni-actionsheet__action').click()
   const buttons = page.locator('.cs-actions').getByRole('button', { name: text('a11y.more'), exact: true })
   await expect(buttons).toHaveCount(2)
+  // A closed menu stays in the page, so every menu the page opens from here on is counted.
+  await page.evaluate(() => {
+    const host = window as unknown as { uni: { showActionSheet: (options: unknown) => unknown }; __menusOpened: number }
+    const open = host.uni.showActionSheet
+    host.__menusOpened = 0
+    host.uni.showActionSheet = options => { host.__menusOpened += 1; return open.call(host.uni, options) }
+  })
+  const menusOpened = () => page.evaluate(() => (window as unknown as { __menusOpened: number }).__menusOpened)
+  const menu = page.locator('.uni-actionsheet_toggle')
   await page.clock.install()
   await buttons.last().dispatchEvent('touchstart')
   await page.clock.fastForward(1600)
-  await expect(page.locator('uni-actionsheet')).toBeHidden()
   await buttons.last().dispatchEvent('touchend')
+  // A long press asks for its menu as soon as its timer has run, so by now it would have.
+  expect(await menusOpened()).toBe(0)
   await buttons.last().tap()
   await expect(page.getByText(text('plaza.reportComment'), { exact: true })).toBeVisible()
+  expect(await menusOpened()).toBe(1)
   await page.locator('.uni-actionsheet__action').click()
+  await expect(menu).toHaveCount(0)
+  // Held until the menu is up, then let go: the release leaves it open with nothing chosen.
   await buttons.first().focus()
-  await page.keyboard.press('Enter')
+  await page.keyboard.down('Enter')
   await expect(page.getByText(text('plaza.reportComment'), { exact: true })).toBeVisible()
+  await page.keyboard.up('Enter')
+  await expect(menu).toHaveCount(1)
+  await expect(page.getByText(text('plaza.reportComment'), { exact: true })).toBeVisible()
+  expect(await menusOpened()).toBe(2)
+  await page.locator('.uni-actionsheet__action').click()
+  await expect(menu).toHaveCount(0)
+  expect(await menusOpened()).toBe(2)
+  expect(reports).toEqual([])
 })
 
 // The community list with one update in it, and every report the page sends.
