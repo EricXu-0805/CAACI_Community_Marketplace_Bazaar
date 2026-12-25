@@ -818,7 +818,7 @@ const en: Record<string, string> = {
   'login.signupOk': 'Account created!',
   'login.emailExists': 'This email already has an account. Tap Sign In above.',
   'login.confirmCodeTitle': 'Confirm your email',
-  'login.confirmNoCodeHint': "{email} isn't confirmed yet. Enter the 6-digit code from when you signed up, or tap Resend code for a new one.",
+  'login.confirmNoCodeHint': "{email} isn't confirmed yet. Tap Resend code and enter the 6 digits from the new email. The code from your sign-up works for one hour only.",
   'login.confirmCodeHint': "We emailed a 6-digit code to {email}. Didn't get it? Check your spam folder, or tap Back below and try another address.",
   'login.confirmVerify': 'Confirm & continue',
   'login.backToSignup': 'Back',

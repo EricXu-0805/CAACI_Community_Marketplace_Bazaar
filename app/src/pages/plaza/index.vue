@@ -275,7 +275,6 @@
                 lazy-load
                 :mode="post.images.length > 1 ? 'aspectFill' : 'aspectFit'"
                 @load="onImgLoad($event, post, i)"
-                @error="askOnceMore"
                 @click.stop="previewImage(post.images, i)"
               />
             </view>
@@ -792,7 +791,7 @@ import { safeItemMediaUrls } from '../../utils/publicResource'
 import { formatTime, formatPrice, compressImage, friendlyErrorMessage, quickTranslate, thumbUrl, listingPriceLabel } from '../../utils'
 import { DIALOG_DANGER, DIALOG_WARN } from '../../utils/dialogColors'
 import { isSuspensionActive } from '../../utils/suspension'
-import { askOnceMore, dimsToAspectStyle, readNaturalDims } from '../../utils/imgStyle'
+import { dimsToAspectStyle, readNaturalDims } from '../../utils/imgStyle'
 import type { ImageDim } from '../../types'
 // #ifdef H5
 import AppSidebar from '../../components/AppSidebar.vue'

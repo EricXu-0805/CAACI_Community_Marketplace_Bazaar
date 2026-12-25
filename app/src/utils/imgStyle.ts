@@ -61,15 +61,3 @@ export function readNaturalDims(e: any): ImageDim | null {
   if (w > 0 && h > 0) return { w, h }
   return null
 }
-
-/**
- * Asks once more for a picture that did not come. Giving up on Google's sign-in page stops every
- * load of the site, the pictures of the pages underneath too, and those pages are shown again as
- * they are. For the native <img> of the feeds; <image> has no address to set again.
- */
-export function askOnceMore(e: any) {
-  const img = e?.target
-  if (!img?.src || img.dataset.askedAgain) return
-  img.dataset.askedAgain = '1'
-  img.src = img.src
-}

@@ -340,18 +340,27 @@ let oauthReturnExpected = false
 // #ifdef H5
 // Google turns down sign-ins from the browser inside WeChat.
 const inWechatBrowser = typeof navigator !== 'undefined' && /MicroMessenger/i.test(navigator.userAgent || '')
-// Where Google is blocked the browser keeps trying for a minute or more, and this page stays under
-// it with its form locked. Two hops on a slow line still answer well within this time.
+// Where Google is blocked a browser on its way there keeps trying for a minute or more, and Safari
+// does not let a page call it back. So the page asks Google for an empty answer before it leaves.
+// vercel.json allows this one address and no other of Google's.
+const GOOGLE_QUESTION = 'https://accounts.google.com/generate_204'
 const GOOGLE_ANSWER_WAIT_MS = 10_000
-let googleAnswerTimer: ReturnType<typeof setTimeout> | null = null
-function stopWaitingForGoogle() {
-  if (googleAnswerTimer) clearTimeout(googleAnswerTimer)
-  googleAnswerTimer = null
-  googleLoading.value = false
+async function googleAnswers() {
+  const question = new AbortController()
+  const timer = setTimeout(() => question.abort(), GOOGLE_ANSWER_WAIT_MS)
+  try {
+    // Any answer will do. What it says is hidden from this page.
+    await fetch(GOOGLE_QUESTION, { mode: 'no-cors', cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: question.signal })
+    return true
+  } catch {
+    return false
+  } finally {
+    clearTimeout(timer)
+  }
 }
 // Back from Google: the browser may show this very page again, as it was left.
 function onPageShow(event: PageTransitionEvent) {
-  if (event.persisted) stopWaitingForGoogle()
+  if (event.persisted) googleLoading.value = false
 }
 if (typeof window !== 'undefined') window.addEventListener('pageshow', onPageShow)
 // #endif
@@ -572,7 +581,7 @@ function onCodeMailed() {
     expiresAt: Date.now() + PENDING_CONFIRM_TTL_MS,
     cooldownUntil,
   })
-  runConfirmCooldown(cooldownUntil)
+  if (mounted) runConfirmCooldown(cooldownUntil)
 }
 // Also opened by a sign-in with an address that was never confirmed, which mails nothing.
 function openSignupConfirmation(submittedEmail: string) {
@@ -616,7 +625,6 @@ onUnmounted(() => {
   clearConfirmCooldown()
   if (authRedirectTimer) clearTimeout(authRedirectTimer)
   // #ifdef H5
-  if (googleAnswerTimer) clearTimeout(googleAnswerTimer)
   window.removeEventListener('pageshow', onPageShow)
   // #endif
   // Left without a sign-in: what the visitor was doing does not wait for a later one. After a
@@ -665,9 +673,8 @@ async function onResendSignup() {
   try {
     const { error } = await supabase.auth.resend({ type: 'signup', email: submittedEmail })
     if (error) throw error
-    if (!mounted) return
-    uni.showToast({ title: t('resetPw.resent'), icon: 'none' })
     onCodeMailed()
+    if (mounted) uni.showToast({ title: t('resetPw.resent'), icon: 'none' })
   } catch (err: any) {
     captureAuthFailure(err, 'login-resend-otp')
     if (mounted) uni.showToast({ title: friendlyErrorMessage(err, lang.value as 'en' | 'zh') || t('login.signupFail'), icon: 'none', duration: 3000 })
@@ -782,6 +789,13 @@ async function onSignInWithGoogle() {
     ? `${window.location.origin}/#${buildLoginRoute(loginIntentNonce)}`
     : `${window.location.origin}/`
   try {
+    const answered = await googleAnswers()
+    if (!mounted) return
+    if (!answered) {
+      googleLoading.value = false
+      formError.value = t('login.googleUnreachable')
+      return
+    }
     await prepareSupabaseAuthPersistence()
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
@@ -798,14 +812,17 @@ async function onSignInWithGoogle() {
       formError.value = friendlyErrorMessage(error, lang.value as 'en' | 'zh') || t('login.googleFail')
       return
     }
-    // The browser is on its way to Google, and this page stays on the screen until Google answers.
-    if (!mounted) return
-    googleAnswerTimer = setTimeout(() => {
-      // Else the pending page, or the browser's error page, would later replace a half-filled form.
-      window.stop()
-      stopWaitingForGoogle()
-      formError.value = t('login.googleUnreachable')
-    }, GOOGLE_ANSWER_WAIT_MS)
+    /*
+     * Success path is silent: signInWithOAuth has already issued the
+     * window.location.assign() to Google. Any code after this would
+     * be racing with the page navigation. The success "toast" is the
+     * Google sign-in screen the user is about to see.
+     *
+     * googleLoading.value stays true on success — the page navigates
+     * away to Google before any reset matters; on return the page
+     * re-mounts fresh with googleLoading reset to its initial false,
+     * or is shown again as it was left, and onPageShow resets it.
+     */
   } catch (err: any) {
     // As with a refusal above: what was thrown is reported, and the toast is the dictionary
     // sentence alone.

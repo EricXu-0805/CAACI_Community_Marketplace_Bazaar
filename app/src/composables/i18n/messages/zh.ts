@@ -812,7 +812,7 @@ const zh: Record<string, string> = {
   'login.signupOk': '注册成功！',
   'login.emailExists': '这个邮箱已经注册过了，请点上面的「登录」',
   'login.confirmCodeTitle': '确认邮箱',
-  'login.confirmNoCodeHint': '{email} 还没有验证。请输入注册时收到的 6 位验证码，或者点「重新发送」再要一个。',
+  'login.confirmNoCodeHint': '{email} 还没有验证。请点「重新发送」，输入新邮件里的 6 位验证码。注册时收到的那个只在一小时内有效。',
   'login.confirmCodeHint': '我们已把 6 位验证码发送到 {email}。没收到？先看垃圾箱，或者点下面的「返回」换一个邮箱。',
   'login.confirmVerify': '确认并继续',
   'login.backToSignup': '返回',

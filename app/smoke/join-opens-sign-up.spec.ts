@@ -386,6 +386,27 @@ test.describe('a code that was typed', () => {
   }
 })
 
+test('whoever leaves while a new code is asked for finds the code screen again', async ({ page }) => {
+  await openSignedOut(page, '/pages/profile/index')
+  await page.getByRole('button', { name: say('en', 'login.signIn'), exact: true }).click()
+  await serveUnconfirmed(page)
+  let answerResend = () => {}
+  const held = new Promise<void>(resolve => { answerResend = resolve })
+  await page.route('**/auth/v1/resend**', async route => { await held; await answer(route, {}) })
+  await signInWithPassword(page)
+  await expect(codeScreen(page)).toBeVisible()
+  const asked = page.waitForRequest('**/auth/v1/resend**')
+  await resend(page).click()
+  await asked
+  await page.goBack()
+  await expect(page).toHaveURL(/pages\/profile\/index$/)
+  answerResend()
+  await expect.poll(() => kept(page)).toMatchObject({ email: SIGN_IN_EMAIL })
+  await page.getByRole('button', { name: say('en', 'login.signIn'), exact: true }).click()
+  await expect(codeScreen(page)).toBeVisible()
+  await expect(resend(page)).toHaveClass(/disabled/)
+})
+
 test.describe('controls for the code screen', () => {
   test.use(PHONE_BARS)
 
