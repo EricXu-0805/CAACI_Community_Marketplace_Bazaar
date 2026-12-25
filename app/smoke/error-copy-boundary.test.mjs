@@ -566,6 +566,8 @@ test('a cancelled request, another refusal and an ordinary sentence are not take
   assert.equal(friendlyErrorMessage(cancelled, 'zh'), '操作失败')
   assert.equal(friendlyErrorMessage(cancelled, 'en'), 'Something went wrong')
   assert.deepEqual(reported, ['error_copy.unmapped.request.aborted', 'error_copy.unmapped.request.aborted'])
+  // As the mini-program words it.
+  assert.doesNotMatch(friendlyErrorMessage(new Error('request:fail abort'), 'en'), /reach the server/)
 
   const { error: banned } = await signUp(refuse(400, 'user_banned', 'User is banned'))
   assert.equal(banned.name, 'AuthApiError')

@@ -465,9 +465,12 @@ test('one network has room for a hundred people, and its refusal names the hour 
     const { max, seconds } = daily.find(asked => asked.cap === cap)
     assert.deepEqual({ max, seconds }, { max: 8, seconds: 24 * 60 * 60 })
   }
-  for (const [lang, hour] of [['zh', /一小时/], ['en', /an hour/]]) {
+  // The refused try has already used the account's own minute, so another network helps only after it.
+  for (const [lang, minute, hour] of [['zh', /一分钟后/, /一小时/], ['en', /in a minute/, /an hour/]]) {
     const catalog = await readFile(new URL(`../app/src/composables/i18n/messages/${lang}.ts`, import.meta.url), 'utf8')
-    assert.match(catalog.match(/'illini\.err\.network_busy': (.+)/)[1], hour)
+    const sentence = catalog.match(/'illini\.err\.network_busy': (.+)/)[1]
+    assert.match(sentence, minute)
+    assert.match(sentence, hour)
   }
 })
 

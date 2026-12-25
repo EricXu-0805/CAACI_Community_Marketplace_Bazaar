@@ -116,7 +116,7 @@ const OLD_GUIDES = BOARDS.map((category, i) => makePost(`guide-${i}`, {
   title: `Guide ${i}`, category, user_id: 'official-account', is_official: true, is_featured: true, created_at: ago(40 * DAY + i * HOUR),
 }))
 
-interface Served { posts: Row[]; items: Record<string, unknown>[] }
+interface Served { posts: Row[]; items: Record<string, unknown>[]; guidesDown?: boolean }
 interface Seen { posts: URL[]; rpc: string[] }
 
 // Enough of PostgREST for this page: eq, not.is.null and gte filters, order, limit, offset, and HEAD counts.
@@ -157,6 +157,9 @@ async function serve(page: Page, data: Served, profile?: Record<string, unknown>
     }
     if (url.pathname.endsWith('/rest/v1/posts')) {
       seen.posts.push(url)
+      if (data.guidesDown && url.searchParams.get('is_featured') === 'eq.true') {
+        return route.fulfill({ status: 503, contentType: 'application/json', body: '{"message":"unavailable"}' })
+      }
       const rows = select(data.posts, url)
       if (request.method() === 'HEAD') {
         // Across origins a page reads Content-Range only when the server exposes it, as Supabase does.
@@ -375,6 +378,13 @@ for (const size of [PHONE, DESKTOP]) {
         expect(ids.filter(id => id?.startsWith('guide-'))).toEqual(OLD_GUIDES.map(guide => guide.id))
       })
     }
+
+    test('the home does not wait for guides that cannot be read', async ({ page }) => {
+      const seen = await openHome(page, { posts: posts60.map(post => asRow(post)), items: PLAIN_ITEMS, guidesDown: true })
+      expect((await postIds(page)).length).toBeGreaterThan(0)
+      // Asked again and again, a read that fails would hold the whole home up for seven seconds.
+      expect(seen.posts.filter(url => url.searchParams.get('is_featured') === 'eq.true')).toHaveLength(1)
+    })
 
     if (size === PHONE) {
       test('① 390: chips, start-here bar, five boards of three, the market strip, then at most ten latest', async ({ page }) => {

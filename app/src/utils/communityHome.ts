@@ -137,9 +137,9 @@ export function buildHomeSections(
   const topics = visible.filter(p => p.title && p.category && POST_CATEGORIES.includes(p.category)).sort(newest)
   const inWeek = (p: HomePost) => Date.parse(p.created_at) >= nowMs - 7 * DAY && Date.parse(p.created_at) <= nowMs
   // Guides keep their place, five at most; other official topics only bring
-  // the page up to three official topics in all, but the newest is always there.
-  // A pinned official topic is the operator's own choice and stays whatever that
-  // cap says.
+  // the page up to three official topics in all, but the newest is always let
+  // in, to compete for a row like any other topic. A pinned official topic is
+  // the operator's own choice and stays whatever that cap says.
   const official = topics.filter(p => p.is_official)
   const guides = official.filter(p => p.is_featured).slice(0, 5)
   const others = official.filter(p => !p.is_featured).slice(0, Math.max(1, 3 - guides.length))
