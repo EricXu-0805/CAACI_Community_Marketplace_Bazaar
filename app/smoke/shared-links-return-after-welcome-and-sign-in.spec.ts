@@ -4,7 +4,7 @@ import zh from '../src/composables/i18n/messages/zh'
 import { notificationDestination } from '../src/api/notifications'
 import { installTopicFixture, announced, AUTHOR, READER, TOPIC } from './community-topic-fixture'
 import { installMemberEvents, EVENT_ID } from './community-member-event-fixture'
-import { serveSignIn, signInWithPassword } from './sign-in-fixture'
+import { returnFromProvider, serveSignIn, signInWithPassword } from './sign-in-fixture'
 
 /*
  * D-70 V3 (SPEC 4.4), D-72 item 1: a shared link is where its reader ends up.
@@ -233,6 +233,23 @@ for (const lang of ['zh', 'en'] as const) {
     await page.getByRole('button', { name: say(lang, 'welcome.skip'), exact: true }).click()
     await marketHome(page, lang)
     expect(await welcomed(page)).toBe('1')
+  })
+
+  // The same bare address, with the code of a sign-in in it. A provider sends people there from a
+  // login page that was opened by its own address: that page has nothing to come back to.
+  test(`a first visit that signs in through a provider comes back to the market home, not to the welcome pages (${lang})`, async ({ page }) => {
+    await installTopicFixture(page, { user: null, lang })
+    await serveSignIn(page)
+    await page.addInitScript(() => localStorage.removeItem('welcomed'))
+    await page.goto('/#/pages/login/index', SETTLED)
+    await expect(page.locator('.google-btn')).toBeVisible()
+    expect(await welcomed(page)).toBeNull()
+    const visited = addressesOf(page)
+    await returnFromProvider(page, READER, '/')
+    await page.waitForLoadState(SETTLED.waitUntil)
+    await marketHome(page, lang)
+    await expect.poll(() => welcomed(page)).toBe('1')
+    expect(viaWelcome(visited)).toEqual([])
   })
 
   test(`a first visit to an address that names no topic ends on the market home with a notice (${lang})`, async ({ page }) => {

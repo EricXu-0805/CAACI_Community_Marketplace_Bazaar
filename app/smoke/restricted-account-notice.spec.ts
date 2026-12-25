@@ -65,6 +65,19 @@ async function noticeText(page: Page, lang: 'en' | 'zh') {
   return lang === 'zh' ? `账号受限 · 解除时间 ${date}` : `Account restricted · Ends ${date}`
 }
 
+for (const width of [320, 360]) {
+  test(`the notice ends before the round button of the community page (${width}px)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 })
+    await signIn(page, { lang: 'en', theme: 'light', level: 3 })
+    await page.goto('/#/pages/plaza/index', { waitUntil: 'networkidle' })
+    const notice = page.getByRole('link', { name: await noticeText(page, 'en') })
+    await expect(notice).toBeVisible({ timeout: 15_000 })
+    const box = await notice.boundingBox()
+    const button = await page.locator('.community-fab').boundingBox()
+    expect(box!.x + box!.width).toBeLessThanOrEqual(button!.x)
+  })
+}
+
 for (const width of [390, 1280]) {
   for (const [theme, lang] of [['light', 'en'], ['dark', 'zh']] as const) {
     test(`L3 browses with a non-blocking notice and a voluntary details visit (${width}px, ${theme}, ${lang})`, async ({ page }) => {

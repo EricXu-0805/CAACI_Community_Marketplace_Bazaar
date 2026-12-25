@@ -20,7 +20,7 @@ const deferred = () => {
 const flush = async () => { await nextTick(); await Promise.resolve(); await nextTick() }
 
 async function fixture(t, { account = null, state = 'unavailable', app = false, ready = false, returnTo = null } = {}) {
-  const calls = { init: 0, profile: 0, signOut: 0, session: 0, deletion: 0, routes: [], toasts: [], modals: [] }
+  const calls = { init: 0, profile: 0, signOut: 0, session: 0, deletion: 0, routes: [], stored: [], toasts: [], modals: [] }
   const hooks = { page: {}, app: {} }
   const cleanup = []
   const timers = new Map()
@@ -56,6 +56,7 @@ async function fixture(t, { account = null, state = 'unavailable', app = false, 
     showToast: value => calls.toasts.push(value),
     showModal: value => calls.modals.push(value),
     showLoading() {}, hideLoading() {},
+    setStorageSync: (key, value) => calls.stored.push([key, value]),
     $on: (name, handler) => events.set(name, handler),
     $off: name => events.delete(name),
     $emit: name => events.get(name)?.(),
@@ -313,4 +314,31 @@ test('foreground retries unavailable auth without gating public home or an initi
   await h.drainNavigation()
   assert.deepEqual(h.calls.routes, [])
   h.retryResult.resolve()
+})
+
+// The login page is gone as soon as a gate opens, so it cannot be the one that writes the mark.
+test('signing in marks the welcome pages as seen, whichever gate opens in place of the login page', async t => {
+  for (const [profile, gate] of [
+    [{ ready: false }, '/pages/profile-recovery/index'],
+    [{ consent: '0' }, '/pages/reconsent/index'],
+    [{ suspension: 5 }, '/pages/suspended/index'],
+  ]) {
+    const h = await fixture(t, { app: true, state: 'anonymous' })
+    h.startAccount('account-a')
+    h.settleProfile(profile)
+    await h.drainNavigation()
+    assert.deepEqual(h.calls.routes, ['/pages/login/index', gate])
+    assert.deepEqual(h.calls.stored, [['welcomed', '1']])
+  }
+})
+
+test('a signed-out visit leaves the welcome pages unseen, and a sign-in marks them seen before its profile is read', async t => {
+  const h = await fixture(t, { app: true, state: 'initializing' })
+  h.auth.authState.value = 'anonymous'
+  await h.drainNavigation()
+  assert.deepEqual(h.calls.stored, [])
+  // A reload while the profile is still on its way must not lead a member through the welcome pages.
+  h.startAccount('account-a')
+  await h.drainNavigation()
+  assert.deepEqual(h.calls.stored, [['welcomed', '1']])
 })

@@ -308,12 +308,56 @@ test('a dialog over an open menu gives the keyboard back to the menu', async ({ 
   await expect(row).toBeFocused()
 })
 
+test('an Escape that closes a dialog and the menu under it goes back to what opened the menu', async ({ page }) => {
+  await installTopicFixture(page)
+  await page.goto('/#/pages/settings/index', { waitUntil: 'networkidle' })
+  const row = page.locator(`[role="button"][aria-label^="${text('settings.appearance')}:"]`)
+  await row.focus()
+  await pressToOpen(page, 'Enter', () => expect(menu(page).locator('.uni-actionsheet__cell').first()).toBeFocused())
+  // It has no Cancel to take the key, so uni closes both.
+  await showDialog(page, { title: 'Received', content: 'We will reply here.', showCancel: false })
+  await waitForFocus(page, 'OK')()
+  await page.keyboard.press('Escape', PRESS)
+  await expect(menu(page)).toHaveCount(0)
+  await expect(dialog(page)).toBeHidden()
+  await page.waitForTimeout(SETTLE)
+  await expect(row).toBeFocused()
+})
+
+test('a dialog put in the place of an open one can be answered with the keyboard', async ({ page }) => {
+  await installTopicFixture(page)
+  await page.goto('/#/pages/index/index', { waitUntil: 'networkidle' })
+  // The answer to an earlier request can come while another dialog is open.
+  await showDialog(page, { content: 'Saved.', showCancel: false })
+  await waitForFocus(page, 'OK')()
+  await showDialog(page, { title: 'Delete?', content: 'This cannot be undone.' })
+  await waitForFocus(page, 'Cancel')()
+  await expect(page.getByRole('dialog', { name: 'Delete?', exact: true })).toBeVisible()
+  await page.keyboard.press('Tab')
+  expect(await focused(page)).toBe('OK')
+  await page.keyboard.press('Tab')
+  expect(await focused(page)).toBe('Cancel')
+
+  // The next question has the same title and the same two buttons.
+  await page.keyboard.press('Tab')
+  expect(await focused(page)).toBe('OK')
+  await showDialog(page, { title: 'Delete?', content: 'Its replies go too.' })
+  await waitForFocus(page, 'Cancel')()
+
+  await showDialog(page, { content: 'Saved.', showCancel: false })
+  await waitForFocus(page, 'OK')()
+  await expect(dialog(page), 'the name of the dialog before').not.toHaveAttribute('aria-labelledby')
+  await page.keyboard.press('Enter', PRESS)
+  await expect(dialog(page)).toBeHidden()
+})
+
 test('a menu with a title starts at its first item', async ({ page }) => {
   await installTopicFixture(page, { verified: false })
   await page.route('**/rest/v1/rpc/community_member_events_open', route => answer(route, true))
   await page.goto('/#/pages/events/index', { waitUntil: 'networkidle' })
   await page.locator('[data-test="member-event-start"]:visible').first().focus()
   await pressToOpen(page, 'Enter', waitForFocus(page, text('events.goVerify')))
+  await expect(page.getByRole('dialog', { name: text('events.needVerify'), exact: true })).toHaveCount(1)
   await page.keyboard.press('Enter', PRESS)
   await expect(page).toHaveURL(/pages\/illini-verify\/index/)
 })
@@ -358,9 +402,10 @@ test('a time wheel opened with Enter stays until it is answered', async ({ page 
   await time.focus()
   await pressToOpen(page, 'Enter', async () => {
     await expect(wheel).toBeVisible()
-    // Another key in between is a press of its own, and does not make this one an answer.
-    await page.keyboard.press('Space')
+    // Another key that goes down in between is a press of its own, and does not make this one an answer.
+    await page.keyboard.down('Space')
   })
+  await page.keyboard.up('Space')
   await expect(wheel, 'the wheel was answered by the key press that opened it').toBeVisible()
   await expect(time).toHaveText(untouched)
 

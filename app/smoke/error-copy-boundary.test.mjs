@@ -3,6 +3,7 @@ import test from 'node:test'
 import { readFile, readdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import ts from 'typescript'
+import { createClient } from '@supabase/supabase-js'
 
 /**
  * Whatever friendlyErrorMessage returns is what the user reads.
@@ -50,16 +51,20 @@ async function thrownStrings() {
   return [...found].sort()
 }
 
+/* What a source file without imports exports. */
+async function evaluate(path) {
+  const exports = {}
+  new Function('exports', ts.transpileModule(await readFile(new URL(path, SRC), 'utf8'), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  }).outputText)(exports)
+  return exports
+}
+
 async function loadFriendlyErrorMessage() {
   const src = await readFile(UTILS, 'utf8')
-  const messages = Object.fromEntries(await Promise.all(['en', 'zh'].map(async lang => {
-    const catalog = await readFile(new URL(`composables/i18n/messages/${lang}.ts`, SRC), 'utf8')
-    const exports = {}
-    new Function('exports', ts.transpileModule(catalog, {
-      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
-    }).outputText)(exports)
-    return [lang, exports.default]
-  })))
+  const messages = Object.fromEntries(await Promise.all(['en', 'zh'].map(async lang => (
+    [lang, (await evaluate(`composables/i18n/messages/${lang}.ts`)).default]
+  ))))
   const start = src.indexOf('const RATE_LIMIT_MESSAGES')
   const fnStart = src.indexOf('export function friendlyErrorMessage')
   assert.ok(start !== -1 && fnStart > start, 'utils/index.ts no longer lays out the message tables above friendlyErrorMessage')
@@ -92,9 +97,10 @@ const TRANSPORT = [
 /*
  * Deliberate exceptions to the language check.
  *
- * AbortError covers user-initiated cancellation as well as timeouts, and no
- * traced path turns one into a toast, so inventing copy for it would be
- * guessing at a message nobody has been shown.
+ * What a browser says of a request that was cancelled on purpose: whoever
+ * cancelled it is not waiting to be told. An answer that took too long ends in
+ * an AbortError too, with a message of this app's own, and that one does reach
+ * a toast. Its sentence is checked further down.
  */
 const NOT_LOCALIZED = new Set(['The operation was aborted.'])
 
@@ -126,7 +132,7 @@ test('a dropped connection says so, in both languages', async () => {
   for (const message of TRANSPORT) {
     assert.match(
       friendlyErrorMessage(new Error(message), 'en'),
-      /network/i,
+      /connection/i,
       `${message} should read as a connection problem in English`,
     )
     assert.match(
@@ -458,4 +464,141 @@ test('a zh-Hant translation with nothing visible is asked for again, in both lan
       }
     }
   }
+})
+
+/*
+ * The sign-in service refuses in English only, and when no usable answer comes back there is no
+ * sentence at all: the installed client calls a service that is down "{}" and a Wi-Fi login page
+ * "Unexpected token '<'", and a database call puts "AbortError: " before the app's own time limit.
+ * So the answers below go through that client and through the app's real limits, and what comes out
+ * is what a page hands on.
+ */
+const client = fetch => createClient('https://project.supabase.co', 'legacy-anon-test', {
+  auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  global: { fetch },
+})
+const signUp = fetch => client(fetch).auth.signUp({ email: 'fixture@example.invalid', password: 'Abcdefg1' })
+const resetPassword = fetch => client(fetch).auth.resetPasswordForEmail('fixture@example.invalid')
+const readTopics = fetch => client(fetch).from('posts').select('id')
+const askOwnSite = fetch => fetch('https://www.site.test/api/translate')
+  .then(response => response.json())
+  .then(() => ({ error: null }), error => ({ error }))
+
+const refuse = (status, code, message) => async () => new Response(JSON.stringify({ code, message }), {
+  status, headers: { 'x-supabase-api-version': '2024-01-01' },
+})
+const askedAgain = seconds => `For security purposes, you can only request this after ${seconds} seconds.`
+const webPage = status => async () => new Response('<!doctype html><title>Wi-Fi login</title>', { status })
+const noAnswer = () => new Promise(() => {})
+const halfAnAnswer = async () => new Response(new ReadableStream({
+  start(body) { body.enqueue(new TextEncoder().encode('[')) },
+}))
+
+/* What the reader has to learn, in both languages, and every occasion for it. */
+const OCCASIONS = [
+  [/ 41 秒后再试/, /again in 41s/, [
+    ['a second code within the minute', signUp, refuse(429, 'over_email_send_rate_limit', askedAgain(41))],
+    ['a second code, refused without a code of its own', signUp, refuse(429, undefined, askedAgain(41))],
+  ]],
+  [/ 1 秒后再试/, /again in 1s/, [
+    ['a second code as the minute ends', signUp, refuse(429, 'over_email_send_rate_limit', askedAgain(0))],
+  ]],
+  [/最多等一小时/, /up to an hour/, [
+    ['the site may send no more mail for now', signUp, refuse(429, 'over_email_send_rate_limit', 'email rate limit exceeded')],
+    ['no more mail, said without a code', signUp, refuse(429, undefined, 'email rate limit exceeded')],
+    ['no more mail, said in other words', signUp, refuse(429, 'over_email_send_rate_limit', 'Mail is limited')],
+  ]],
+  [/换个网络/, /another network/, [
+    ['too many requests from one network', signUp, refuse(429, 'over_request_rate_limit', 'Request rate limit reached')],
+    ['too many requests, said without a code', signUp, refuse(429, undefined, 'Request rate limit reached')],
+    ['too many requests, said in other words', signUp, refuse(429, 'over_request_rate_limit', 'Slow down')],
+  ]],
+  [/没有发出去.*检查邮箱地址/, /couldn't send the code.*email address/, [
+    ['the mail of a sign-up failed', signUp, refuse(500, 'unexpected_failure', 'Error sending confirmation email')],
+    ['the mail of a password reset failed', resetPassword, refuse(500, 'unexpected_failure', 'Error sending recovery email')],
+  ]],
+  [/连不上服务器.*过几分钟再试/, /Couldn't reach the server.*in a few minutes/, [
+    ['the sign-in service is down', signUp, webPage(503)],
+    ['a web page instead of the sign-in service', signUp, webPage(200)],
+    ['a web page with an error status', signUp, webPage(500)],
+    ['no answer from the sign-in service', signUp, noAnswer],
+    ['a web page in place of data', readTopics, webPage(200)],
+    ['a web page with an error status in place of data', readTopics, webPage(500)],
+    ['no answer to a database call', readTopics, noAnswer],
+    ['no connection in the mini-program', readTopics, async () => { throw new Error('request:fail timeout') }],
+    ['half an answer to a database call', readTopics, halfAnAnswer],
+    ["no answer from the site's own address", askOwnSite, noAnswer],
+    ["half an answer from the site's own address", askOwnSite, halfAnAnswer],
+  ]],
+]
+
+test('a code that is not sent and an answer that never comes are told in both languages', async t => {
+  // The client prints every request that fails, which is all of them here.
+  t.mock.method(console, 'error', () => {})
+  const { friendlyErrorMessage, reported } = await loadFriendlyErrorMessage()
+  const { withTransportDeadlines } = await evaluate('api/transportBoundary.ts')
+  const wrong = []
+  for (const [zh, en, occasions] of OCCASIONS) {
+    for (const [occasion, call, answer] of occasions) {
+      // Shortened only where the limit is what ends the wait: a slow machine must not cut an answer off.
+      const limits = answer === noAnswer || answer === halfAnAnswer
+        ? { headerTimeoutMs: 15, structuredBodyTimeoutMs: 15 } : {}
+      const { error } = await call(withTransportDeadlines(answer, limits))
+      for (const [lang, expected] of [['zh', zh], ['en', en]]) {
+        const told = friendlyErrorMessage(error, lang)
+        if (!expected.test(told) || (lang === 'zh' && /[a-z]/i.test(told))) wrong.push(`${lang}: ${occasion} -> ${told}`)
+      }
+    }
+  }
+  // Reported from here is only what has no sentence of its own, and all of these have one.
+  assert.deepEqual({ wrong, reported }, { wrong: [], reported: [] },
+    `told wrongly, or reported as unknown:\n  ${[...wrong, ...reported].join('\n  ')}`)
+})
+
+/*
+ * Control for the table above, which an over-eager pattern satisfies as well. A request that was
+ * cancelled on purpose is no fault of the network and is still reported if it gets this far; another
+ * refusal of the sign-in service, and an ordinary sentence, are not taken for one of these.
+ */
+test('a cancelled request, another refusal and an ordinary sentence are not taken for a failed connection', async () => {
+  const { friendlyErrorMessage, reported } = await loadFriendlyErrorMessage()
+  const cancelled = Object.assign(new Error('request_aborted'), { name: 'AbortError' })
+  assert.equal(friendlyErrorMessage(cancelled, 'zh'), '操作失败')
+  assert.equal(friendlyErrorMessage(cancelled, 'en'), 'Something went wrong')
+  assert.deepEqual(reported, ['error_copy.unmapped.request.aborted', 'error_copy.unmapped.request.aborted'])
+  // As the mini-program words it.
+  assert.doesNotMatch(friendlyErrorMessage(new Error('request:fail abort'), 'en'), /reach the server/)
+
+  const { error: banned } = await signUp(refuse(400, 'user_banned', 'User is banned'))
+  assert.equal(banned.name, 'AuthApiError')
+  for (const error of [banned, new Error('Upload stalled at 40%')]) {
+    assert.doesNotMatch(friendlyErrorMessage(error, 'en'), /network|code|Something went wrong/)
+    assert.doesNotMatch(friendlyErrorMessage(error, 'zh'), /网络|验证码|操作失败/)
+  }
+})
+
+/*
+ * The limit on replies is a rule of the database, and the reader was told to wait a minute for
+ * something that takes up to an hour. The number and the hour are read from the newest migration
+ * that raises the refusal, so the sentence cannot fall behind the rule again.
+ */
+test('the reply limit a reader is told is the one the database keeps', async () => {
+  const { friendlyErrorMessage } = await loadFriendlyErrorMessage()
+  let rule = ''
+  for (const entry of (await readdir(MIGRATIONS)).filter(name => name.endsWith('.sql')).sort()) {
+    const text = await readFile(new URL(entry, MIGRATIONS), 'utf8')
+    if (/RAISE\s+EXCEPTION\s+'rate_limit_comments_hour'/i.test(text)) rule = text
+  }
+  const [, limit] = /INTERVAL '1 hour(?: 1 second)?';\s+IF last_hour >= (\d+) THEN\s+RAISE\s+EXCEPTION\s+'rate_limit_comments_hour'/i.exec(rule) || []
+  assert.ok(limit, 'the newest rule no longer counts the replies of one hour; the sentence needs the new rule')
+
+  const wrong = []
+  for (const [lang, expected] of [
+    ['zh', new RegExp(`每小时.* ${limit} 条`)],
+    ['en', new RegExp(`\\b${limit} replies an hour\\b(?!.*minute)`)],
+  ]) {
+    const told = friendlyErrorMessage({ message: 'rate_limit_comments_hour', code: 'P0001' }, lang)
+    if (!expected.test(told)) wrong.push(`${lang}: ${told}`)
+  }
+  assert.deepEqual(wrong, [], `the rule is ${limit} replies an hour, and the reader is told:\n  ${wrong.join('\n  ')}`)
 })
