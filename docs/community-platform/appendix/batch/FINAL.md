@@ -3406,3 +3406,136 @@ D-71 第 16 项指定的：
 ### ⑧ 代发布负责人定的事
 
 本批没有新增需要发布负责人决定的产品政策；FINAL 24 ⑦3、⑦5 至 ⑦8 仍待定。实现上的取舍记在 ③（报价小时上限不另加锁、聊天健康到达 200 条以上时从最新一页重来、换路读取从集合开头重扫、测试信告警结果名 test_mail 等），supervisor 的裁定记在 L871、L873 至 L879 与 10:20Z、12:50Z 两条（$EV/supervisor-1020-N-final.md、$EV/supervisor-1250-order.md）。
+
+## 第二十六批（D-72）
+
+### ① 交付与结论
+
+| 分支 | PR（草稿，base main） | 最终 head | 推送 | 最后一次 CI | 合并 |
+|---|---|---|---|---|---|
+| A codex/community-arrival-20261224（第 1 至 6 项，6 f 除外） | #412 | 5ffa6c1906b49d084aa7514a497e1b59edb6b4e6 | 2 次 | run 51695660857 success：Boundary regressions、Build H5、Build mp-weixin、Smoke (public page sweep)、Type-check 通过；Smoke (protected staging account)、Production release readiness 按设计跳过 | 已由 supervisor 压缩合并，main = 73a9947d09189e2bc75ddc501202b4c254c9060e（树与 5ffa6c19 相同）；发布一 |
+| B codex/community-listing-trust-20261224（第 7 至 11 项与第 6 项 f） | #415 | 4f10b6e07e7d3a689c52f35fbd18603ab39ea2e5 | 3 次 | run 51785998153 success（4f10b6e0）：Boundary regressions、Build H5、Build mp-weixin、Smoke (public page sweep)、Type-check 通过；Smoke (protected staging account)、Production release readiness 按设计跳过 | 已由 supervisor 合并（2026-12-25T13:35:10Z，合并提交 ecafdc4e82ad402007c75ff35981ec5ff9fd499b）；发布二 |
+| C codex/community-posting-20261224（第 12、13 项） | #413 | 5e31e4083dbcc352c232402c67c5abc0ea31e36f（PR 上的 head 是 supervisor 用 update branch 并入 main 后的 ea77cf01） | 3 次 | run 51776099385 success（ea77cf01）：Boundary regressions、Build H5、Build mp-weixin、Smoke (public page sweep)、Type-check 通过；Smoke (protected staging account)、Production release readiness 按设计跳过；5e31e408 上那次（run 51770882627）因 update branch 被取消 | 已由 supervisor 合并（2026-12-25T12:11:12Z，合并提交 819e060cccdb052c590854b8ca297154c3f6d75d）；发布二 |
+| S codex/community-email-switch-20261224（第 14 项，迁移 O） | #416 | ee4d12c91d595a2efbedc672f1c147b9f29dc17e | 2 次 | run 51770433222 success：Boundary regressions、Build H5、Build mp-weixin、Smoke (public page sweep)、Type-check 通过；Smoke (protected staging account)、Production release readiness 按设计跳过 | 已由 supervisor 合并（2026-12-25T11:13:07Z，合并提交 feef45e97de6b29c49a1b0a28c393bace7373e35）；O 照常规上库 |
+
+O（S 上，未上任何托管库；supervisor 复审后不再改，上库脚本照这些哈希写好）：
+- 迁移 20261224165903_email_reminder_switch.sql e1522ad61a8889e7f438d2763404a8549658386f55d009d52f97797f020f984d
+- PRECHECK 687466096e33c1c900130b1e7a4834097724b18e73a8fe6e62ac671cd3680d00
+- VERIFY 3532b9828c75a57486d25b28206ee64c00878f38ebbfd68a41827c11baea90c0
+- REGRESSION b7d6564fafdee13ceed872574e6fe3cfa43ed0d8196d990748f75bcf39775b81
+
+### ② 逐项验收
+
+0. 开工背景逐字照录进 STATUS 与 L888；开工对账 L889。
+1. 第 1 项 a 至 f（A）：完成，先红后绿；supervisor 首轮复审第 1 点（每次登录都写 welcomed）已改；L891、L894、L896、L902。
+2. 第 2 项 Join 打开注册（A）：完成；L891。
+3. 第 3 项每日邮件（A）：完成；L891。
+4. 第 4 项措辞（A）：完成；supervisor 首轮复审第 3 点（一处样式注释）已改；L891、L902。
+5. 第 5 项一月横幅、微信里不显示安装提示（A，单独一个提交）：完成；L891。
+6. 第 6 项 a 至 e（A）：完成；6 a 照 supervisor 裁定「置顶胜出」，community-home-sections.test.mjs :122/:123 的期望只改这一处，其余用例不动（L897、L901、L902）；6 e 单独一个提交，只放一个时请求与原来一字不差；6 f 在 B，完成（L905）。
+7. 第 7 项商品页（B）：完成；L905、L906。
+8. 第 8 项卖家分享（B）：完成；L905。
+9. 第 9 项从资料页举报与屏蔽、话题与回复的举报入口（B）：完成，9 d、9 g 不砍；L905、L906。
+10. 第 10 项聊天（B，两个提交，5 至 8 点在前）：完成；supervisor 第二轮复审的大问题（从聊天头部进对方主页再私信、退回后下面那页显示别的对话）与付款提醒只在最后一个已接受的报价下已改；supervisor 第三轮复审的四处（资料页私信退回已有的聊天页、回到前面时有新消息就滚到最新、压在下面的聊天页不当自己在屏上、列表编号）见 L914，复审 ef5d12e6 后的修补见 L915；L905、L911、L914、L915。
+11. 第 11 项空搜索留请求（B）：完成；「Not here」分类与价格见 ⑦；L905。
+12. 第 12 项发布表单每个问题站在自己的字段旁（C）：完成；两审一驳的 major（小程序上滚到问题被吸顶头盖住）与三条 minor 已改，CR1 不改（L899、L900）；supervisor 首轮复审七处（L909）与第二轮窗口失焦一处（L912）。
+13. 第 13 项写了一半的话题在重新载入后还在（C）：完成；13 c 的限制写进 STATUS；supervisor 首轮复审 MAJOR 2 与第二轮大问题（两个标签页共用一份草稿时后发的一篇丢失）已改；usePlaza.ts 一处例外经 supervisor 准许；L904、L909、L912。
+14. 第 14 项设置里的邮件提醒开关（S，迁移 O）：完成；SR2 补句与 65 份冻结 REGRESSION 加 O 前后对照（L908）；supervisor 首轮复审四处小改，O 与 _ops 未动（L910）。
+15. 第 15 项门禁：A 全量 A-1（6c5357a6：打包后验收 124、全量公开 smoke 1091 通过 1 跳过、CI 边界 3849）与合 main 后受影响部分 A-1m、A-2、A-2b；B 全量 B-1（121ea1be：1185 通过、2 失败，由 Bperf 修）与 B-2（c9546751，55 个 spec）、B-414；C 全量 C-1（1066 通过，一例受负载影响、打包后验收没起来）与 C-1r（42 个 spec）、C-2（47 个）、C-414；S 的本地全迁移回放（PostgreSQL 17.6 上不含 O 的 198 个迁移 0 错误，再 PRECHECK、O、VERIFY；75 个冻结 VERIFY 结果与 65 份冻结 REGRESSION 加 O 前后不变）与设置、资料、登录 smoke（S-1，23 个 spec 398 通过）、S-2、S-414。PR 第一行：A、B、C 照第 15 项；S 与它的 RUNBOOK 一节照 supervisor 12-25 改定的文字（L910）。合 #414 之后三支的门禁与推送见 L913。
+16. 第 16 项材料与收尾：本节与 STATUS_LOG L888 至 L917；focusField 的结论见 ⑦1（L916）。
+
+### ③ 【OMO自决】与偏差
+1. 17:38Z A 优先：令 B7、B8、B9 停止排队中的运行（13 个），之后一次只排一个容器命令。
+2. 本批改动或新增的测试行里中文一律写成 \u 转义（D-68：新源码与测试行只用 ASCII）；PR 正文也只用 ASCII（全角 ＠ 写成 U+FF20）。
+3. A：第 3 点改的那行注释里原有的长破折号保留；key-press-answers-once.spec.ts:164 按字典读按钮字（#410 与第 6 项 b 的改名相遇，A-2 一例红）；L903。
+4. B：B9 话题与回复的举报沿用 report.thanksCommunity；B8 卖家栏 Share 的取舍；Bfix：BD5 换第二个账号、不用固定等待，BD6 写成新的 node 测试，单个字形超过 60 单位时截成空。
+5. B-1 红：原文没把 community-earlier-replies.spec.ts 列为冻结或钉住，判为 B 自己的缺陷，改代码不改测试，不问 supervisor；Bperf 用按钮的 ::before 画字形（比空子元素省），话题用例 26 至 31 秒算「接近」（与未改动的弹层对照重叠）。
+6. C：CR1 不修（ListingCategoryFields 与 edit.vue 共用）；CD3 的副作用（H5 发布后编辑器仍开着时以已知结果重存草稿）；Cfix 的取舍（leavePublishPage 一并复位输入状态；第 2 点用 recoverCreatedPost 已读的那行比对并放回待关联商品；夹具对重复 id 回 23505；上传只数 POST；删去不再用的 measurePublishHeader；明细按 JSON 内容判断变化）。
+7. usePlaza.ts 不在 C 的清单里：内容比较放在 createPost，因为第一次创建的 23505 回应在那里到达；supervisor 第二轮复审第 3 点准许这一处例外，冻结检查以 D72_OUTSIDE_OK 放行这一个文件（L909）。
+8. S：SD1 不改代码（useAuth.ts 不动，窗口窄，STATUS 记一句）；两路审查提前在 wip 上做，建 S 后核 patch-id；Sfix 扫了全部既有冻结 REGRESSION、未扫 .sh 那份、保留 N 的 "In particular" 一句、两次扫描用同一个库。
+9. 执行偏差：r11.sh 起初只认 #409，C 第一次推送被拦（main_other），改为认 supervisor 的 #409、#411、#410（后来加 #414）后重推；C 第二次推送 d72-checks 拦 usePlaza.ts 后以续跑模式重开；B 与 C 第二次合 main 先在临时工作树合再快进；锁不按先后；JS 内核两次中途重启，辅助函数照原约定重建；子任务因用量上限中断后由 unspecified-high 接手（B7、B8、B9；A7 停放后由主会话提交）。
+10. S-1 的 CI 边界两次只红在时限（indexed-listing-search 的并发屏障、rollup 校验的 python3 超时，主机负载约 17，我们的 CI 加另一位用户），不在冻结清单、S 没碰，照 FINAL 25 ③4g 只重跑这一步，不问 supervisor（L910）。
+11. supervisor S 复审到时停掉 s-build-2.sh，免得推出旧头；ciboundary.sh 的 EXIT trap 因此写了一行假的 ci-gate-S-1r2 rc=0（没有汇总），回执里标 VOID，本人遗留容器移除（L910）。以后停脚本先看容器、再看回执。
+12. S 的四处小改不再跑全迁移回放：O 字节未变，PR 引同一份 O 的回放结果。
+13. #414 进 main 时停掉 B 在旧基线上的门禁 B-3（还在排锁，没有容器、没有回执），由合 main 后的门禁覆盖修复用例；merge-push.sh 换成合并后再门禁的 post414.sh（L911、L913）。
+14. 受保护的名字用 protected-check.py 比次数与字典值（L913）；C 那一处 .row 判为不受影响。脚本放到 ~/work/evidence/tools/，材料 RUNBOOK §12 加第 18 条（supervisor「以后的分支都别改名」）。
+15. B 的长按用例 fastForward → runFor（57852ee5），照 supervisor「暂停时钟的用例要用 clock.runFor」（L913）。
+16. Bfix2：页面显隐钩子挂在聊天页、经 defineExpose 转给 ChatThread；模块级标记决定谁能清掉打开的对话；回到前面时先放回自己显示过的行；滚动只在 H5 恢复（L911）。Cfix2：composerRetryCreate 不改名；窗口失焦一例放在 Chromium 手机档；用 git reset --soft 重排本地提交（L912）。
+17. focusField 的检查只查不修，第三次在主机安静时跑完（L916）。
+18. 停 post414 B（supervisor 10:15Z 裁定）时它的 CI 边界容器在脚本停后还在跑，锁一放 C 的 CI 边界容器就起来了，两个容器同时跑了约 35 秒，我随即移除自己那个；假回执标 VOID。C 的 CI 边界之后照常 0 失败（L914）。
+19. pr-edit.sh 对 S、C 改为只读回状态、不改正文（supervisor：S、C 的正文由他写）（L914）。
+20. Bfix3 的取舍：退回已有聊天页的一步放在 useMessages.ts（页面里不直接调 navigateBack 有测试钉着，照 openEventList）；「在不在前面」用线程自己的页比 getCurrentPages() 的最后一页，不靠 onHide、onShow 的先后；前面那页检查放在已读回执测试切出的那段源码里；压在下面时落定的发送照旧写已读回执（supervisor 只点名可见性处理，见 ⑦20）；原有「同一段私聊开两次」用例改写成 a 的红例（L914）。
+21. b-final-2.sh 在推送前以「正文有非 ASCII」停下，是脚本的错（grep -c 没有匹配时退出 1，pipefail 下整条管道失败）；python 逐字节核过正文全 ASCII 后，b-final-3.sh 只补跑剩下几步（L914）。
+22. r11.sh 改为接受只由 main 的合并提交带动的 PR head（supervisor 用 update branch 更新 #413 之后），否则 B 的推送会被拦（L915）。
+23. Bfix4 的取舍：supervisor 复审 ef5d12e6 的四处放在一个提交（2b701796），第 3 点做了（6 行）；屏蔽解除的用例在页面里调 useModeration().unblockUser()（资料页没有取消屏蔽，第 9 项「Not here」）；已读回执用 markAsRead(id, me, () => false) 当屏障，不靠等时间；切标签页的辅助拆成 setTab；receiptOwed 放在已读回执测试切出的那段源码里，那份测试不用改（L915）。
+
+### ④ 发布负责人或 supervisor 接手
+- 【supervisor 做】合并顺序 S、C 转绿即合，B 最后；supervisor 合并后用 GitHub 的 update branch 把 main 带进等着的 PR，OMO 不再给 S、C 推合并 main。O 照常规上库：先 staging，再与生产只读比对，再生产；对不上或停下等发布负责人（RUNBOOK「Email reminder switch release」一节）。
+- 发布一（A）已合并，main 七个 job 绿后由 supervisor 发出，2027-01-02 横幅开始前上线。
+- 发布二：B、C 合并后受监督的 H5（PR 第一行写明）。
+- 每天自动发帖的程序用到的类名、路由、字和三个行为：材料 RUNBOOK §12 第 18 条，以后的分支都不改名。
+- 发布负责人暂停下一批：现在没有 D-73，不开始任何新工作；本批不接 BACKLOG。
+
+### ⑤ 【硬】与【暂停推送】事件
+
+推送与扫描对账（tools/scan17d.log）：
+- A 推送 2 次：L232（2faf45ce）、L237（5ffa6c19）；开 PR 与改正文 L233、L234（exit 1、0 发现：pr-open.sh 停下，没开 PR，修好脚本后重跑）、L235、L238。
+- C 推送 3 次：L239（841a8e55）、L244（a64e5e45）、L250（5e31e408）；开 PR 与改正文 L240、L245；第 3 次没有改正文（照 supervisor 10:15Z，正文由他写）。
+- B 推送 3 次：L242（c9546751）、L251（6780e50d）、L253（4f10b6e0）；开 PR 与改正文 L243、L252、L254。
+- S 推送 2 次：L246（1c2ff131）、L249（ee4d12c9）；开 PR 与改正文 L247；第 2 次没有改正文（同上）。
+- 材料推送：L236（d1b97d38）、L241（560fec9a）、L248（f007414e）；第 4 次是收尾，与本节同一提交，扫描行在本节写成之后。每次 17d 都是 0 发现，推送后 ls-remote 与本地一致。
+停下的推送：C 第一次推送首试被 r11 以 MAIN_OTHER 拦下，第二次首试被 d72-checks 拦下（usePlaza.ts），都没有写远端。没有【硬】事件，没有【暂停推送】。一次 gh pr checks 的输出带出了跳过的预览检查指向托管面板的链接；没有对它发任何请求，也不抄进材料。
+子任务：agents.json 记 34 个。
+
+### ⑥ 未测项与风险
+1. O 未在托管库执行；PRECHECK 与 VERIFY 仍是发布步骤。
+2. 小程序只构建、没有真机运行：B 的「…」用 CSS 变量里的遮罩、B 的聊天页回到前面时只放回行不恢复滚动位置、C 的 pageScrollTo 偏移。
+3. SD1：切换邮件提醒时恰有一次资料刷新在途，开关可能显示旧状态，直到下一次资料加载（数据库里是对的）。
+4. iPhone Safari 上 uni-h5 自己的键盘代码会在窗口离开时让输入框失焦，C 第二轮的「切回来接着打字」在那里不成立（框架所致，PR 未试项写明）。
+5. 门禁里几次时间相关的失败（indexed-listing-search、rollup 校验的 python3、本地 webServer 起不来）都是负载所致，重跑通过，见 ⑦。
+
+### ⑦ 下一批与明确未做
+本批砍掉的：无（软限内没有砍）。
+
+D-72 第 16 项指定的：
+1. focusField（login/index.vue:314）在打包后的 H5 上不移动焦点：桌面 Chromium 与手机 WebKit 一致，空邮箱、空密码两例，[aria-describedby] 找到的是 uni 外层的 uni-input，它不能获得焦点，focus() 没有效果，焦点留在「登录」按钮上（只查不修，$EV/focus-check，L916）。
+
+第二十五批 ⑦ 的编号去向：
+- 1 搜索结果里过期的拼车只标记、不隐藏：仍未做。
+- 2 评价不分买家、卖家角色：仍未做。
+- 3 至 9（广场回复面板页头写已读条数、往前翻满 10 页的「发送」、聊天健康到达 200 条以上从最新一页重来、按 id 查找时删回复多一次读取、小程序聊天往前翻未真机、报价小时上限跨会话、重读最新一页的中间空档）：本批都没做。
+- 10 索引搜索测试按时间等并发屏障：仍未修；本批 S-1 的 CI 边界又两次未到达（libc、icu），重跑通过。
+- 11 保留昵称另三个相近字母：仍未做。
+- 12 键盘菜单用例只给 1500 毫秒：仍未改；本批没有再红。
+- 13 useItems.ts 一批 id 全读不回时的续读：仍未做。
+- 14 发布脚本测试的计时：仍未改；本批没有再红。
+第二十五批里仍开着的第二十四批编号：⑦1、⑦2、⑦4、⑦10、⑦11、⑦16、⑦17、⑦20、⑦21 仍未做；⑦3、⑦5 至 ⑦8 仍等发布负责人定；⑦18 仍未测；⑦19（消息页从下推页面返回后会话重载）仍未做，B 修的是聊天页回到前面，消息页见下面第 3 条。
+
+本批发现、未做：
+2. 列表、卖家、活动、板块页没有未登录的语言按钮（A1）。
+3. 桌面两栏消息页（pages/messages/index.vue，不在 B 的清单里）上压入聊天页再退回，可能有与第 10 项大问题同样的情形，未查。
+4. 同一段私聊开两次时，上面那页接走共享的实时通道、下面那页退回轮询：资料页「私信」这条路已改为退回已有的聊天页（L914）；别的会再开同一段对话的入口没有逐个查。
+5. 话题页头在出现切换按钮时高 12 px、标题偏左 19 至 31 px（AD2）。
+6. semester_dismissed 只读不写，是死代码（AD1）。
+7. 边界测试标题仍写 "return"。
+8. 清除搜索按钮用 --paper-2，看起来像普通文字。
+9. 快捷回复条超出右边 24 px。
+10. 390 宽商品页底栏后面透出文字。
+11. 资料页没有取消拉黑、话题菜单没有复制链接。
+12. uni 草稿对话框在 390 宽把英文单词从中间断开；中文动作面板的「取消」是英文。
+13. 第 11 项「Not here」：分类与价格。
+14. CR1：骑行明细输入框没有各自的无效状态。
+15. B：每条回复的「…」元素本身在 1300 条回复时仍约 2 秒（下一步可在列表上委托一个监听器）。
+16. C：提交过（丢了回应）的草稿在另一个标签页恢复并改过后，仍只凭 id 判断（supervisor 定的规则）。
+17. S：SD1 的窗口。
+18. rollup-rebuild-integrity 的 python3 子进程在主机负载高时超时（S-1 四例），与本批无关，未改、未跳过，留作后续不依赖时间。
+19. 商品页「联系卖家」（detail/index.vue）在已有同一段商品对话的聊天页时仍会再开一个（旧行为；supervisor 只要求改资料页的「私信」）。
+20. 压在别的页下面的聊天页，发送在那里落定时仍会写一次已读回执（supervisor 只要求可见性处理不动已读；这次回执是被压住的发送用例等的信号）。
+21. 话题正文显示时会收掉行首空白，所以「  1.mtd.org」前面的空白在页面上看不到（链接本身照第 9 项 d 改对了）。
+22. 从不是聊天的页面（商品页等）回到聊天、期间没有新消息时，滚动位置是否保持没有查清（Bfix4 截图里一次停在最早的消息；只在收回时间线时才恢复位置），在 supervisor「别的都不改」之外。
+23. chat-earlier-messages.spec.ts:466 按 10 秒等视频元数据，B 的一次门禁里超时失败，同一提交重跑一败两过；与本批改动无关，未改、未跳过，留作后续改成等事件。
+24. 压在别的页下面的聊天收到消息时，前面那页不提示（main 上也如此；supervisor 12:15Z 说留到以后）。
+
+### ⑧ 代发布负责人定的事
+
+本批没有新增需要发布负责人决定的产品政策；第二十四批 ⑦3、⑦5 至 ⑦8 仍待定。supervisor 的裁定记在对应 L 号：置顶胜出与登录即写 welcomed（L896、L901）、A 合并与 B、C 合 main（L901 之后各条）、C 首轮七处与 usePlaza.ts 例外（L909）、S 首轮四处与 O 的常规上库流程（L910）、B、C 第二轮复审（L911、L912）、#414 进 main 与受保护的名字（L913）、10:15Z 号池复审与 B 第三轮、合并顺序 S、C、B 与暂停下一批（L914）、#416 合并与 update branch、复审 ef5d12e6 后的修补（L915）。
