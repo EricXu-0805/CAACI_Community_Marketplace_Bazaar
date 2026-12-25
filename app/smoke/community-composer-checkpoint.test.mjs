@@ -109,3 +109,22 @@ test('ordinary draft saving retains its current fields and outcome', () => {
   assert.equal(h.state.stored.text, 'Meet at the library')
   assert.equal(h.state.stored.outcomeUncertain, false)
 })
+
+test('a draft that would store nothing removes its saved copy', () => {
+  for (const options of [
+    { empty: true, photos: ['blob:http://localhost/photo'] },
+    { empty: true, photos: ['data:image/png;base64,AA=='], full: true },
+  ]) {
+    const h = fixture(options)
+    h.window.dispatchEvent(new Event('pagehide'))
+    assert.deepEqual([h.state.removes, h.state.stored], [1, null])
+  }
+})
+
+test('a publishing checkpoint with only a local photo keeps its unknown result', () => {
+  const h = fixture({ empty: true, photos: ['blob:http://localhost/photo'], publishing: true })
+  h.window.dispatchEvent(new Event('pagehide'))
+  assert.equal(h.state.removes, 0)
+  assert.equal(h.state.stored.outcomeUncertain, true)
+  assert.equal(h.state.stored.postId, h.scope.composerPostId.value)
+})

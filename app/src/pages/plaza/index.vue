@@ -1805,13 +1805,18 @@ function saveComposerDraft(images = composerImages.value, uncertain = outcomeUnc
 function checkpointComposerDraft() {
   const token = composerAccountToken
   if (!showComposer.value || !token || !isAccountRequestCurrent(token)) return
-  if (!composerTitle.value.trim() && !composerText.value.trim()
-    && !composerImages.value.length && !composerAttachedItems.value.length && !outcomeUncertain.value) {
-    removeAccountPrivateStorage(COMPOSER_DRAFT_KEY)
-    return
-  }
   const uncertain = outcomeUncertain.value || submitting.value
-  if (!saveComposerDraft(composerImages.value, uncertain)) saveComposerDraft([], uncertain)
+  // Empty is judged by what would be stored: blob: photos are not, and the second write keeps none.
+  const keptWithoutPhotos = uncertain || !!composerTitle.value.trim() || !!composerText.value.trim()
+    || composerAttachedItems.value.length > 0
+  if (keptWithoutPhotos || composerImages.value.some(image => !image.startsWith('blob:'))) {
+    if (saveComposerDraft(composerImages.value, uncertain)) return
+    if (keptWithoutPhotos) {
+      saveComposerDraft([], uncertain)
+      return
+    }
+  }
+  removeAccountPrivateStorage(COMPOSER_DRAFT_KEY)
 }
 function checkpointHiddenComposerDraft() {
   if (document.visibilityState === 'hidden') checkpointComposerDraft()
