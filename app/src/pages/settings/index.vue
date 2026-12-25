@@ -133,6 +133,26 @@
         class="menu-item"
         role="button"
         tabindex="0"
+        :aria-label="t('settings.emailReminders')"
+        aria-describedby="settings-email-reminders-hint"
+        :aria-pressed="emailRemindersOn"
+        :aria-disabled="emailRemindersSaving"
+        :aria-busy="emailRemindersSaving"
+        @click="onToggleEmailReminders"
+        @keydown.enter.prevent="onToggleEmailReminders"
+        @keydown.space.prevent="onToggleEmailReminders"
+      >
+        <view class="mi-copy">
+          <text class="mi-label">{{ t('settings.emailReminders') }}</text>
+          <text id="settings-email-reminders-hint" class="mi-description">{{ t('settings.emailRemindersHint') }}</text>
+        </view>
+        <text class="mi-state" :class="{ on: emailRemindersOn }">{{ t(emailRemindersOn ? 'settings.emailRemindersOn' : 'settings.emailRemindersOff') }}</text>
+      </view>
+      <view
+        v-if="canRecoverByEmail"
+        class="menu-item"
+        role="button"
+        tabindex="0"
         :aria-label="t('settings.changePassword')"
         @click="onChangePassword"
         @keydown.enter.prevent="onChangePassword"
@@ -209,13 +229,14 @@ const { t, lang, setLang } = useI18n()
 const { isLoggedIn, currentUser, signOut, authState, requireAuth } = useAuth()
 
 /*
- * A WeChat-provisioned identity has no mailbox anyone can open, so every
- * email-based recovery entry is a dead end for it. Hide those entries rather
- * than let the user send a code into the void and wait for it.
+ * A WeChat-provisioned identity has no reachable mailbox. Hide email recovery
+ * and reminder entries for it.
  */
 const canRecoverByEmail = computed(
   () => isLoggedIn.value && !isPlaceholderEmail(currentUser.value?.email),
 )
+const emailRemindersOn = computed(() => !currentUser.value?.email_digest_opt_out)
+const emailRemindersSaving = ref(false)
 const { supabase } = useSupabase()
 const { pref: themePref, setPref: setThemePref } = useTheme()
 const { clearHistory, clearPostHistory } = useHistory()
@@ -238,6 +259,7 @@ const stopAccountTransitionListener = onAccountTransition(() => {
   settingsAccountEpoch += 1
   passwordResetFlowActive = false
   deletionFlowActive = false
+  emailRemindersSaving.value = false
   if (deletionLoadingOwned) {
     try { uni.hideLoading() } catch {}
     deletionLoadingOwned = false
@@ -292,6 +314,33 @@ function onPickTheme() {
       }
     },
   })
+}
+
+async function onToggleEmailReminders() {
+  if (emailRemindersSaving.value || !canRecoverByEmail.value || !currentUser.value) return
+  const accountToken = captureActiveAccountRequest()
+  if (!accountToken || !isAccountRequestCurrent(accountToken)) return
+  const flowEpoch = settingsAccountEpoch
+  const flowStillCurrent = () => (
+    settingsMounted
+    && flowEpoch === settingsAccountEpoch
+    && currentUser.value?.id === accountToken.userId
+    && isAccountRequestCurrent(accountToken)
+  )
+  const nextOn = !emailRemindersOn.value
+  emailRemindersSaving.value = true
+  try {
+    const { error } = await supabase.rpc('set_my_email_reminders', { p_on: nextOn })
+    if (!flowStillCurrent() || !currentUser.value) return
+    if (error) throw error
+    currentUser.value.email_digest_opt_out = !nextOn
+  } catch (error) {
+    if (flowStillCurrent()) {
+      uni.showToast({ title: friendlyErrorMessage(error, lang.value as 'en' | 'zh') || t('error.actionFailed'), icon: 'none' })
+    }
+  } finally {
+    if (flowEpoch === settingsAccountEpoch) emailRemindersSaving.value = false
+  }
 }
 
 function refreshCacheSize() {
@@ -625,6 +674,20 @@ function onSignOut() {
   color: var(--ink-quiet);
   margin-right: 8px;
   letter-spacing: 0.02em;
+}
+.mi-copy { flex: 1; min-width: 0; margin-right: 16px; }
+.mi-description {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.mi-state {
+  flex-shrink: 0;
+  font-size: 14px;
+  color: var(--text-secondary);
+  &.on { color: var(--success-text); }
 }
 .mi-arrow {
   width: 7px; height: 7px; flex-shrink: 0;
