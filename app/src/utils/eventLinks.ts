@@ -3,6 +3,8 @@ type Language = 'zh' | 'en'
 export function splitOfficialTopicLinks(value: string): Array<{ text: string; href?: string }> {
   const parts: Array<{ text: string; href?: string }> = []
   const address = /[a-z0-9][a-z0-9.-]*\.[a-z]+(?:[/?#][a-z0-9._~%/?#=&+-]*)?/gi
+  const isAddress = (text: string) => /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:edu|gov|org|com|us)$/i
+    .test(text.split(/[/?#]/)[0])
   let cursor = 0
   let match: RegExpExecArray | null
   while ((match = address.exec(value))) {
@@ -12,14 +14,15 @@ export function splitOfficialTopicLinks(value: string): Array<{ text: string; hr
       || /[a-z0-9@\uFF20_~%/?#=&+-]/i.test(value[end] || '')
       || (value[end] === '.' && /[a-z0-9-]/i.test(value[end + 1] || ''))) continue
     let text = match[0].replace(/[.?]+$/, '')
-    // A list number at the start of a line ("1.mtd.org") stays outside the link.
-    const number = start === 0 || value[start - 1] === '\n' ? /^\d{1,2}\./.exec(text) : null
-    if (number) {
+    // A list number at the start of a line, also after blanks ("  1.mtd.org"), stays outside the
+    // link when what follows it is an address of its own; "24.com" stays whole.
+    const lineStart = value.lastIndexOf('\n', start - 1) + 1
+    const number = /^[ \t\u3000]*$/.test(value.slice(lineStart, start)) ? /^\d{1,2}\./.exec(text) : null
+    if (number && isAddress(text.slice(number[0].length))) {
       start += number[0].length
       text = text.slice(number[0].length)
     }
-    const host = text.split(/[/?#]/)[0]
-    if (!/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:edu|gov|org|com|us)$/i.test(host)) continue
+    if (!isAddress(text)) continue
     if (start > cursor) parts.push({ text: value.slice(cursor, start) })
     parts.push({ text, href: `https://${text}` })
     cursor = start + text.length

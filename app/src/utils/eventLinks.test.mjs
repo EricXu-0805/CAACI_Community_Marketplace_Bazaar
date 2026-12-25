@@ -118,5 +118,19 @@ test('official topic addresses keep their text and supply an https destination',
         { text: 'cpsc.gov/Recalls', href: 'https://cpsc.gov/Recalls' },
       ])
     })
+    await t.test(`${platform}: a list number after blanks at the start of a line stays outside the link`, () => {
+      assert.deepEqual(client.splitOfficialTopicLinks?.('  1.mtd.org\n\t2.cpsc.gov/Recalls\n\u30003.illinois.edu'), [
+        { text: '  1.' }, { text: 'mtd.org', href: 'https://mtd.org' }, { text: '\n\t2.' },
+        { text: 'cpsc.gov/Recalls', href: 'https://cpsc.gov/Recalls' }, { text: '\n\u30003.' },
+        { text: 'illinois.edu', href: 'https://illinois.edu' },
+      ])
+    })
+    await t.test(`${platform}: digits at the start of a line belong to the address when the rest is no address`, () => {
+      assert.deepEqual(client.splitOfficialTopicLinks?.('24.com'), [{ text: '24.com', href: 'https://24.com' }])
+      assert.deepEqual(client.splitOfficialTopicLinks?.('Sites\n24.com/help\n  7.us'), [
+        { text: 'Sites\n' }, { text: '24.com/help', href: 'https://24.com/help' }, { text: '\n  ' },
+        { text: '7.us', href: 'https://7.us' },
+      ])
+    })
   }
 })
