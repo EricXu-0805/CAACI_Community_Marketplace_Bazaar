@@ -125,6 +125,45 @@ test('a word that is a key still brings its synonyms', () => {
   assert.deepEqual(expandSearch('book'), ['book', '\u4e66', 'textbook', '\u6559\u6750', '\u8bfe\u672c', 'novel'])
 })
 
+// What newcomers type first, against words that another post may use for the same thing. The community
+// search reads the first eight terms. A term is looked for inside words too, so a short everyday word
+// ("light", "rent", "full", "ord") finds posts about something else.
+for (const [query, wanted, never] of [
+  ['拼车', ['carpool', '顺风车', '接机'], ['car', 'toyota']],
+  ['求拼车', ['拼车', 'carpool'], ['car', 'toyota']],
+  ['carpool', ['拼车'], []],
+  ['接机', ['机场', 'airport'], []],
+  ['机场', ['airport', "o'hare", '奥黑尔'], ['ord']],
+  // A phone writes the apostrophe as a curly one.
+  ['O\u2019Hare', ["o'hare", '机场'], []],
+  ['合租', ['室友', 'roommate'], []],
+  ['roommate', ['室友'], []],
+  ['短租', ['转租', 'sublease'], []],
+  ['房子', ['租房', 'apartment'], []],
+  ['租房', ['转租', 'sublease'], ['lease', 'rent']],
+  ['转租', ['sublease'], ['rent']],
+  ['手机卡', ['sim card', '电话卡'], ['phone', 'iphone', 'sim']],
+  ['火锅', ['hot pot'], ['pot', 'pan']],
+  ['电饭煲', ['电饭锅', 'rice cooker'], []],
+  ['课本', ['教材', 'textbook'], []],
+  ['床', ['bed', 'mattress'], ['twin', 'full', 'queen', 'king']],
+  ['台灯', ['lamp', 'desk light'], ['light']],
+  ['lamp', ['台灯'], ['light']],
+]) {
+  test(`"${query}" asks for ${wanted.join(', ')}${never.length ? ` and never for ${never.join(', ')}` : ''}`, () => {
+    const terms = expandSearch(query)
+    assert.equal(terms[0], query.toLowerCase())
+    for (const word of wanted) assert.ok(terms.slice(0, 8).includes(word), `${query} asks for ${word} early: ${terms}`)
+    for (const word of never) assert.ok(!terms.includes(word), `${query} does not ask for ${word}: ${terms}`)
+  })
+}
+
+test('words for a car and for a phone still bring theirs', () => {
+  assert.ok(expandSearch('二手车').includes('toyota'))
+  assert.ok(expandSearch('手机').includes('iphone'))
+  assert.ok(expandSearch('锅').includes('pan'))
+})
+
 test('both search boxes send the words as typed, with only the LIKE wildcards escaped', async () => {
   assert.deepEqual(await listingSearch('3.5mm jack'), [['search_items_fuzzy_v2', ['3.5mm jack']]])
   assert.deepEqual(await communitySearch('3.5mm jack'), [['search_community_posts', ['3.5mm jack']]])
