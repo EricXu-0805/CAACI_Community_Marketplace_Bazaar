@@ -125,6 +125,88 @@ test('a word that is a key still brings its synonyms', () => {
   assert.deepEqual(expandSearch('book'), ['book', '\u4e66', 'textbook', '\u6559\u6750', '\u8bfe\u672c', 'novel'])
 })
 
+// What newcomers type first, against titles as people write them, by the server's own rule: it takes a
+// title when a term stands anywhere inside it, or when 0.3 of the three-letter groups the two are cut into
+// (pg_trgm) are shared. "airport" and "AirPods" share 0.45. The listings put the higher score first, and
+// a term inside a title scores at least 0.4.
+const groups = text => new Set((text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
+  .flatMap(word => Array.from({ length: word.length + 1 }, (_, i) => `  ${word} `.slice(i, i + 3))))
+function near(a, b) {
+  const [one, other] = [groups(a), groups(b)]
+  const shared = [...one].filter(group => other.has(group)).length
+  return shared / (one.size + other.size - shared)
+}
+const score = (terms, title) => Math.max(...terms.map(term => Math.max(title.toLowerCase().includes(term) ? 0.4 : 0, near(term, title))))
+const taken = (terms, title) => score(terms, title) >= 0.3
+
+// What none of these searches is about.
+const EVERYDAY = ['Desk', 'Standing desk', 'AirPods', 'AirPods Pro', 'Airbrush kit', 'Carpet', 'Toyota Camry 2012', 'Ford Focus',
+  'Gift card', 'SD card', 'Memory card', 'Swim cap', 'Shorts', 'Short dress', 'Spring jacket', 'Size M', 'Bridesmaid dress', 'Pride flag',
+  'Utility cart', 'Mechanical keyboard', 'Extension cord', 'Record player', 'Order of the Phoenix', 'Border collie plush',
+  'Chicago Bulls ticket', 'Lightning cable', 'iPhone 13', 'Frying pan', 'Flower pot', 'Full time job', 'Parking spot',
+  'Please help me choose a phone plan', 'Parents visiting for graduation', 'Current students only']
+const HOME_POSTS = ['租房避坑指南', '转租需要房东同意吗', 'How do I break my lease early?', 'Is $900 rent normal here?',
+  'Subletting for the summer', 'Best apartment near the Quad?']
+const HOMES = ['Lease takeover at Octave, January to July', 'Take over my lease, 1b1b', 'Room to rent near Grainger',
+  'Studio at Octave', 'Off-campus housing for two', 'Rent: $850 a month']
+const AIRPORT = ['机场', '接机', '求接机', '奥黑尔', 'airport', 'O\'Hare', 'O\u2019Hare', 'ohare', 'ORD', 'UIUC to ORD', 'ride to ORD',
+  '拼车 ORD', '求拼车去机场']
+const RIDE = ['拼车', '求拼车', '顺风车', '搭车', 'ride', 'rideshare', 'carpool']
+
+// The queries; what the community finds, which reads the first eight terms; and what the listings find
+// besides with all twelve, in a title, a destination or the first line of a description.
+for (const [queries, posts, listings = []] of [
+  [['租房', '转租'], HOME_POSTS, [...HOMES, 'Utilities included, free laundry', '租约到七月底']],
+  [['求租房', '租房子', '香槟租房', '求转租'], HOME_POSTS, [...HOMES, 'Utilities included, free laundry']],
+  [['合租房'], [...HOME_POSTS, '合租怎么分水电费'], HOMES],
+  [['短租房'], [...HOME_POSTS, '短租三个月求推荐'], HOMES],
+  [['合租', '求合租', '室友', 'roommate'], ['合租怎么分水电费', '找室友，春季', 'Looking for a roommate']],
+  [['短租', '求短租'], ['短租三个月求推荐', '转租需要房东同意吗', 'Subletting for the summer', 'Short-term lease, May to August', 'Short term room over winter break']],
+  [['房子', '找房子'], ['这边的房子冬天冷吗', '租房避坑指南', '转租需要房东同意吗', '公寓什么时候开始找', 'Best apartment near the Quad?', 'Subletting for the summer']],
+  [['床', '单人床', '双人床'], ['床垫去哪里买划算', 'Where to buy a cheap mattress?'],
+    ['Queen size frame', 'King size frame', 'Twin size frame, black metal', 'Twin XL topper', 'Queen box spring', 'Full box spring', 'Twin bed, white']],
+  [['台灯', 'lamp'], ['台灯，三档调光', 'IKEA floor lamp']],
+  [AIRPORT, ['机场接送求推荐', '接机被放鸽子了怎么办', '寒假怎么去奥黑尔最省钱', 'Which bus goes to the airport?', 'Splitting an Uber to O\'Hare',
+    'O\u2019Hare on Friday, two seats left', 'Anyone driving to ORD on Friday?'],
+    ['Chicago ORD', '芝加哥 ORD 机场', 'Driving to OHare Saturday morning', '周五去ORD，还有两个空位']],
+  [RIDE, ['周日拼车，两个空位', '顺风车靠谱吗', '有人一起搭车去圣路易斯吗', 'Need a ride on Friday', 'Ride to Midway on the 21st',
+    'Rides from campus every Sunday', 'Carpool for Thanksgiving?'],
+    ['Chicago ORD', '芝加哥 ORD 机场', 'O\'Hare Terminal 5', '求接机，1 月 10 日下午到']],
+  [['手机卡', '电话卡', 'sim card', 'sim卡', 'SIM 卡'],
+    ['手机卡哪家信号好', '电话卡和银行卡哪个先办', 'SIM card at the airport or in town?', 'SIM卡一张，没拆封', '哪里买 SIM 卡最方便', 'Does an eSIM work here?']],
+  [['火锅', '火锅店', 'hot pot', 'hotpot'], ['火锅底料去哪里买', 'Hot pot place that is open late?', 'Electric hotpot']],
+  [['电饭煲', '小电饭煲', '电饭锅', 'rice cooker'], ['宿舍能用电饭煲吗', '小电饭锅，九成新', 'Is a rice cooker allowed in the dorm?', 'Zojirushi, 5.5 cups']],
+  [['课本', '教材'], ['课本去哪里买便宜', 'PHYS 211 教材', 'Where do you find cheap textbooks?']],
+]) {
+  for (const query of queries) {
+    test(`"${query}" finds what is meant by it and brings nothing else`, () => {
+      const terms = expandSearch(query)
+      const typed = ['airport', 'carpool', 'sim card'].includes(query) ? [] : [query.toLowerCase()]
+      assert.deepEqual(terms.slice(0, typed.length), typed)
+      for (const title of posts) assert.ok(taken(terms.slice(0, 8), title), `${query} finds "${title}" early: ${terms.join(' | ')}`)
+      for (const title of listings) assert.ok(taken(terms, title), `${query} finds "${title}": ${terms.join(' | ')}`)
+      // The typed words go out as typed, whatever they are inside of or near to ("ride" is in
+      // "bridesmaid"); the terms added to them are not. Three words go out only cut ("irport").
+      for (const title of EVERYDAY) assert.ok(!taken(terms.slice(typed.length), title), `${query} brings "${title}": ${terms.join(' | ')}`)
+    })
+  }
+}
+
+test('a ride to the airport stands above whatever the typed word itself brings', () => {
+  for (const query of [...AIRPORT, ...RIDE]) {
+    const terms = expandSearch(query)
+    for (const place of ['Chicago ORD', '芝加哥 ORD 机场']) {
+      for (const title of EVERYDAY) assert.ok(score(terms, place) > score(terms, title), `${query}: "${place}" before "${title}"`)
+    }
+  }
+})
+
+test('words for a car and for a phone still bring theirs', () => {
+  assert.ok(expandSearch('二手车').includes('toyota'))
+  assert.ok(expandSearch('手机').includes('iphone'))
+  assert.ok(expandSearch('锅').includes('pan'))
+})
+
 test('both search boxes send the words as typed, with only the LIKE wildcards escaped', async () => {
   assert.deepEqual(await listingSearch('3.5mm jack'), [['search_items_fuzzy_v2', ['3.5mm jack']]])
   assert.deepEqual(await communitySearch('3.5mm jack'), [['search_community_posts', ['3.5mm jack']]])

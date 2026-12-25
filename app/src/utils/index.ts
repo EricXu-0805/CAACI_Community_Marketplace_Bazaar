@@ -516,6 +516,12 @@ export function debounce<T extends (...args: any[]) => any>(
   }
 }
 
+/*
+ * The server looks for a term inside words and also takes titles spelt nearly like it. So some terms are
+ * cut on purpose: "irport" is in every "airport" but, unlike "airport", is not near "AirPods". The space
+ * in " rent" keeps "parents" out, and "a ride" is not in "bridesmaid". A request takes twelve terms, and
+ * the community reads the first eight.
+ */
 const SEARCH_SYNONYMS: [string, string[]][] = [
   ['电脑', ['computer', 'laptop', 'macbook', 'pc', 'dell', 'thinkpad', 'surface', 'lenovo', 'hp', 'asus', 'acer', 'razer', 'alienware']],
   ['笔记本', ['laptop', 'notebook', 'macbook', 'thinkpad', 'surface', '电脑']],
@@ -559,19 +565,19 @@ const SEARCH_SYNONYMS: [string, string[]][] = [
   ['书桌', ['desk', 'study desk', 'ikea linnmon', 'standing desk']],
   ['办公椅', ['office chair', 'herman miller', 'ikea markus', 'ergonomic chair']],
   ['椅子', ['chair', 'herman miller', 'aeron', 'ikea chair']],
-  ['床', ['bed', 'mattress', 'bedframe', 'twin', 'full', 'queen', 'king']],
+  ['床', ['床', 'bed', 'mattress', 'bedframe', 'queen siz', 'king siz', 'twin siz', 'twin xl', 'ox spri']],
   ['床垫', ['mattress', 'tuft and needle', 'purple', 'casper', 'tempur']],
   ['床架', ['bed frame', 'bedframe', 'platform bed']],
   ['衣柜', ['wardrobe', 'closet', 'ikea pax']],
   ['书柜', ['bookshelf', 'bookcase', 'ikea billy']],
   ['货架', ['shelf', 'shelving', 'kallax']],
   ['抽屉', ['drawer', 'dresser']],
-  ['台灯', ['lamp', 'desk lamp', 'light', 'floor lamp']],
+  ['台灯', ['lamp']],
   ['镜子', ['mirror', 'full length mirror']],
   ['地毯', ['rug', 'carpet']],
 
   ['书', ['book', 'textbook', 'hardcover', 'paperback']],
-  ['教材', ['textbook', 'course book', 'course material']],
+  ['教材', ['textbook', '课本', 'course book', 'course material']],
   ['笔记', ['notes', 'notebook']],
   ['文具', ['stationery', 'pen', 'pencil', 'highlighter']],
 
@@ -592,15 +598,18 @@ const SEARCH_SYNONYMS: [string, string[]][] = [
   ['帽子', ['hat', 'cap', 'beanie']],
   ['围巾', ['scarf']],
 
-  ['租房', ['housing', 'apartment', 'sublease', 'sublet', 'rent', 'lease', 'studio']],
-  ['转租', ['sublease', 'sublet', 'rent', 'takeover']],
-  ['室友', ['roommate']],
+  // "合租房" and "短租房" also say 租房, and its list takes all the room: their own word goes first.
+  ['合租', ['合租']],
+  ['短租', ['短租']],
+  ...['租房', '转租'].map((key): [string, string[]] => [key,
+    ['租房', '转租', 'suble', 'apartment', ' rent', ' lease', 'housing', 'studio', 'takeover', 'rent:', 'tilities', '租约']]),
+  ['室友', ['室友', 'roommate', '合租']],
   ['公寓', ['apartment', 'studio', 'one bedroom', 'two bedroom']],
 
   ['家具', ['furniture', 'ikea']],
   ['厨具', ['kitchen', 'cookware', 'pot', 'pan']],
   ['锅', ['pot', 'pan', 'wok', 'cooker']],
-  ['电饭锅', ['rice cooker', 'zojirushi']],
+  ['电饭锅', ['电饭煲', '电饭锅', 'rice cooker', 'zojirushi']],
   ['冰箱', ['fridge', 'refrigerator', 'mini fridge']],
   ['微波炉', ['microwave']],
   ['烤箱', ['oven', 'toaster oven', 'air fryer']],
@@ -911,10 +920,28 @@ const SEARCH_SYNONYMS: [string, string[]][] = [
   ['desk', ['table', '桌子', '书桌']],
   ['chair', ['椅子', 'office chair', 'gaming chair']],
   ['bed', ['mattress', '床', '床垫']],
-  ['lamp', ['light', '台灯']],
   ['backpack', ['bag', '背包', '书包']],
   ['shoes', ['sneakers', 'boots', '鞋']],
   ['jacket', ['coat', 'hoodie', '外套']],
+
+  // Each list holds its own words: "求拼车" sends what was typed and the list, never the key. The airports
+  // stand before the rides, so "拼车 ORD" keeps its airport words.
+  ...['机场', '接机', '奥黑尔', 'airport', 'o\'hare', 'o\u2019hare', 'ohare', 'ord'].map((key): [string, string[]] => [key,
+    ['机场', '接机', 'irport', 'o\'hare', 'o\u2019hare', ' ord ', '奥黑尔', '去ord', 'ohare', 'cago ord', '芝加哥 ord']]),
+  ...['拼车', '顺风车', '搭车', 'ride', 'rideshare', 'carpool'].map((key): [string, string[]] => [key,
+    ['拼车', '顺风车', '搭车', 'a ride', 'ride to ', 'rides ', 'arpool', '接机', 'o\'hare', 'cago ord', '芝加哥 ord']]),
+  ['合租', ['合租', '室友', 'roommate', '转租', 'sublease', 'sublet']],
+  ['roommate', ['roommate', '室友', '合租']],
+  ['短租', ['短租', '转租', '租房', 'sublease', 'sublet', 'hort term', 'hort-term']],
+  ['房子', ['房子', '租房', '转租', '公寓', 'apartment', 'sublease', 'sublet']],
+  ...['手机卡', '电话卡', 'sim card', 'sim卡', 'sim 卡'].map((key): [string, string[]] => [key,
+    ['手机卡', '电话卡', 'sim c', 'sim卡', 'sim 卡', 'esim']]),
+  ['火锅', ['火锅', 'hot pot', 'hotpot']],
+  ['hot pot', ['火锅', 'hot pot', 'hotpot']],
+  ['hotpot', ['火锅', 'hot pot', 'hotpot']],
+  ['电饭煲', ['电饭煲', '电饭锅', 'rice cooker', 'zojirushi']],
+  ['rice cooker', ['电饭煲', '电饭锅', 'rice cooker', 'zojirushi']],
+  ['课本', ['课本', '教材', 'textbook', 'course book']],
 ]
 
 const WORD_CHARACTER = /[a-z0-9]/
@@ -952,7 +979,9 @@ export function expandSearch(query: string): string[] {
   if (!q) return [q]
   const matches = SEARCH_SYNONYMS.map(([keyword]) => keyMatches(q, keyword.toLowerCase()))
   const spans = matches.flat()
-  const terms = new Set<string>([q])
+  // The lists of these three hold them cut, and the cut finds every title with the word. Sent whole they
+  // only add what is spelt nearly alike: "sim card" puts an "SD card" first. "ride" has no such cut.
+  const terms = new Set<string>(['airport', 'carpool', 'sim card'].includes(q) ? [] : [q])
   SEARCH_SYNONYMS.forEach(([, synonyms], i) => {
     // A key written only inside a longer key that also matched is part of that
     // key's text, not a term of its own: "\u4e66\u684c" asks for desks and not
