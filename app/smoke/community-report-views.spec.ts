@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { announced, installTopicFixture, text, topicUrl, AUTHOR, TOPIC } from './community-topic-fixture'
+import { announced, installTopicFixture, text, topicUrl, AUTHOR, TOPIC, READER } from './community-topic-fixture'
 
 /*
  * P3.6 (SPEC 6.10): what the reporter, the author and everybody else see
@@ -14,6 +14,132 @@ const UPDATE_REPLY = {
   content_i18n: null, parent_comment_id: null, like_count: 0, created_at: '2026-11-02T00:00:00Z', profile: AUTHOR_PROFILE,
 }
 const answer = (body: unknown, status = 200) => ({ status, contentType: 'application/json', headers: { 'content-range': '0-0/1' }, body: JSON.stringify(body) })
+
+test.describe('visible topic actions', () => {
+  test.use({ viewport: { width: 1280, height: 800 }, hasTouch: false, isMobile: false })
+  test.setTimeout(30_000)
+
+  for (const target of ['post', 'comment'] as const) test(`mouse reports a ${target} from its more button`, async ({ page }) => {
+    await installTopicFixture(page)
+    await page.route('**/rest/v1/post_comments?**', route => route.fulfill(answer([{ ...UPDATE_REPLY, post_id: TOPIC.id }])))
+    const reports: unknown[] = []
+    await page.route(/\/rest\/v1\/reports(?:\?|$)/, route => {
+      if (route.request().method() === 'POST') reports.push(route.request().postDataJSON())
+      return route.fulfill(answer([], 201))
+    })
+    await page.goto(topicUrl())
+    await page.locator(target === 'post' ? '.header' : '.cs-actions').getByRole('button', { name: text('a11y.more'), exact: true }).click()
+    await page.getByText(text(target === 'post' ? 'report.reportPost' : 'plaza.reportComment'), { exact: true }).click()
+    const sent = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/reports'))
+    await page.getByText(text('report.reasonSpam'), { exact: true }).click()
+    await sent
+    expect(reports).toEqual([{
+      reporter_id: READER, target_type: target, target_id: target === 'post' ? TOPIC.id : UPDATE_REPLY.id,
+      reason: text('report.reasonSpam'), note: '',
+    }])
+  })
+
+  test('mouse opens the delete dialog for an own reply', async ({ page }) => {
+    await installTopicFixture(page)
+    await page.route('**/rest/v1/post_comments?**', route => route.fulfill(answer([{ ...UPDATE_REPLY, post_id: TOPIC.id, user_id: READER }])))
+    await page.goto(topicUrl())
+    await page.locator('.cs-actions').getByRole('button', { name: text('a11y.more'), exact: true }).click()
+    await page.getByText(text('plaza.delete'), { exact: true }).click()
+    await expect(page.locator('uni-modal')).toContainText(text('plaza.commentDeleteConfirm'))
+  })
+
+  test('control: an own topic keeps its delete dialog', async ({ page }) => {
+    await installTopicFixture(page, { user: AUTHOR })
+    await page.goto(topicUrl())
+    await page.locator('.header .more-btn').click()
+    await expect(page.locator('uni-modal')).toBeVisible()
+  })
+
+  test('control: signed out topics and replies have no more button', async ({ page }) => {
+    await installTopicFixture(page, { user: null })
+    await page.route('**/rest/v1/post_comments?**', route => route.fulfill(answer([{ ...UPDATE_REPLY, post_id: TOPIC.id }])))
+    await page.goto(topicUrl())
+    await expect(page.locator('.cs-item')).toBeVisible()
+    await expect(page.locator('.header .more-btn, .cs-actions [aria-label="' + text('a11y.more') + '"]')).toHaveCount(0)
+  })
+
+  test('control: a blocked author has no topic or reply menu', async ({ page }) => {
+    await installTopicFixture(page)
+    await page.route('**/rest/v1/blocks?**', route => route.fulfill(answer([{ blocked_id: AUTHOR }])))
+    await page.goto(topicUrl())
+    await expect(page.locator('.not-found')).toContainText(text('plaza.blockedAuthor'))
+    await expect(page.locator('.header .more-btn, .cs-actions')).toHaveCount(0)
+  })
+
+  test('control: an unreadable topic has no menu', async ({ page }) => {
+    const f = await installTopicFixture(page)
+    f.topic.visible = false
+    f.state = 'missing'
+    await page.goto(topicUrl())
+    await expect(page.locator('.not-found')).toBeVisible()
+    await expect(page.locator('.header .more-btn, .cs-actions')).toHaveCount(0)
+  })
+})
+
+test('visible topic actions fit a phone and keep touch and keyboard menus', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await installTopicFixture(page)
+  await page.route('**/rest/v1/post_comments?**', route => route.fulfill(answer([
+    { ...UPDATE_REPLY, post_id: TOPIC.id },
+    { ...UPDATE_REPLY, id: '44444444-4444-4444-8444-000000000002', post_id: TOPIC.id, parent_comment_id: UPDATE_REPLY.id },
+  ])))
+  const reports: unknown[] = []
+  await page.route(/\/rest\/v1\/reports(?:\?|$)/, route => {
+    if (route.request().method() === 'POST') reports.push(route.request().postDataJSON())
+    return route.fulfill(answer([], 201))
+  })
+  await page.goto(topicUrl())
+  const header = page.locator('.header')
+  await expect(header.locator('.more-btn')).toBeVisible()
+  const positions = await header.locator('.back-btn, .header-title, .more-btn').evaluateAll(nodes => nodes.map(node => {
+    const rect = node.getBoundingClientRect()
+    return { top: rect.top, bottom: rect.bottom }
+  }))
+  expect(Math.max(...positions.map(box => box.top))).toBeLessThan(Math.min(...positions.map(box => box.bottom)))
+  await header.getByRole('button', { name: text('a11y.more'), exact: true }).tap()
+  await expect(page.getByText(text('report.reportPost'), { exact: true })).toBeVisible()
+  await page.locator('.uni-actionsheet__action').click()
+  const buttons = page.locator('.cs-actions').getByRole('button', { name: text('a11y.more'), exact: true })
+  await expect(buttons).toHaveCount(2)
+  // A closed menu stays in the page, so every menu the page opens from here on is counted.
+  await page.evaluate(() => {
+    const host = window as unknown as { uni: { showActionSheet: (options: unknown) => unknown }; __menusOpened: number }
+    const open = host.uni.showActionSheet
+    host.__menusOpened = 0
+    host.uni.showActionSheet = options => { host.__menusOpened += 1; return open.call(host.uni, options) }
+  })
+  const menusOpened = () => page.evaluate(() => (window as unknown as { __menusOpened: number }).__menusOpened)
+  const menu = page.locator('.uni-actionsheet_toggle')
+  await page.clock.install()
+  await buttons.last().dispatchEvent('touchstart')
+  await page.clock.runFor(1600)
+  await buttons.last().dispatchEvent('touchend')
+  // A long press asks for its menu as soon as its timer has run, and the menu opens one timer later;
+  // runFor runs both, so by now it would have.
+  expect(await menusOpened()).toBe(0)
+  await buttons.last().tap()
+  await expect(page.getByText(text('plaza.reportComment'), { exact: true })).toBeVisible()
+  expect(await menusOpened()).toBe(1)
+  await page.locator('.uni-actionsheet__action').click()
+  await expect(menu).toHaveCount(0)
+  // Held until the menu is up, then let go: the release leaves it open with nothing chosen.
+  await buttons.first().focus()
+  await page.keyboard.down('Enter')
+  await expect(page.getByText(text('plaza.reportComment'), { exact: true })).toBeVisible()
+  await page.keyboard.up('Enter')
+  await expect(menu).toHaveCount(1)
+  await expect(page.getByText(text('plaza.reportComment'), { exact: true })).toBeVisible()
+  expect(await menusOpened()).toBe(2)
+  await page.locator('.uni-actionsheet__action').click()
+  await expect(menu).toHaveCount(0)
+  expect(await menusOpened()).toBe(2)
+  expect(reports).toEqual([])
+})
 
 // The community list with one update in it, and every report the page sends.
 async function openListWithUpdate(page: Page, update: Record<string, unknown> = UPDATE) {
@@ -147,7 +273,7 @@ test.describe('a report sent from the community list', () => {
   })
 })
 
-test('a reply reported from the list\'s reply sheet gets the same answer; a reported member the old one', async ({ page }) => {
+test('a reply reported from the list\'s reply sheet gets the same answer; a reported member the general receipt', async ({ page }) => {
   const reports = await openListWithUpdate(page)
   await page.locator('.post-card').getByRole('button', { name: text('a11y.comment'), exact: true }).click()
   const reply = page.locator('.comment-sheet .cs-item')
@@ -158,7 +284,7 @@ test('a reply reported from the list\'s reply sheet gets the same answer; a repo
   await expect.poll(() => announced(page)).toEqual([text('report.thanksCommunity')])
   expect(reports[0]).toMatchObject({ target_type: 'comment', target_id: UPDATE_REPLY.id })
 
-  // Reporting a member is not a report on a topic or a reply: its wording is unchanged.
+  // Reporting a member uses the general receipt.
   await reply.press('ContextMenu')
   await page.getByText(text('plaza.reportUser'), { exact: true }).click()
   await page.getByText(text('report.reasonSpam'), { exact: true }).click()

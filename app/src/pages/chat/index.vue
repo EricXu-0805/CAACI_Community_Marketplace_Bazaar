@@ -4,7 +4,7 @@
     <!-- #ifndef H5 -->
     <AppToast />
     <!-- #endif -->
-    <ChatThread v-if="conversationId" :conversation-id="conversationId" :prefill="prefill" />
+    <ChatThread v-if="conversationId" ref="thread" :conversation-id="conversationId" :prefill="prefill" />
     <!-- #ifdef H5 -->
     <view v-if="vvDebug" class="vv-debug">{{ vvDebug }}</view>
     <!-- #endif -->
@@ -29,13 +29,14 @@ import AppToast from '../../components/AppToast.vue'
  */
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useVisualViewportInset } from '../../composables/useVisualViewportInset'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onShow, onHide } from '@dcloudio/uni-app'
 import ChatThread from '../../components/ChatThread.vue'
 import { useAuth } from '../../composables/useAuth'
 import { useI18n } from '../../composables/useI18n'
 
 const conversationId = ref('')
 const prefill = ref('')
+const thread = ref<InstanceType<typeof ChatThread> | null>(null)
 const { t } = useI18n()
 const { currentUser, awaitAuthReady } = useAuth()
 let routeMounted = false
@@ -67,6 +68,11 @@ onMounted(() => {
 onUnmounted(() => {
   routeMounted = false
 })
+
+// A chat opened from a page on top of this one takes the shared conversation
+// state; back on screen, the thread takes its own back.
+onShow(() => thread.value?.onPageShow())
+onHide(() => thread.value?.onPageHide())
 
 // A pushed mobile chat otherwise survives sign-out with its component-local
 // conversation detail still rendered. Unmount immediately and leave the old

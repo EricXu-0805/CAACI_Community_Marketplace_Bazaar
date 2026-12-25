@@ -3,6 +3,11 @@ import { mkdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { CURRENT_CONSENT_VERSION } from '../src/legal'
 import { supabaseRefForBuild } from './supabase-ref'
+import en from '../src/composables/i18n/messages/en'
+import zh from '../src/composables/i18n/messages/zh'
+import { serveSignIn, signInWithPassword, SIGN_IN_EMAIL } from './sign-in-fixture'
+import { messages as copyByLanguage } from '../src/composables/i18n/messages'
+import { dealFixture } from './chat-deal-fixture'
 
 test.use({ browserName: process.env.UI_AUDIT_BROWSER === 'webkit' ? 'webkit' : 'chromium' })
 const ME = '11111111-1111-4111-8111-111111111111'
@@ -14,17 +19,18 @@ const profile = { id: ME, nickname: 'Demo buyer', avatar_url: null, bio: '', loc
 const peer = { ...profile, id: PEER, nickname: 'Demo seller' }
 const item = { id: ITEM, user_id: PEER, title: 'Study desk', description: 'Desk with adjustable legs. Pickup after class.', price: 35, category: 'furniture', listing_type: 'sell', condition: 'good', status: 'active', images: [], image_dimensions: [], location: 'UIUC', created_at: '2026-09-01T00:00:00Z', profile: peer, view_count: 1, favorite_count: 0 }
 
-async function fixture(page: Page, options: { anonymous?: boolean; blocked?: boolean; race?: boolean; theme?: string; postContent?: string; pinned?: boolean } = {}) {
+async function fixture(page: Page, options: { anonymous?: boolean; blocked?: boolean; race?: boolean; theme?: string; postContent?: string; pinned?: boolean; lang?: 'en' | 'zh' } = {}) {
   const writes: { path: string; data: any }[] = []
   const conversations: any[] = []
   const messages: any[] = []
-  await page.addInitScript(({ ref, me, anonymous, theme }) => {
-    localStorage.setItem('welcomed', '1'); localStorage.setItem('lang', 'en'); localStorage.setItem('theme_pref', theme)
+  let blocked = options.blocked ?? false
+  await page.addInitScript(({ ref, me, anonymous, theme, lang }) => {
+    localStorage.setItem('welcomed', '1'); localStorage.setItem('lang', lang); localStorage.setItem('theme_pref', theme)
     if (anonymous) return
     const generation = 'seller-publish-responsive'
     localStorage.setItem(`sb-${ref}-auth-token`, JSON.stringify({ tag: 'caaci-auth-value-v2', generation, value: JSON.stringify({ access_token: 'stub', refresh_token: 'stub', token_type: 'bearer', expires_at: Math.floor(Date.now()/1000)+3600, user: { id: me, email: 'fixture@example.invalid', aud: 'authenticated', role: 'authenticated' } }) }))
     localStorage.setItem(`sb-${ref}-auth-token-auth-boundary-v2`, JSON.stringify({ v: 2, mode: 'allowed', generation }))
-  }, { ref: supabaseRefForBuild(), me: ME, anonymous: options.anonymous, theme: options.theme || 'light' })
+  }, { ref: supabaseRefForBuild(), me: ME, anonymous: options.anonymous, theme: options.theme || 'light', lang: options.lang ?? 'en' })
   await page.routeWebSocket(/supabase\.co/, socket => socket.close())
   await page.route(url => url.pathname.startsWith('/api/'), route => route.fulfill({ contentType: 'application/json', body: '{"flagged":false,"categories":[],"messages":[],"events":[]}' }))
   await page.route('**/*.supabase.co/**', async route => {
@@ -35,7 +41,10 @@ async function fixture(page: Page, options: { anonymous?: boolean; blocked?: boo
     if (req.method() === 'POST' && !path.includes('/rpc/')) writes.push({ path, data: req.postDataJSON() })
     if (path.endsWith('/rpc/get_my_profile')) return send(profile)
     if (path.endsWith('/profiles')) return send([profile, peer].filter(p => !eq('id') || p.id === eq('id')))
-    if (path.endsWith('/blocks')) return send(options.blocked ? [{ blocker_id: ME, blocked_id: PEER }] : [])
+    if (path.endsWith('/blocks')) {
+      if (req.method() === 'POST') blocked = true
+      return send(blocked ? [{ blocker_id: ME, blocked_id: PEER }] : [])
+    }
     if (path.endsWith('/conversations')) {
       if (req.method() === 'POST') {
         const row = { ...req.postDataJSON(), id: CONV, buyer: profile, seller: peer, item: null, created_at: new Date().toISOString(), last_message_at: new Date().toISOString() }
@@ -43,7 +52,7 @@ async function fixture(page: Page, options: { anonymous?: boolean; blocked?: boo
         if (options.race) return send({ code: '23505', message: 'duplicate key' }, 409)
         return send(row)
       }
-      return send(conversations.filter(c => (!eq('id') || c.id === eq('id')) && (url.searchParams.get('is_direct') !== 'eq.true' || c.is_direct)))
+      return send(blocked ? [] : conversations.filter(c => (!eq('id') || c.id === eq('id')) && (url.searchParams.get('is_direct') !== 'eq.true' || c.is_direct)))
     }
     if (path.endsWith('/messages')) {
       if (req.method() === 'POST') { const row = { ...req.postDataJSON(), created_at: new Date().toISOString(), is_read: false }; messages.push(row); return send(row) }
@@ -55,6 +64,20 @@ async function fixture(page: Page, options: { anonymous?: boolean; blocked?: boo
     return send([])
   })
   return { writes, conversations, messages }
+}
+
+// Counts the menus and dialogs the page asks for from here on: a closed one stays in the page.
+async function countQuestions(page: Page) {
+  await page.evaluate(() => {
+    type Ask = (options: unknown) => unknown
+    const host = window as unknown as { uni: { showActionSheet: Ask; showModal: Ask }; __asked: number }
+    host.__asked = 0
+    for (const name of ['showActionSheet', 'showModal'] as const) {
+      const ask = host.uni[name]
+      host.uni[name] = options => { host.__asked += 1; return ask.call(host.uni, options) }
+    }
+  })
+  return () => page.evaluate(() => (window as unknown as { __asked: number }).__asked)
 }
 
 async function capture(page: Page, name: string) {
@@ -89,6 +112,232 @@ test('self and blocked seller have no message action', async ({ page }) => {
     await expect(page.getByRole('button', { name: 'Message', exact: true })).toHaveCount(0)
   }
 })
+
+test.describe('profile moderation', () => {
+  test.setTimeout(30_000)
+  for (const lang of ['en', 'zh'] as const) {
+    const words = lang === 'en' ? en : zh
+    test(`report a profile in ${lang}`, async ({ page }) => {
+      const f = await fixture(page, { lang })
+      await page.goto(`/#/pages/seller/index?id=${PEER}`)
+      await page.locator('.seller-actions').getByRole('button', { name: words['a11y.more'], exact: true }).click()
+      await page.getByText(words['report.reportUser'], { exact: true }).click()
+      const sent = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/reports'))
+      await page.getByText(words['report.reasonAbuse'], { exact: true }).click()
+      await sent
+      expect(f.writes.filter(write => write.path.endsWith('/reports')).map(write => write.data))
+        .toEqual([{ reporter_id: ME, target_type: 'user', target_id: PEER, reason: words['report.reasonAbuse'], note: '' }])
+      await expect(page.locator('.uni-simple-toast__text')).toHaveText(words['report.thanks'])
+    })
+
+    test(`block a profile in ${lang}`, async ({ page }) => {
+      const f = await fixture(page, { lang })
+      await page.goto(`/#/pages/seller/index?id=${PEER}`)
+      await page.locator('.seller-actions').getByRole('button', { name: words['a11y.more'], exact: true }).click()
+      await page.getByText(words['chat.blockUser'], { exact: true }).click()
+      await expect(page.locator('uni-modal')).toContainText(words['block.hint'])
+      const sent = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/blocks'))
+      await page.locator('.uni-modal__btn_primary').click()
+      await sent
+      await expect(page.locator('.blocked-title')).toHaveText(words['seller.blockedTitle'])
+      await expect(page.locator('.seller-actions')).toHaveCount(0)
+      expect(f.writes.filter(write => write.path.endsWith('/blocks')).map(write => write.data))
+        .toEqual([{ blocker_id: ME, blocked_id: PEER }])
+      await expect(page).toHaveURL(new RegExp(`pages/seller/index\\?id=${PEER}`))
+    })
+  }
+
+  test('control: own and blocked profiles have no more action', async ({ page }) => {
+    await fixture(page, { blocked: true })
+    for (const id of [ME, PEER]) {
+      await page.goto(`/#/pages/seller/index?id=${id}`)
+      await expect(page.locator('.seller-section .nickname, .blocked-state').first()).toBeVisible()
+      await expect(page.locator('.seller-actions')).toHaveCount(0)
+    }
+  })
+
+  test('control: loading and missing profiles have no more action', async ({ page }) => {
+    await fixture(page)
+    let finishRead!: () => void
+    const released = new Promise<void>(resolve => { finishRead = resolve })
+    let profileRequested!: () => void
+    const requested = new Promise<void>(resolve => { profileRequested = resolve })
+    await page.route('**/rest/v1/profiles?**', async route => {
+      profileRequested()
+      await released
+      return route.fulfill({ contentType: 'application/json', body: 'null' })
+    })
+    await page.goto(`/#/pages/seller/index?id=${PEER}`)
+    await requested
+    await expect(page.locator('.sk-avatar')).toBeVisible()
+    await expect(page.locator('.seller-actions')).toHaveCount(0)
+    finishRead()
+    await expect(page.locator('.seller-unavailable')).toBeVisible()
+    await expect(page.locator('.seller-actions')).toHaveCount(0)
+  })
+
+  test('signed out more action returns to the profile after sign in', async ({ page }) => {
+    const f = await fixture(page, { anonymous: true })
+    await serveSignIn(page)
+    await page.goto(`/#/pages/seller/index?id=${PEER}`)
+    await page.locator('.seller-actions').getByRole('button', { name: en['a11y.more'], exact: true }).click()
+    await expect(page).toHaveURL(/pages\/login\/index\?intent=/)
+    await signInWithPassword(page)
+    await expect(page).toHaveURL(new RegExp(`pages/seller/index\\?id=${PEER}`))
+    await expect(page.locator('.seller-actions')).toBeVisible()
+    expect(f.writes.filter(write => /\/(?:reports|blocks)$/.test(write.path))).toEqual([])
+  })
+
+  for (const width of [390, 1180, 1280]) test(`three profile actions fit at ${width}px with a keyboard menu`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    const f = await fixture(page)
+    await page.goto(`/#/pages/seller/index?id=${PEER}`)
+    const actions = page.locator('.seller-actions [role=button]')
+    await expect(actions).toHaveCount(3)
+    const boxes = await actions.evaluateAll(nodes => nodes.map(node => {
+      const rect = node.getBoundingClientRect()
+      return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, overflow: node.scrollWidth > node.clientWidth }
+    }))
+    expect(Math.max(...boxes.map(box => box.y)) - Math.min(...boxes.map(box => box.y))).toBeLessThanOrEqual(1)
+    for (const box of boxes) {
+      expect(box.height).toBeGreaterThanOrEqual(40)
+      expect(box.overflow).toBe(false)
+    }
+    expect(boxes[2].width).toBeGreaterThanOrEqual(40)
+    const asked = await countQuestions(page)
+    const menu = page.locator('.uni-actionsheet_toggle')
+    // Held until the menu is up, then let go: the release leaves it open with nothing chosen.
+    await actions.last().focus()
+    await page.keyboard.down('Enter')
+    await expect(page.getByText(en['report.reportUser'], { exact: true })).toBeVisible()
+    await page.keyboard.up('Enter')
+    await expect(menu).toHaveCount(1)
+    await expect(page.getByText(en['report.reportUser'], { exact: true })).toBeVisible()
+    await expect(page.getByText(en['chat.blockUser'], { exact: true })).toBeVisible()
+    expect(await asked()).toBe(1)
+    // Wide screens show the menu without its cancel row.
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+    expect(await asked()).toBe(1)
+    expect(f.writes.filter(write => /\/(?:reports|blocks)$/.test(write.path))).toEqual([])
+  })
+
+  test('a profile menu left open across an account change does nothing', async ({ page }) => {
+    const f = await fixture(page)
+    await page.goto(`/#/pages/seller/index?id=${PEER}`)
+    await page.locator('.seller-actions').getByRole('button', { name: en['a11y.more'], exact: true }).click()
+    await expect(page.getByText(en['report.reportUser'], { exact: true })).toBeVisible()
+    const asked = await countQuestions(page)
+    await serveSignIn(page, { user: '66666666-6666-4666-8666-666666666666' })
+    await page.evaluate(async email => {
+      const modulePath = '/src/composables/useAuth.ts'
+      const { useAuth } = await import(modulePath)
+      await useAuth().signOut({ redirect: false })
+      const { error } = await useAuth().signIn(email, 'Synthetic-pass-1')
+      if (error) throw error
+    }, SIGN_IN_EMAIL)
+    // The profile is shown again for the account now signed in, with the menu still open over it.
+    await expect(page.locator('.seller-actions')).toBeVisible()
+    await page.getByText(en['report.reportUser'], { exact: true }).click()
+    await expect(page.locator('.uni-actionsheet_toggle')).toHaveCount(0)
+    expect(await asked()).toBe(0)
+    expect(f.writes.filter(write => /\/(?:reports|blocks)$/.test(write.path))).toEqual([])
+  })
+
+  test('a mounted chat follows blocking on the profile above it', async ({ page }) => {
+    const f = await fixture(page)
+    f.conversations.push({ id: CONV, buyer_id: ME, seller_id: PEER, buyer: profile, seller: peer, item: null, is_direct: true })
+    await page.goto(`/#/pages/chat/index?id=${CONV}`)
+    await expect(page.locator('.msg-input textarea')).toBeVisible()
+    await page.evaluate(id => (window as any).uni.navigateTo({ url: `/pages/seller/index?id=${id}` }), PEER)
+    await page.locator('.seller-actions').getByRole('button', { name: en['a11y.more'], exact: true }).click()
+    await page.getByText(en['chat.blockUser'], { exact: true }).click()
+    await page.locator('.uni-modal__btn_primary').click()
+    await expect(page.locator('.blocked-state')).toBeVisible()
+    await page.locator('.secondary-page--seller .back-btn').click()
+    await expect(page.locator('.cu-title')).toHaveText(en['seller.blockedTitle'])
+    await expect(page.locator('.msg-input textarea')).toHaveCount(0)
+  })
+
+  test('a mounted chat follows the shared block state', async ({ page }) => {
+    const f = await fixture(page)
+    f.conversations.push({ id: CONV, buyer_id: ME, seller_id: PEER, buyer: profile, seller: peer, item: null, is_direct: true })
+    await page.goto(`/#/pages/chat/index?id=${CONV}`)
+    await expect(page.locator('.msg-input textarea')).toBeVisible()
+    await page.evaluate(async id => {
+      const modulePath = '/src/composables/useModeration.ts'
+      const { useModeration } = await import(modulePath)
+      await useModeration().blockUser(id)
+    }, PEER)
+    await expect(page.locator('.cu-title')).toHaveText(en['seller.blockedTitle'])
+    await expect(page.locator('.msg-input textarea')).toHaveCount(0)
+  })
+
+  test('two columns remount an unavailable conversation after a profile block', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    const f = await fixture(page)
+    f.conversations.push({ id: CONV, buyer_id: ME, seller_id: PEER, buyer: profile, seller: peer, item: null, is_direct: true })
+    await page.goto('/#/pages/messages/index')
+    await page.locator('.conv-item').click()
+    await expect(page.locator('.msg-thread-pane .msg-input textarea')).toBeVisible()
+    await page.evaluate(id => (window as any).uni.navigateTo({ url: `/pages/seller/index?id=${id}` }), PEER)
+    await page.locator('.seller-actions').getByRole('button', { name: en['a11y.more'], exact: true }).click()
+    await page.getByText(en['chat.blockUser'], { exact: true }).click()
+    await page.locator('.uni-modal__btn_primary').click()
+    await expect(page.locator('.blocked-state')).toBeVisible()
+    await page.locator('.secondary-page--seller .back-btn').click()
+    await expect(page.locator('.msg-thread-pane .cu-title')).toHaveText(en['chat.unavailableTitle'])
+    await expect(page.locator('.msg-thread-pane .msg-input textarea')).toHaveCount(0)
+  })
+
+  test('control: blocking inside a chat keeps its notice and returns', async ({ page }) => {
+    await fixture(page)
+    await page.goto(`/#/pages/seller/index?id=${PEER}`)
+    await page.getByRole('button', { name: en['seller.message'], exact: true }).click()
+    await expect(page.locator('.msg-input textarea')).toBeVisible()
+    await page.locator('.ch-more').click()
+    await page.getByText(en['chat.blockUser'], { exact: true }).click()
+    await page.evaluate(expected => {
+      ;(window as any).__blockNotice = new Promise<void>((resolve, reject) => {
+        const observer = new MutationObserver(() => {
+          if (document.querySelector('body > div.sr-only[role="status"]')?.textContent?.trim() !== expected) return
+          clearTimeout(timeout)
+          observer.disconnect()
+          resolve()
+        })
+        const timeout = setTimeout(() => { observer.disconnect(); reject(new Error('Block notice was not announced')) }, 10_000)
+        observer.observe(document, { childList: true, subtree: true, characterData: true })
+      })
+    }, en['block.success'])
+    await page.locator('.uni-modal__btn_primary').click()
+    await page.evaluate(() => (window as any).__blockNotice)
+    await expect(page).toHaveURL(new RegExp(`pages/seller/index\\?id=${PEER}`))
+  })
+})
+
+for (const lang of ['zh', 'en'] as const) for (const owner of [false, true]) {
+  test(`direct chat header ${lang} as ${owner ? 'seller' : 'buyer'} names the join month and opens the profile`, async ({ page }) => {
+    const copy = copyByLanguage[lang]!
+    const f = await dealFixture(page, { lang, owner, direct: true })
+    const other = owner ? f.buyer : f.seller
+    const reads: string[] = []
+    page.on('request', request => {
+      const url = new URL(request.url())
+      if (url.pathname.endsWith('/conversations') && url.searchParams.get('id') === `eq.${CONV}`) reads.push(url.searchParams.get('select') || '')
+    })
+    await page.goto(`/#/pages/seller/index?id=${other.id}`)
+    await page.getByRole('button', { name: copy['seller.message'], exact: true }).click()
+    await expect(page).toHaveURL(new RegExp(`pages/chat/index\\?id=${CONV}`))
+    const header = page.locator('.chat-header')
+    await expect(header).toContainText(other.nickname)
+    await expect(header).toContainText(copy['detail.sellerJoined'].replace('{month}', lang === 'zh' ? '2026.09' : 'Sep 2026'))
+    for (const who of ['buyer', 'seller']) {
+      expect(reads.some(select => new RegExp(`${who}:profiles![^(]+\\([^)]*is_illini_verified[^)]*created_at[^)]*avg_rating[^)]*rating_count`).test(select))).toBe(true)
+    }
+    await header.getByText(other.nickname, { exact: true }).click()
+    await expect(page).toHaveURL(new RegExp(`pages/seller/index\\?id=${other.id}`))
+  })
+}
 
 for (const kind of ['sell', 'wanted'] as const) test(`publish ${kind} from a category carries context into a fresh and cached composer`, async ({ page }) => {
   await fixture(page)

@@ -2901,7 +2901,7 @@ function promptReport(targetType: 'post' | 'user' | 'item' | 'comment', targetId
         if (!actionIsCurrent()) return
         // SPEC 6.10: a report on a topic, an update or a reply says when it will be looked at.
         if (targetType === 'post' || targetType === 'comment') uni.showToast({ title: t('report.thanksCommunity'), icon: 'none', duration: 2500 })
-        else uni.showToast({ title: t('report.thanks'), icon: 'success' })
+        else uni.showToast({ title: t('report.thanks'), icon: 'none', duration: 2500 })
       } catch (err: any) {
         reportLoading.hide(loadingOwner)
         if (!actionIsCurrent()) return

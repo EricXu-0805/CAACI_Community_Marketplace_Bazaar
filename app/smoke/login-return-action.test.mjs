@@ -268,3 +268,48 @@ test('leaving the sign-in page, thirty minutes and another account end "New topi
   assert.equal(intent.consumeActiveAuthorizedLoginReturnIntent(accountA, { now: 301 }), null)
   assert.equal(intent.consumeLoginReturnAction(COMMUNITY_PAGE, accountA, { now: 302 }), null)
 })
+
+const SAVED_SEARCH_PAGE = '/pages/saved-searches/index'
+const searchRequest = (extra = {}) => ({
+  kind: 'save-search', keyword: '\u684c\u5b50/\u6905\u5b50', listingType: 'sell', ...extra,
+})
+
+test('a saved search form comes back once with its words and listing type', () => {
+  for (const listingType of ['sell', 'wanted']) {
+    const action = searchRequest({ listingType })
+    signIn(SAVED_SEARCH_PAGE, action)
+    assert.equal(intent.consumeActiveAuthorizedLoginReturnIntent(accountA, { now: 300 }), SAVED_SEARCH_PAGE)
+    assert.deepEqual(intent.consumeLoginReturnAction(SAVED_SEARCH_PAGE, accountA, { now: 301 }), action)
+    assert.equal(intent.consumeLoginReturnAction(SAVED_SEARCH_PAGE, accountA, { now: 302 }), null)
+  }
+  assert.deepEqual(
+    returned(SAVED_SEARCH_PAGE, searchRequest({ keyword: 'a'.repeat(60) }), SAVED_SEARCH_PAGE),
+    searchRequest({ keyword: 'a'.repeat(60) }),
+  )
+  assert.deepEqual(
+    returned(SAVED_SEARCH_PAGE, searchRequest({ keyword: '\u{1f4da}'.repeat(30) }), SAVED_SEARCH_PAGE),
+    searchRequest({ keyword: '\u{1f4da}'.repeat(30) }),
+  )
+})
+
+test('a saved search action keeps its return when its values or page do not match', () => {
+  for (const action of [
+    searchRequest({ keyword: 'a'.repeat(61) }), searchRequest({ keyword: '' }),
+    searchRequest({ keyword: '   ' }), searchRequest({ keyword: null }),
+    searchRequest({ listingType: 'both' }), searchRequest({ listingType: 'unknown' }),
+  ]) {
+    signIn(SAVED_SEARCH_PAGE, action)
+    assert.equal(intent.consumeActiveAuthorizedLoginReturnIntent(accountA, { now: 300 }), SAVED_SEARCH_PAGE)
+    assert.equal(intent.consumeLoginReturnAction(SAVED_SEARCH_PAGE, accountA, { now: 301 }), null)
+  }
+  signIn(COMMUNITY_PAGE, searchRequest())
+  assert.equal(intent.consumeActiveAuthorizedLoginReturnIntent(accountA, { now: 300 }), COMMUNITY_PAGE)
+  assert.equal(intent.consumeLoginReturnAction(COMMUNITY_PAGE, accountA, { now: 301 }), null)
+})
+
+test('a saved search action belongs to the returning account and page', () => {
+  assert.equal(returned(SAVED_SEARCH_PAGE, searchRequest(), SAVED_SEARCH_PAGE, accountB), null)
+  assert.equal(intent.consumeLoginReturnAction(SAVED_SEARCH_PAGE, accountA, { now: 302 }), null)
+  assert.equal(returned(SAVED_SEARCH_PAGE, searchRequest(), COMMUNITY_PAGE), null)
+  assert.equal(intent.consumeLoginReturnAction(SAVED_SEARCH_PAGE, accountA, { now: 302 }), null)
+})

@@ -504,7 +504,10 @@
         <text class="empty-title">{{ activeFilterCount > 0 || selectedCategory ? t('home.filteredEmpty') : searchText ? t('home.noResults') : (listingType === 'wanted' ? t('home.emptyWantedTitle') : t('home.emptyTitle')) }}</text>
         <text class="empty-sub">{{ activeFilterCount > 0 || selectedCategory ? t('home.filteredEmptyHint') : searchText ? t('home.tryOther') : (listingType === 'wanted' ? t('home.emptyWantedSub') : t('home.emptySub')) }}</text>
         <view v-if="activeFilterCount > 0 || selectedCategory" class="empty-btn" role="button" :aria-label="t('home.clearFilters')" @click="selectedCategory = null; onClearAllFilters()">{{ t('home.clearFilters') }}</view>
-        <view v-else-if="searchText" class="empty-btn" role="button" :aria-label="t('home.clearSearch')" @click="searchText = ''; onSearch()">{{ t('home.clearSearch') }}</view>
+        <template v-else-if="searchText">
+          <view class="empty-btn empty-btn-search" role="button" :aria-label="t('home.notifyWhenPosted')" @click="goSavedSearch">{{ t('home.notifyWhenPosted') }}</view>
+          <view class="empty-btn empty-btn-search empty-btn-quiet" role="button" :aria-label="t('home.clearSearch')" @click="searchText = ''; onSearch()">{{ t('home.clearSearch') }}</view>
+        </template>
         <view v-else class="empty-btn" role="button" :aria-label="t('home.postItem')" @click="goPublish">{{ t('home.postItem') }}</view>
       </view>
     </scroll-view>
@@ -550,7 +553,7 @@ import { createOwnedLoading } from '../../composables/ownedLoading'
 import { pickupTier, localizeLocation } from '../../composables/useCampusSpots'
 import type { ItemCategory, ItemCondition, Item } from '../../types'
 
-import { debounce, formatTime, formatPrice, listingPriceLabel, friendlyErrorMessage, haptic, thumbUrl, BROWSE_CATEGORIES } from '../../utils'
+import { debounce, formatTime, formatPrice, listingPriceLabel, shareListing, friendlyErrorMessage, haptic, thumbUrl, BROWSE_CATEGORIES } from '../../utils'
 import { dimsToAspectStyle, readNaturalDims } from '../../utils/imgStyle'
 import { regionLabel } from '../../utils/region'
 // #ifndef H5
@@ -578,7 +581,7 @@ import {
   removeAccountPrivateStorage,
   writeAccountPrivateStorage,
 } from '../../api/accountLocalPrivacy'
-import { consumeHomeNavigationIntent, stagePublishNavigationIntent } from '../../api/navigationIntent'
+import { consumeHomeNavigationIntent, stagePublishNavigationIntent, stageSavedSearchNavigationIntent } from '../../api/navigationIntent'
 
 const { bottomInset: filterBottomInset, visibleHeight: filterVisibleHeight } = useVisualViewportBounds()
 const filterViewportStyle = computed(() => ({
@@ -1314,24 +1317,18 @@ async function onCardLongPress(item: Item) {
       if (res.tapIndex === 0) {
         await onQuickFav(item)
       } else if (res.tapIndex === 1) {
+        let url: string
         // #ifdef H5
-        const url = `${window.location.origin}/share/${item.id}${lang.value === 'zh' ? '?lang=zh' : ''}`
-        if (navigator.share) {
-          navigator.share({ title: `${localize(item.title_i18n, item.title)} · ${t('app.name')}`, text: `${listingPriceLabel(item, t)} · ${localize(item.title_i18n, item.title)}`, url })
-            .catch((err: any) => {
-              if (err?.name !== 'AbortError') console.warn('[share] failed')
-            })
-        } else {
-          uni.setClipboardData({ data: url })
-          uni.showToast({ title: t('detail.linkCopied'), icon: 'success' })
-        }
+        url = `${window.location.origin}/share/${item.id}${lang.value === 'zh' ? '?lang=zh' : ''}`
         // #endif
         // #ifndef H5
-        uni.setClipboardData({
-          data: `${BASE_URL}/share/${item.id}`,
-          success: () => uni.showToast({ title: t('detail.linkCopied'), icon: 'success' }),
-        })
+        url = `${BASE_URL}/share/${item.id}`
         // #endif
+        void shareListing({
+          title: `${localize(item.title_i18n, item.title)} \u00b7 ${t('app.name')}`,
+          text: `${listingPriceLabel(item, t)} \u00b7 ${localize(item.title_i18n, item.title)}`,
+          url,
+        }, t)
       } else if (res.tapIndex === 2 && !isMine) {
         await hideItem(item)
       } else if (res.tapIndex === 3 && !isMine) {
@@ -1363,7 +1360,7 @@ async function promptReportItem(itemId: string) {
         await reportTarget('item', itemId, reason)
         reportLoading.hide(loadingOwner)
         if (!actionIsCurrent()) return
-        uni.showToast({ title: t('report.thanks'), icon: 'success' })
+        uni.showToast({ title: t('report.thanks'), icon: 'none', duration: 2500 })
       } catch (err: any) {
         reportLoading.hide(loadingOwner)
         if (!actionIsCurrent()) return
@@ -1499,6 +1496,32 @@ async function onRefresh() {
 
 function goToDetail(id: string) {
   uni.navigateTo({ url: `/pages/detail/index?id=${id}` })
+}
+
+async function goSavedSearch() {
+  await awaitAuthReady()
+  // The form takes 60 UTF-16 units. The cut falls between two characters as they are shown, so it
+  // never splits an emoji, even one written in several code points (a family, a flag, a skin tone);
+  // where Intl.Segmenter is missing it only keeps surrogate pairs whole.
+  const words = searchText.value.replace(/\s+/g, ' ').trim()
+  let cut = words.slice(0, 60).replace(/[\uD800-\uDBFF]$/, '')
+  if (words.length > 60 && typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+    cut = ''
+    for (const part of Array.from(new Intl.Segmenter().segment(words), ({ segment }) => segment)) {
+      if (cut.length + part.length > 60) break
+      cut += part
+    }
+  }
+  const keyword = cut.trim()
+  if (!keyword) return
+  const target = '/pages/saved-searches/index'
+  // The words travel beside the address, never in it.
+  const request = { kind: 'save-search', keyword, listingType: listingType.value } as const
+  if (!requireAuth(target, 'navigateTo', request)) return
+  stageSavedSearchNavigationIntent(request, {
+    userId: getActiveAccountId(), identityGeneration: captureAccountIdentityGeneration(),
+  })
+  uni.navigateTo({ url: target })
 }
 
 async function goPublish() {
@@ -2179,6 +2202,11 @@ async function goPublish() {
   font-size: 14px; font-weight: 600; cursor: pointer;
   &:active { opacity: 0.8; }
 }
+.empty-btn-search {
+  min-height: 44px; box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center;
+}
+.empty-btn-quiet { margin-top: 0; background: var(--paper-2); color: var(--ink); }
 
 .back-top {
   position: fixed; right: 16px; bottom: calc(116px + env(safe-area-inset-bottom, 0px));

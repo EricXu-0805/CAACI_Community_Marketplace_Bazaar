@@ -111,6 +111,7 @@
           <text v-if="item.negotiable" class="obo">{{ t('publish.obo') }}</text>
         </template>
       </view>
+      <text class="posted-at">{{ t('detail.postedAt', { time: formatTime(item.created_at) }) }}</text>
       <view class="title-row">
         <text class="title" role="heading" aria-level="1">{{ displayTitle }}</text>
         <button v-if="translationRelevant" :class="['translate-btn', { disabled: translationBusy }]" :disabled="translationBusy" :aria-label="translationActionLabel" @click="toggleTranslate">
@@ -120,6 +121,7 @@
       </view>
       <text v-if="translationUnavailable && !originalShown" class="translation-notice" role="status">{{ t('detail.translationUnavailable') }}</text>
       <view class="tags">
+        <text v-if="item.status === 'reserved'" class="tag tag-reserved">{{ t('status.reserved') }}</text>
         <text v-if="item.listing_type === 'wanted'" class="tag tag-wanted">{{ t('item.wanted') }}</text>
         <text class="tag">{{ t('cat.' + item.category) }}</text>
         <text v-if="item.listing_type !== 'wanted' && !hasCategoryDetails(item.category)" class="tag">{{ t('condition.' + item.condition) }}</text>
@@ -155,7 +157,7 @@
 
     <!-- Seller Card -->
     <view class="section seller-card" v-if="item.profile">
-      <view class="seller-row" role="button" :aria-label="item.profile.nickname" @click="goSeller(item.user_id)">
+      <view class="seller-row" role="button" :aria-label="[item.profile.nickname, sellerJoined].filter(Boolean).join(' ')" @click="goSeller(item.user_id)">
         <UAvatar :src="item.profile.avatar_url" :owner="item.user_id" :fallback="defaultAvatarSrc" :alt="item.profile.nickname || 'avatar'" class="seller-avatar" />
         <view class="seller-info">
           <view class="seller-name-row">
@@ -173,7 +175,7 @@
             <text v-if="item.profile.status_emoji" class="ss-emoji">{{ item.profile.status_emoji }}</text>
             <text v-if="item.profile.status_text" class="ss-text">{{ item.profile.status_text }}</text>
           </text>
-          <text class="seller-meta">{{ formatTime(item.created_at) }}</text>
+          <text v-if="sellerJoined" class="seller-meta">{{ sellerJoined }}</text>
         </view>
         <view class="seller-arrow"></view>
       </view>
@@ -227,7 +229,7 @@
     <!-- Safety tip -->
     <view class="safety-tip">
       <UIcon name="shield" size="xs" color="text-muted" />
-      <text class="st-text">{{ t('detail.safetyTip') }}</text>
+      <text class="st-text">{{ listingPaymentAdvice(item.category, t) }}</text>
     </view>
 
     <!-- More from seller -->
@@ -270,9 +272,9 @@
         <image :src="isFav ? '/static/heart-filled.svg' : '/static/heart.svg'" alt="" class="icon-img" />
         <text class="fav-label">{{ isFav ? t('detail.saved') : t('detail.save') }}</text>
       </view>
-      <view class="fav-btn" role="button" :aria-label="reported ? t('report.thanks') : t('detail.report')" @click="onReport">
+      <view class="fav-btn" role="button" :aria-label="reported ? t('report.reported') : t('detail.report')" @click="onReport">
         <UIcon name="flag" :color="reported ? 'accent-good' : 'text-secondary'" />
-        <text class="fav-label">{{ reported ? t('report.thanks') : t('detail.report') }}</text>
+        <text class="fav-label">{{ reported ? t('report.reported') : t('detail.report') }}</text>
       </view>
       <view v-if="item.status === 'sold' && canRate && !alreadyRated" class="chat-btn chat-btn-rate" role="button" :aria-label="t('rating.rateCounterparty')" @click="openRating">
         <text>{{ t('rating.rateCounterparty') }}</text>
@@ -288,10 +290,20 @@
       </view>
     </view>
     <view class="action-bar u-glass u-glass--hair-t" v-else>
+      <!-- #ifdef H5 -->
+      <view v-if="item.status === 'active'" class="fav-btn" role="button" :aria-label="t('a11y.share')" @click="onShare">
+        <UIcon name="share" color="text-secondary" />
+        <text class="fav-label">{{ t('a11y.share') }}</text>
+      </view>
+      <template v-else>
+      <!-- #endif -->
       <view class="fav-btn" role="button" :aria-label="isFav ? t('detail.saved') : t('detail.save')" @click="toggleFavorite">
         <image :src="isFav ? '/static/heart-filled.svg' : '/static/heart.svg'" alt="" class="icon-img" />
         <text class="fav-label">{{ isFav ? t('detail.saved') : t('detail.save') }}</text>
       </view>
+      <!-- #ifdef H5 -->
+      </template>
+      <!-- #endif -->
       <view class="fav-btn" role="button" :aria-label="t('profile.edit')" @click="goEdit" v-if="item.status === 'active'">
         <UIcon name="edit" color="text-secondary" />
         <text class="fav-label">{{ t('profile.edit') }}</text>
@@ -395,7 +407,7 @@
 
 <script setup lang="ts">
 import ListingDetailsSummary from '../../components/ListingDetailsSummary.vue'
-import { hasCategoryDetails, validListingDate } from '../../utils/listingDetails'
+import { hasCategoryDetails, listingPaymentAdvice, validListingDate } from '../../utils/listingDetails'
 // uni-app forwards the `?id=` route query as a component attribute on H5.
 // This page intentionally has multiple root nodes (sidebar, toast, and the
 // mutually exclusive content/error/loading roots), so Vue cannot inherit that
@@ -422,7 +434,7 @@ import { useTheme } from '../../composables/useTheme'
 import { useDomKeydown } from '../../composables/useDomKeydown'
 import type { Item, Rating, TransactionRatingEligibility } from '../../types'
 
-import { formatTime, haptic, formatPrice, listingPriceLabel, navigateBackOr, thumbUrl, friendlyErrorMessage } from '../../utils'
+import { formatTime, formatJoinMonth, haptic, formatPrice, listingPriceLabel, shareListing, navigateBackOr, thumbUrl, friendlyErrorMessage } from '../../utils'
 import { readNaturalDims } from '../../utils/imgStyle'
 import type { ImageDim } from '../../types'
 import { localizeLocation, pickupTier } from '../../composables/useCampusSpots'
@@ -465,6 +477,10 @@ const { isFavorited: checkFavorited, toggleFavorite: doToggleFavorite, loadMyFav
 const { reportTarget, ensureLoaded: ensureBlockedLoaded, blockedIds } = useModeration()
 
 const item = ref<Item | null>(null)
+const sellerJoined = computed(() => {
+  const month = formatJoinMonth(item.value?.profile?.created_at, lang.value)
+  return month ? t('detail.sellerJoined', { month }) : ''
+})
 // images is a nullable TEXT[] column (DEFAULT '{}' only applies on omitted
 // INSERT, not an explicit NULL), so guard it once — the carousel read
 // item.images.length directly and would throw + white-screen on a null row.
@@ -1135,15 +1151,11 @@ function onShare() {
   if (!item.value) return
   // #ifdef H5
   const shareUrl = `${window.location.origin}/share/${item.value.id}${lang.value === 'zh' ? '?lang=zh' : ''}`
-  if (navigator.share) {
-    navigator.share({ title: `${displayTitle.value} · ${t('app.name')}`, text: `${listingPriceLabel(item.value, t)} · ${displayTitle.value}`, url: shareUrl })
-      .catch((err: any) => {
-        if (err?.name !== 'AbortError') console.warn('[share] failed')
-      })
-  } else {
-    uni.setClipboardData({ data: shareUrl })
-    uni.showToast({ title: t('detail.linkCopied'), icon: 'success' })
-  }
+  void shareListing({
+    title: `${displayTitle.value} \u00b7 ${t('app.name')}`,
+    text: `${listingPriceLabel(item.value, t)} \u00b7 ${displayTitle.value}`,
+    url: shareUrl,
+  }, t)
   // #endif
   /* mp: the share circle is a <button open-type="share"> — no JS path. */
 }
@@ -1177,7 +1189,7 @@ async function onReport() {
         reportLoading.hide(loadingOwner)
         if (!actionIsCurrent()) return
         reported.value = true
-        uni.showToast({ title: t('report.thanks'), icon: 'success' })
+        uni.showToast({ title: t('report.thanks'), icon: 'none', duration: 2500 })
       } catch (err: any) {
         reportLoading.hide(loadingOwner)
         if (!actionIsCurrent()) return
@@ -1396,7 +1408,7 @@ async function contactSeller() {
     const conversation = await getOrCreateConversation(itemId, buyerId, sellerId)
     if (!actionIsCurrent()) return
     const prefillKey = listingType === 'wanted' ? 'chat.prefillHave' : 'chat.prefillInterest'
-    const prefill = encodeURIComponent(t(prefillKey).replace('{title}', itemTitle))
+    const prefill = encodeURIComponent(t(prefillKey, { title: itemTitle }))
     uni.navigateTo({ url: `/pages/chat/index?id=${conversation.id}&prefill=${prefill}` })
   } catch (error) {
     if (!actionIsCurrent()) return
@@ -1564,6 +1576,7 @@ async function contactSeller() {
   position: relative; z-index: 5;
 }
 .price-row { display: flex; align-items: baseline; gap: 7px; }
+.posted-at { display: block; margin-top: 6px; font-size: 12px; color: var(--text-subtle); }
 /*
  * Price — the star of the detail page.
  *
@@ -1624,6 +1637,7 @@ async function contactSeller() {
   background: var(--bg-subtle); color: var(--text-secondary); border-radius: 6px;
 }
 .tag-wanted { background: var(--campus-blue); color: #fff; font-weight: 700; }
+.tag-reserved { background: var(--warning-soft); color: var(--warning-text); }
 .tag-loc {
   display: inline-flex; align-items: center; gap: 4px; padding-left: 8px;
 }

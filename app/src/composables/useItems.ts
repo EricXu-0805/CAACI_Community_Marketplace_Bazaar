@@ -612,7 +612,7 @@ export function useItems() {
     const viewAccountToken = viewOwnerId ? captureAccountRequest(viewOwnerId) : null
     const { data, error } = await supabase
       .from('items')
-      .select(`${DETAIL_ITEM_FIELDS}, profile:profiles!items_user_id_fkey(${PUBLIC_PROFILE_FIELDS})` as any)
+      .select(`${DETAIL_ITEM_FIELDS}, profile:profiles!items_user_id_fkey(${PUBLIC_PROFILE_FIELDS}, created_at)` as any)
       .eq('id', id)
       .single()
     if (error) throw error

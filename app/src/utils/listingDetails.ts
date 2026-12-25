@@ -15,6 +15,12 @@ export interface ListingDetailForm {
   origin: string; destination: string; departure_date: string; departure_time: string; seats: string
 }
 export const hasCategoryDetails = (category: string | undefined) => category === 'housing' || category === 'rideshare'
+// What to check before paying, by kind of deal; shared by the listing page and the chat.
+export function listingPaymentAdvice(category: string | undefined, t: (key: string) => string): string {
+  if (category === 'housing') return t('listingDetails.paymentHousing')
+  if (category === 'rideshare') return t('listingDetails.paymentRide')
+  return t('listingDetails.paymentItem')
+}
 export const emptyListingDetailForm = (): ListingDetailForm => ({
   available_from: '', available_to: '', price_unit: '', room_type: '',
   origin: '', destination: '', departure_date: '', departure_time: '', seats: '',

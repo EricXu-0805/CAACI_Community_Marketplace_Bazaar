@@ -10,7 +10,7 @@
     <view class="header">
       <view class="back-btn" role="button" :aria-label="t('a11y.back')" @click="goBack"><UIcon name="chevron-left" size="xs" color="accent-primary" /></view>
       <text class="header-title" role="heading" aria-level="1">{{ t('plaza.title') }}</text>
-      <view v-if="post && currentUser?.id === post.user_id" class="more-btn" role="button" :aria-label="t('a11y.more')" @click="onDelete">
+      <view v-if="post && currentUser && !authorBlocked" class="more-btn" role="button" :aria-label="t('a11y.more')" @click="currentUser.id === post.user_id ? onDelete() : onPostLongPress()">
         <view class="mb-dot"></view><view class="mb-dot"></view><view class="mb-dot"></view>
       </view>
       <view v-else style="min-width: 32px;">
@@ -57,7 +57,18 @@
           <EventCard :event="topicEvent" :now="topicEventNow" compact @open="openTopicEvent" />
         </view>
         <view class="content-wrap">
-          <text class="content">{{ displayContent }}</text>
+          <view v-if="post.is_official" class="content">
+            <template v-for="(part, index) in officialContent" :key="index">
+              <!-- #ifdef H5 -->
+              <a v-if="part.href" class="official-link" :href="part.href" target="_blank" rel="noopener noreferrer" @click.stop>{{ part.text }}</a>
+              <!-- #endif -->
+              <!-- #ifdef MP-WEIXIN -->
+              <text v-if="part.href" class="official-link" role="link" @click.stop="copyOfficialLink(part.href)">{{ part.text }}</text>
+              <!-- #endif -->
+              <text v-else>{{ part.text }}</text>
+            </template>
+          </view>
+          <text v-else class="content">{{ displayContent }}</text>
           <view
             v-if="post.content && post.content.trim().length > 0"
             :class="['translate-btn', { loading: translatePending }]"
@@ -171,7 +182,7 @@
         </view>
       </view>
 
-      <view class="comments-section">
+      <view class="comments-section" :style="moreGlyphStyle">
         <view class="cs-header">
           <text class="cs-title">{{ t('plaza.comments') }} ({{ post.comment_count || 0 }})</text>
         </view>
@@ -226,6 +237,7 @@
                   <text v-if="(thread.parent.like_count ?? 0) > 0" :class="['cs-like-num', { active: thread.parent.liked_by_me }]">{{ thread.parent.like_count }}</text>
                 </view>
                 <text v-if="!post.locked_at" class="cs-reply-btn hit-target" role="button" @click.stop="onCommentTap(thread.parent)">{{ t('plaza.reply') }}</text>
+                <view v-if="currentUser" class="cs-more hit-target" role="button" tabindex="0" :aria-label="t('a11y.more')" @click.stop="onCommentLongPress(thread.parent)" @touchstart.stop @touchend.stop></view>
               </view>
             </view>
           </view>
@@ -267,6 +279,7 @@
                     <text v-if="(child.like_count ?? 0) > 0" :class="['cs-like-num', { active: child.liked_by_me }]">{{ child.like_count }}</text>
                   </view>
                   <text v-if="!post.locked_at" class="cs-reply-btn hit-target" role="button" @click.stop="onCommentTap(child)">{{ t('plaza.reply') }}</text>
+                  <view v-if="currentUser" class="cs-more hit-target" role="button" tabindex="0" :aria-label="t('a11y.more')" @click.stop="onCommentLongPress(child)" @touchstart.stop @touchend.stop></view>
                 </view>
               </view>
             </view>
@@ -421,6 +434,7 @@ import { DIALOG_DANGER, DIALOG_INK } from '../../utils/dialogColors'
 import { isSuspensionActive } from '../../utils/suspension'
 import { captureException } from '../../utils/sentry'
 import { hiddenTopicShare } from '../../utils/communityPost'
+import { splitOfficialTopicLinks } from '../../utils/eventLinks'
 import { useTopicLists, type TopicListRow, type TopicMark } from '../../composables/useTopicLists'
 import { useCommunityEvents } from '../../composables/useCommunityEvents'
 import { hasVisibleText, type CommunityEvent } from '../../utils/communityEvents'
@@ -431,6 +445,7 @@ import EventCard from '../../components/EventCard.vue'
 import UBadge from '../../components/UBadge.vue'
 import UAvatar from '../../components/UAvatar.vue'
 import UIcon from '../../components/UIcon.vue'
+import { ICONS } from '../../components/icons/registry'
 
 const { t, lang, localize } = useI18n()
 const { isDark } = useTheme()
@@ -857,6 +872,16 @@ const displayContent = computed(() => {
   if (translated.value && translatedContent.value) return translatedContent.value
   return localize(post.value.content_i18n, post.value.content)
 })
+const officialContent = computed(() => post.value?.is_official ? splitOfficialTopicLinks(displayContent.value) : [])
+
+// #ifdef MP-WEIXIN
+function copyOfficialLink(url: string) {
+  uni.setClipboardData({
+    data: url,
+    success: () => uni.showToast({ title: t('events.linkCopied'), icon: 'none' }),
+  })
+}
+// #endif
 
 async function ensureTranslation() {
   const source = post.value
@@ -1181,6 +1206,12 @@ async function onToggleCommentLike(comment: PostComment) {
    feel of the post detail surface is consistent. */
 const postLongPress = useLongPress<[]>(() => onPostLongPress(), 1500)
 const commentLongPress = useLongPress<[PostComment]>((c) => onCommentLongPress(c), 1500)
+// Every reply row has a more button, and a topic can show a thousand replies and more. The glyph
+// is made into a mask image once, set on the reply list, and each button paints it with its text
+// color (as UIcon does on the mini-program), so a row adds no component, no element and no SVG.
+const moreGlyphStyle = `--cs-more-glyph:url("data:image/svg+xml,${encodeURIComponent(
+  ICONS['more-horizontal-regular'].replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '),
+)}")`
 
 const postCardEl = ref<unknown>(null)
 useDomKeydown(postCardEl, onPostKeyboardMenu)
@@ -1321,7 +1352,7 @@ function promptReport(targetType: 'post' | 'user' | 'item' | 'comment', targetId
         if (!actionIsCurrent()) return
         // SPEC 6.10: a report on a topic or a reply says when it will be looked at.
         if (targetType === 'post' || targetType === 'comment') uni.showToast({ title: t('report.thanksCommunity'), icon: 'none', duration: 2500 })
-        else uni.showToast({ title: t('report.thanks'), icon: 'success' })
+        else uni.showToast({ title: t('report.thanks'), icon: 'none', duration: 2500 })
       } catch (err: any) {
         reportLoading.hide(loadingOwner)
         if (!actionIsCurrent()) return
@@ -1454,7 +1485,7 @@ async function retryReply() {
   padding: 11px 14px;
   padding-top: calc(11px + var(--mp-status-bar, env(safe-area-inset-top, 0px)));
   /* #ifdef MP-WEIXIN */
-  /* keep the owner more-menu out from under the native capsule */
+  /* keep the more button out from under the native capsule */
   padding-right: var(--mp-navbar-right-pad, 0px);
   /* #endif */
   background: var(--bg-elev-1);
@@ -1513,6 +1544,7 @@ async function retryReply() {
   font-size: 15px; color: var(--text-primary); line-height: 1.55;
   white-space: pre-wrap; word-break: break-word; display: block;
 }
+.official-link { color: var(--brand); text-decoration: underline; cursor: pointer; }
 .translate-btn {
   min-width: 80px; min-height: 44px; border-radius: 12px;
   background: var(--bg-subtle); padding: 0 12px; margin-top: 8px;
@@ -1638,6 +1670,20 @@ async function retryReply() {
   -webkit-tap-highlight-color: transparent;
   padding: 2px 0;
   &:active { opacity: 0.6; }
+}
+.cs-more { display: inline-flex; align-items: center; justify-content: center; color: var(--text-subtle); cursor: pointer; }
+.cs-more::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  background-color: currentColor;
+  -webkit-mask-image: var(--cs-more-glyph);
+  -webkit-mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-image: var(--cs-more-glyph);
+  mask-size: 100% 100%;
+  mask-repeat: no-repeat;
 }
 .cs-heart-img {
   width: 14px;

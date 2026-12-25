@@ -253,7 +253,7 @@ test('report overlays are released before stale-page exits and cannot hide a new
   assert.match(ownedLoadingSource, /if \(activeOwner !== owner\) return/)
   assert.match(ownedLoadingSource, /function cancel\(\)[\s\S]*?activeOwner = null[\s\S]*?uni\.hideLoading\(\)/)
 
-  for (const source of [homeSource, plazaSource, detailSource, postSource]) {
+  for (const source of [homeSource, plazaSource, detailSource, postSource, sellerSource]) {
     const report = source.slice(
       source.indexOf('const loadingOwner = reportLoading.show'),
       source.indexOf('\n    },', source.indexOf('const loadingOwner = reportLoading.show')),

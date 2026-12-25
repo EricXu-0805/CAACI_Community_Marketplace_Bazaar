@@ -1,16 +1,18 @@
 <template>
   <view class="chat-thread" :class="{ embedded }">
-    <!-- Header with item context -->
+    <!-- Header: who the other person is -->
     <view class="chat-header u-glass u-glass--hair-b">
       <view v-if="!embedded" class="ch-back" role="button" :aria-label="t('a11y.back')" @click="goBack">
         <view class="ch-arrow"></view>
       </view>
-      <view class="ch-info" v-if="itemInfo">
-        <text class="ch-name">{{ otherUserName }}</text>
-        <text v-if="headerStatus" :class="['ch-status', { typing: peerTyping }]">{{ headerStatus }}</text>
-        <text v-else class="ch-item-title">{{ localize(itemInfo.title_i18n, itemInfo.title) }}</text>
+      <view :class="['ch-info', { 'ch-info--link': canOpenProfile }]" :role="canOpenProfile ? 'button' : undefined" @click="goToProfile">
+        <view class="ch-name-row">
+          <text class="ch-name">{{ otherUserName || t('nav.messages') }}</text>
+          <UBadge v-if="otherProfile?.is_illini_verified" class="ch-badge" variant="illini" :title="t('profile.illiniVerified')" :aria-label="t('profile.illiniVerified')" :label="t('profile.verifiedShort')" />
+          <UIcon v-if="canOpenProfile" class="ch-chevron" name="chevron-right" size="sm" color="text-faint" />
+        </view>
+        <text v-if="headerStatus" :class="['ch-status', { live: peerTyping || peerOnline, typing: peerTyping }]">{{ headerStatus }}</text>
       </view>
-      <text v-else class="ch-name-only">{{ otherUserName || t('nav.messages') }}</text>
       <view v-if="conversationAccessReady && !conversationUnavailable" class="ch-more" role="button" :aria-label="t('a11y.conversationMore')" @click="onMoreActions">
         <view class="more-dot"></view><view class="more-dot"></view><view class="more-dot"></view>
       </view>
@@ -91,7 +93,6 @@
       scroll-x
       class="quick-replies"
     >
-      <view class="qr-chip" role="button" :aria-label="t('chat.qrStillAvailable')" @click="sendQuickReply(t('chat.qrStillAvailable'))">{{ t('chat.qrStillAvailable') }}</view>
       <view class="qr-chip" role="button" :aria-label="t('chat.qrLowerPrice')" @click="sendQuickReply(t('chat.qrLowerPrice'))">{{ t('chat.qrLowerPrice') }}</view>
       <view class="qr-chip" role="button" :aria-label="t('chat.qrWhenMeet')" @click="sendQuickReply(t('chat.qrWhenMeet'))">{{ t('chat.qrWhenMeet') }}</view>
       <view class="qr-chip" role="button" :aria-label="t('chat.qrMoreDetails')" @click="sendQuickReply(t('chat.qrMoreDetails'))">{{ t('chat.qrMoreDetails') }}</view>
@@ -168,6 +169,7 @@
               @click="confirmAcceptedOfferSale(entry.offer)"
             >{{ t('chat.confirmSoldWithOffer') }}</text>
           </view>
+          <text v-if="entry.offer.id === lastAcceptedOfferId && dealAdvice" class="deal-advice">{{ dealAdvice }}</text>
         </template>
 
         <!-- ===== Meetup entry (structured scheduling, migration 052) ===== -->
@@ -457,6 +459,16 @@
   </view>
 </template>
 
+<script lang="ts">
+/*
+ * A chat page stays mounted under the pages opened from it, so two threads can
+ * be alive at once, even on the same conversation. The thread on screen reports
+ * its conversation to the inbox; a thread that closes clears that report only
+ * while it is still the one that made it.
+ */
+let reportingThread: object | null = null
+</script>
+
 <script setup lang="ts">
 import { ref, shallowRef, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useAuth } from '../composables/useAuth'
@@ -476,7 +488,8 @@ import { useKeyboardHeight } from '../composables/useKeyboardHeight'
 import { useDomKeydown } from '../composables/useDomKeydown'
 import { resolveHtmlElement } from '../utils/domElement'
 import { createOwnedLoading } from '../composables/ownedLoading'
-import { listingPriceLabel, formatPrice, friendlyErrorMessage, navigateBackOr } from '../utils'
+import { listingPriceLabel, formatPrice, formatJoinMonth, friendlyErrorMessage, navigateBackOr } from '../utils'
+import { hasCategoryDetails, listingPaymentAdvice } from '../utils/listingDetails'
 import { campusDateStringNoIntl, campusPartsNoIntl, campusWallClockToInstant } from '../utils/campusTime'
 import { DIALOG_DANGER } from '../utils/dialogColors'
 import { captureException } from '../utils/sentry'
@@ -496,6 +509,7 @@ import ChatEmojiPanel from './ChatEmojiPanel.vue'
 import ChatMedia from './ChatMedia.vue'
 import { useChatMedia } from '../composables/useChatMedia'
 import UAvatar from './UAvatar.vue'
+import UBadge from './UBadge.vue'
 import UIcon from './UIcon.vue'
 import USticker from './USticker.vue'
 import { parseStickerToken, stickerToken, type StickerName } from './stickers/registry'
@@ -503,10 +517,10 @@ import { suggestEmoji } from '../composables/useEmojiSuggest'
 
 const props = defineProps<{ conversationId: string; prefill?: string; embedded?: boolean }>()
 
-const { t, lang, localize } = useI18n()
+const { t, tc, lang, localize } = useI18n()
 
 const { currentUser, requireAuth, awaitAuthReady } = useAuth()
-const { messages, hasEarlierMessages, fetchMessages, fetchEarlierMessages, sendMessage, addPendingMessage, discardPendingMessage, subscribeToMessages, markAsRead, fetchConversationDetail, setConversationPinned, setConversationMuted } = useMessages()
+const { messages, hasEarlierMessages, fetchMessages, fetchEarlierMessages, sendMessage, addPendingMessage, discardPendingMessage, resumeMessagesConversation, subscribeToMessages, markAsRead, fetchConversationDetail, setConversationPinned, setConversationMuted } = useMessages()
 const { offers, fetchOffers, resetOffers, makeOffer, respondToOffer, subscribeToOffers } = useOffers()
 const { meetups, fetchMeetups, resetMeetups, proposeMeetup, respondToMeetup, rescheduleAccepted, subscribeToMeetups } = useMeetups()
 const { subscribeConversationPresence } = usePresence()
@@ -521,6 +535,7 @@ const { refreshUnreadCount } = useUnread()
 const {
   reportTarget,
   blockUser,
+  blockedIds,
   ensureLoaded: ensureBlocksLoaded,
   isBlocked,
 } = useModeration()
@@ -615,9 +630,15 @@ const replyToMsg = ref<any>(null)
 const scrollTarget = ref('')
 const conversationId = ref('')
 const itemInfo = ref<Item | null>(null)
-const otherUserName = ref('')
-const otherUserId = ref('')
 const conversationDetail = ref<any>(null)
+// The other participant always comes from the conversation row itself.
+const otherProfile = computed(() => {
+  const detail = conversationDetail.value
+  if (!detail || !currentUser.value) return null
+  return detail.buyer_id === currentUser.value.id ? detail.seller : detail.buyer
+})
+const otherUserName = computed(() => conversationDetail.value ? otherProfile.value?.nickname || t('app.user') : '')
+const otherUserId = computed<string>(() => otherProfile.value?.id || '')
 const conversationUnavailable = ref(false)
 const blockedByCurrentUser = ref(false)
 const moderationAccessFailed = ref(false)
@@ -649,8 +670,14 @@ let typingClear: ReturnType<typeof setTimeout> | null = null
 const headerStatus = computed(() => {
   if (peerTyping.value) return t('chat.typing')
   if (peerOnline.value) return t('chat.onlineReply')
-  return ''
+  const peer = otherProfile.value
+  const ratings = Number(peer?.rating_count) || 0
+  if (ratings > 0) return `${Number(peer.avg_rating || 0).toFixed(1)}/5 \u00b7 ${ratings} ${tc('rating.count', ratings)}`
+  const month = formatJoinMonth(peer?.created_at, lang.value)
+  return month ? t('detail.sellerJoined', { month }) : ''
 })
+// Only a usable chat with a known person links to that person's profile.
+const canOpenProfile = computed(() => conversationAccessReady.value && !conversationUnavailable.value && !!otherUserId.value)
 watch(inputText, (v) => { if (v && typingApi) typingApi.sendTyping() })
 watch([inputText, replyToMsg], () => {
   writeChatDraft(draftAccountToken, conversationId.value, {
@@ -692,6 +719,7 @@ function resetThreadPrivateState() {
   loadingEarlier.value = false
   earlierFailed.value = false
   threadEpoch += 1
+  receiptOwed = false
   reportLoading.cancel()
   conversationSetupStarted = false
   teardownThreadSubscriptions()
@@ -700,8 +728,6 @@ function resetThreadPrivateState() {
   messages.value = []
   conversationId.value = ''
   itemInfo.value = null
-  otherUserName.value = ''
-  otherUserId.value = ''
   conversationDetail.value = null
   conversationUnavailable.value = false
   blockedByCurrentUser.value = false
@@ -726,6 +752,19 @@ function resetThreadPrivateState() {
   composerSheetReturnFocus = null
   try { uni.hideKeyboard?.() } catch {}
 }
+
+function showBlockedConversation() {
+  blockedByCurrentUser.value = true
+  conversationUnavailable.value = true
+  conversationAccessReady.value = false
+  teardownThreadSubscriptions()
+  peerTyping.value = false
+  peerOnline.value = false
+}
+
+watch(() => !!otherUserId.value && blockedIds.value.has(otherUserId.value), blocked => {
+  if (blocked) showBlockedConversation()
+})
 
 function isThreadEpochCurrent(expectedEpoch: number): boolean {
   return mounted
@@ -762,11 +801,20 @@ function isThreadVisible(): boolean {
 
 /* Read receipts and the badge are best-effort follow-up work. A transient
    UPDATE/count failure must never abort chat setup or produce an unhandled
-   rejection that can terminate a uni-app event callback. */
+   rejection that can terminate a uni-app event callback. Under another page
+   no receipt is written; it is owed, and onPageShow writes it once this page
+   is in front. A hidden tab owes nothing here: onVisible asks again. */
+let receiptOwed = false
 function refreshReadState(convId: string, userId: string) {
   const epoch = threadEpoch
-  const stillVisible = () => mounted && epoch === threadEpoch && conversationId.value === convId && isThreadVisible()
+  const stillVisible = () => {
+    if (!mounted || epoch !== threadEpoch || conversationId.value !== convId || !isThreadVisible()) return false
+    if (threadPageInFront()) return true
+    receiptOwed = true
+    return false
+  }
   if (!stillVisible()) return
+  receiptOwed = false
   void markAsRead(convId, userId, stillVisible)
     .catch((error) => {
       reportBackgroundFailure('chat.markAsRead', error)
@@ -777,6 +825,16 @@ function refreshReadState(convId: string, userId: string) {
     .catch((error) => {
       reportBackgroundFailure('chat.refreshUnreadCount', error)
     })
+}
+
+/* A chat page stays mounted under the pages opened from it, and one of them
+   can be another chat that holds the shared timeline. The page this thread
+   mounted on is known from onMounted; until then it counts as in front. */
+let threadPage: unknown = null
+function threadPageInFront(): boolean {
+  if (!threadPage) return true
+  const pages = getCurrentPages()
+  return pages[pages.length - 1] === threadPage
 }
 
 function createOptimisticMessage(
@@ -814,13 +872,14 @@ function reconcileSentMessage(sent: Message, tempId?: string) {
   const tempIndex = tempId
     ? messages.value.findIndex(m => m.id === tempId && m.conversation_id === sent.conversation_id)
     : -1
-  const canAppend = mounted && conversationId.value === sent.conversation_id
+  const canAppend = mounted && conversationId.value === sent.conversation_id && threadPageInFront()
 
   // A successful insert may resolve just after the thread unmounts. Replace a
   // surviving optimistic bubble even then; otherwise reopening the same
   // module-scoped timeline shows both the server row and an undeletable ghost.
   // Never append into an inactive/different conversation when no local row
   // remains — that would leak the old thread into the current singleton.
+  // A thread under another page may lie under a chat that holds it now.
   if (realIndex < 0 && tempIndex < 0 && !canAppend) return
 
   if (realIndex >= 0 && tempIndex === realIndex) {
@@ -955,7 +1014,8 @@ function applyIncomingMessage(expectedConversationId: string, newMsg: Message) {
   nextTick(() => scrollToBottom())
   // Realtime keeps delivering into a backgrounded tab. Marking on arrival told
   // the sender "read" for a message nobody had looked at; the visibilitychange
-  // handler below flushes the receipt when the thread comes back on screen.
+  // handler below and onPageShow flush the receipt when the thread comes back
+  // on screen.
   if (currentUser.value && newMsg.sender_id !== currentUser.value.id && isThreadVisible()) {
     refreshReadState(expectedConversationId, currentUser.value.id)
   }
@@ -991,7 +1051,8 @@ async function initializeConversationAfterGate() {
     setupThreadEpoch === threadEpoch &&
     conversationId.value === options.id &&
     currentUser.value?.id === setupAccountToken.userId &&
-    isAccountRequestCurrent(setupAccountToken)
+    isAccountRequestCurrent(setupAccountToken) &&
+    !blockedByCurrentUser.value
   )
 
   if (options?.id) {
@@ -1012,9 +1073,6 @@ async function initializeConversationAfterGate() {
 
       conversationDetail.value = detail
       if (detail.item) itemInfo.value = detail.item
-      const other = detail.buyer_id === currentUser.value.id ? detail.seller : detail.buyer
-      otherUserName.value = other?.nickname || t('app.user')
-      otherUserId.value = other?.id || ''
       const isBuyer = detail.buyer_id === currentUser.value.id
       convPinned.value = isBuyer ? !!detail.is_pinned_buyer : !!detail.is_pinned_seller
       convMuted.value = isBuyer ? !!detail.is_muted_buyer : !!detail.is_muted_seller
@@ -1122,7 +1180,9 @@ async function initializeConversationAfterGate() {
         document.visibilityState !== 'visible' ||
         !options.id
       ) return
-      fetchMessages(options.id).then(() => {
+      // Under another page, the timeline is the front page's, and
+      // refreshReadState waits until this page is in front again.
+      if (threadPageInFront()) fetchMessages(options.id).then(() => {
         if (isCurrentThreadSetup()) nextTick(() => scrollToBottom())
       }).catch(() => {})
       fetchOffers(options.id).catch(() => {})
@@ -1151,11 +1211,11 @@ async function initializeConversationAfterGate() {
     if (currentUser.value && isThreadVisible()) refreshReadState(options.id, currentUser.value.id)
 
     if (options.prefill && messages.value.length === 0 && !inputText.value && !replyToMsg.value) {
-      try { inputText.value = decodeURIComponent(options.prefill as string) } catch {}
+      try { inputText.value = decodeURIComponent(options.prefill as string) } catch { inputText.value = options.prefill as string }
     }
 
     // Torn down during the awaits above? The early subscription was already
-    // removed by onUnmounted; do not wire the remaining listeners.
+    // removed by unmount or blocking; do not wire the remaining listeners.
     if (!isCurrentThreadSetup()) return
 
     // Presence + typing share one conversation-scoped private channel. Only
@@ -1274,6 +1334,8 @@ async function retryConversationAccess() {
 }
 
 onMounted(async () => {
+  const pages = getCurrentPages()
+  threadPage = pages[pages.length - 1] ?? null
   // A deep link / hard refresh can mount the thread before App.onLaunch has
   // finished restoring the Supabase session. `requireAuth()` deliberately
   // does not redirect while auth is initializing, so wait for the
@@ -1291,15 +1353,93 @@ onMounted(async () => {
  * layout, and conversationId is already cleared and reassigned as the pane
  * switches between conversations.
  */
-watch(conversationId, id => setOpenConversation(id || null), { immediate: true })
+const threadIdentity = {}
+function reportOpenConversation(id: string | null) {
+  reportingThread = threadIdentity
+  setOpenConversation(id)
+}
+watch(conversationId, id => reportOpenConversation(id || null), { immediate: true })
 
-// The open-conversation signal is cleared inside, after `mounted = false`:
+/*
+ * Opening another chat from a page on top of this one (the header's profile,
+ * then Message) hands that chat the shared timeline and the open-conversation
+ * report. Back on screen, this thread reports its conversation again, takes
+ * the timeline back with the rows it showed and reads its history again. The
+ * composer, the quote and the scroll position stay as they were; when the read
+ * ends on another row than the last one shown, the list goes to the newest as
+ * for an arriving message. When the page above was no chat, the timeline is
+ * still this thread's and the live thread kept it current: the same steps run
+ * at once, and what arrived meanwhile is read now. A chat closed because the
+ * reader blocked the other person opens again once that block is lifted. A
+ * hidden browser tab hides and shows the page too: nothing is torn down for
+ * that.
+ */
+let shownBeforeHide: { rows: Message[]; scrollTop: number } | null = null
+
+function onPageHide() {
+  const id = conversationId.value
+  if (!mounted || !id) return
+  let scrollTop = 0
+  // #ifdef H5
+  scrollTop = resolveHtmlElement(messageListEl.value)
+    ?.querySelector('.uni-scroll-view-content')?.parentElement?.scrollTop ?? 0
+  // #endif
+  shownBeforeHide = { rows: messages.value.filter(m => m.conversation_id === id), scrollTop }
+}
+
+function onPageShow() {
+  const id = conversationId.value
+  const shown = shownBeforeHide
+  shownBeforeHide = null
+  if (!mounted || !id) return
+  reportOpenConversation(id)
+  if (blockedByCurrentUser.value && !blockedIds.value.has(otherUserId.value)) {
+    blockedByCurrentUser.value = false
+    conversationSetupStarted = false
+    void retryConversationAccess()
+    return
+  }
+  if (!conversationAccessReady.value || conversationUnavailable.value) return
+  const epoch = threadEpoch
+  const stillShown = () => isThreadEpochCurrent(epoch) && conversationId.value === id
+  const lastShownId = shown?.rows[shown.rows.length - 1]?.id
+  const catchUp = () => {
+    const userId = currentUser.value?.id
+    if (!stillShown() || !userId) return
+    if (messages.value[messages.value.length - 1]?.id !== lastShownId) nextTick(() => scrollToBottom())
+    if (isThreadVisible() && (receiptOwed || messages.value.some(m => m.sender_id !== userId && !m.is_read))) {
+      refreshReadState(id, userId)
+    }
+  }
+  if (!resumeMessagesConversation(id, shown?.rows ?? [])) {
+    catchUp()
+    return
+  }
+  // #ifdef H5
+  // The page is put back into the document after this hook.
+  if (shown) nextTick(() => {
+    const scroller = resolveHtmlElement(messageListEl.value)
+      ?.querySelector('.uni-scroll-view-content')?.parentElement
+    if (scroller && stillShown()) scroller.scrollTop = shown.scrollTop
+  })
+  // #endif
+  fetchMessages(id).then(catchUp).catch(() => {
+    if (stillShown()) uni.showToast({ title: t('chat.fail'), icon: 'none' })
+  })
+}
+
+defineExpose({ onPageShow, onPageHide })
+
+// The open-conversation report is cleared inside, after `mounted = false`:
 // clearing that flag first is the teardown invariant
 // product-journey-state-boundary pins, and nothing here depends on the order.
 onUnmounted(() => {
   mounted = false
   reportLoading.cancel()
-  setOpenConversation(null)
+  if (reportingThread === threadIdentity) {
+    reportingThread = null
+    setOpenConversation(null)
+  }
   stopAccountTransitionListener()
   teardownThreadSubscriptions()
   resetOffers()
@@ -1308,6 +1448,10 @@ onUnmounted(() => {
 
 function goBack() {
   navigateBackOr(() => uni.switchTab({ url: '/pages/messages/index' }))
+}
+
+function goToProfile() {
+  if (canOpenProfile.value) uni.navigateTo({ url: `/pages/seller/index?id=${otherUserId.value}` })
 }
 
 function goToItem() {
@@ -1722,20 +1866,14 @@ function doBlock() {
       if (!r.confirm || !isThreadEpochCurrent(actionEpoch)) return
       try {
         await blockUser(targetUserId)
-        if (!isThreadEpochCurrent(actionEpoch)) return
-        blockedByCurrentUser.value = true
-        conversationUnavailable.value = true
-        conversationAccessReady.value = false
-        if (unsubscribe) { unsubscribe(); unsubscribe = null }
-        if (offersUnsub) { offersUnsub(); offersUnsub = null }
-        if (meetupsUnsub) { meetupsUnsub(); meetupsUnsub = null }
-        if (typingApi) { typingApi.unsubscribe(); typingApi = null }
+        if (!mounted || actionEpoch !== threadEpoch) return
+        showBlockedConversation()
         uni.showToast({ title: t('block.success'), icon: 'success' })
         setTimeout(() => {
           if (mounted && actionEpoch === threadEpoch) goBack()
         }, 800)
       } catch (err: any) {
-        if (!isThreadEpochCurrent(actionEpoch)) return
+        if (!mounted || actionEpoch !== threadEpoch) return
         uni.showToast({ title: friendlyErrorMessage(err, lang.value as 'en' | 'zh') || t('block.failed'), icon: 'none' })
       }
     },
@@ -1762,7 +1900,7 @@ function doReport(targetType: 'user' | 'message' = 'user', targetId?: string) {
         await reportTarget(targetType, resolvedTargetId, reason)
         reportLoading.hide(loadingOwner)
         if (!isThreadEpochCurrent(actionEpoch)) return
-        uni.showToast({ title: t('report.thanks'), icon: 'success' })
+        uni.showToast({ title: t('report.thanks'), icon: 'none', duration: 2500 })
       } catch (err: any) {
         reportLoading.hide(loadingOwner)
         if (!isThreadEpochCurrent(actionEpoch)) return
@@ -2152,6 +2290,24 @@ const hasConfirmedMeetup = computed(() =>
 const itemAllowsTransaction = computed(() =>
   itemInfo.value?.status === 'active' || itemInfo.value?.status === 'reserved',
 )
+// The advice stands once, under the latest accepted offer in the timeline.
+const lastAcceptedOfferId = computed(() => {
+  for (let i = timeline.value.length - 1; i >= 0; i--) {
+    const entry = timeline.value[i]
+    if (entry.kind === 'offer' && entry.offer.status === 'accepted') return entry.offer.id
+  }
+  return ''
+})
+// Sublet and ride advice is for the one who pays: the owner of a wanted
+// listing, otherwise the other person. Advice on other things is for both.
+const dealAdvice = computed(() => {
+  const item = itemInfo.value
+  if (!item || !itemAllowsTransaction.value) return ''
+  const ownsListing = currentUser.value?.id === item.user_id
+  const pays = item.listing_type === 'wanted' ? ownsListing : !ownsListing
+  if (hasCategoryDetails(item.category) && !pays) return ''
+  return listingPaymentAdvice(item.category, t)
+})
 const meetupSpotInput = ref('')
 const meetupDateInput = ref('')
 const meetupTimeInput = ref('')
@@ -2436,23 +2592,24 @@ function scrollToBottom() {
   border-left: 2px solid var(--accent-primary); border-bottom: 2px solid var(--accent-primary);
   transform: rotate(45deg); margin-left: 4px;
 }
-.ch-info { flex: 1; min-width: 0; }
+.ch-info {
+  flex: 1; min-width: 0; min-height: 40px;
+  display: flex; flex-direction: column; justify-content: center;
+}
+.ch-info--link { cursor: pointer; }
+.ch-name-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .ch-name {
   font-size: 16px; font-weight: 600; color: var(--text-primary); display: block;
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.ch-item-title {
-  font-size: 12px; color: var(--text-subtle); margin-top: 1px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block;
-}
-/* Presence/typing subtitle — sage when online, terracotta while typing. */
+.ch-badge, .ch-chevron { flex-shrink: 0; }
+/* Second line: ratings or join month in grey; sage when online, terracotta while typing. */
 .ch-status {
-  font-size: 12px; color: var(--success); margin-top: 1px; display: block;
+  font-size: 12px; color: var(--text-secondary); margin-top: 1px; display: block;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.ch-status.live { color: var(--success); }
 .ch-status.typing { color: var(--brand); }
-.ch-name-only {
-  font-size: 16px; font-weight: 600; color: var(--text-primary); flex: 1;
-}
 .ch-more {
   display: flex; gap: 3px; padding: 8px; cursor: pointer; flex-shrink: 0;
   &:active { opacity: 0.5; }
@@ -2613,6 +2770,10 @@ function scrollToBottom() {
     font-size: 12px; font-weight: 600;
   }
   .deal-reschedule:active, .deal-confirm:active { opacity: 0.7; }
+}
+.deal-advice {
+  display: block; box-sizing: border-box; max-width: 100%; margin: -4px 0 12px; padding: 0 16px;
+  font-size: 12px; line-height: 1.5; color: var(--text-secondary); text-align: center; overflow-wrap: anywhere;
 }
 
 /* ===== Offer composer sheet ===== */

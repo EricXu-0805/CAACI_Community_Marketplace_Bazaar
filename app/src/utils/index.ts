@@ -72,6 +72,16 @@ export function thumbUrl(
   return `${rendered}?${params}`
 }
 
+export function formatJoinMonth(dateStr: string | null | undefined, lang: string): string {
+  if (!dateStr) return ''
+  const d = new Date(dateStr)
+  if (!Number.isFinite(d.getTime())) return ''
+  if (lang === 'zh') {
+    return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}`
+  }
+  return d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
+}
+
 export function formatTime(dateStr: string): string {
   /* Lang-aware: zh users were seeing "3m ago" on every feed card. Re-runs on
      lang toggle because the calling components re-render off t() anyway. */
@@ -229,7 +239,7 @@ const THROWN_ENGLISH_MESSAGES: Record<string, { en: string; zh: string }> = {
   'too many files':             { en: 'Too many files selected.',                 zh: '选择的文件太多' },
   'too many images':            { en: 'Too many images selected.',                zh: '选择的图片太多' },
   'cannot follow yourself':     { en: "You can't follow yourself.",               zh: '不能关注自己' },
-  'cannot block yourself':      { en: "You can't block yourself.",                zh: '不能拉黑自己' },
+  'cannot block yourself':      { en: "You can't block yourself.",                zh: '不能屏蔽自己' },
   'title too long':             { en: 'That title is too long.',                  zh: '标题太长' },
   'description too long':       { en: 'That description is too long.',            zh: '描述太长' },
   'location too long':          { en: 'That location is too long.',               zh: '地点太长' },
@@ -1143,6 +1153,28 @@ export function listingPriceLabel(
     return item.price > 0 ? `${t('home.budget')} ${formatPrice(item.price, '')}${suffix}` : t('home.openBudget')
   }
   return formatPrice(item.price, t('home.free')) + suffix
+}
+
+export async function shareListing(
+  data: { title: string; text: string; url: string },
+  t: (key: string) => string,
+): Promise<void> {
+  // #ifdef H5
+  if (navigator.share) {
+    try {
+      await navigator.share(data)
+      return
+    } catch (error: any) {
+      if (error?.name === 'AbortError') return
+    }
+  }
+  // #endif
+  uni.setClipboardData({
+    data: `${data.text}\n${data.url}`,
+    showToast: false,
+    success: () => uni.showToast({ title: t('detail.shareCopied'), icon: 'none' }),
+    fail: () => uni.showToast({ title: t('error.actionFailed'), icon: 'none' }),
+  })
 }
 
 /*

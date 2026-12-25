@@ -250,6 +250,19 @@ export function applyIncomingMessage(
   return true
 }
 
+/*
+ * The profile's Message opens a conversation's chat page. When that page
+ * already lies under the profile (its header opened it), Message goes back to
+ * it instead, so a conversation has one page, one live thread and one draft.
+ * The listing page and an event organizer's button still open their own.
+ */
+export function openConversationPage(conversationId: string) {
+  const pages = getCurrentPages() as Array<{ route?: string; options?: Record<string, string | undefined> }>
+  const index = pages.map(page => page.route === 'pages/chat/index' && page.options?.id === conversationId).lastIndexOf(true)
+  if (index >= 0) uni.navigateBack({ delta: pages.length - 1 - index })
+  else uni.navigateTo({ url: `/pages/chat/index?id=${conversationId}` })
+}
+
 export function useMessages() {
   const { supabase } = useSupabase()
   const { t, lang } = useI18n()
@@ -262,6 +275,20 @@ export function useMessages() {
 
   function discardPendingMessage(id: string) {
     pendingMessages.delete(id)
+  }
+
+  /* A chat page stays mounted under the pages opened from it, and one of them
+     can open another chat, which takes this shared timeline. Back on screen, a
+     thread takes it back with the rows it showed, so no other conversation's
+     messages are drawn while its history is read again. False when the
+     timeline is still its own. */
+  function resumeMessagesConversation(conversationId: string, rows: readonly Message[]): boolean {
+    if (activeMessagesConversationId === conversationId) return false
+    activateMessagesConversation(conversationId)
+    messages.value = rows
+      .filter(row => row.conversation_id === conversationId)
+      .map(row => pendingMessages.get(row.id) || row)
+    return true
   }
 
   function settlePendingMessage(id: string, sent?: Message) {
@@ -963,8 +990,8 @@ export function useMessages() {
       .from('conversations')
       .select(`${CONVERSATION_FIELDS},
         item:items(id, title, title_i18n, images, price, status, negotiable, user_id, category, listing_type, listing_details, location),
-        buyer:profiles!conversations_buyer_id_fkey(id, nickname, avatar_url),
-        seller:profiles!conversations_seller_id_fkey(id, nickname, avatar_url)`)
+        buyer:profiles!conversations_buyer_id_fkey(id, nickname, avatar_url, is_illini_verified, created_at, avg_rating, rating_count),
+        seller:profiles!conversations_seller_id_fkey(id, nickname, avatar_url, is_illini_verified, created_at, avg_rating, rating_count)`)
       .eq('id', conversationId)
       .single()
 
@@ -1024,6 +1051,7 @@ export function useMessages() {
     sendMessage,
     addPendingMessage,
     discardPendingMessage,
+    resumeMessagesConversation,
     getOrCreateConversation,
     getOrCreateDirectConversation,
     subscribeToMessages,
