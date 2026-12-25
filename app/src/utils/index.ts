@@ -523,8 +523,11 @@ export function debounce<T extends (...args: any[]) => any>(
  * the community reads the first eight.
  */
 const SEARCH_SYNONYMS: [string, string[]][] = [
-  ['电脑', ['computer', 'laptop', 'macbook', 'pc', 'dell', 'thinkpad', 'surface', 'lenovo', 'hp', 'asus', 'acer', 'razer', 'alienware']],
-  ['笔记本', ['laptop', 'notebook', 'macbook', 'thinkpad', 'surface', '电脑']],
+  ['电脑', ['laptop', 'computer', 'macbook', 'pc', 'dell', 'hp', 'lenovo', 'asus', 'acer', 'thinkpad', 'surface', 'razer', 'alienware']],
+  ['笔记本', ['电脑', 'laptop', 'notebook', 'macbook', 'thinkpad', 'surface']],
+  // Else the two rows above share the places, and ASUS and Acer get none.
+  ...['笔记本电脑', '笔记本 电脑'].map((key): [string, string[]] => [key,
+    ['laptop', '电脑', 'macbook', 'computer', 'thinkpad', 'dell', 'lenovo', 'hp', 'asus', 'acer', 'surface']]),
   ['台式', ['desktop', 'pc', 'tower']],
   ['苹果', ['apple', 'mac', 'macbook', 'imac', 'iphone', 'ipad']],
   ['手机', ['phone', 'iphone', 'samsung', 'pixel', 'android', 'oneplus', 'xiaomi', 'huawei']],
@@ -605,7 +608,7 @@ const SEARCH_SYNONYMS: [string, string[]][] = [
   ['合租房', ['合租', '租房', 'roommate', 'suble', 'rent', 'lease', 'apartment', 'housing', 'studio', '室友', '转租']],
   ['转租', ['转租', 'suble', 'rent', ' lease', 'takeover', '租房', '转lease', 'lease tr', 'lease转', 'apartment', '租约']],
   ['室友', ['室友', 'roommate', '合租']],
-  ['公寓', ['apartment', 'studio', 'one bedroom', 'two bedroom']],
+  ['公寓', ['apartment', 'studio', ' bedroom']],
 
   ['家具', ['furniture', 'ikea']],
   ['厨具', ['kitchen', 'cookware', 'pot', 'pan']],
@@ -856,7 +859,7 @@ const SEARCH_SYNONYMS: [string, string[]][] = [
   ['苹果', ['apple', 'iphone', 'ipad', 'macbook', 'mac', 'airpods', 'apple watch']],
   ['三星', ['samsung', 'galaxy']],
   ['华为', ['huawei']],
-  ['小米', ['xiaomi', 'redmi', 'mi']],
+  ['小米', ['xiaomi', 'redmi', 'mi ']],
   ['任天堂', ['nintendo', 'switch']],
   ['索尼', ['sony', 'playstation', 'ps5']],
   ['微软', ['microsoft', 'xbox', 'surface']],
@@ -930,7 +933,7 @@ const SEARCH_SYNONYMS: [string, string[]][] = [
   ...['机场', '接机', '奥黑尔', 'airport', 'o\'hare', 'o\u2019hare', 'ohare', 'ord'].map((key): [string, string[]] => [key,
     ['机场', 'irport', '接机', ' ord ', '奥黑尔', 'o\'hare', 'o\u2019hare', '去ord', 'ohare', 'cago ord', '芝加哥 ord']]),
   ...['拼车', '顺风车', '搭车', 'ride', 'rideshare', 'carpool'].map((key): [string, string[]] => [key,
-    ['拼车', 'arpool', 'a ride', '顺风车', 'ride to ', 'rides ', '搭车', '接机', 'o\'hare', 'cago ord', '芝加哥 ord']]),
+    ['拼车', 'arpool', 'a ride', '顺风车', 'ride to ', 'rides ', '搭车', '接机', 'o\'hare', 'cago ord', '芝加哥 ord', 'car pool']]),
   ['合租', ['合租', '室友', 'roommate', '转租', 'sublease', 'sublet']],
   ['roommate', ['roommate', '室友', '合租']],
   ['短租', ['短租', '转租', '租房', 'sublease', 'sublet', 'hort term', 'hort-term']],
@@ -987,13 +990,18 @@ export function expandSearch(query: string): string[] {
   // The lists of these four hold them cut, and the cut finds every title with the word. Sent whole they
   // only add what is spelt nearly alike: "sim card" puts an "SD card" first. "ride" has no such cut.
   const terms = new Set<string>(['airport', 'carpool', 'sim card', 'simcard'].includes(q) ? [] : [q])
-  const lists = new Map<string, string[]>()
+  const lists = new Map<string, string[]>(), later: string[] = []
   SEARCH_SYNONYMS.forEach(([keyword, synonyms], i) => {
     // A key written only inside a longer key that also matched is part of that
     // key's text, not a term of its own: "\u4e66\u684c" asks for desks and not
     // also for "\u4e66", and "mac mini" not also for "mac".
     const own = matches[i].some(([from, to]) => !spans.some(([f, t]) => f <= from && to <= t && t - f > to - from))
-    if (own) lists.set(keyword, [...lists.get(keyword) ?? [], ...synonyms.map(s => s.toLowerCase())])
+    if (!own) return
+    const words = synonyms.map(s => s.toLowerCase())
+    // A key's second row waits until every first one is out. The one of "\u82f9\u679c" holds AirPods and
+    // watches, and whoever types "\u82f9\u679c\u624b\u673a" wants neither.
+    if (lists.has(keyword)) later.push(...words)
+    else lists.set(keyword, words)
   })
   // The server takes twelve terms and reads eight in the community. Two words that each have a list share
   // them in turns, two terms of the first and one of the next: one after the other, the first takes them all.
@@ -1006,7 +1014,7 @@ export function expandSearch(query: string): string[] {
       }
     })
   }
-  for (const list of lists.values()) for (const term of list) terms.add(term)
+  for (const term of [...later, ...[...lists.values()].flat()]) terms.add(term)
   return Array.from(terms).slice(0, 12)
 }
 
