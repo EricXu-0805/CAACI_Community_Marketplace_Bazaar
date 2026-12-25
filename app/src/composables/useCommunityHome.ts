@@ -91,7 +91,7 @@ export function useCommunityHome() {
         if (!gate.ok) throw new Error('moderation_gate_unavailable')
       }
       const now = Date.now()
-      const [feeds, weekly, total, market, events] = await Promise.all([
+      const [feeds, weekly, total, market, events, guides] = await Promise.all([
         Promise.all([
           feed(null, 40, isCurrent), feed(null, 40, isCurrent, 'active'), feed(null, 40, isCurrent, 'unanswered'),
           ...POST_CATEGORIES.map(category => feed(category, 8, isCurrent)),
@@ -108,6 +108,11 @@ export function useCommunityHome() {
           .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(6), isCurrent),
         // Upcoming events for the "近期活动" block (ENGINEERING §7, §9.6).
         readHome(() => supabase.rpc('list_community_events', { region_in: ACTIVE_REGION, window_in: 'upcoming', limit_in: 200 }), isCurrent),
+        // The guides of the start-here block. The feeds above hold the newest topics, and a guide
+        // leaves those within days once people post.
+        readHome(() => supabase.from('posts').select(HOME_POST_SELECT)
+          .eq('region', ACTIVE_REGION).eq('status', 'active').eq('is_official', true).eq('is_featured', true).not('title', 'is', null)
+          .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(5), isCurrent),
       ])
       if (requestId !== latestRequest) return
       const failed = [...feeds, weekly, total, market].find(result => result.error)
@@ -127,7 +132,7 @@ export function useCommunityHome() {
       }
 
       const blocked = moderation.blockedIds.value
-      const candidates = feeds
+      const candidates = [...feeds, guides]
         .flatMap(result => (result.data || []) as unknown as CommunityHomePost[])
         .filter(post => !blocked.has(post.user_id))
         .map(post => repliers.has(post.id) ? { ...post, reply_user_ids: repliers.get(post.id) } : post)
@@ -142,6 +147,7 @@ export function useCommunityHome() {
         now,
       }
       if (events.error) console.error('[community home] events unavailable')
+      if (guides.error) console.error('[community home] guides unavailable')
     } catch {
       if (requestId !== latestRequest) return
       console.error('[community home] load failed')

@@ -1209,7 +1209,7 @@ const en: Record<string, string> = {
   'home.allDiscussions': 'All discussions ›',
   'home.allDiscussionsBtn': 'See all discussions',
   'home.startHere': 'Start here',
-  'home.startHereFold': 'Start here · {n} guides ›',
+  'home.startHereFold': 'Start here · {n} guide ›|Start here · {n} guides ›',
   'home.hotWeek': 'Hot this week',
   'home.allMarket': 'All listings ›',
   'home.marketAll': 'See all listings',

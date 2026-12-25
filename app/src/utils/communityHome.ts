@@ -25,7 +25,7 @@ export interface HomeEvent {
 /** The orders the latest list can be in (SPEC 5.2 ④, from P3.4). */
 export type HomeLatestSort = 'active' | 'recent' | 'unanswered'
 export interface HomePostData {
-  /** Union of the five board feeds and the latest feed, keyed by post id. */
+  /** Union of the board feeds, the latest feeds and the guides, keyed by post id. */
   candidates: readonly HomePost[]
   /** Separate, already time/visibility filtered seven-day category projection (§7). */
   weeklyCategories: readonly { category?: PostCategory | null }[]
@@ -167,7 +167,7 @@ export function buildHomeSections(
   // Featured posts have their own slot; a pinned featured post stays in its board.
   // SPEC 2 names 社区守则 (Community guidelines), but provides no stored kind.
   // Identify that title for now; the rules/guide metadata contract remains undecided.
-  const newHere: HomeStartRow[] = allowed.filter(p => p.is_official && p.is_featured && !used.has(p.id)).slice(0, 5)
+  const newHere: HomeStartRow[] = allowed.filter(p => p.is_official && p.is_featured && !used.has(p.id))
     .map(post => ({
       ...take(post),
       type: { key: /社区守则|community guidelines/i.test(post.title || '') ? 'home.typeRules' : 'home.typeGuide' },

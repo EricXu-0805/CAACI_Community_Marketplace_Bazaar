@@ -25,7 +25,7 @@
         <!-- Phone: the start-here list folds into one bar above the boards. -->
         <view v-if="!desktop && ready && sections.newHere" class="ch-sec" data-block="start-here">
           <view class="ch-fold" role="button" :aria-expanded="startOpen ? 'true' : 'false'" @click="startOpen = !startOpen">
-            <text class="ch-fold-t">{{ t('home.startHereFold', { n: sections.newHere.length }) }}</text>
+            <text class="ch-fold-t">{{ tc('home.startHereFold', sections.newHere.length, { n: sections.newHere.length }) }}</text>
           </view>
           <template v-if="startOpen">
             <view v-for="row in sections.newHere" :key="row.post.id" class="ch-guide" role="button"
@@ -323,7 +323,7 @@ function onLatestTabKeydown(event: KeyboardEvent, current: LatestTab) {
   nextTick(() => tabList?.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus())
 }
 
-const { t, lang, localize } = useI18n()
+const { t, tc, lang, localize } = useI18n()
 const { isDark } = useTheme()
 const defaultAvatarSrc = computed(() => isDark.value ? '/static/default-avatar-dark.svg' : '/static/default-avatar.svg')
 const year = new Date().getFullYear()

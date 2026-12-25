@@ -111,6 +111,10 @@ const SHOWCASE_ITEMS = [
   ['象印 3 杯电饭煲，用了一年', 25, 'safety'], ['戴尔 24 英寸显示器，带支架', 60, 'publish'],
   ['台灯，可调亮度', 0, 'safety'], ['CS 225 教材，几乎全新', 12.5, 'welcome'],
 ].map(([title, price, art], i) => asItem(ITEMS[i], { title, price, images: [itemPhoto(String(art))] }))
+// Five guides, one per board, from forty days back: behind sixty newer topics no feed of the home reaches them.
+const OLD_GUIDES = BOARDS.map((category, i) => makePost(`guide-${i}`, {
+  title: `Guide ${i}`, category, user_id: 'official-account', is_official: true, is_featured: true, created_at: ago(40 * DAY + i * HOUR),
+}))
 
 interface Served { posts: Row[]; items: Record<string, unknown>[] }
 interface Seen { posts: URL[]; rpc: string[] }
@@ -123,6 +127,7 @@ function select(rows: Row[], url: URL) {
     .filter(row => row.status === 'active')
     .filter(row => !param('category') || param('category') === `eq.${row.category}`)
     .filter(row => !param('id') || param('id') === `eq.${row.id}`)
+    .filter(row => ['is_official', 'is_featured'].every(flag => !param(flag) || param(flag) === `eq.${!!row[flag]}`))
     .filter(row => param('title') !== 'not.is.null' || row.title !== null)
     .filter(row => !param('created_at').startsWith('gte.') || row.created_at >= param('created_at').slice(4))
     .sort((a, b) => {
@@ -352,6 +357,24 @@ for (const size of [PHONE, DESKTOP]) {
         expect(seen.posts.filter(url => url.searchParams.get('status') !== 'eq.active').map(String)).toEqual([])
       }
     })
+
+    for (const lang of ['zh', 'en'] as const) {
+      test(`five guides stay the start-here list behind sixty newer topics (${lang})`, async ({ page }) => {
+        await openHome(page, { posts: [...posts60, ...OLD_GUIDES].map(post => asRow(post)), items: PLAIN_ITEMS }, { lang })
+        const block = page.locator(`${size === PHONE ? '.ch' : '.ch-side'} [data-block="start-here"]`)
+        if (size === PHONE) {
+          const fold = block.locator('.ch-fold')
+          await expect(fold).toHaveText(lang === 'zh' ? '新来先看 · 5 篇 ›' : 'Start here · 5 guides ›')
+          await fold.click()
+        } else {
+          await expect(block.locator('[role="heading"]')).toHaveText(lang === 'zh' ? '新来先看' : 'Start here')
+        }
+        await expect(block.locator('.ch-guide-t')).toHaveText(OLD_GUIDES.map(guide => guide.title))
+        // They are in that list only: neither in the cards of their boards nor further down.
+        const ids = await postIds(page)
+        expect(ids.filter(id => id?.startsWith('guide-'))).toEqual(OLD_GUIDES.map(guide => guide.id))
+      })
+    }
 
     if (size === PHONE) {
       test('① 390: chips, start-here bar, five boards of three, the market strip, then at most ten latest', async ({ page }) => {

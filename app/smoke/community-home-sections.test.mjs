@@ -406,6 +406,17 @@ test('with six guides, start here lists the newest five and the sixth is not on 
   }
 })
 
+test('a pinned guide older than five others stays in start here when its board shows a newer pin', () => {
+  for (const viewport of ['desktop', 'phone']) {
+    const pinned = makePost('guide-pinned', {
+      user_id: 'official-account', is_official: true, is_featured: true, is_pinned: true, created_at: atAge(50 * day),
+    })
+    const result = build([...guides(5), pinned, makePost('newer-pin', { is_pinned: true, created_at: atAge(day) })], viewport)
+    assert.equal(boards(result).find(card => card.category === pinned.category).rows[0].post.id, 'newer-pin')
+    assert.deepEqual(ids(result.newHere || []), ['guide-0', 'guide-1', 'guide-2', 'guide-3', 'guide-4', 'guide-pinned'])
+  }
+})
+
 const olderEventTopic = (id, pinned) => makePost(id, {
   user_id: 'official-account', category: 'events-social', is_official: true, is_pinned: pinned, created_at: atAge(30 * day),
 })
