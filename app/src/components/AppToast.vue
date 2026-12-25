@@ -190,7 +190,7 @@ function onTap(t: ToastItem) {
   position: fixed;
   left: 12px;
   bottom: calc(84px + env(safe-area-inset-bottom, 0px));
-  max-width: calc(100vw - 24px);
+  max-width: calc(100vw - 92px);
   box-sizing: border-box;
   display: flex;
   align-items: center;
