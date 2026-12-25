@@ -1232,6 +1232,8 @@ const composerPostId = ref('')
 const outcomeUncertain = ref(false)
 const publicationMissing = ref(false)
 const draftRestored = ref(false)
+// True once this id has been sent: a retry then reads it back by the id alone. A restored draft
+// is not sent by being restored; it carries this mark in `submitted`.
 let composerRetryCreate = false
 type ComposerDraft = {
   postId: string
@@ -1242,6 +1244,7 @@ type ComposerDraft = {
   itemIds: string[]
   images: string[]
   outcomeUncertain: boolean
+  submitted: boolean
 }
 const composerTitle = ref('')
 const composerCategory = ref<PostCategory | null>(null)
@@ -1506,7 +1509,8 @@ async function openComposer(board?: unknown, title = '') {
       price: 0, status: 'active', listing_type: 'sell',
     }))
     outcomeUncertain.value = draft.outcomeUncertain === true
-    composerRetryCreate = true
+    // A draft stored before this mark existed counts as sent.
+    composerRetryCreate = draft.submitted !== false
     draftRestored.value = true
     const token = composerAccountToken
     const sessionId = composerSessionId
@@ -1786,7 +1790,7 @@ async function onToggleCommentLike(comment: PostComment) {
   }
 }
 
-function saveComposerDraft(): boolean {
+function saveComposerDraft(images = composerImages.value, uncertain = outcomeUncertain.value): boolean {
   return writeAccountPrivateStorage(COMPOSER_DRAFT_KEY, {
     postId: composerPostId.value,
     mode: composerMode.value,
@@ -1794,10 +1798,45 @@ function saveComposerDraft(): boolean {
     category: composerCategory.value,
     text: composerText.value,
     itemIds: composerAttachedItems.value.map(item => item.id),
-    images: composerImages.value.filter(image => !image.startsWith('blob:')),
-    outcomeUncertain: outcomeUncertain.value,
+    images: images.filter(image => !image.startsWith('blob:')),
+    outcomeUncertain: uncertain,
+    // A checkpoint taken during a publish counts as sent.
+    submitted: composerRetryCreate || uncertain,
   } satisfies ComposerDraft)
 }
+
+// #ifdef H5
+// A reload or a closed tab keeps the open editor's draft. A publish still in
+// flight is stored with an unknown result, so the editor checks it on return.
+function checkpointComposerDraft() {
+  const token = composerAccountToken
+  if (!showComposer.value || !token || !isAccountRequestCurrent(token)) return
+  const uncertain = outcomeUncertain.value || submitting.value
+  // Empty is judged by what would be stored: blob: photos are not, and the second write keeps none.
+  const keptWithoutPhotos = uncertain || !!composerTitle.value.trim() || !!composerText.value.trim()
+    || composerAttachedItems.value.length > 0
+  if (keptWithoutPhotos || composerImages.value.some(image => !image.startsWith('blob:'))) {
+    if (saveComposerDraft(composerImages.value, uncertain)) return
+    if (keptWithoutPhotos) {
+      saveComposerDraft([], uncertain)
+      return
+    }
+  }
+  removeAccountPrivateStorage(COMPOSER_DRAFT_KEY)
+}
+function checkpointHiddenComposerDraft() {
+  if (document.visibilityState === 'hidden') checkpointComposerDraft()
+}
+window.addEventListener('pagehide', checkpointComposerDraft)
+document.addEventListener('visibilitychange', checkpointHiddenComposerDraft)
+// A checkpoint taken during a publish stored an unknown result; once the publish
+// settles, store what is known.
+watch(submitting, (busy, wasBusy) => { if (wasBusy && !busy) checkpointComposerDraft() })
+onUnmounted(() => {
+  window.removeEventListener('pagehide', checkpointComposerDraft)
+  document.removeEventListener('visibilitychange', checkpointHiddenComposerDraft)
+})
+// #endif
 
 function clearComposerDraft() {
   if (submitting.value) return
@@ -1810,6 +1849,7 @@ function onComposerCancel() {
   if (submitting.value) return
   if (!composerTitle.value.trim() && !composerText.value.trim()
     && !composerImages.value.length && !composerAttachedItems.value.length && !outcomeUncertain.value) {
+    removeAccountPrivateStorage(COMPOSER_DRAFT_KEY)
     resetComposer()
     return
   }
@@ -2137,6 +2177,13 @@ async function onSubmitPost() {
     }
     composerPostId.value = createClientMessageId()
     composerRetryCreate = false
+    // Another topic of this account holds the id (two tabs kept one draft). This text did not
+    // post: it stays under a new id, and the next press sends it.
+    if (err?.message === 'post_id_taken') {
+      publicationMissing.value = true
+      saveComposerDraft()
+      return
+    }
     const restrictedUntil = /^suspension_active:[^:]+:(.+)$/.exec(err?.message || '')?.[1]
     const restrictionDate = restrictedUntil ? new Date(restrictedUntil) : null
     uni.showToast({

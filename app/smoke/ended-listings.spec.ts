@@ -181,7 +181,7 @@ test.describe('a device west of campus', () => {
     await expect(page.getByRole('button', { name: 'Departure time', exact: true })).toHaveText('10:00')
     await page.getByRole('spinbutton', { name: 'Available seats', exact: true }).fill('2')
     await page.getByRole('button', { name: 'Post Item', exact: true }).click()
-    await expect(page.locator('uni-toast')).toBeVisible()
+    await expect(page.locator('.field-error')).toBeVisible()
     expect(writes(requests, 'POST')).toHaveLength(0)
 
     // 09:00 the same day on campus: 10:00 is still ahead.

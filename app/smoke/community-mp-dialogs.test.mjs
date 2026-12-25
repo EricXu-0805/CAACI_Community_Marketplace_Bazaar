@@ -44,7 +44,7 @@ function platformSource(input, platform) {
   }).join('\n')
 }
 
-function cancelFixture(platform, lang) {
+function cancelFixture(platform, lang, empty = false) {
   const page = source('pages/plaza/index.vue')
   const input = page.slice(page.indexOf('function onComposerCancel()'), page.indexOf('\nfunction resetComposer()'))
   const dictionary = messages(lang)
@@ -64,8 +64,8 @@ function cancelFixture(platform, lang) {
   }
   const scope = {
     submitting: { value: false },
-    composerTitle: { value: 'Unsent topic' },
-    composerText: { value: 'Unsent text' },
+    composerTitle: { value: empty ? '' : 'Unsent topic' },
+    composerText: { value: empty ? '' : 'Unsent text' },
     composerImages: { value: [] },
     composerAttachedItems: { value: [] },
     outcomeUncertain: { value: false },
@@ -85,6 +85,15 @@ function cancelFixture(platform, lang) {
 }
 
 for (const lang of ['en', 'zh']) {
+  for (const platform of ['H5', 'MP-WEIXIN']) {
+    test(`empty composer close removes the saved draft on ${platform} in ${lang}`, () => {
+      const h = cancelFixture(platform, lang, true)
+      h.cancel()
+      assert.deepEqual([h.saves, h.removes, h.resets], [0, 1, 1])
+      assert.equal(h.dialogs.length, 0)
+    })
+  }
+
   test(`MP-WEIXIN draft-close choices obey native dialog limits in ${lang}`, () => {
     const h = cancelFixture('MP-WEIXIN', lang)
     h.cancel()

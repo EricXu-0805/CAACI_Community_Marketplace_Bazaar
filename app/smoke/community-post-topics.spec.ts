@@ -1,6 +1,8 @@
 import { test, expect, type Page } from '@playwright/test'
 import { supabaseRefForBuild } from './supabase-ref'
 import { CURRENT_CONSENT_VERSION } from '../src/legal'
+import en from '../src/composables/i18n/messages/en'
+import zh from '../src/composables/i18n/messages/zh'
 
 // Mocked HTTP sessions must never reach the hosted Realtime service.
 test.beforeEach(async ({ page }) => {
@@ -60,23 +62,28 @@ const LEGACY = { id: '22222222-2222-4222-8222-222222222222', user_id: UID, conte
   images: [], like_count: 0, comment_count: 0, created_at: '2026-11-01T00:00:00Z', profile: PROFILE, status: 'active' }
 const TOPIC = { ...LEGACY, id: '33333333-3333-4333-8333-333333333333', title: 'Quantum study group', category: 'campus-life', content: 'Meet at the library' }
 
-async function fixture(page: Page, lang: 'en' | 'zh' = 'en') {
-  const writes: Record<string, unknown>[] = [], searches: Record<string, unknown>[] = []
-  const posts = [TOPIC, LEGACY]
-  const behavior = { failPublish: false, failRecovery: false, persistOnFailure: true }
+// A second tab of the same account passes the first tab's writes and posts, so both see one table.
+async function fixture(page: Page, lang: 'en' | 'zh' = 'en', shared = { writes: [] as Record<string, unknown>[], posts: [TOPIC, LEGACY] }) {
+  const { writes, posts } = shared
+  const searches: Record<string, unknown>[] = []
+  const behavior = { failPublish: false, failRecovery: false, persistOnFailure: true, holdPublish: null as Promise<void> | null, suspectedAd: false }
   await openPlazaComposer(page, async () => {
-    await page.route(/\/api\/(moderate|translate)(?:\?|$)/, route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ flagged: false, categories: [] }) }))
+    await page.route(/\/api\/(moderate|translate)(?:\?|$)/, route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ flagged: false, categories: behavior.suspectedAd ? ['spam_ad'] : [] }) }))
     await page.route('**/rest/v1/rpc/search_community_posts', route => {
       const query = route.request().postDataJSON(); searches.push(query)
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify(posts.filter(post => post.category === query.category_in && post.title?.includes('Quantum'))) })
     })
-    await page.route('**/rest/v1/posts?**', route => {
+    await page.route('**/rest/v1/posts?**', async route => {
       const request = route.request(), url = new URL(request.url())
       let body: unknown
       if (request.method() === 'POST') {
         const payload = request.postDataJSON(); writes.push(payload)
+        if (posts.some(post => post.id === payload.id)) {
+          return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ code: '23505', message: 'duplicate key value violates unique constraint' }) })
+        }
         const post = { ...LEGACY, ...payload }
         if (!behavior.failPublish || behavior.persistOnFailure) posts.unshift(post)
+        if (behavior.holdPublish) await behavior.holdPublish
         if (behavior.failPublish) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'response lost' }) })
         body = post
       } else if (url.searchParams.has('user_id') && behavior.failRecovery) {
@@ -91,8 +98,91 @@ async function fixture(page: Page, lang: 'en' | 'zh' = 'en') {
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
     })
   }, lang)
-  return { writes, searches, behavior }
+  return { writes, searches, behavior, posts }
 }
+
+for (const lang of ['en', 'zh'] as const) {
+  test(`draft checkpoint restores board title and body after reload in ${lang}`, async ({ page }) => {
+    await fixture(page, lang)
+    const words = lang === 'en' ? en : zh
+    await page.locator('.topic-board-options').getByRole('button', { name: words['plaza.category.campus-life'], exact: true }).click()
+    await page.locator('.topic-title-input input').fill('Study group')
+    await page.locator('.comp-textarea textarea').fill('Meet at the library')
+    await expect(page.locator('.comp-count')).toContainText(String(2000 - 'Meet at the library'.length))
+    await page.reload()
+    await page.getByRole('button', { name: words['plaza.write'], exact: true }).filter({ visible: true }).click()
+    await expect(page.locator('.topic-title-input input')).toHaveValue('Study group')
+    await expect(page.locator('.comp-textarea textarea')).toHaveValue('Meet at the library')
+    await expect(page.locator('.topic-board-options').getByRole('button', { name: words['plaza.category.campus-life'], exact: true })).toHaveAttribute('aria-pressed', 'true')
+  })
+}
+
+for (const action of ['close', 'reload']) {
+  test(`draft checkpoint removes an emptied draft on ${action}`, async ({ page }) => {
+    await fixture(page)
+    await fillRetryTopic(page)
+    await page.locator('.comp-cancel').click()
+    await page.getByRole('button', { name: en['plaza.draftKeep'], exact: true }).click()
+    await page.getByRole('button', { name: en['plaza.write'], exact: true }).filter({ visible: true }).click()
+    await page.locator('.topic-title-input input').fill('')
+    await page.locator('.comp-textarea textarea').fill('')
+    await expect(page.locator('.comp-count')).toContainText('2000')
+    if (action === 'close') await page.locator('.comp-cancel').click()
+    else await page.reload()
+    await page.getByRole('button', { name: en['plaza.write'], exact: true }).filter({ visible: true }).click()
+    await expect(page.locator('.topic-title-input input')).toHaveValue('')
+    await expect(page.locator('.comp-textarea textarea')).toHaveValue('')
+    expect(await page.evaluate(() => localStorage.getItem('plaza_composer_draft_v1'))).toBeNull()
+  })
+}
+
+test('draft checkpoint checks an in-progress publication after reload', async ({ page }) => {
+  const h = await fixture(page)
+  await fillRetryTopic(page)
+  let release!: () => void
+  h.behavior.holdPublish = new Promise<void>(resolve => { release = resolve })
+  const request = page.waitForRequest(request => new URL(request.url()).pathname === '/rest/v1/posts' && request.method() === 'POST', { timeout: 10_000 })
+  await page.locator('.comp-submit').click()
+  const postId = (await request).postDataJSON().id
+  await page.reload()
+  release()
+  await page.getByRole('button', { name: en['plaza.write'], exact: true }).filter({ visible: true }).click()
+  await expect(page).toHaveURL(new RegExp(`pages/post/index.*id=${postId}`))
+  expect(h.writes).toHaveLength(1)
+  expect(await page.evaluate(() => localStorage.getItem('plaza_composer_draft_v1'))).toBeNull()
+})
+
+test('draft checkpoint taken during a declined publication keeps a known result', async ({ page }) => {
+  const h = await fixture(page)
+  await fillRetryTopic(page)
+  h.behavior.suspectedAd = true
+  await page.locator('.comp-submit').click()
+  const modal = page.locator('uni-modal')
+  await expect(modal).toContainText(en['moderation.adBody'])
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  const stored = () => page.evaluate(() => localStorage.getItem('plaza_composer_draft_v1') || '')
+  expect(await stored()).toMatch(/"outcomeUncertain":\s*true/)
+  await modal.locator('.uni-modal__btn').filter({ hasText: en['moderation.adCancel'] }).click()
+  await expect.poll(stored).toMatch(/"outcomeUncertain":\s*false/)
+  await expect(page.locator('.topic-title-input input')).toHaveValue(RETRY_TITLE)
+  expect(h.writes).toHaveLength(0)
+})
+
+test('draft checkpoint leaves a fresh editor after successful publication', async ({ page }) => {
+  const h = await fixture(page)
+  await fillRetryTopic(page)
+  await page.locator('.comp-submit').click()
+  await expect(page).toHaveURL(/pages\/post\/index/)
+  expect(h.writes).toHaveLength(1)
+  await page.goto('/#/pages/plaza/index?view=all')
+  await page.getByRole('button', { name: en['plaza.write'], exact: true }).filter({ visible: true }).click()
+  await expect(page.locator('.topic-title-input input')).toHaveValue('')
+  await expect(page.locator('.comp-textarea textarea')).toHaveValue('')
+  expect(await page.evaluate(() => localStorage.getItem('plaza_composer_draft_v1'))).toBeNull()
+})
 
 for (const width of [390, 1280]) {
   test(`legacy rows, board filtering, title search and topic board links coexist at ${width}px`, async ({ page }) => {
@@ -364,3 +454,114 @@ for (const [lang, width] of [['en', 390], ['en', 1280], ['zh', 390]] as const) {
     })
   }
 }
+
+async function openSecondTab(page: Page, first: Awaited<ReturnType<typeof fixture>>) {
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  const second = await page.context().newPage()
+  await second.routeWebSocket(/\.supabase\.co(?:[:/]|$)/, socket => socket.close())
+  await fixture(second, 'en', first)
+  await expect(second.locator('.topic-title-input input')).toHaveValue(RETRY_TITLE)
+  return second
+}
+
+test('two tabs with one draft each keep their own topic', async ({ page }) => {
+  const h = await fixture(page)
+  await fillRetryTopic(page)
+  const second = await openSecondTab(page, h)
+  await second.locator('.topic-title-input input').fill('Second tab topic')
+  await second.locator('.comp-textarea textarea').fill('Written in the second tab')
+  await second.locator('.comp-submit').click()
+  await expect(second).toHaveURL(/pages\/post\/index/)
+  expect(h.writes).toHaveLength(1)
+  const takenId = h.writes[0].id
+  await page.locator('.comp-submit').click()
+  await expect(page.locator('.composer-notice')).toHaveText(en['plaza.publishNotFound'])
+  await expect(page).toHaveURL(/pages\/plaza\/index/)
+  await expect(page.locator('.topic-title-input input')).toHaveValue(RETRY_TITLE)
+  await expect(page.locator('.comp-textarea textarea')).toHaveValue('Meet at the library')
+  await expect(page.locator('.comp-submit')).toHaveText(en['plaza.submit'])
+  expect(h.writes).toHaveLength(2)
+  const stored = await page.evaluate(() => localStorage.getItem('plaza_composer_draft_v1') || '')
+  expect(stored).toContain('Meet at the library')
+  expect(stored).not.toContain(String(takenId))
+  await page.locator('.comp-submit').click()
+  await expect(page).toHaveURL(/pages\/post\/index/)
+  expect(h.writes).toHaveLength(3)
+  expect(h.writes[2].id).not.toBe(takenId)
+  expect(h.posts.filter(post => post.title === RETRY_TITLE)).toHaveLength(1)
+  expect(h.posts.filter(post => post.title === 'Second tab topic')).toHaveLength(1)
+})
+
+test('two tabs posting the same draft leave one topic', async ({ page }) => {
+  const h = await fixture(page)
+  await fillRetryTopic(page)
+  const second = await openSecondTab(page, h)
+  await second.locator('.comp-submit').click()
+  await expect(second).toHaveURL(/pages\/post\/index/)
+  const takenId = String(h.writes[0].id)
+  await page.locator('.comp-submit').click()
+  await expect(page).toHaveURL(new RegExp(`pages/post/index.*id=${takenId}`))
+  expect(h.posts.filter(post => post.title === RETRY_TITLE)).toHaveLength(1)
+})
+
+// Whichever tab posts first, the other tab's different topic stays in its editor and posts under a new id.
+async function expectLaterTopicKept(tab: Page, h: Awaited<ReturnType<typeof fixture>>, title: string, text: string) {
+  const takenId = String(h.writes[0].id)
+  await tab.locator('.comp-submit').click()
+  await expect(tab.locator('.composer-notice[role="status"]'), 'the later topic stays in its editor').toHaveText(en['plaza.publishNotFound'])
+  await expect(tab.locator('.topic-title-input input')).toHaveValue(title)
+  await expect(tab.locator('.comp-textarea textarea')).toHaveValue(text)
+  await tab.locator('.comp-submit').click()
+  await expect(tab).toHaveURL(/pages\/post\/index/)
+  expect(h.writes.at(-1)!.id).not.toBe(takenId)
+  expect(h.posts.filter(post => post.title === RETRY_TITLE)).toHaveLength(1)
+  expect(h.posts.filter(post => post.title === 'Second tab topic')).toHaveLength(1)
+}
+
+test('two tabs with one draft each keep both topics when the first tab posts first', async ({ page }) => {
+  const h = await fixture(page)
+  await fillRetryTopic(page)
+  const second = await openSecondTab(page, h)
+  await second.locator('.topic-title-input input').fill('Second tab topic')
+  await second.locator('.comp-textarea textarea').fill('Written in the second tab')
+  await page.locator('.comp-submit').click()
+  await expect(page).toHaveURL(/pages\/post\/index/)
+  await expectLaterTopicKept(second, h, 'Second tab topic', 'Written in the second tab')
+})
+
+test('two tabs with one draft each keep both topics when the first tab reloads after the second posts', async ({ page }) => {
+  const h = await fixture(page)
+  await fillRetryTopic(page)
+  const second = await openSecondTab(page, h)
+  await second.locator('.topic-title-input input').fill('Second tab topic')
+  await second.locator('.comp-textarea textarea').fill('Written in the second tab')
+  await second.locator('.comp-submit').click()
+  await expect(second).toHaveURL(/pages\/post\/index/)
+  // The first tab is left again, which stores its draft once more, and is then reloaded.
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  expect(await page.evaluate(() => localStorage.getItem('plaza_composer_draft_v1') || '')).toContain('Meet at the library')
+  await page.reload()
+  await page.getByRole('button', { name: en['plaza.write'], exact: true }).filter({ visible: true }).click()
+  await expect(page.locator('.topic-title-input input')).toHaveValue(RETRY_TITLE)
+  await expectLaterTopicKept(page, h, RETRY_TITLE, 'Meet at the library')
+})
+
+test('an edit after a lost answer still checks the same id and posts once', async ({ page }) => {
+  const h = await fixture(page)
+  await fillRetryTopic(page)
+  h.behavior.failPublish = true
+  h.behavior.failRecovery = true
+  await page.locator('.comp-submit').click()
+  await expect(page.locator('.comp-submit')).toHaveText(en['plaza.checkPublished'])
+  const postId = String(h.writes[0].id)
+  await page.locator('.comp-textarea textarea').fill('Meet at the library at noon')
+  h.behavior.failPublish = false
+  h.behavior.failRecovery = false
+  await page.locator('.comp-submit').click()
+  await expect(page).toHaveURL(new RegExp(`pages/post/index.*id=${postId}`))
+  expect(h.writes).toHaveLength(1)
+  expect(h.posts.filter(post => post.title === RETRY_TITLE)).toHaveLength(1)
+})
