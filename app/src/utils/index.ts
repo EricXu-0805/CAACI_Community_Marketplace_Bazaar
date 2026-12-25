@@ -109,7 +109,7 @@ const RATE_LIMIT_MESSAGES: Record<string, { en: string; zh: string }> = {
   rate_limit_posts_hour:    { en: 'Too many posts this hour. Slow down.',              zh: '本小时发帖太多,慢一点' },
   rate_limit_posts_day:     { en: 'Daily post limit reached.',                         zh: '今日已达发帖上限' },
   duplicate_post:           { en: 'You just posted that. Please wait.',                zh: '刚刚已发过这条' },
-  rate_limit_comments_hour: { en: 'Commenting too fast. Please wait a minute.',        zh: '评论太快,请稍等' },
+  rate_limit_comments_hour: { en: 'You can post up to 30 replies an hour. Please try again later.', zh: '每小时最多回复 30 条，请过一会儿再回复' },
   rate_limit_comments_day:  { en: 'Daily comment limit reached.',                      zh: '今日评论已达上限' },
   duplicate_comment:        { en: 'You just wrote that. Please wait.',                 zh: '刚刚写过这条评论' },
   rate_limit_messages_minute: { en: 'Slow down — too many messages.',                  zh: '发送太快,请慢一点' },
@@ -255,10 +255,16 @@ const THROWN_ENGLISH_MESSAGES: Record<string, { en: string; zh: string }> = {
  * What a dropped connection is called depends on the browser: WebKit says
  * "Load failed", Chrome "Failed to fetch", Firefox "NetworkError when
  * attempting to fetch resource". None of them is a sentence to show a student
- * on campus wifi, and none has a Chinese form. Deliberately excludes
- * AbortError, which also covers deliberate cancellation.
+ * on campus wifi, and none has a Chinese form. The last two are this app's own
+ * time limit for an answer; a database call wraps them in an AbortError. A
+ * deliberate cancellation is an AbortError too, with another message, and is
+ * not in this list.
  */
-const TRANSPORT_FAILURE = /load failed|failed to fetch|networkerror|network request failed|network connection was lost|request timed out|net::err_/
+const TRANSPORT_FAILURE = /load failed|failed to fetch|networkerror|network request failed|network connection was lost|request timed out|net::err_|response_(?:headers|body)_timeout|^syntaxerror: |^\s*<(?:!doctype|html)/
+
+// How the sign-in service's client names an answer it could not use: a 5xx, or a page instead of
+// data, such as a Wi-Fi login page. Its message is then "{}" or a parser's complaint.
+const UNUSABLE_AUTH_ANSWER = /^Auth(?:RetryableFetch|Unknown)Error$/
 
 /*
  * Sentinels — lowercase identifiers thrown for code to branch on, not for
@@ -407,7 +413,30 @@ export function friendlyErrorMessage(err: any, lang: 'en' | 'zh' = 'en'): string
   if (err?.code === '42501' || raw.includes('row-level security') || raw.includes('row level security')) {
     return lang === 'zh' ? '你没有权限执行此操作' : "You don't have permission to do that"
   }
-  if (TRANSPORT_FAILURE.test(raw)) {
+  // The sign-in service refuses in English only. One of its codes covers two refusals, and only the
+  // text tells them apart: this person asked twice within a minute, or the site has sent as many
+  // mails as it may for now.
+  const askedAgain = /only request this after (\d+) second/.exec(raw)
+  if (askedAgain) {
+    const seconds = Math.max(1, Number(askedAgain[1]))
+    return lang === 'zh' ? `刚发过验证码，请 ${seconds} 秒后再试` : `A code was just sent. Try again in ${seconds}s.`
+  }
+  if (err?.code === 'over_email_send_rate_limit' || raw.includes('email rate limit exceeded')) {
+    return lang === 'zh'
+      ? '现在要验证码的人太多，请稍后再试，最多等一小时'
+      : 'Too many people are asking for codes right now. Try again later; it can take up to an hour.'
+  }
+  if (err?.code === 'over_request_rate_limit' || raw.includes('request rate limit reached')) {
+    return lang === 'zh'
+      ? '这个网络上的请求太多了，请换个网络（比如手机流量），或过几分钟再试'
+      : 'Too many requests from this network. Try another network, such as mobile data, or wait a few minutes.'
+  }
+  if (/^error sending .*email$/.test(raw)) {
+    return lang === 'zh'
+      ? '验证码没有发出去。请检查邮箱地址，过几分钟再试'
+      : "We couldn't send the code. Check the email address and try again in a few minutes."
+  }
+  if (TRANSPORT_FAILURE.test(raw) || UNUSABLE_AUTH_ANSWER.test(String(err?.name || ''))) {
     return lang === 'zh'
       ? '网络连接失败，请检查网络后重试'
       : "Couldn't reach the network. Check your connection and try again."
