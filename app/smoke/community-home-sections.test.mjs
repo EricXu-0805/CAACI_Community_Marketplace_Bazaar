@@ -120,7 +120,7 @@ test('each board has at most one pinned row, always before newer normal rows', (
   }
 })
 
-test('official-five-posts fixture admits only the newest three on the entire page', () => {
+test('official-five-posts fixture shows the newest three official topics and lets a pinned one through', () => {
   assert.equal(official.length, 5)
   for (const viewport of ['desktop', 'phone']) {
     const fixture = official.map((post, i) => ({ ...post, is_pinned: i === 4, is_featured: i === 1 }))

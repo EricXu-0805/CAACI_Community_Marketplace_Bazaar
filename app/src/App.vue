@@ -1126,20 +1126,37 @@ function claimInitialFocus(host: HTMLElement, target: HTMLElement, isOpen: () =>
   requestAnimationFrame(attempt)
 }
 
-// A menu item that leads to a dialog is gone when the dialog closes, so focus
-// goes back to what opened the menu. Under a dialog that came up by itself the
-// menu is still open, and the item takes the focus back.
-function focusToReturnTo(menuStays = false) {
+function focusedElement() {
   const active = document.activeElement
-  if (!(active instanceof HTMLElement) || active === document.body) return null
-  return active.closest(SHEET_HOST) && !menuStays ? sheetOpener : active
+  return active instanceof HTMLElement && active !== document.body ? active : null
+}
+
+// Asked once a dialog or a menu has closed, not when it opens. What has focus by
+// then keeps it: a reply box the menu led to, or what opened the menu that closed
+// together with the dialog. The item of a menu that is still open takes focus
+// back; the item of a closed one is gone, so what opened that menu takes it.
+function giveFocusBack(host: HTMLElement, to: HTMLElement | null) {
+  const active = focusedElement()
+  if (active && !host.contains(active)) return
+  const menu = to?.closest(SHEET_HOST)
+  ;(menu && !menu.querySelector('.uni-actionsheet_toggle') ? sheetOpener : to)?.focus()
 }
 
 function sheetCells(host: HTMLElement) {
   return Array.from(host.querySelectorAll<HTMLElement>(SHEET_CELL))
 }
 
+let overlayLabelSeq = 0
+// Names a dialog or menu by its own text, and drops the name when that is gone.
+function nameBy(host: HTMLElement, attr: string, selector: string) {
+  const node = host.querySelector<HTMLElement>(selector)
+  if (!node) { host.removeAttribute(attr); return }
+  if (!node.id) node.id = `uni-overlay-a11y-${++overlayLabelSeq}`
+  if (host.getAttribute(attr) !== node.id) host.setAttribute(attr, node.id)
+}
+
 function exposeSheetCells(host: HTMLElement) {
+  nameBy(host, 'aria-labelledby', '.uni-actionsheet__title')
   for (const cell of sheetCells(host)) {
     if (cell.getAttribute('role') === 'menuitem') continue
     cell.setAttribute('role', 'menuitem')
@@ -1160,7 +1177,8 @@ function enhanceActionSheet(host: HTMLElement, restoreTo: HTMLElement | null) {
 
   const cancel = host.querySelector<HTMLElement>('.uni-actionsheet__action ' + SHEET_CELL)
   const onKeydown = (event: KeyboardEvent) => {
-    const cells = sheetCells(host)
+    // From 500 x 500 px on uni hides its Cancel.
+    const cells = sheetCells(host).filter(cell => cell.getClientRects().length > 0)
     const index = cells.indexOf(document.activeElement as HTMLElement)
     if (event.key === 'Escape') {
       event.preventDefault()
@@ -1198,7 +1216,7 @@ function enhanceActionSheet(host: HTMLElement, restoreTo: HTMLElement | null) {
     if (isOpen()) return
     teardown.disconnect()
     host.removeEventListener('keydown', onKeydown)
-    restoreTo?.focus?.()
+    giveFocusBack(host, restoreTo)
   })
   teardown.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] })
 }
@@ -1229,7 +1247,8 @@ function installActionSheetKeyboardAccess() {
       if (!open) { enhanced.delete(host); return }
       if (enhanced.has(host)) { exposeSheetCells(host); return }
       enhanced.add(host)
-      sheetOpener = focusToReturnTo()
+      const active = focusedElement()
+      sheetOpener = active?.closest(SHEET_HOST) ? sheetOpener : active
       enhanceActionSheet(host, sheetOpener)
     })
   }
@@ -1254,7 +1273,6 @@ function installActionSheetKeyboardAccess() {
 const MODAL_HOST = 'uni-modal'
 const MODAL_BTN = '.uni-modal__btn'
 let modalA11yInstalled = false
-let modalLabelSeq = 0
 
 // What was open when Enter, Escape or Space went down, and where it went down.
 // Kept for each key: a second one can be pressed before the first is let go.
@@ -1265,34 +1283,40 @@ const keyPresses = new Map<string, {
   answered: boolean
 }>()
 
-function enhanceModal(host: HTMLElement, restoreTo: HTMLElement | null) {
-  const buttons = Array.from(host.querySelectorAll<HTMLElement>(MODAL_BTN))
-  if (!buttons.length) return
-  host.setAttribute('role', 'dialog')
-  host.setAttribute('aria-modal', 'true')
+const modalButtons = (host: HTMLElement) => Array.from(host.querySelectorAll<HTMLElement>(MODAL_BTN))
+const modalCancel = (host: HTMLElement) => host.querySelector<HTMLElement>('.uni-modal__btn_default')
+const dialogOpen = () => Array.from(document.querySelectorAll<HTMLElement>(MODAL_HOST))
+  .some(host => getComputedStyle(host).display !== 'none')
 
-  const title = host.querySelector<HTMLElement>('.uni-modal__title')
-  const body = host.querySelector<HTMLElement>('.uni-modal__bd')
-  for (const [node, attr] of [[title, 'aria-labelledby'], [body, 'aria-describedby']] as const) {
-    if (!node) continue
-    if (!node.id) node.id = `uni-modal-a11y-${++modalLabelSeq}`
-    host.setAttribute(attr, node.id)
-  }
-
-  buttons.forEach((button) => {
+// On every sweep, not only when the dialog opens: uni can put another one in the
+// place of an open one, and then its Cancel is new, and its title too.
+// Returns how many buttons there are.
+function exposeModal(host: HTMLElement) {
+  nameBy(host, 'aria-labelledby', '.uni-modal__title')
+  nameBy(host, 'aria-describedby', '.uni-modal__bd')
+  const buttons = modalButtons(host)
+  for (const button of buttons) {
+    if (button.getAttribute('role') === 'button') continue
     button.setAttribute('role', 'button')
     button.setAttribute('tabindex', '0')
-  })
+  }
+  return buttons.length
+}
+
+function enhanceModal(host: HTMLElement, restoreTo: HTMLElement | null) {
+  host.setAttribute('role', 'dialog')
+  host.setAttribute('aria-modal', 'true')
 
   // APG puts initial focus on the least destructive action, and every one of
   // these dialogs is a confirmation: landing on the primary button would let a
   // stray Enter confirm a deletion the user has not heard yet. An `editable`
   // modal owns its own input, and a one-button modal has nothing safer.
-  const cancel = host.querySelector<HTMLElement>('.uni-modal__btn_default')
-  const initial = host.querySelector<HTMLElement>('input') || cancel || buttons[0]
+  const initial = host.querySelector<HTMLElement>('input') || modalCancel(host) || modalButtons(host)[0]
   claimInitialFocus(host, initial, () => host.isConnected && getComputedStyle(host).display !== 'none')
 
   const onKeydown = (event: KeyboardEvent) => {
+    const buttons = modalButtons(host)
+    const cancel = modalCancel(host)
     const index = buttons.indexOf(document.activeElement as HTMLElement)
     // Escape declines. With no cancel button there is nothing to decline to,
     // and synthesising a click on the primary would report a confirmation the
@@ -1329,7 +1353,7 @@ function enhanceModal(host: HTMLElement, restoreTo: HTMLElement | null) {
     teardown.disconnect()
     host.removeEventListener('keydown', onKeydown)
     host.removeAttribute('aria-modal')
-    restoreTo?.focus?.()
+    giveFocusBack(host, restoreTo)
   })
   teardown.observe(document.body, {
     childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'],
@@ -1340,13 +1364,17 @@ function installModalKeyboardAccess() {
   if (modalA11yInstalled || typeof document === 'undefined') return
   modalA11yInstalled = true
 
-  const enhanced = new WeakSet<HTMLElement>()
+  // The open dialog, and how many buttons it had.
+  const enhanced = new WeakMap<HTMLElement, number>()
   const sweep = () => {
     document.querySelectorAll<HTMLElement>(MODAL_HOST).forEach((host) => {
       if (getComputedStyle(host).display === 'none') { enhanced.delete(host); return }
-      if (enhanced.has(host)) return
-      enhanced.add(host)
-      enhanceModal(host, focusToReturnTo(!!document.querySelector('.uni-actionsheet_toggle')))
+      const before = enhanced.get(host)
+      const count = exposeModal(host)
+      enhanced.set(host, count)
+      if (before === undefined) enhanceModal(host, focusedElement())
+      // With one button more, focus is on the one that goes ahead; with one less, it was on the one that is gone.
+      else if (before !== count) (modalCancel(host) || modalButtons(host)[0])?.focus()
     })
   }
   new MutationObserver(sweep).observe(document.body, {
@@ -1372,8 +1400,6 @@ function installModalKeyboardAccess() {
 function installKeyReleaseGuard() {
   if (typeof document === 'undefined') return
   const root = document.documentElement
-  const dialogOpen = () => Array.from(document.querySelectorAll<HTMLElement>(MODAL_HOST))
-    .some(host => getComputedStyle(host).display !== 'none')
   const wheelOpen = () => Array.from(document.querySelectorAll<HTMLElement>('.uni-picker-toggle'))
     .some(wheel => wheel.getClientRects().length > 0)
   root.addEventListener('keydown', (event) => {

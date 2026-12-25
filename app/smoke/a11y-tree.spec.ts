@@ -153,6 +153,24 @@ test.describe('framework surfaces enhanced in App.vue', () => {
     await expect(page.locator('.uni-actionsheet_toggle')).toHaveCount(0)
   })
 
+  test('on a wide screen the arrow keys go round the items, without the Cancel that uni hides there', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.addInitScript(() => { localStorage.setItem('welcomed', '1'); localStorage.setItem('lang', 'en') })
+    await page.goto('/#/pages/index/index', { waitUntil: 'networkidle' })
+    await page.evaluate(() => { (window as any).uni.showActionSheet({ itemList: ['Alpha', 'Beta', 'Gamma'] }) })
+    const item = (label: string) => page.locator('.uni-actionsheet__cell').filter({ hasText: label })
+    await expect(item('Alpha')).toBeFocused()
+    await page.keyboard.press('ArrowUp')
+    await expect(item('Gamma')).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(item('Alpha')).toBeFocused()
+
+    // On a phone Cancel is one of them.
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.keyboard.press('ArrowUp')
+    await expect(item('Cancel')).toBeFocused()
+  })
+
   test('uni sets its own surfaces in the font of the app', async ({ page }) => {
     // They hang on <body>, outside every page, and used to fall back to the browser's serif.
     await page.addInitScript(() => { localStorage.setItem('welcomed', '1'); localStorage.setItem('lang', 'en') })
