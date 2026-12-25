@@ -489,7 +489,7 @@ import { useDomKeydown } from '../composables/useDomKeydown'
 import { resolveHtmlElement } from '../utils/domElement'
 import { createOwnedLoading } from '../composables/ownedLoading'
 import { listingPriceLabel, formatPrice, formatJoinMonth, friendlyErrorMessage, navigateBackOr } from '../utils'
-import { hasCategoryDetails, listingPaymentAdvice } from '../utils/listingDetails'
+import { listingPaymentAdvice, seesPaymentAdvice } from '../utils/listingDetails'
 import { campusDateStringNoIntl, campusPartsNoIntl, campusWallClockToInstant } from '../utils/campusTime'
 import { DIALOG_DANGER } from '../utils/dialogColors'
 import { captureException } from '../utils/sentry'
@@ -2298,14 +2298,10 @@ const lastAcceptedOfferId = computed(() => {
   }
   return ''
 })
-// Sublet and ride advice is for the one who pays: the owner of a wanted
-// listing, otherwise the other person. Advice on other things is for both.
+// Sublet and ride advice is for the one who pays (seesPaymentAdvice).
 const dealAdvice = computed(() => {
   const item = itemInfo.value
-  if (!item || !itemAllowsTransaction.value) return ''
-  const ownsListing = currentUser.value?.id === item.user_id
-  const pays = item.listing_type === 'wanted' ? ownsListing : !ownsListing
-  if (hasCategoryDetails(item.category) && !pays) return ''
+  if (!item || !itemAllowsTransaction.value || !seesPaymentAdvice(item, currentUser.value?.id)) return ''
   return listingPaymentAdvice(item.category, t)
 })
 const meetupSpotInput = ref('')
