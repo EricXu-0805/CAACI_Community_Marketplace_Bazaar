@@ -381,11 +381,11 @@ const eventTopics = count => Array.from({ length: count }, (_, n) => makePost(`e
 }))
 const officialRows = result => allRows(result).filter(row => row.post.is_official)
 
-test('start here keeps five guides when three official event topics are newer, with no other official topic', () => {
+test('start here keeps five guides when three official event topics are newer, and only the newest of those is on the page', () => {
   for (const viewport of ['desktop', 'phone']) {
     const result = build([...guides(5), ...eventTopics(3)], viewport)
     assert.deepEqual(ids(result.newHere || []), ['guide-0', 'guide-1', 'guide-2', 'guide-3', 'guide-4'])
-    assert.deepEqual(ids(officialRows(result)), ['guide-0', 'guide-1', 'guide-2', 'guide-3', 'guide-4'])
+    assert.deepEqual(ids(officialRows(result).filter(row => !row.post.is_featured)), ['event-0'])
   }
 })
 
@@ -423,16 +423,16 @@ const olderEventTopic = (id, pinned) => makePost(id, {
 
 test('a pinned official event topic older than three guides stands first in its board card', () => {
   for (const viewport of ['desktop', 'phone']) {
-    const result = build([...guides(3), olderEventTopic('event-pinned', true)], viewport)
+    const result = build([...guides(3), ...eventTopics(1), olderEventTopic('event-pinned', true)], viewport)
     const card = boards(result).find(card => card.category === 'events-social')
     assert.equal(ids(postRows(card))[0], 'event-pinned', viewport)
     assert.deepEqual(ids(result.newHere || []), ['guide-0', 'guide-1', 'guide-2'])
   }
 })
 
-test('control: the same official event topic without its pin is not on the home beside three guides', () => {
+test('control: the same official event topic without its pin is not on the home beside three guides and a newer one', () => {
   for (const viewport of ['desktop', 'phone']) {
-    const result = build([...guides(3), olderEventTopic('event-unpinned', false)], viewport)
+    const result = build([...guides(3), ...eventTopics(1), olderEventTopic('event-unpinned', false)], viewport)
     assert.ok(!ids(allRows(result)).includes('event-unpinned'), viewport)
   }
 })

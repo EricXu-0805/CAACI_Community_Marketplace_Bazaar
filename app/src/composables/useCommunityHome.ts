@@ -112,7 +112,7 @@ export function useCommunityHome() {
         // leaves those within days once people post.
         readHome(() => supabase.from('posts').select(HOME_POST_SELECT)
           .eq('region', ACTIVE_REGION).eq('status', 'active').eq('is_official', true).eq('is_featured', true).not('title', 'is', null)
-          .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(5), isCurrent),
+          .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(5).retry(false), isCurrent),
       ])
       if (requestId !== latestRequest) return
       const failed = [...feeds, weekly, total, market].find(result => result.error)
