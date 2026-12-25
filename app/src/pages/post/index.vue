@@ -182,7 +182,7 @@
         </view>
       </view>
 
-      <view class="comments-section">
+      <view class="comments-section" :style="moreGlyphStyle">
         <view class="cs-header">
           <text class="cs-title">{{ t('plaza.comments') }} ({{ post.comment_count || 0 }})</text>
         </view>
@@ -237,9 +237,7 @@
                   <text v-if="(thread.parent.like_count ?? 0) > 0" :class="['cs-like-num', { active: thread.parent.liked_by_me }]">{{ thread.parent.like_count }}</text>
                 </view>
                 <text v-if="!post.locked_at" class="cs-reply-btn hit-target" role="button" @click.stop="onCommentTap(thread.parent)">{{ t('plaza.reply') }}</text>
-                <view v-if="currentUser" class="cs-more hit-target" role="button" tabindex="0" :aria-label="t('a11y.more')" @click.stop="onCommentLongPress(thread.parent)" @touchstart.stop @touchend.stop>
-                  <UIcon name="more-horizontal" size="xs" color="currentColor" />
-                </view>
+                <view v-if="currentUser" class="cs-more hit-target" role="button" tabindex="0" :aria-label="t('a11y.more')" @click.stop="onCommentLongPress(thread.parent)" @touchstart.stop @touchend.stop></view>
               </view>
             </view>
           </view>
@@ -281,9 +279,7 @@
                     <text v-if="(child.like_count ?? 0) > 0" :class="['cs-like-num', { active: child.liked_by_me }]">{{ child.like_count }}</text>
                   </view>
                   <text v-if="!post.locked_at" class="cs-reply-btn hit-target" role="button" @click.stop="onCommentTap(child)">{{ t('plaza.reply') }}</text>
-                  <view v-if="currentUser" class="cs-more hit-target" role="button" tabindex="0" :aria-label="t('a11y.more')" @click.stop="onCommentLongPress(child)" @touchstart.stop @touchend.stop>
-                    <UIcon name="more-horizontal" size="xs" color="currentColor" />
-                  </view>
+                  <view v-if="currentUser" class="cs-more hit-target" role="button" tabindex="0" :aria-label="t('a11y.more')" @click.stop="onCommentLongPress(child)" @touchstart.stop @touchend.stop></view>
                 </view>
               </view>
             </view>
@@ -449,6 +445,7 @@ import EventCard from '../../components/EventCard.vue'
 import UBadge from '../../components/UBadge.vue'
 import UAvatar from '../../components/UAvatar.vue'
 import UIcon from '../../components/UIcon.vue'
+import { ICONS } from '../../components/icons/registry'
 
 const { t, lang, localize } = useI18n()
 const { isDark } = useTheme()
@@ -1209,6 +1206,12 @@ async function onToggleCommentLike(comment: PostComment) {
    feel of the post detail surface is consistent. */
 const postLongPress = useLongPress<[]>(() => onPostLongPress(), 1500)
 const commentLongPress = useLongPress<[PostComment]>((c) => onCommentLongPress(c), 1500)
+// Every reply row has a more button, and a topic can show a thousand replies and more. The glyph
+// is made into a mask image once, set on the reply list, and each button paints it with its text
+// color (as UIcon does on the mini-program), so a row adds no component, no element and no SVG.
+const moreGlyphStyle = `--cs-more-glyph:url("data:image/svg+xml,${encodeURIComponent(
+  ICONS['more-horizontal-regular'].replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '),
+)}")`
 
 const postCardEl = ref<unknown>(null)
 useDomKeydown(postCardEl, onPostKeyboardMenu)
@@ -1669,6 +1672,19 @@ async function retryReply() {
   &:active { opacity: 0.6; }
 }
 .cs-more { display: inline-flex; align-items: center; justify-content: center; color: var(--text-subtle); cursor: pointer; }
+.cs-more::before {
+  content: '';
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  background-color: currentColor;
+  -webkit-mask-image: var(--cs-more-glyph);
+  -webkit-mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-image: var(--cs-more-glyph);
+  mask-size: 100% 100%;
+  mask-repeat: no-repeat;
+}
 .cs-heart-img {
   width: 14px;
   height: 14px;
