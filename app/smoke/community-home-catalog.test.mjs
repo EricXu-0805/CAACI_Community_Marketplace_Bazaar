@@ -22,7 +22,7 @@ const homeRows = [
   ['home.fillPrefix', '适合在这里问：', 'Good for:'],
   ['home.firstPost', '\u53d1\u8bdd\u9898 \u203a', 'New topic \u203a'],
   ['home.startHere', '新来先看', 'Start here'],
-  ['home.startHereFold', '新来先看 · {n} 篇 ›', 'Start here · {n} guides ›'],
+  ['home.startHereFold', '新来先看 · {n} 篇 ›', 'Start here · {n} guide ›|Start here · {n} guides ›'],
   ['home.typeGuide', '指南', 'Guide'],
   ['home.typeRules', '守则', 'Rules'],
   ['home.events', '近期活动', 'Upcoming events'],

@@ -277,7 +277,8 @@ test.describe('touching a reply while it is being sent', () => {
       await page.clock.fastForward(1499)
       expect.soft((await counts()).heavy).toBe(pendingCounts.heavy)
       await expect(page.locator('.uni-actionsheet_toggle')).toHaveCount(0)
-      await page.clock.fastForward(101)
+      // The menu opens once the tap that asked for it is over: one more timer, which fastForward leaves standing.
+      await page.clock.runFor(101)
       const menu = page.locator('uni-actionsheet')
       await expect(menu.getByText(text('plaza.reportComment'), { exact: true })).toBeVisible()
       await saved.dispatchEvent('touchend')

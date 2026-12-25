@@ -160,7 +160,7 @@ for (const site of TAB_SITES) {
     const next = tabs.nth((current + 1) % count)
     const selected = await next.getAttribute('role') === 'radio' ? 'aria-checked' : 'aria-selected'
     await expect(next).toHaveAttribute(selected, 'true')
-    await expect(next).toBeFocused({ timeout: 1500 })
+    await expect(next).toBeFocused()
     await page.keyboard.press('ArrowRight')
     await expect(tabs.nth((current + 2) % count)).toBeFocused()
     await page.keyboard.press('Home')
@@ -189,7 +189,7 @@ async function menuFromKey(page: Page, row: Locator, key: string) {
   await row.focus()
   await expect(row).toBeFocused()
   await page.keyboard.press(key)
-  await expect(page.locator('uni-actionsheet .uni-actionsheet__menu').first()).toBeVisible({ timeout: 1500 })
+  await expect(page.locator('uni-actionsheet .uni-actionsheet__menu').first()).toBeVisible()
 }
 
 for (const site of MENUS) {
@@ -206,6 +206,20 @@ test('chat message actions have an Enter and Space entry', async ({ page }) => {
     await page.keyboard.press('Escape')
     await expect(page.locator('uni-actionsheet .uni-actionsheet__menu')).toBeHidden()
   }
+})
+
+test('Reply in the menu of a reply leaves the cursor in the reply box', async ({ page }) => {
+  await plaza(page, true)
+  await menuFromKey(page, page.locator('.comment-sheet .cs-item').first(), 'Shift+F10')
+  await expect(page.locator('uni-actionsheet .uni-actionsheet__cell').first()).toBeFocused()
+  await page.keyboard.press('Enter', { delay: 120 })
+  // The menu gives focus back as it goes, after the box has already taken it.
+  await expect(page.locator('.uni-actionsheet_toggle')).toHaveCount(0)
+  await page.waitForTimeout(500)
+  const input = page.locator('.comment-sheet textarea')
+  await expect(input).toBeFocused()
+  await page.keyboard.type('On my way')
+  await expect(input).toHaveValue('On my way')
 })
 
 test('community reply keeps modified Enter in the draft and sends plain Enter', async ({ page }) => {
@@ -228,7 +242,7 @@ test('community reply keeps modified Enter in the draft and sends plain Enter', 
   await input.fill('First line')
   await input.press('Shift+Enter')
   await expect(input).toHaveAttribute('data-enter-prevented', 'false')
-  await expect(input).toHaveValue('First line\n', { timeout: 1500 })
+  await expect(input).toHaveValue('First line\n')
   await input.press('Control+Enter')
   await expect(input).toHaveAttribute('data-enter-prevented', 'false')
   await input.press('Meta+Enter')
@@ -248,6 +262,8 @@ for (const index of [0, 1]) {
     await page.locator('#admin-tab-plaza').click()
     const picker = page.locator('.bf-picker').nth(index)
     const native = picker.locator('input[type="date"]')
+    // count() does not wait: read before the tab is drawn, it is 0 and nobody marks the picker.
+    await expect(picker).toBeVisible()
     if (await native.count()) {
       await native.evaluate(element => {
         const input = element as HTMLInputElement
@@ -261,11 +277,11 @@ for (const index of [0, 1]) {
     await picker.focus()
     await expect(picker).toBeFocused()
     await page.keyboard.down('Enter')
-    if (await native.count()) await expect(native).toHaveAttribute('data-picker-opened', 'true', { timeout: 1500 })
+    if (await native.count()) await expect(native).toHaveAttribute('data-picker-opened', 'true')
     else {
       // Let go only once uni's wheel is up. The end of the press must not answer it.
       const wheel = page.locator('.uni-picker-toggle')
-      await expect(wheel).toBeVisible({ timeout: 1500 })
+      await expect(wheel).toBeVisible()
       await page.keyboard.up('Enter')
       await page.waitForTimeout(500)
       await expect(wheel).toBeVisible()

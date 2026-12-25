@@ -137,7 +137,7 @@ test('a pending email confirmation survives a reload without storing the code', 
   assert.doesNotMatch(write, /confirmCode/)
   assert.match(
     login,
-    /writePendingConfirm\(\{\s*\n\s*email: submittedEmail,\s*\n\s*expiresAt:[\s\S]{0,80}?cooldownUntil: 0,/,
+    /writePendingConfirm\(\{\s*\n\s*email: pendingEmail\.value,\s*\n\s*expiresAt:[\s\S]{0,80}?cooldownUntil,/,
   )
 
   // Absolute deadlines, so reloading cannot reset the resend cooldown, and a

@@ -59,7 +59,7 @@ const CODE_TTL_MIN = 10
 const RESEND_COOLDOWN_S = 60
 const DAILY_CAP = 8
 const TARGET_DAILY_CAP = 8
-const IP_HOURLY_CAP = 24
+const IP_HOURLY_CAP = 120
 const ILLINI_RE = /^[^@\s]+@illinois\.edu$/
 const MAX_REQUEST_BYTES = 2 * 1024
 const MAX_UPSTREAM_RESPONSE_BYTES = 64 * 1024
@@ -306,27 +306,26 @@ export default async function handler(request) {
     if (cooldownAllowed === false) {
       return new Response(JSON.stringify({ error: 'cooldown' }), { status: 429, headers })
     }
-    const [userDaily, targetDaily, ipHourly] = await Promise.all([
+    // The network's bucket is SHARED: campus wifi NATs a whole building behind one egress address,
+    // and an evening event puts a hundred people there within the hour. It is asked alone and
+    // before the daily buckets, because a refused request counts in every bucket it touches: a full
+    // network must not use up this person's own codes for the day. It comes after the cooldown, so
+    // that one account pressing fast cannot fill it for the building. Its answer says whose limit
+    // it is and that an hour, not a day, is the longest it can last.
+    const ipHourly = await rateHit(`illini-send:hourly-ip:${ipKey}`, IP_HOURLY_CAP, 60 * 60)
+    if (ipHourly === false) {
+      return new Response(JSON.stringify({ error: 'network_busy' }), { status: 429, headers })
+    }
+    const [userDaily, targetDaily] = ipHourly === null ? [null, null] : await Promise.all([
       rateHit(`illini-send:daily-user:${userKey}`, DAILY_CAP, 24 * 60 * 60),
       rateHit(`illini-send:daily-target:${targetKey}`, TARGET_DAILY_CAP, 24 * 60 * 60),
-      rateHit(`illini-send:hourly-ip:${ipKey}`, IP_HOURLY_CAP, 60 * 60),
     ])
-    if ([userDaily, targetDaily, ipHourly].some((decision) => decision === null)) {
+    if (userDaily === null || targetDaily === null) {
       await reportToSentry(LOGGER, 'illini send: rate limiter unavailable', { bucket: 'caps' })
       return new Response(JSON.stringify({ error: 'rate_limit_unavailable' }), { status: 503, headers })
     }
-    // The per-IP bucket is 24/hour and is SHARED: campus wifi NATs a whole
-    // building behind one egress address, which is exactly where this beta
-    // runs. Answering 'daily_cap' there told the 25th student in an hour that
-    // their own quota was gone and to come back tomorrow — wrong about whose
-    // limit it is and wrong about the hour it actually resets in, so they stop
-    // trying for a day when ten minutes would have worked. Their own caps are
-    // checked first, so 'daily_cap' is only ever said when it is true.
     if (userDaily === false || targetDaily === false) {
       return new Response(JSON.stringify({ error: 'daily_cap' }), { status: 429, headers })
-    }
-    if (ipHourly === false) {
-      return new Response(JSON.stringify({ error: 'network_busy' }), { status: 429, headers })
     }
   } catch (error) {
     try { console.error('illini limiter unavailable') } catch {}

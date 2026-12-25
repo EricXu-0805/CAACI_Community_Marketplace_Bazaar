@@ -7,8 +7,8 @@
       <LanguageToggle class="auth-language" />
       <image class="logo-mark-img" :src="logoSrc" :alt="t('app.name')" mode="aspectFit" />
       <text class="app-name" role="heading" aria-level="1">{{ t('app.name') }}</text>
-      <text class="app-formerly">{{ t('app.formerly') }}</text>
-      <text class="app-desc">{{ t('app.desc') }}</text>
+      <text v-if="!awaitingConfirm" class="app-formerly">{{ t('app.formerly') }}</text>
+      <text v-if="!awaitingConfirm" class="app-desc">{{ t('app.desc') }}</text>
     </view>
 
     <view v-if="!awaitingConfirm" class="form u-rise">
@@ -165,17 +165,20 @@
       <!-- #ifdef H5 -->
       <!-- Google remains H5-only. WeChat below is shown only after its
            independent server capability gate is deliberately enabled. -->
-      <view class="or-divider google-divider">
-        <view class="or-line"></view>
-        <text class="or-text">{{ t('login.orContinue') }}</text>
-        <view class="or-line"></view>
-      </view>
-      <button :class="['google-btn', { disabled: formBusy }]" :disabled="formBusy" @click="onSignInWithGoogle">
-        <view class="g-icon-circle">
-          <text class="g-icon-letter">G</text>
+      <text v-if="inWechatBrowser" class="wechat-helper">{{ t('login.googleInWechat') }}</text>
+      <template v-else>
+        <view class="or-divider google-divider">
+          <view class="or-line"></view>
+          <text class="or-text">{{ t('login.orContinue') }}</text>
+          <view class="or-line"></view>
         </view>
-        <text>{{ googleLoading ? t('login.connectingGoogle') : t('login.googleSignIn') }}</text>
-      </button>
+        <button :class="['google-btn', { disabled: formBusy }]" :disabled="formBusy" @click="onSignInWithGoogle">
+          <view class="g-icon-circle">
+            <text class="g-icon-letter">G</text>
+          </view>
+          <text>{{ googleLoading ? t('login.connectingGoogle') : t('login.googleSignIn') }}</text>
+        </button>
+      </template>
       <!-- #endif -->
       <!-- #ifdef MP-WEIXIN -->
       <view v-if="wechatLoginAvailable" class="wechat-options">
@@ -196,7 +199,7 @@
     <view v-else class="form u-rise">
       <view class="confirm-head">
         <text class="confirm-title">{{ t('login.confirmCodeTitle') }}</text>
-        <text class="confirm-sub">{{ t('login.confirmCodeHint', { email: pendingEmail }) }}</text>
+        <text class="confirm-sub">{{ t(codeMailed ? 'login.confirmCodeHint' : 'login.confirmNoCodeHint', { email: pendingEmail }) }}</text>
       </view>
       <view class="form-group">
         <text class="form-label">{{ t('resetPw.code') }}</text>
@@ -334,6 +337,40 @@ const formBusy = computed(() => loading.value || googleLoading.value || forgotLo
 let loginIntentNonce: string | null = null
 let oauthReturnExpected = false
 
+// #ifdef H5
+// Google turns down sign-ins from the browser inside WeChat.
+const inWechatBrowser = typeof navigator !== 'undefined' && /MicroMessenger/i.test(navigator.userAgent || '')
+// Where Google is blocked a browser on its way there keeps trying for a minute or more, and Safari
+// does not let a page call it back. So the page asks Google for an empty answer before it leaves.
+// vercel.json allows this one address and no other of Google's.
+const GOOGLE_QUESTION = 'https://accounts.google.com/generate_204'
+const GOOGLE_ANSWER_WAIT_MS = 10_000
+// The trip itself may still come to nothing, or be cut short: the form is not locked for longer than this.
+const GOOGLE_TRIP_WAIT_MS = 10_000
+let googleTap = 0
+async function googleAnswers() {
+  const question = new AbortController()
+  const timer = setTimeout(() => question.abort(), GOOGLE_ANSWER_WAIT_MS)
+  try {
+    // Any answer will do. What it says is hidden from this page.
+    await fetch(GOOGLE_QUESTION, { mode: 'no-cors', cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', signal: question.signal })
+    return true
+  } catch {
+    return false
+  } finally {
+    clearTimeout(timer)
+  }
+}
+// Back from Google, or from wherever the visitor went during the wait: the browser may show this very
+// page again, as it was left. An answer that is still to come must not take it away then.
+function onPageShow(event: PageTransitionEvent) {
+  if (!event.persisted) return
+  googleTap++
+  googleLoading.value = false
+}
+if (typeof window !== 'undefined') window.addEventListener('pageshow', onPageShow)
+// #endif
+
 function navigationIntentOwner() {
   return {
     userId: getActiveAccountId(),
@@ -349,7 +386,6 @@ function authorizeCurrentLoginReturn(expectedUserId?: string): boolean {
 }
 
 function scheduleHomeRedirect(delay: number, expectedUserId?: string) {
-  try { uni.setStorageSync('welcomed', '1') } catch {}
   // Bind the nonce to the identity that completed authentication now. The
   // delayed callback revalidates that same identity generation, so an A -> B
   // switch during the success toast cannot carry A's target into B.
@@ -471,6 +507,7 @@ function onLegalKeydown(event: any, type: string) {
 const awaitingConfirm = ref(false)
 const pendingEmail = ref('')
 const confirmCode = ref('')
+const codeMailed = ref(true)
 const verifying = ref(false)
 const confirmResending = ref(false)
 const confirmCooldown = ref(0)
@@ -516,11 +553,6 @@ function clearPendingConfirm() {
   try { uni.removeStorageSync(PENDING_CONFIRM_KEY) } catch {}
 }
 
-function patchPendingCooldown(cooldownUntil: number) {
-  const current = readPendingConfirm()
-  if (current) writePendingConfirm({ ...current, cooldownUntil })
-}
-
 function clearConfirmCooldown() {
   if (confirmTimer) clearInterval(confirmTimer)
   confirmTimer = null
@@ -546,23 +578,32 @@ function runConfirmCooldown(cooldownUntil: number) {
   tick()
   confirmTimer = setInterval(tick, 1000)
 }
-function startConfirmCooldown() {
+// A code was just mailed to the pending address: from here the screen is worth coming back to.
+function onCodeMailed() {
+  // The answer may come after the visitor has left, and signed in or signed up with another address since.
+  const kept = readPendingConfirm()
+  if (!mounted && (currentUser.value || (kept && kept.email !== pendingEmail.value))) return
   const cooldownUntil = Date.now() + 60_000
-  patchPendingCooldown(cooldownUntil)
-  runConfirmCooldown(cooldownUntil)
+  codeMailed.value = true
+  writePendingConfirm({
+    email: pendingEmail.value,
+    expiresAt: Date.now() + PENDING_CONFIRM_TTL_MS,
+    cooldownUntil,
+  })
+  if (mounted) runConfirmCooldown(cooldownUntil)
 }
-function startSignupConfirmation(submittedEmail: string) {
+// Also opened by a sign-in with an address that was never confirmed, which mails nothing.
+function openSignupConfirmation(submittedEmail: string) {
   pendingEmail.value = submittedEmail
   confirmCode.value = ''
   verifying.value = false
   confirmResending.value = false
+  codeMailed.value = false
   awaitingConfirm.value = true
-  writePendingConfirm({
-    email: submittedEmail,
-    expiresAt: Date.now() + PENDING_CONFIRM_TTL_MS,
-    cooldownUntil: 0,
-  })
-  startConfirmCooldown()
+}
+function startSignupConfirmation(submittedEmail: string) {
+  openSignupConfirmation(submittedEmail)
+  onCodeMailed()
 }
 function restoreSignupConfirmation() {
   const pending = readPendingConfirm()
@@ -580,6 +621,9 @@ function leaveSignupConfirmation() {
   if (verifying.value || confirmResending.value) return
   uni.hideToast()
   awaitingConfirm.value = false
+  // The code screen sends people here to type another address, also after a reload.
+  setMode('signup')
+  if (!email.value) email.value = pendingEmail.value
   pendingEmail.value = ''
   confirmCode.value = ''
   clearPendingConfirm()
@@ -589,6 +633,9 @@ onUnmounted(() => {
   mounted = false
   clearConfirmCooldown()
   if (authRedirectTimer) clearTimeout(authRedirectTimer)
+  // #ifdef H5
+  window.removeEventListener('pageshow', onPageShow)
+  // #endif
   // Left without a sign-in: what the visitor was doing does not wait for a later one. After a
   // sign-in the record is no longer staged, and this changes nothing.
   discardStagedLoginReturnAction(loginIntentNonce)
@@ -607,7 +654,7 @@ async function onVerifySignup() {
     const { data, error } = await supabase.auth.verifyOtp({ email: submittedEmail, token: submittedCode, type: 'signup' })
     if (error) {
       captureAuthFailure(error, 'login-verify-otp')
-      const expired = (error as any)?.code === 'otp_expired' || /expired|invalid|token/i.test(error.message || '')
+      const expired = error.code === 'otp_expired' || (error.name === 'AuthApiError' && /expired|invalid|token/i.test(error.message))
       if (mounted) uni.showToast({ title: expired ? t('resetPw.codeInvalid') : friendlyErrorMessage(error, lang.value as 'en' | 'zh'), icon: 'none', duration: 3000 })
       verifying.value = false
       return
@@ -635,9 +682,8 @@ async function onResendSignup() {
   try {
     const { error } = await supabase.auth.resend({ type: 'signup', email: submittedEmail })
     if (error) throw error
-    if (!mounted) return
-    uni.showToast({ title: t('resetPw.resent'), icon: 'none' })
-    startConfirmCooldown()
+    onCodeMailed()
+    if (mounted) uni.showToast({ title: t('resetPw.resent'), icon: 'none' })
   } catch (err: any) {
     captureAuthFailure(err, 'login-resend-otp')
     if (mounted) uni.showToast({ title: friendlyErrorMessage(err, lang.value as 'en' | 'zh') || t('login.signupFail'), icon: 'none', duration: 3000 })
@@ -747,10 +793,19 @@ async function onSignInWithGoogle() {
   // #ifdef H5
   if (typeof window === 'undefined') return
   googleLoading.value = true
+  formError.value = ''
+  const tap = ++googleTap
   const redirectTo = loginIntentNonce
     ? `${window.location.origin}/#${buildLoginRoute(loginIntentNonce)}`
     : `${window.location.origin}/`
   try {
+    const answered = await googleAnswers()
+    if (!mounted || tap !== googleTap) return
+    if (!answered) {
+      googleLoading.value = false
+      formError.value = t('login.googleUnreachable')
+      return
+    }
     await prepareSupabaseAuthPersistence()
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
@@ -773,10 +828,12 @@ async function onSignInWithGoogle() {
      * be racing with the page navigation. The success "toast" is the
      * Google sign-in screen the user is about to see.
      *
-     * googleLoading.value stays true on success — the page navigates
-     * away to Google before any reset matters; on return the page
-     * re-mounts fresh with googleLoading reset to its initial false.
+     * googleLoading.value stays true while the page navigates away to
+     * Google; on return the page re-mounts fresh with googleLoading
+     * reset to its initial false, or is shown again as it was left,
+     * and onPageShow resets it.
      */
+    setTimeout(() => { if (tap === googleTap) googleLoading.value = false }, GOOGLE_TRIP_WAIT_MS)
   } catch (err: any) {
     // As with a refusal above: what was thrown is reported, and the toast is the dictionary
     // sentence alone.
@@ -899,9 +956,8 @@ async function onSubmit() {
         // address exists.
         passwordError.value = t('login.invalidCredentials')
         focusField('login-password-error')
-      } else if (m.includes('email not confirmed') || m.includes('email_not_confirmed')) {
-        emailError.value = t('login.emailNotConfirmed')
-        focusField('login-email-error')
+      } else if ((error as any).code === 'email_not_confirmed' || m.includes('email not confirmed') || m.includes('email_not_confirmed')) {
+        openSignupConfirmation(submittedEmail)
       } else {
         formError.value = friendlyErrorMessage(error, lang.value as 'en' | 'zh') || t('login.loginFail')
       }

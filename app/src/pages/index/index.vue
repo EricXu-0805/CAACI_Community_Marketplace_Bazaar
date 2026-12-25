@@ -1385,8 +1385,13 @@ function onClearSearch() {
   onSearch()
 }
 
+// uni drops a "reached the end" that comes within 200 ms of the last one, and a list that rests at
+// its end sends no other. So look once more when the scrolling has stopped.
+const fillAfterScroll = debounce(() => { void fillViewport() }, 250)
+
 function onScroll(e: any) {
   showBackTop.value = e.detail.scrollTop > 600
+  fillAfterScroll()
 }
 
 function scrollToTop() {

@@ -119,7 +119,7 @@ const RATE_LIMIT_MESSAGES: Record<string, { en: string; zh: string }> = {
   rate_limit_posts_hour:    { en: 'Too many posts this hour. Slow down.',              zh: '本小时发帖太多,慢一点' },
   rate_limit_posts_day:     { en: 'Daily post limit reached.',                         zh: '今日已达发帖上限' },
   duplicate_post:           { en: 'You just posted that. Please wait.',                zh: '刚刚已发过这条' },
-  rate_limit_comments_hour: { en: 'Commenting too fast. Please wait a minute.',        zh: '评论太快,请稍等' },
+  rate_limit_comments_hour: { en: 'You can post up to 30 replies an hour. Please try again later.', zh: '每小时最多回复 30 条，请过一会儿再回复' },
   rate_limit_comments_day:  { en: 'Daily comment limit reached.',                      zh: '今日评论已达上限' },
   duplicate_comment:        { en: 'You just wrote that. Please wait.',                 zh: '刚刚写过这条评论' },
   rate_limit_messages_minute: { en: 'Slow down — too many messages.',                  zh: '发送太快,请慢一点' },
@@ -265,10 +265,18 @@ const THROWN_ENGLISH_MESSAGES: Record<string, { en: string; zh: string }> = {
  * What a dropped connection is called depends on the browser: WebKit says
  * "Load failed", Chrome "Failed to fetch", Firefox "NetworkError when
  * attempting to fetch resource". None of them is a sentence to show a student
- * on campus wifi, and none has a Chinese form. Deliberately excludes
- * AbortError, which also covers deliberate cancellation.
+ * on campus wifi, and none has a Chinese form. "request:fail" is WeChat's. The
+ * response timeouts are this app's own time limit for an answer; a database
+ * call wraps them in an AbortError. A deliberate cancellation is an AbortError
+ * too, with another message, and is not in this list. The last two are a web
+ * page in the place of data, such as a Wi-Fi login page: what the parser says
+ * of it, and the page itself.
  */
-const TRANSPORT_FAILURE = /load failed|failed to fetch|networkerror|network request failed|network connection was lost|request timed out|net::err_/
+const TRANSPORT_FAILURE = /load failed|failed to fetch|networkerror|network request failed|network connection was lost|request timed out|net::err_|request:fail(?! abort)|response_(?:headers|body)_timeout|^syntaxerror: |^\s*<(?:!doctype|html)/
+
+// How the sign-in service's client names an answer it could not use: a 5xx, or a page instead of
+// data, such as a Wi-Fi login page. Its message is then "{}" or a parser's complaint.
+const UNUSABLE_AUTH_ANSWER = /^Auth(?:RetryableFetch|Unknown)Error$/
 
 /*
  * Sentinels — lowercase identifiers thrown for code to branch on, not for
@@ -417,10 +425,33 @@ export function friendlyErrorMessage(err: any, lang: 'en' | 'zh' = 'en'): string
   if (err?.code === '42501' || raw.includes('row-level security') || raw.includes('row level security')) {
     return lang === 'zh' ? '你没有权限执行此操作' : "You don't have permission to do that"
   }
-  if (TRANSPORT_FAILURE.test(raw)) {
+  // The sign-in service refuses in English only. One of its codes covers two refusals, and only the
+  // text tells them apart: this person asked twice within a minute, or the site has sent as many
+  // mails as it may for now.
+  const askedAgain = /only request this after (\d+) second/.exec(raw)
+  if (askedAgain) {
+    const seconds = Math.max(1, Number(askedAgain[1]))
+    return lang === 'zh' ? `刚发过验证码，请 ${seconds} 秒后再试` : `A code was just sent. Try again in ${seconds}s.`
+  }
+  if (err?.code === 'over_email_send_rate_limit' || raw.includes('email rate limit exceeded')) {
     return lang === 'zh'
-      ? '网络连接失败，请检查网络后重试'
-      : "Couldn't reach the network. Check your connection and try again."
+      ? '现在要验证码的人太多，请稍后再试，最多等一小时'
+      : 'Too many people are asking for codes right now. Try again later; it can take up to an hour.'
+  }
+  if (err?.code === 'over_request_rate_limit' || raw.includes('request rate limit reached')) {
+    return lang === 'zh'
+      ? '这个网络上的请求太多了，请换个网络（比如手机流量），或过几分钟再试'
+      : 'Too many requests from this network. Try another network, such as mobile data, or wait a few minutes.'
+  }
+  if (/^error sending .*email$/.test(raw)) {
+    return lang === 'zh'
+      ? '验证码没有发出去。请检查邮箱地址，过几分钟再试'
+      : "We couldn't send the code. Check the email address and try again in a few minutes."
+  }
+  if (TRANSPORT_FAILURE.test(raw) || UNUSABLE_AUTH_ANSWER.test(String(err?.name || ''))) {
+    return lang === 'zh'
+      ? '连不上服务器。请检查网络，或过几分钟再试'
+      : "Couldn't reach the server. Check your connection, or try again in a few minutes."
   }
   if (MACHINE_SENTINEL.test(rawMessage)) {
     /* Which sentinels actually reach a screen is not knowable by reading the
@@ -495,9 +526,18 @@ export function debounce<T extends (...args: any[]) => any>(
   }
 }
 
+/*
+ * The server looks for a term inside words and also takes titles spelt nearly like it. So some terms are
+ * cut on purpose: "irport" is in every "airport" but, unlike "airport", is not near "AirPods". The space
+ * in " lease" keeps "please" out, and "a ride" is not in "bridesmaid". A request takes twelve terms, and
+ * the community reads the first eight.
+ */
 const SEARCH_SYNONYMS: [string, string[]][] = [
-  ['电脑', ['computer', 'laptop', 'macbook', 'pc', 'dell', 'thinkpad', 'surface', 'lenovo', 'hp', 'asus', 'acer', 'razer', 'alienware']],
-  ['笔记本', ['laptop', 'notebook', 'macbook', 'thinkpad', 'surface', '电脑']],
+  ['电脑', ['laptop', 'computer', 'macbook', 'pc', 'dell', 'thinkpad', 'lenovo', 'asus', 'hp', 'acer', 'surface', 'razer', 'alienware']],
+  ['笔记本', ['电脑', 'laptop', 'notebook', 'macbook', 'thinkpad', 'surface']],
+  // Else the two rows above share the places, and HP and Acer get none.
+  ...['笔记本电脑', '笔记本 电脑', '电脑笔记本', '电脑 笔记本'].map((key): [string, string[]] => [key,
+    ['laptop', '电脑', 'macbook', 'computer', 'thinkpad', 'dell', 'lenovo', 'hp', 'asus', 'acer', 'surface']]),
   ['台式', ['desktop', 'pc', 'tower']],
   ['苹果', ['apple', 'mac', 'macbook', 'imac', 'iphone', 'ipad']],
   ['手机', ['phone', 'iphone', 'samsung', 'pixel', 'android', 'oneplus', 'xiaomi', 'huawei']],
@@ -538,19 +578,19 @@ const SEARCH_SYNONYMS: [string, string[]][] = [
   ['书桌', ['desk', 'study desk', 'ikea linnmon', 'standing desk']],
   ['办公椅', ['office chair', 'herman miller', 'ikea markus', 'ergonomic chair']],
   ['椅子', ['chair', 'herman miller', 'aeron', 'ikea chair']],
-  ['床', ['bed', 'mattress', 'bedframe', 'twin', 'full', 'queen', 'king']],
+  ['床', ['床', 'bed', 'mattress', 'bedframe', 'queen siz', 'king siz', 'twin siz', 'twin xl', 'ox spri']],
   ['床垫', ['mattress', 'tuft and needle', 'purple', 'casper', 'tempur']],
   ['床架', ['bed frame', 'bedframe', 'platform bed']],
   ['衣柜', ['wardrobe', 'closet', 'ikea pax']],
   ['书柜', ['bookshelf', 'bookcase', 'ikea billy']],
   ['货架', ['shelf', 'shelving', 'kallax']],
   ['抽屉', ['drawer', 'dresser']],
-  ['台灯', ['lamp', 'desk lamp', 'light', 'floor lamp']],
+  ['台灯', ['lamp', 'esk ligh']],
   ['镜子', ['mirror', 'full length mirror']],
   ['地毯', ['rug', 'carpet']],
 
   ['书', ['book', 'textbook', 'hardcover', 'paperback']],
-  ['教材', ['textbook', 'course book', 'course material']],
+  ['教材', ['textbook', '课本', 'course book', 'course material']],
   ['笔记', ['notes', 'notebook']],
   ['文具', ['stationery', 'pen', 'pencil', 'highlighter']],
 
@@ -571,15 +611,19 @@ const SEARCH_SYNONYMS: [string, string[]][] = [
   ['帽子', ['hat', 'cap', 'beanie']],
   ['围巾', ['scarf']],
 
-  ['租房', ['housing', 'apartment', 'sublease', 'sublet', 'rent', 'lease', 'studio']],
-  ['转租', ['sublease', 'sublet', 'rent', 'takeover']],
-  ['室友', ['roommate']],
-  ['公寓', ['apartment', 'studio', 'one bedroom', 'two bedroom']],
+  // "rent" and "lease" stay whole: a title that opens with one ("Lease transfer") has no space before it.
+  ...['租房', '租房子'].map((key): [string, string[]] => [key,
+    ['租房', 'suble', 'apartment', 'rent', 'lease', 'housing', 'studio', '转租', '出租', '租约', 'b1b', 'b2b']]),
+  ['短租房', ['短租', '租房', 'suble', 'hort term', 'rent', 'lease', 'apartment', 'housing', 'studio', 'hort-term', '转租']],
+  ['合租房', ['合租', '租房', 'roommate', 'suble', 'rent', 'lease', 'apartment', 'housing', 'studio', '室友', '转租']],
+  ['转租', ['转租', 'suble', 'rent', ' lease', 'takeover', '租房', '转lease', 'lease tr', 'lease转', 'apartment', '租约']],
+  ['室友', ['室友', 'roommate', '合租']],
+  ['公寓', ['apartment', 'studio', ' bedroom ']],
 
   ['家具', ['furniture', 'ikea']],
   ['厨具', ['kitchen', 'cookware', 'pot', 'pan']],
   ['锅', ['pot', 'pan', 'wok', 'cooker']],
-  ['电饭锅', ['rice cooker', 'zojirushi']],
+  ['电饭锅', ['电饭煲', '电饭锅', 'rice cooker', 'zojirushi']],
   ['冰箱', ['fridge', 'refrigerator', 'mini fridge']],
   ['微波炉', ['microwave']],
   ['烤箱', ['oven', 'toaster oven', 'air fryer']],
@@ -615,7 +659,7 @@ const SEARCH_SYNONYMS: [string, string[]][] = [
   ['mattress', ['床垫']],
   ['sofa', ['沙发']],
   ['couch', ['沙发']],
-  ['lamp', ['台灯', '灯']],
+  ['lamp', ['lamp', '台灯', '灯', 'esk ligh']],
   ['monitor', ['显示器']],
   ['keyboard', ['键盘']],
   ['mouse', ['鼠标']],
@@ -825,7 +869,7 @@ const SEARCH_SYNONYMS: [string, string[]][] = [
   ['苹果', ['apple', 'iphone', 'ipad', 'macbook', 'mac', 'airpods', 'apple watch']],
   ['三星', ['samsung', 'galaxy']],
   ['华为', ['huawei']],
-  ['小米', ['xiaomi', 'redmi', 'mi']],
+  ['小米', ['xiaomi', '小米', 'redmi', '米家', 'mijia', 'mi ']],
   ['任天堂', ['nintendo', 'switch']],
   ['索尼', ['sony', 'playstation', 'ps5']],
   ['微软', ['microsoft', 'xbox', 'surface']],
@@ -866,9 +910,10 @@ const SEARCH_SYNONYMS: [string, string[]][] = [
    * so an EN→EN search ("apple" → MacBook listings) actually finds
    * relevant items even though the title doesn't contain "apple".
    *
-   * Order does not matter: expandSearch decides which keys a query sets
-   * off (a key inside a longer key that matched is not one of them), and
-   * dedupes results via the Set, so duplication across entries is harmless.
+   * expandSearch decides which keys a query sets off (a key inside a longer
+   * key that matched is not one of them), and dedupes results via the Set, so
+   * duplication across entries is harmless. When a query sets off several keys,
+   * the one that stands first in this table gets two places a turn.
    */
   ['apple', ['macbook', 'iphone', 'ipad', 'airpods', 'imac', 'mac', '苹果', 'apple watch']],
   ['mac', ['macbook', 'imac', 'apple', 'mac mini', 'mac studio']],
@@ -890,10 +935,27 @@ const SEARCH_SYNONYMS: [string, string[]][] = [
   ['desk', ['table', '桌子', '书桌']],
   ['chair', ['椅子', 'office chair', 'gaming chair']],
   ['bed', ['mattress', '床', '床垫']],
-  ['lamp', ['light', '台灯']],
   ['backpack', ['bag', '背包', '书包']],
   ['shoes', ['sneakers', 'boots', '鞋']],
   ['jacket', ['coat', 'hoodie', '外套']],
+
+  // Each list holds its own words: "求拼车" sends what was typed and then the list, never the key.
+  ...['机场', '接机', '奥黑尔', 'airport', 'o\'hare', 'o\u2019hare', 'ohare', 'ord'].map((key): [string, string[]] => [key,
+    ['机场', 'irport', '接机', ' ord ', '奥黑尔', 'o\'hare', 'o\u2019hare', '去ord', 'ohare', 'cago ord', '芝加哥 ord']]),
+  ...['拼车', '顺风车', '搭车', 'ride', 'rideshare', 'carpool'].map((key): [string, string[]] => [key,
+    ['拼车', 'arpool', 'a ride', '顺风车', 'ride to ', 'rides ', '搭车', '接机', 'o\'hare', 'cago ord', '芝加哥 ord', 'car pool']]),
+  ['合租', ['合租', '室友', 'roommate', '转租', 'sublease', 'sublet']],
+  ['roommate', ['roommate', '室友', '合租']],
+  ['短租', ['短租', '转租', '租房', 'sublease', 'sublet', 'hort term', 'hort-term']],
+  ['房子', ['房子', '租房', '转租', '公寓', 'apartment', 'sublease', 'sublet']],
+  ...['手机卡', '电话卡', 'sim card', 'simcard', 'sim卡', 'sim 卡'].map((key): [string, string[]] => [key,
+    ['手机卡', '电话卡', 'sim c', 'sim卡', 'sim 卡', 'esim', 'one plan', 'simcar', 'sim-c']]),
+  ['火锅', ['火锅', 'hot pot', 'hotpot']],
+  ['hot pot', ['火锅', 'hot pot', 'hotpot']],
+  ['hotpot', ['火锅', 'hot pot', 'hotpot']],
+  ['电饭煲', ['电饭煲', '电饭锅', 'rice cooker', 'zojirushi']],
+  ['rice cooker', ['电饭煲', '电饭锅', 'rice cooker', 'zojirushi']],
+  ['课本', ['课本', '教材', 'textbook', 'course book']],
 ]
 
 const WORD_CHARACTER = /[a-z0-9]/
@@ -926,19 +988,43 @@ function keyMatches(q: string, key: string): Array<[number, number]> {
   return found
 }
 
+// What state a thing is in and how it changes hands. Beside another word these lists come last: "二手电脑"
+// is about computers, and "used" stands in the titles of everything else as well.
+const STATE_WORDS = new Set(['免费', '包邮', '议价', '议价空间', '全新', '九成新', '八成新', '二手', '自提', '配送', '急售', '毕业'])
+
 export function expandSearch(query: string): string[] {
   const q = query.toLowerCase().trim()
   if (!q) return [q]
   const matches = SEARCH_SYNONYMS.map(([keyword]) => keyMatches(q, keyword.toLowerCase()))
   const spans = matches.flat()
-  const terms = new Set<string>([q])
-  SEARCH_SYNONYMS.forEach(([, synonyms], i) => {
+  // The lists of these four hold them cut, and the cut finds every title with the word. Sent whole they
+  // only add what is spelt nearly alike: "sim card" puts an "SD card" first. "ride" has no such cut.
+  const terms = new Set<string>(['airport', 'carpool', 'sim card', 'simcard'].includes(q) ? [] : [q])
+  const lists = new Map<string, string[]>(), later: string[] = []
+  SEARCH_SYNONYMS.forEach(([keyword, synonyms], i) => {
     // A key written only inside a longer key that also matched is part of that
     // key's text, not a term of its own: "\u4e66\u684c" asks for desks and not
     // also for "\u4e66", and "mac mini" not also for "mac".
     const own = matches[i].some(([from, to]) => !spans.some(([f, t]) => f <= from && to <= t && t - f > to - from))
-    if (own) for (const s of synonyms) terms.add(s.toLowerCase())
+    if (!own) return
+    const words = synonyms.map(s => s.toLowerCase())
+    // A key's second row waits until every first one is out. The one of "\u82f9\u679c" holds AirPods and
+    // watches, and whoever types "\u82f9\u679c\u624b\u673a" wants neither.
+    if (lists.has(keyword)) later.push(...words)
+    else lists.set(keyword, words)
   })
+  // The server takes twelve terms and reads eight in the community. Two words that each have a list share
+  // them in turns, two terms of the first and one of the next: one after the other, the first takes them all.
+  const waiting = [...lists].filter(([keyword]) => !STATE_WORDS.has(keyword)).map(([, list]) => list)
+  while (waiting.some(list => list.length)) {
+    waiting.forEach((list, i) => {
+      for (let room = i ? 1 : 2; room && list.length;) {
+        const term = list.shift()!
+        if (!terms.has(term)) { terms.add(term); room-- }
+      }
+    })
+  }
+  for (const term of [...later, ...[...lists.values()].flat()]) terms.add(term)
   return Array.from(terms).slice(0, 12)
 }
 

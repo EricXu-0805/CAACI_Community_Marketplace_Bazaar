@@ -204,7 +204,7 @@ test('supplement: a failed plaza comment does not replace the next draft', async
   await expect(page.locator('.comment-sheet .cs-content')).toHaveText('The earlier comment')
   await input.fill('My new draft')
   release()
-  await expect(page.locator('uni-toast')).toContainText('Commenting too fast')
+  await expect(page.locator('uni-toast')).toContainText('You can post up to 30 replies an hour')
   await expect(page.locator('.comment-sheet .cs-content')).toHaveCount(0)
   await expect(page.locator('.ci-send')).toHaveAttribute('aria-disabled', 'false')
   await expect(input).toHaveValue('My new draft')

@@ -111,8 +111,12 @@ const SHOWCASE_ITEMS = [
   ['象印 3 杯电饭煲，用了一年', 25, 'safety'], ['戴尔 24 英寸显示器，带支架', 60, 'publish'],
   ['台灯，可调亮度', 0, 'safety'], ['CS 225 教材，几乎全新', 12.5, 'welcome'],
 ].map(([title, price, art], i) => asItem(ITEMS[i], { title, price, images: [itemPhoto(String(art))] }))
+// Five guides, one per board, from forty days back: behind sixty newer topics no feed of the home reaches them.
+const OLD_GUIDES = BOARDS.map((category, i) => makePost(`guide-${i}`, {
+  title: `Guide ${i}`, category, user_id: 'official-account', is_official: true, is_featured: true, created_at: ago(40 * DAY + i * HOUR),
+}))
 
-interface Served { posts: Row[]; items: Record<string, unknown>[] }
+interface Served { posts: Row[]; items: Record<string, unknown>[]; guidesDown?: boolean }
 interface Seen { posts: URL[]; rpc: string[] }
 
 // Enough of PostgREST for this page: eq, not.is.null and gte filters, order, limit, offset, and HEAD counts.
@@ -123,6 +127,7 @@ function select(rows: Row[], url: URL) {
     .filter(row => row.status === 'active')
     .filter(row => !param('category') || param('category') === `eq.${row.category}`)
     .filter(row => !param('id') || param('id') === `eq.${row.id}`)
+    .filter(row => ['is_official', 'is_featured'].every(flag => !param(flag) || param(flag) === `eq.${!!row[flag]}`))
     .filter(row => param('title') !== 'not.is.null' || row.title !== null)
     .filter(row => !param('created_at').startsWith('gte.') || row.created_at >= param('created_at').slice(4))
     .sort((a, b) => {
@@ -152,6 +157,9 @@ async function serve(page: Page, data: Served, profile?: Record<string, unknown>
     }
     if (url.pathname.endsWith('/rest/v1/posts')) {
       seen.posts.push(url)
+      if (data.guidesDown && url.searchParams.get('is_featured') === 'eq.true') {
+        return route.fulfill({ status: 503, contentType: 'application/json', body: '{"message":"unavailable"}' })
+      }
       const rows = select(data.posts, url)
       if (request.method() === 'HEAD') {
         // Across origins a page reads Content-Range only when the server exposes it, as Supabase does.
@@ -351,6 +359,31 @@ for (const size of [PHONE, DESKTOP]) {
         expect(seen.posts.filter(url => url.searchParams.get('region') !== 'eq.cu').map(String)).toEqual([])
         expect(seen.posts.filter(url => url.searchParams.get('status') !== 'eq.active').map(String)).toEqual([])
       }
+    })
+
+    for (const lang of ['zh', 'en'] as const) {
+      test(`five guides stay the start-here list behind sixty newer topics (${lang})`, async ({ page }) => {
+        await openHome(page, { posts: [...posts60, ...OLD_GUIDES].map(post => asRow(post)), items: PLAIN_ITEMS }, { lang })
+        const block = page.locator(`${size === PHONE ? '.ch' : '.ch-side'} [data-block="start-here"]`)
+        if (size === PHONE) {
+          const fold = block.locator('.ch-fold')
+          await expect(fold).toHaveText(lang === 'zh' ? '新来先看 · 5 篇 ›' : 'Start here · 5 guides ›')
+          await fold.click()
+        } else {
+          await expect(block.locator('[role="heading"]')).toHaveText(lang === 'zh' ? '新来先看' : 'Start here')
+        }
+        await expect(block.locator('.ch-guide-t')).toHaveText(OLD_GUIDES.map(guide => guide.title))
+        // They are in that list only: neither in the cards of their boards nor further down.
+        const ids = await postIds(page)
+        expect(ids.filter(id => id?.startsWith('guide-'))).toEqual(OLD_GUIDES.map(guide => guide.id))
+      })
+    }
+
+    test('the home does not wait for guides that cannot be read', async ({ page }) => {
+      const seen = await openHome(page, { posts: posts60.map(post => asRow(post)), items: PLAIN_ITEMS, guidesDown: true })
+      expect((await postIds(page)).length).toBeGreaterThan(0)
+      // Asked again and again, a read that fails would hold the whole home up for seven seconds.
+      expect(seen.posts.filter(url => url.searchParams.get('is_featured') === 'eq.true')).toHaveLength(1)
     })
 
     if (size === PHONE) {
