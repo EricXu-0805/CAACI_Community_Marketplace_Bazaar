@@ -1,7 +1,7 @@
 /*
  * The two tables below are copied by hand from SPEC §11 "HOME.3 首页" (and the §3
  * board tables it points to) as they stand in docs/community-platform/SPEC.md at
- * docs_sha 81196fa. This branch carries no SPEC.md, so nothing compares them for
+ * docs_sha 22b218baa0128c7a6564783fb69aa0f044a87eba. This branch carries no SPEC.md, so nothing compares them for
  * us: when SPEC changes, update these rows and the docs_sha above with it.
  */
 import test from 'node:test'
@@ -20,7 +20,7 @@ const homeRows = [
   ['home.allDiscussionsBtn', '查看全部讨论', 'See all discussions'],
   ['home.collapsed', '查看全部 {n} 个讨论 ›', 'See all {n} discussions ›'],
   ['home.fillPrefix', '适合在这里问：', 'Good for:'],
-  ['home.firstPost', '发第一帖 ›', 'Post the first one ›'],
+  ['home.firstPost', '\u53d1\u8bdd\u9898 \u203a', 'New topic \u203a'],
   ['home.startHere', '新来先看', 'Start here'],
   ['home.startHereFold', '新来先看 · {n} 篇 ›', 'Start here · {n} guides ›'],
   ['home.typeGuide', '指南', 'Guide'],
@@ -30,7 +30,6 @@ const homeRows = [
   ['home.hotWeek', '本周热议', 'Hot this week'],
   ['home.market', '二手好物', 'Market'],
   ['home.allMarket', '全部二手 ›', 'All listings ›'],
-  ['home.marketNew', '二手新上架', 'New in Market'],
   ['home.marketAll', '看全部二手', 'See all listings'],
   ['home.marketFill', '发布第一件 ›', 'List the first item ›'],
   ['home.about', '关于本站', 'About'],
@@ -39,7 +38,7 @@ const homeRows = [
   ['home.aboutBodyCaaci', '玉米地由 CAACI 志愿者维护，免费使用。',
     'Cornfield is maintained by CAACI volunteers and free to use.'],
   ['home.feedback', '意见反馈', 'Feedback'],
-  ['home.join', '用校园邮箱加入', 'Join with your campus email'],
+  ['home.join', '\u52a0\u5165', 'Join'],
   ['home.signIn', '登录', 'Sign in'],
   ['home.dismiss', '关闭', 'Dismiss'],
 ]
@@ -71,7 +70,7 @@ const mismatches = (rows, messages, column) => rows.flatMap(row =>
   messages[row[0]] === row[column] ? [] : [{ key: row[0], expected: row[column], actual: messages[row[0]] }])
 
 test('every SPEC §11 HOME.3 key has the exact specified value in both catalogs', () => {
-  assert.equal(homeRows.length, 29)
+  assert.equal(homeRows.length, 28)
   assert.deepEqual(mismatches(homeRows, catalogs.zh, 1), [])
   assert.deepEqual(mismatches(homeRows, catalogs.en, 2), [])
 })

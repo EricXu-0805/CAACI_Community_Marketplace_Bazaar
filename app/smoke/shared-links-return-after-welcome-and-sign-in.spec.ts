@@ -1,19 +1,18 @@
-import { test, expect, devices, type Page } from '@playwright/test'
+import { test, expect, devices, type Page, type Route } from '@playwright/test'
 import en from '../src/composables/i18n/messages/en'
 import zh from '../src/composables/i18n/messages/zh'
 import { notificationDestination } from '../src/api/notifications'
-import { installTopicFixture, AUTHOR, READER, TOPIC } from './community-topic-fixture'
+import { installTopicFixture, announced, AUTHOR, READER, TOPIC } from './community-topic-fixture'
 import { installMemberEvents, EVENT_ID } from './community-member-event-fixture'
 import { serveSignIn, signInWithPassword } from './sign-in-fixture'
 
 /*
- * D-70 V3 (SPEC 4.4): a shared link is where its reader ends up.
+ * D-70 V3 (SPEC 4.4), D-72 item 1: a shared link is where its reader ends up.
  *
- * Somebody opening this site for the first time is shown the welcome pages before anything else,
- * and somebody who signs in from a page is sent back to it afterwards. Both returns keep only an
- * address they recognize. An event, a board, all discussions and a topic opened at one reply were
- * not recognized, so the first visit ended on the marketplace home with "that destination is
- * unavailable", and a sign-in from a board came back to the community home.
+ * Somebody who opens a link sees what it points to, on a first visit too: the welcome pages are
+ * for a visit that starts at the home page. Somebody who signs in from a page is sent back to it
+ * afterwards. Both keep only an address they recognize, and an event, a board, all discussions and
+ * a topic opened at one reply are among them.
  *
  * Every link here is opened the way a reader opens it. Nothing reaches a real Supabase project.
  */
@@ -36,11 +35,15 @@ const replyIsMarked = (page: Page) => expect(page.locator(`[id="reply-${REPLY.id
 const likeTheTopic = (page: Page) => page.locator('.stats-row .stat-btn').first().click()
 const headerSignIn = (page: Page) => page.locator('.cx-login:visible').click()
 
-interface SharedLink {
+interface OpenedLink {
   readonly name: string
   readonly path: string
+  /** What the page reads that the topic fixture does not answer. */
+  readonly serve?: (page: Page) => Promise<void>
   /** The page shows what the link names, where the link names it. */
   readonly landed: (page: Page, lang: Lang) => Promise<void>
+}
+interface SharedLink extends OpenedLink {
   /** A way to the login page that a signed-out reader of this page has. */
   readonly signIn: (page: Page) => Promise<void>
 }
@@ -71,7 +74,38 @@ const LINKS: readonly SharedLink[] = [
   { name: 'a reply notice', path: replyNotice, landed: replyIsMarked, signIn: likeTheTopic },
 ]
 
-async function install(page: Page, link: SharedLink, lang: Lang) {
+const LISTING = {
+  id: '88888888-8888-4888-8888-888888888888', user_id: AUTHOR, title: 'Desk lamp', title_i18n: null, description: 'A lamp',
+  price: 15, category: 'furniture', condition: 'mint', status: 'active', listing_type: 'sell', location: 'UIUC',
+  location_verified: true, negotiable: true, images: [], image_dimensions: [], view_count: 5, favorite_count: 1,
+  created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z', profile: TOPIC.profile,
+}
+const SELLER = { ...TOPIC.profile, bio: '', location: 'UIUC', created_at: '2026-08-01T00:00:00Z', rating_count: 0, avg_rating: null }
+// PostgREST marks a read of one row with this Accept header; every other read expects a list.
+const serveRows = (one: unknown, list: unknown[]) => (route: Route) => route.fulfill({
+  status: 200, contentType: 'application/json',
+  body: JSON.stringify((route.request().headers().accept || '').includes('vnd.pgrst.object+json') ? one : list),
+})
+// A first visit opens these three as well. Their own specs cover a sign-in from them.
+const FIRST_VISIT_LINKS: readonly OpenedLink[] = [
+  ...LINKS,
+  {
+    name: 'a topic', path: `/pages/post/index?id=${TOPIC.id}`,
+    landed: page => expect(page.locator('.post-topic-title')).toHaveText(TOPIC.title),
+  },
+  {
+    name: 'a listing', path: `/pages/detail/index?id=${LISTING.id}`,
+    serve: page => page.route('**/rest/v1/items?**', serveRows(LISTING, [])),
+    landed: page => expect(page.getByRole('heading', { level: 1, name: LISTING.title, exact: true })).toBeVisible(),
+  },
+  {
+    name: 'a seller', path: `/pages/seller/index?id=${AUTHOR}`,
+    serve: page => page.route('**/rest/v1/profiles?**', serveRows(SELLER, [SELLER])),
+    landed: page => expect(page.locator('.nickname')).toHaveText(SELLER.nickname),
+  },
+]
+
+async function install(page: Page, link: OpenedLink, lang: Lang) {
   if (link.path.includes('/pages/event/')) {
     const events = await installMemberEvents(page, { reader: 'guest', lang })
     events.rows = [events.member]
@@ -81,6 +115,22 @@ async function install(page: Page, link: SharedLink, lang: Lang) {
   await page.route('**/rest/v1/post_comments?**', route => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify([REPLY]),
   }))
+  await link.serve?.(page)
+}
+
+// Whatever the launch does with a first visit, it has done before the page is idle.
+const SETTLED = { waitUntil: 'networkidle' } as const
+/** Every address the page is taken to from now on, in order. */
+function addressesOf(page: Page): string[] {
+  const seen: string[] = []
+  page.on('framenavigated', frame => { if (frame === page.mainFrame()) seen.push(frame.url()) })
+  return seen
+}
+const viaWelcome = (addresses: readonly string[]) => addresses.filter(url => url.includes('/pages/welcome/index'))
+const welcomed = (page: Page) => page.evaluate(() => localStorage.getItem('welcomed'))
+const marketHome = async (page: Page, lang: Lang) => {
+  await expect.poll(() => new URL(page.url()).hash).toMatch(/^#\/(pages\/index\/index)?$/)
+  await expect(page.getByRole('heading', { level: 1, name: say(lang, 'nav.home'), exact: true })).toHaveCount(1)
 }
 
 // Read query values once, just as the return parser does. A twice-encoded address is wrong.
@@ -88,12 +138,12 @@ const address = (target: string) => {
   const [path, query = ''] = target.split('?')
   return [path, Object.fromEntries(new URLSearchParams(query))]
 }
-const expectAddress = (page: Page, link: SharedLink) => expect
+const expectAddress = (page: Page, link: OpenedLink) => expect
   .poll(() => address(new URL(page.url()).hash.slice(1)))
   .toEqual(address(link.path))
 
 for (const lang of ['zh', 'en'] as const) {
-  test(`a copied notification address returns a new visitor to its reply (${lang})`, async ({ page, browser, baseURL }, testInfo) => {
+  test(`a copied notification address takes a new visitor to its reply (${lang})`, async ({ page, browser, baseURL }, testInfo) => {
     await installTopicFixture(page, { lang })
     let read = false
     await page.route('**/rest/v1/notifications?**', route => {
@@ -133,13 +183,11 @@ for (const lang of ['zh', 'en'] as const) {
       await visitor.route('**/rest/v1/post_comments?**', route => route.fulfill({
         status: 200, contentType: 'application/json', body: JSON.stringify([REPLY]),
       }))
-      await visitor.goto(copied)
-      await expect(visitor).toHaveURL(/pages\/welcome\/index/)
-      await visitor.getByRole('button', { name: say(lang, 'welcome.skip'), exact: true }).click()
+      await visitor.goto(copied, SETTLED)
       await expect.poll(() => address(new URL(visitor.url()).hash.slice(1))).toEqual(address(replyNotice))
       await replyIsMarked(visitor)
       await expect(visitor.locator(`[id="reply-${REPLY.id}"]`)).toBeVisible()
-      // The return itself must also leave a usable address for the next person who copies it.
+      // The visit itself must also leave a usable address for the next person who copies it.
       expect(new URL(copied).hash).toBe(`#${replyNotice}`)
       expect(new URL(visitor.url()).hash).toBe(`#${replyNotice}`)
       await visitor.screenshot({ path: testInfo.outputPath(`copied-reply-${lang}.png`) })
@@ -148,19 +196,82 @@ for (const lang of ['zh', 'en'] as const) {
     }
   })
 
-  for (const link of LINKS) {
-    test(`a first visit to ${link.name} lands there once the welcome pages are done (${lang})`, async ({ page }) => {
+  for (const link of FIRST_VISIT_LINKS) {
+    test(`a first visit to ${link.name} opens it at once (${lang})`, async ({ page }) => {
       await install(page, link, lang)
       // The fixture marks the welcome pages as seen. This visitor has not seen them.
       await page.addInitScript(() => localStorage.removeItem('welcomed'))
-      await page.goto(`/#${link.path}`)
-      await expect(page).toHaveURL(/pages\/welcome\/index/)
-      await page.getByRole('button', { name: say(lang, 'welcome.skip'), exact: true }).click()
-      await expectAddress(page, link)
+      const visited = addressesOf(page)
+      await page.goto(`/#${link.path}`, SETTLED)
       await link.landed(page, lang)
+      await expectAddress(page, link)
+      // The link was this visitor's introduction: the welcome pages are marked as seen, so they do
+      // not come up on a later visit either.
+      await expect.poll(() => welcomed(page)).toBe('1')
+      expect(viaWelcome(visited)).toEqual([])
     })
   }
+
+  // The button of a meetup mail leads to the inbox, which asks a signed-out reader to sign in.
+  test(`a first visit to the inbox shows its own sign-in prompt (${lang})`, async ({ page }) => {
+    await installTopicFixture(page, { user: null, lang })
+    await page.addInitScript(() => localStorage.removeItem('welcomed'))
+    const visited = addressesOf(page)
+    await page.goto('/#/pages/messages/index', SETTLED)
+    await expect(page.locator('.login-prompt .prompt-text')).toHaveText(say(lang, 'msg.signIn'))
+    expect(viaWelcome(visited)).toEqual([])
+    expect(await announced(page)).not.toContain(say(lang, 'navigation.returnUnavailable'))
+    // Like the other pages that open without them, this one leaves the welcome pages for the home page.
+    expect(await welcomed(page)).toBeNull()
+  })
+
+  test(`a first visit to the bare address goes through the welcome pages to the market home (${lang})`, async ({ page }) => {
+    await installTopicFixture(page, { user: null, lang })
+    await page.addInitScript(() => localStorage.removeItem('welcomed'))
+    await page.goto('/')
+    await expect(page).toHaveURL(/pages\/welcome\/index/)
+    await page.getByRole('button', { name: say(lang, 'welcome.skip'), exact: true }).click()
+    await marketHome(page, lang)
+    expect(await welcomed(page)).toBe('1')
+  })
+
+  test(`a first visit to an address that names no topic ends on the market home with a notice (${lang})`, async ({ page }) => {
+    await installTopicFixture(page, { user: null, lang })
+    await page.addInitScript(() => localStorage.removeItem('welcomed'))
+    await page.goto('/#/pages/post/index?id=not-a-topic-id')
+    await expect(page).toHaveURL(/pages\/welcome\/index/)
+    await page.getByRole('button', { name: say(lang, 'welcome.skip'), exact: true }).click()
+    await marketHome(page, lang)
+    await expect.poll(() => announced(page)).toContain(say(lang, 'navigation.returnUnavailable'))
+  })
 }
+
+test('a reader who signs in from the inbox keeps the profile after a reload', async ({ page }) => {
+  await installTopicFixture(page, { user: null, lang: 'en' })
+  await serveSignIn(page)
+  await page.addInitScript(() => localStorage.removeItem('welcomed'))
+  const visited = addressesOf(page)
+  await page.goto('/#/pages/messages/index', SETTLED)
+  await expect(page.locator('.login-prompt .prompt-text')).toHaveText(say('en', 'msg.signIn'))
+  expect(await welcomed(page)).toBeNull()
+  await page.locator('.login-prompt .login-btn').click()
+  await expect(page).toHaveURL(/pages\/login\/index/)
+  await signInWithPassword(page)
+  await expect(page).toHaveURL(/pages\/messages\/index/)
+  await page.getByRole('button', { name: say('en', 'nav.profile'), exact: true }).click()
+  await expect(page).toHaveURL(/pages\/profile\/index/)
+  await expect(page.locator('.nickname')).toHaveText('Reader')
+  // Keep the app's stored value across the reload instead of reseeding it from the fixture.
+  await page.addInitScript(value => {
+    if (value === null) localStorage.removeItem('welcomed')
+    else localStorage.setItem('welcomed', value)
+  }, await welcomed(page))
+  await page.reload(SETTLED)
+  await expect(page).toHaveURL(/pages\/profile\/index/)
+  await expect(page.locator('.nickname')).toHaveText('Reader')
+  expect(viaWelcome(visited)).toEqual([])
+  expect(await welcomed(page)).toBe('1')
+})
 
 test.describe('a sign-in comes back to the address it started from', () => {
   // The community and event pages offer "Sign in" in their header from 1024px.
@@ -178,4 +289,60 @@ test.describe('a sign-in comes back to the address it started from', () => {
       await link.landed(page, 'en')
     })
   }
+})
+
+// D-72 item 1 f: a shared topic opens without the welcome pages, so its own header lets a signed-out
+// reader change the language. Below 768px only: from there the sidebar has the button.
+test.describe('a signed-out reader changes the language on the topic page', () => {
+  test.use({ locale: 'en-US', viewport: { width: 390, height: 844 } })
+  // A topic written in Chinese. Its body and its reply also have the English stored for them.
+  const TOPIC_ZH = {
+    ...TOPIC, source_lang: 'zh',
+    title: '\u5bbf\u820d\u9644\u8fd1\u54ea\u91cc\u4e70\u4e66\u684c',
+    content: '\u521a\u642c\u6765\uff0c\u60f3\u627e\u4e00\u5f20\u4fbf\u5b9c\u7684\u4e66\u684c\u3002',
+    content_i18n: { en: 'I just moved in and am looking for a cheap desk.' },
+  }
+  const REPLY_ZH = { ...REPLY, content: '\u53ef\u4ee5\u770b\u770b\u4e8c\u624b\u7248\u3002', content_i18n: { en: 'Have a look at the Market tab.' } }
+
+  async function openTopic(page: Page, reader: Parameters<typeof installTopicFixture>[1]) {
+    await installTopicFixture(page, reader)
+    await page.route('**/rest/v1/posts?**', serveRows(TOPIC_ZH, [TOPIC_ZH]))
+    await page.route('**/rest/v1/post_comments?**', serveRows(REPLY_ZH, [REPLY_ZH]))
+    await page.goto(`/#/pages/post/index?id=${TOPIC.id}`)
+  }
+  // The header in the reader's language, and the body and the reply as that language reads them.
+  async function reads(page: Page, lang: Lang) {
+    await expect(page.locator('.header-title')).toHaveText(say(lang, 'plaza.title'))
+    await expect(page.locator('.content-wrap .content')).toHaveText(lang === 'zh' ? TOPIC_ZH.content : TOPIC_ZH.content_i18n.en)
+    await expect(page.locator('.cs-content')).toHaveText(lang === 'zh' ? REPLY_ZH.content : REPLY_ZH.content_i18n.en)
+  }
+  const toggle = (page: Page) => page.locator('.header .language-choice')
+
+  test('one tap shows the header, the body and the reply in Chinese, and a reload keeps them so', async ({ page }) => {
+    // No language is saved: the browser's decides until the reader chooses one.
+    await openTopic(page, { user: null, lang: null })
+    await reads(page, 'en')
+    const button = toggle(page).getByRole('button', { name: say('en', 'a11y.langToggle'), exact: true })
+    await expect(button).toHaveText(say('en', 'lang.switch'))
+    // 44px high with no padding around it, on one line with the back button and the title.
+    await expect(button).toHaveCSS('height', '44px')
+    await expect(toggle(page)).toHaveCSS('padding', '0px')
+    const middle = async (selector: string) => {
+      const box = await page.locator(selector).boundingBox()
+      return box ? box.y + box.height / 2 : NaN
+    }
+    for (const part of ['.header .back-btn', '.header .header-title']) {
+      expect(Math.abs(await middle(part) - await middle('.header .language-choice'))).toBeLessThanOrEqual(1)
+    }
+    await button.click()
+    await reads(page, 'zh')
+    await page.reload()
+    await reads(page, 'zh')
+  })
+
+  test('a signed-in reader has no language button in the header', async ({ page }) => {
+    await openTopic(page, {})
+    await reads(page, 'en')
+    await expect(toggle(page)).toHaveCount(0)
+  })
 })

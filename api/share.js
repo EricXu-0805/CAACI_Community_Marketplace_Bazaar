@@ -215,7 +215,7 @@ async function responseForRequest(req, boundary) {
   // already gone. Wording matches the app's own status labels.
   const statusPrefix = !item ? ''
     : item.status === 'sold' ? 'Sold / 已售出 · '
-      : item.status === 'reserved' ? 'Reserved / 已预定 · '
+      : item.status === 'reserved' ? 'Reserved / 已预留 · '
         : ''
   const preferredLang = url.searchParams.get('lang') === 'zh' ? 'zh' : 'en'
   const translatedTitle = item?.title_i18n?.[preferredLang]

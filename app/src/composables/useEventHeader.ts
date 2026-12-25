@@ -21,6 +21,7 @@ export function useEventHeader() {
   const home = () => openCommunity('home')
   const all = () => openCommunity('all')
   const submit = () => openCommunity('all', search.value)
-  const login = () => { requireAuth() }
+  // The header's Join hands 'signup' on, for the sign-up tab; its Sign in hands nothing.
+  const login = (mode?: unknown) => { requireAuth(undefined, 'navigateTo', undefined, mode) }
   return { desktop, search, isLoggedIn, home, all, submit, board: openCommunityBoard, login }
 }

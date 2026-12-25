@@ -23,7 +23,7 @@ interface PhaseConfig {
 const PHASE_CONTENT: Record<SemesterPhase, PhaseConfig> = {
   move_in: {
     phase: 'move_in',
-    titleEn: 'Freshman Essentials',
+    titleEn: 'New Student Essentials',
     titleZh: '新生必备',
     subtitleEn: 'Browse furniture for your dorm or apartment',
     subtitleZh: '看看适合宿舍和公寓的家具',
@@ -96,11 +96,11 @@ function phaseFor(date: Date): SemesterPhase {
   const day = date.getDate()
   const mmdd = month * 100 + day
 
-  if (mmdd >= 815 && mmdd <= 905) return 'move_in'
+  if ((mmdd >= 815 && mmdd <= 905) || (mmdd >= 102 && mmdd <= 131)) return 'move_in'
   if (mmdd >= 906 && mmdd <= 1130) return 'fall_session'
   if (mmdd >= 1201 && mmdd <= 1220) return 'finals_fall'
-  if (mmdd >= 1221 || mmdd <= 115) return 'winter_break'
-  if (mmdd >= 116 && mmdd <= 430) return 'spring_session'
+  if (mmdd >= 1221 || mmdd <= 101) return 'winter_break'
+  if (mmdd >= 201 && mmdd <= 430) return 'spring_session'
   if (mmdd >= 501 && mmdd <= 515) return 'finals_spring'
   if (mmdd >= 516 && mmdd <= 531) return 'move_out'
   return 'summer'

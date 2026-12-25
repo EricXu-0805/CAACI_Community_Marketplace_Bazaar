@@ -57,7 +57,7 @@ const HOME_ROWS = [
 ]
 
 async function stub(page: Page, { lang = 'en', rows = HOME_ROWS }: { lang?: string; rows?: unknown[] } = {}) {
-  // The home semester banner shows during move-in, finals, winter break and move-out. While it
+  // The home semester banner shows during move-in, finals and move-out. While it
   // shows, the 390px feed is shorter and this card's rating row stays out of view, so pin a
   // fall_session date, when no banner shows.
   await page.clock.setFixedTime(new Date('2026-11-27T16:00:00Z'))
@@ -229,7 +229,7 @@ test('the detail counts agree in number with the count they label', async ({ pag
   await stub(page, { rows: [one] })
   expect(await statLabels(page, one.id)).toEqual({
     views: { num: '1', label: 'view' },
-    wants: { num: '1', label: 'want' },
+    wants: { num: '1', label: 'save' },
   })
 })
 
@@ -238,7 +238,7 @@ test('the detail counts stay plural above one', async ({ page }) => {
   await stub(page, { rows: [many] })
   expect(await statLabels(page, many.id)).toEqual({
     views: { num: '2', label: 'views' },
-    wants: { num: '12', label: 'wants' },
+    wants: { num: '12', label: 'saves' },
   })
 })
 
@@ -248,6 +248,6 @@ test('Chinese labels are unchanged by the English plural forms', async ({ page }
   // A `|` in the Chinese catalog would surface here as "浏览|浏览".
   expect(await statLabels(page, one.id)).toEqual({
     views: { num: '1', label: '浏览' },
-    wants: { num: '3', label: '想要' },
+    wants: { num: '3', label: '\u6536\u85cf' },
   })
 })

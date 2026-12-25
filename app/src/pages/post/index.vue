@@ -13,7 +13,12 @@
       <view v-if="post && currentUser?.id === post.user_id" class="more-btn" role="button" :aria-label="t('a11y.more')" @click="onDelete">
         <view class="mb-dot"></view><view class="mb-dot"></view><view class="mb-dot"></view>
       </view>
-      <view v-else style="width: 32px;"></view>
+      <view v-else style="min-width: 32px;">
+        <!-- #ifdef H5 -->
+        <!-- D-72 item 1 f: a signed-out reader changes the language here. From 768px the sidebar has the button. -->
+        <LanguageToggle v-if="authState === 'anonymous'" class="header-language" />
+        <!-- #endif -->
+      </view>
     </view>
 
     <scroll-view v-if="post && !authorBlocked" class="body" scroll-y :scroll-into-view="anchorTarget">
@@ -380,6 +385,7 @@
 import { useDomKeydown } from '../../composables/useDomKeydown'
 // #ifdef H5
 import AppSidebar from '../../components/AppSidebar.vue'
+import LanguageToggle from '../../components/LanguageToggle.vue'
 // #endif
 import { mpChromeVars, mpThemeClass } from '../../composables/useMpChrome'
 const mpChrome = mpChromeVars()
@@ -431,7 +437,7 @@ const { isDark } = useTheme()
 const defaultAvatarSrc = computed(() =>
   isDark.value ? '/static/default-avatar-dark.svg' : '/static/default-avatar.svg'
 )
-const { currentUser, requireAuth, awaitAuthReady } = useAuth()
+const { currentUser, authState, requireAuth, awaitAuthReady } = useAuth()
 const replyRestricted = computed(() => isSuspensionActive(currentUser.value))
 const { posts, fetchPost, deletePost, toggleLike, toggleCommentLike, fetchComments, loadEarlierComments, findComment, rereadCommentsUnder, createComment, deleteComment, retryAttachPostItems } = usePlaza()
 const { supabase } = useSupabase()
@@ -1460,6 +1466,12 @@ async function retryReply() {
   display: flex; align-items: center; justify-content: center; cursor: pointer;
 }
 .header-title { flex: 1; font-size: 16px; font-weight: 700; color: var(--text-primary); text-align: center; }
+/* #ifdef H5 */
+.header .header-language { padding: 0; }
+@media (min-width: 768px) {
+  .header .header-language { display: none; }
+}
+/* #endif */
 .more-btn {
   width: 32px; height: 32px;
   display: flex; align-items: center; justify-content: center; gap: 3px;

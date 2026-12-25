@@ -40,12 +40,24 @@ async function loadRenderer() {
     extract(src, 'function titleText(', 'titleText'),
     src.slice(src.indexOf('const PRICE_BODY_RE ='), src.indexOf('\n', src.indexOf('const PRICE_BODY_RE ='))),
     extract(src, 'function priceText(', 'priceText'),
-    // bodyText closes over the unread-reminder pattern, so it has to come along.
+    // bodyText closes over the unread-reminder pattern and the keyed-body one, so they have to come along.
     src.slice(src.indexOf('const UNREAD_COUNT_BODY_RE ='), src.indexOf('\n', src.indexOf('const UNREAD_COUNT_BODY_RE ='))),
+    src.slice(src.indexOf('const KEYED_BODY_RE ='), src.indexOf('\n', src.indexOf('const KEYED_BODY_RE ='))),
     extract(src, 'function bodyText(', 'bodyText'),
+    // A row's address starts at the app's origin. No deployment origin is set here, so it is the public one.
+    "const EXPLICIT_APP_ORIGIN = ''",
+    src.slice(src.indexOf('const DEFAULT_APP_URL ='), src.indexOf('\n', src.indexOf('const DEFAULT_APP_URL ='))),
+    src.slice(src.indexOf('const APP_URL ='), src.indexOf('\n', src.indexOf('const APP_URL ='))),
+    src.slice(src.indexOf('const UUID_RE ='), src.indexOf('\n', src.indexOf('const UUID_RE ='))),
+    extract(src, 'function rowLink(', 'rowLink'),
     extract(src, 'function rowHtml(', 'rowHtml'),
+    // digestSubject asks copyFor for the count.
+    extract(src, 'function copyFor(', 'copyFor'),
+    extract(src, 'function digestSubject(', 'digestSubject'),
   ].join('\n')
-  return new Function(`${js}\nreturn { rowHtml, BODY_SENTINELS, TITLE_SENTINELS, BILINGUAL_TITLES }`)()
+  return new Function(`${js}\nreturn {
+    rowHtml, digestSubject, copyFor, titleText, bodyText, APP_URL, BODY_SENTINELS, TITLE_SENTINELS, BILINGUAL_TITLES,
+  }`)()
 }
 
 // null is a reader who has never picked a language; the template falls back to
@@ -161,8 +173,11 @@ test('a dedup key never reaches the reader', async () => {
  * The 20260903070000 activity keys carry their tap target as '<key>:<uuid>'
  * because the post or person they open fits neither item_id nor
  * conversation_id. The row id is routing data; printing it in the mail would
- * be the same bug as printing the dedup key.
+ * be the same bug as printing the dedup key. The address of the row's title is
+ * the one place it may stand.
  */
+const outsideAddresses = html => html.replace(/ href="[^"]*"/g, '')
+
 test('a keyed body prints its sentence and not the id it routes with', async () => {
   const { rowHtml, BODY_SENTINELS } = await loadRenderer()
   const target = '0f3e5c1a-2b4d-4e6f-8a9b-1c2d3e4f5a6b'
@@ -170,7 +185,7 @@ test('a keyed body prints its sentence and not the id it routes with', async () 
     assert.ok(BODY_SENTINELS[key], `${key} lost its copy`)
     for (const lang of READERS) {
       const html = rowHtml({ type: 'system', title: 'x', body: `${key}:${target}` }, lang)
-      assert.ok(!html.includes(target), `${lang ?? 'no language'}: ${key} printed its row id`)
+      assert.ok(!outsideAddresses(html).includes(target), `${lang ?? 'no language'}: ${key} printed its row id`)
       assert.ok(!html.includes(key), `${lang ?? 'no language'}: ${key} printed the key itself`)
       assert.ok(
         html.includes(BODY_SENTINELS[key][lang ?? 'zh']),
@@ -310,5 +325,192 @@ test('legacy system titles follow the selected language without rewriting user t
   }
   for (const lang of ['en', 'zh', null]) {
     assert.match(rowHtml({ type: 'sold', title: '书桌 · study desk', body: '' }, lang), /书桌 · study desk/)
+  }
+})
+
+/*
+ * A row's title is a link to the page the row is about: the reply, the topic,
+ * the member, the conversation or the listing. It is the page the notification
+ * list opens for the same row, except that a mailed reminder of unread
+ * messages opens its own conversation. The address is the app's origin, '/#'
+ * and a path under /pages/.
+ */
+const TOPIC_ID = '0f3e5c1a-2b4d-4e6f-8a9b-1c2d3e4f5a6b'
+const MEMBER_ID = '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d'
+const CONVERSATION_ID = '33333333-3333-4333-8333-333333333333'
+const ITEM_ID = '77777777-7777-4777-8777-777777777777'
+const WRITTEN_AT = '2026-11-02T00:00:09.123456+00:00'
+const MEETUP_PLACE = 'Illini Union \u00b7 3/5 14:30 CT'
+const LISTING_TITLE = 'IKEA desk'
+const WARNING_REASON = 'Repeated listings of one item'
+
+// The fixed title a trigger stores, found by its English half so the stored literal is not repeated here.
+function storedTitle(titles, english) {
+  const stored = Object.keys(titles).find(raw => titles[raw].en === english)
+  assert.ok(stored, `no stored title reads "${english}" in English`)
+  return stored
+}
+
+/*
+ * One row of each kind the digest mails, as its trigger stores it, with the
+ * path its title leads to and the column a mail of that row alone takes its
+ * subject from. No column means the subject stays the count.
+ */
+function linkedRows({ BILINGUAL_TITLES }) {
+  const title = english => storedTitle(BILINGUAL_TITLES, english)
+  const topic = `/pages/post/index?id=${TOPIC_ID}`
+  const chat = `/pages/chat/index?id=${CONVERSATION_ID}`
+  const listing = `/pages/detail/index?id=${ITEM_ID}`
+  const routed = { item_id: ITEM_ID, conversation_id: CONVERSATION_ID }
+  return [
+    ['a reply to a topic', { type: 'post_comment', title: title('New reply'), body: `post_comment:${TOPIC_ID}` },
+      `${topic}&reply_at=${encodeURIComponent(WRITTEN_AT)}`, 'body'],
+    ['a like on a topic', { type: 'post_like', title: title('New like'), body: `post_like:${TOPIC_ID}` }, topic, 'body'],
+    ['a like on a reply', { type: 'post_like', title: title('Reply liked'), body: `post_comment_like:${TOPIC_ID}` }, topic, 'body'],
+    ['a new follower', { type: 'follow', title: title('New follower'), body: `new_follower:${MEMBER_ID}` },
+      `/pages/seller/index?id=${MEMBER_ID}`, 'body'],
+    ['a new offer', { type: 'offer', title: title('New offer'), body: '$15', ...routed }, chat, 'title'],
+    ['a declined offer', { type: 'offer', title: title('Offer declined'), body: '$15', ...routed }, chat, 'title'],
+    ['a confirmed meetup', { type: 'meetup', title: title('Meetup confirmed'), body: MEETUP_PLACE, ...routed }, chat, 'title'],
+    ['an offer under a title the template does not know', { type: 'offer', title: LISTING_TITLE, body: '$15', ...routed }, chat],
+    ['a meetup under a title the template does not know',
+      { type: 'meetup', title: LISTING_TITLE, body: MEETUP_PLACE, ...routed }, chat],
+    ['a reminder of unread messages',
+      { type: 'unread_message', title: title('Unread messages'), body: storedUnreadBody(3), conversation_id: CONVERSATION_ID },
+      chat, 'body'],
+    ['a price drop', { type: 'price_drop', title: LISTING_TITLE, body: '$40.00 \u2192 $25.00', item_id: ITEM_ID }, listing],
+    ['a sold listing', { type: 'sold', title: LISTING_TITLE, body: '$25.00', item_id: ITEM_ID }, listing],
+    ['a saved-search match', { type: 'system', title: LISTING_TITLE, body: 'saved_search_match', item_id: ITEM_ID }, listing, 'body'],
+    ['a listing from a followed seller',
+      { type: 'system', title: LISTING_TITLE, body: 'new_listing_from_followee', item_id: ITEM_ID }, listing, 'body'],
+    ['a rating', { type: 'rating', title: title('New rating'), body: 'transaction_rating_received', item_id: ITEM_ID }, listing, 'body'],
+    ['a purchase marked sold', { type: 'sold', title: title('Marked sold'), body: 'deal_marked_sold', item_id: ITEM_ID }, listing, 'body'],
+  ].map(([label, row, path, says]) => [label, { created_at: WRITTEN_AT, ...row }, path, says])
+}
+
+// Rows whose title stays plain: the id is missing or is no UUID, or the row has no page of its own.
+function plainRows({ BILINGUAL_TITLES }) {
+  const title = english => storedTitle(BILINGUAL_TITLES, english)
+  return [
+    ['a reply whose topic id is no UUID',
+      { type: 'post_comment', title: title('New reply'), body: 'post_comment:0f3e5c1a-2b4d-0e6f-8a9b-1c2d3e4f5a6b' }],
+    ['a reply whose topic id is not an id at all', { type: 'post_comment', title: title('New reply'), body: 'post_comment:not-an-id' }],
+    ['a reply without a topic id', { type: 'post_comment', title: title('New reply'), body: 'post_comment' }],
+    ['a like without a topic id', { type: 'post_like', title: title('New like'), body: 'post_like' }],
+    ['a follower without an id', { type: 'follow', title: title('New follower'), body: 'new_follower' }],
+    ['an offer without a conversation', { type: 'offer', title: title('New offer'), body: '$15', item_id: ITEM_ID }],
+    ['an offer whose conversation id is no UUID',
+      { type: 'offer', title: title('New offer'), body: '$15', item_id: ITEM_ID, conversation_id: 'not-an-id' }],
+    ['a meetup without a conversation',
+      { type: 'meetup', title: title('Meetup confirmed'), body: MEETUP_PLACE, item_id: ITEM_ID, conversation_id: null }],
+    ['a reminder of unread messages without a conversation',
+      { type: 'unread_message', title: title('Unread messages'), body: storedUnreadBody(3) }],
+    ['a price drop without a listing', { type: 'price_drop', title: LISTING_TITLE, body: '$40.00 \u2192 $25.00', item_id: null }],
+    ['a sold listing whose id is no UUID', { type: 'sold', title: LISTING_TITLE, body: '$25.00', item_id: 'not-an-id' }],
+    ['a warning', { type: 'system', title: title('You received a warning'), body: WARNING_REASON }],
+    ['a report outcome', { type: 'system', title: 'report_resolved', body: 'report_outcome_resolved' }],
+    ['an appeal outcome', { type: 'system', title: 'appeal_denied', body: 'appeal_outcome_denied' }],
+  ].map(([label, row]) => [label, { created_at: WRITTEN_AT, ...row }])
+}
+
+test('the title of each kind of row links to the page it is about', async () => {
+  const renderer = await loadRenderer()
+  const { rowHtml, titleText, APP_URL } = renderer
+  assert.match(APP_URL, /^https:\/\/[^/]+$/, 'the app origin is not an origin')
+  const wrong = []
+  for (const [label, row, path] of linkedRows(renderer)) {
+    for (const lang of READERS) {
+      const who = `${lang ?? 'no language'}: ${label}`
+      const html = rowHtml(row, lang)
+      const [, address, text] = /<a href="([^"]*)"[^>]*>([^<]*)<\/a>/.exec(html) || []
+      if (address === undefined) {
+        wrong.push(`${who} has a plain title`)
+        continue
+      }
+      // The address stands in an attribute, so it is escaped like every other value in the row.
+      if (/&(?!amp;)/.test(address)) wrong.push(`${who} carries an address that is not escaped`)
+      if (address.replaceAll('&amp;', '&') !== `${APP_URL}/#${path}`) wrong.push(`${who} leads to ${address}`)
+      if (text !== titleText(row.title, lang)) wrong.push(`${who} is not linked by its own title`)
+      if ([TOPIC_ID, MEMBER_ID, CONVERSATION_ID, ITEM_ID].some(id => outsideAddresses(html).includes(id))) {
+        wrong.push(`${who} printed an id outside its address`)
+      }
+    }
+  }
+  assert.deepEqual(wrong, [], `titles that do not lead to their page:\n  ${wrong.join('\n  ')}`)
+})
+
+test('a row with no page of its own, or with an id that is no UUID, keeps a plain title', async () => {
+  const renderer = await loadRenderer()
+  const { rowHtml, titleText } = renderer
+  for (const [label, row] of plainRows(renderer)) {
+    for (const lang of READERS) {
+      const who = `${lang ?? 'no language'}: ${label}`
+      const html = rowHtml(row, lang)
+      assert.doesNotMatch(html, /<a\b|href=/, `${who} was given a link`)
+      assert.ok(html.includes(`>${titleText(row.title, lang)}</div>`), `${who} lost its title`)
+    }
+  }
+})
+
+/*
+ * The subject of a mail that carries one linked row says what happened: an
+ * offer or a meetup by its fixed headline, a keyed body or the unread reminder
+ * by its sentence. Everything else keeps the count.
+ */
+test('a mail of one row says in its subject what happened', async () => {
+  const renderer = await loadRenderer()
+  const { digestSubject, copyFor, titleText, bodyText } = renderer
+  const wrong = []
+  for (const [label, row, , says] of linkedRows(renderer)) {
+    for (const lang of READERS) {
+      const who = `${lang ?? 'no language'}: ${label}`
+      const count = copyFor(lang).updates(1)
+      const expected = says === 'title' ? titleText(row.title, lang) : says === 'body' ? bodyText(row.body, lang) : count
+      const subject = digestSubject([row], lang)
+      if (subject !== expected) wrong.push(`${who} is mailed under "${subject}", not "${expected}"`)
+      if (says && expected === count) wrong.push(`${who} has no words of its own`)
+    }
+  }
+  assert.deepEqual(wrong, [], `subjects that do not say what happened:\n  ${wrong.join('\n  ')}`)
+})
+
+test('one reply and one offer are named in the reader\'s language, or in both', async () => {
+  const renderer = await loadRenderer()
+  const { digestSubject, BODY_SENTINELS, BILINGUAL_TITLES } = renderer
+  const row = label => linkedRows(renderer).find(([name]) => name === label)[1]
+  for (const [label, forms] of [
+    ['a reply to a topic', BODY_SENTINELS.post_comment],
+    ['a new offer', BILINGUAL_TITLES[row('a new offer').title]],
+  ]) {
+    assert.equal(digestSubject([row(label)], 'zh'), forms.zh, `${label}: a Chinese reader got the wrong form`)
+    assert.equal(digestSubject([row(label)], 'en'), forms.en, `${label}: an English reader got the wrong form`)
+    const both = digestSubject([row(label)], null)
+    assert.ok(both.includes(forms.en) && both.includes(forms.zh), `${label}: an unknown reader lost a language`)
+  }
+})
+
+test('every other mail keeps the count for a subject', async () => {
+  const renderer = await loadRenderer()
+  const { digestSubject, copyFor } = renderer
+  const linked = linkedRows(renderer).map(([, row]) => row)
+  for (const lang of READERS) {
+    for (const [label, row] of plainRows(renderer)) {
+      assert.equal(digestSubject([row], lang), copyFor(lang).updates(1), `${lang ?? 'no language'}: ${label}`)
+    }
+    assert.equal(digestSubject(linked.slice(0, 2), lang), copyFor(lang).updates(2))
+    assert.equal(digestSubject(linked, lang), copyFor(lang).updates(linked.length))
+  }
+})
+
+test('a subject never carries an amount, a place or words somebody wrote', async () => {
+  const renderer = await loadRenderer()
+  const rows = [...linkedRows(renderer), ...plainRows(renderer)].map(([, row]) => row)
+  for (const lang of READERS) {
+    for (const mail of [...rows.map(row => [row]), rows]) {
+      const subject = renderer.digestSubject(mail, lang)
+      for (const kept of ['$', 'Illini Union', '14:30', LISTING_TITLE, WARNING_REASON]) {
+        assert.ok(!subject.includes(kept), `${lang ?? 'no language'}: "${subject}" carries "${kept}"`)
+      }
+    }
   }
 })

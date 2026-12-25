@@ -162,6 +162,95 @@ test('the official account id is normalised before it is sent', async () => {
   assert.equal(mutations(calls)[0].p_payload.official_profile_id, OFFICIAL_ID)
 })
 
+/*
+ * D-72 item 6 e: several official accounts. The database marks a topic only for
+ * the account it is sent, and only when that account wrote the topic.
+ * officialFetch stands in for that rule, so every case below is judged by the
+ * id the API chose to send.
+ */
+const SECOND_OFFICIAL_ID = '66666666-6666-4666-8666-666666666666'
+const MEMBER_ID = '77777777-7777-4777-8777-777777777777'
+const TWO_OFFICIAL = ` ${OFFICIAL_ID} ,  ${SECOND_OFFICIAL_ID.toUpperCase()} `
+const topicRows = author => () => new Response(JSON.stringify(author ? [{ user_id: author }] : []), { status: 200 })
+function officialFetch(calls, author, read = topicRows(author)) {
+  return authenticatedFetch(calls, async (url, init) => {
+    if (url.pathname === '/rest/v1/posts') return read()
+    assert.equal(url.pathname, '/rest/v1/rpc/admin_execute_mutation')
+    const sent = JSON.parse(init.body).p_payload.official_profile_id
+    const refusal = !author ? 'post_not_found' : sent !== author ? 'post_not_official_account' : null
+    return new Response(JSON.stringify(refusal ? { message: refusal } : { success: true }), { status: refusal ? 400 : 200 })
+  })
+}
+const topicReads = calls => calls.filter(call => call.url.pathname === '/rest/v1/posts')
+
+test('with two official accounts, a topic of either one gets the mark and loses it', async () => {
+  for (const author of [OFFICIAL_ID, SECOND_OFFICIAL_ID]) {
+    for (const official of [true, false]) {
+      const calls = []
+      globalThis.fetch = officialFetch(calls, author)
+      const handler = await loadHandler(TWO_OFFICIAL)
+      const response = await handler(request({ action: 'set_post_official', post_id: POST_ID, official, reason: REASON }))
+      assert.equal(response.status, 200, `${author} ${official}`)
+      assert.deepEqual(await response.json(), { success: true })
+      assert.deepEqual(mutations(calls).map(call => call.p_payload),
+        [{ post_id: POST_ID, official, reason: REASON, official_profile_id: author }])
+      // The author is read once with the service key, by id alone, before anything is written.
+      assert.equal(topicReads(calls).length, 1)
+      const [read] = topicReads(calls)
+      assert.equal(read.url.search, `?id=eq.${POST_ID}&select=user_id`)
+      assert.equal(read.init.method || 'GET', 'GET')
+      assert.equal(read.init.headers.apikey, 'service-key')
+      const order = calls.map(call => call.url.pathname)
+      assert.ok(order.indexOf('/rest/v1/posts') < order.indexOf('/rest/v1/rpc/admin_execute_mutation'))
+    }
+  }
+})
+
+test('with two official accounts, another member\'s topic and an unknown topic go out as the first account and the database refuses them by name', async () => {
+  for (const [author, status, error] of [[MEMBER_ID, 409, 'post_not_official_account'], [null, 404, 'admin_mutation_not_found']]) {
+    const calls = []
+    globalThis.fetch = officialFetch(calls, author)
+    const handler = await loadHandler(TWO_OFFICIAL)
+    const response = await handler(request({ action: 'set_post_official', ...ACTIONS.set_post_official.body }))
+    assert.deepEqual([response.status, await response.json()], [status, { error }], String(author))
+    assert.deepEqual(mutations(calls).map(call => call.p_payload.official_profile_id), [OFFICIAL_ID])
+  }
+})
+
+test('with two official accounts, a topic read that fails writes nothing and is answered 500', async () => {
+  const failures = [
+    [() => new Response('{"message":"unavailable"}', { status: 500 }), 'admin_upstream_failed'],
+    [() => { throw new TypeError('fetch failed') }, 'admin_upstream_failed'],
+    [() => new Response('{}', { status: 200 }), 'admin_upstream_malformed'],
+    [() => new Response('not json', { status: 200 }), 'admin_upstream_malformed'],
+  ]
+  for (const [read, error] of failures) {
+    const calls = []
+    globalThis.fetch = officialFetch(calls, OFFICIAL_ID, read)
+    const handler = await loadHandler(TWO_OFFICIAL)
+    const response = await handler(request({ action: 'set_post_official', ...ACTIONS.set_post_official.body }))
+    assert.deepEqual([response.status, await response.json()], [500, { error }])
+    assert.equal(topicReads(calls).length, 1)
+    assert.deepEqual(writes(calls), [])
+  }
+})
+
+test('control: a list with a part that is no id counts as not configured, and nothing is read or written', async () => {
+  const lists = [
+    `${OFFICIAL_ID},${SECOND_OFFICIAL_ID},not-a-uuid`, `${OFFICIAL_ID},${SECOND_OFFICIAL_ID},`,
+    `${OFFICIAL_ID},,${SECOND_OFFICIAL_ID}`, `,${OFFICIAL_ID}`, ',',
+  ]
+  for (const official of lists) {
+    const calls = []
+    globalThis.fetch = authenticatedFetch(calls, wrapper({ success: true }))
+    const handler = await loadHandler(official)
+    const response = await handler(request({ action: 'set_post_official', ...ACTIONS.set_post_official.body }))
+    assert.deepEqual([response.status, await response.json()], [409, { error: 'official_profile_not_configured' }], official)
+    assert.deepEqual(topicReads(calls), [])
+    assert.deepEqual(writes(calls), [])
+  }
+})
+
 test('malformed governance requests are answered locally', async () => {
   const cases = [
     [{ action: 'restore_content', target_id: POST_ID, reason: REASON }, 'missing_args'],
