@@ -86,6 +86,7 @@ for (const lang of ['en', 'zh'] as const) {
     const { writes } = await settingsFixture(page, { lang })
     const row = page.getByRole('button', { name: messages[lang]!['settings.emailReminders'] || 'Email reminders', exact: true })
     await expect(row).toHaveAttribute('aria-pressed', 'true')
+    await expect(row).toHaveAccessibleDescription(messages[lang]!['settings.emailRemindersHint']!)
     expect(writes).toEqual([])
     await row.click()
     await expect(row).toHaveAttribute('aria-pressed', 'false')

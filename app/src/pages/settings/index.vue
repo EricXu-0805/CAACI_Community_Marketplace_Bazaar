@@ -134,6 +134,7 @@
         role="button"
         tabindex="0"
         :aria-label="t('settings.emailReminders')"
+        aria-describedby="settings-email-reminders-hint"
         :aria-pressed="emailRemindersOn"
         :aria-disabled="emailRemindersSaving"
         :aria-busy="emailRemindersSaving"
@@ -143,7 +144,7 @@
       >
         <view class="mi-copy">
           <text class="mi-label">{{ t('settings.emailReminders') }}</text>
-          <text class="mi-description">{{ t('settings.emailRemindersHint') }}</text>
+          <text id="settings-email-reminders-hint" class="mi-description">{{ t('settings.emailRemindersHint') }}</text>
         </view>
         <text class="mi-state" :class="{ on: emailRemindersOn }">{{ t(emailRemindersOn ? 'settings.emailRemindersOn' : 'settings.emailRemindersOff') }}</text>
       </view>
