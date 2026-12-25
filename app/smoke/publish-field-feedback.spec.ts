@@ -171,3 +171,20 @@ test('the next field with a problem keeps the focus it is given', async ({ page 
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   await expect(price).toBeFocused()
 })
+
+for (const category of ['housing', 'rideshare'] as const) {
+  test(`the ${category} details line stays above the publish bar on a short phone`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 553 })
+    await openPublishForm(page)
+    const words = publishWords.en
+    await page.getByRole('textbox', { name: words['publish.titlePlaceholder'], exact: true }).fill('Spring term offer')
+    await page.getByRole('spinbutton', { name: words['publish.price'], exact: true }).fill('500')
+    await page.getByRole('button', { name: words[`cat.${category}`], exact: true }).click()
+    await submit(page, words['publish.submit'])
+    const error = page.locator('#publish-details-error')
+    await expect(error).toBeInViewport()
+    const line = await error.boundingBox()
+    const bar = await page.locator('.submit-bar').boundingBox()
+    expect(line!.y + line!.height).toBeLessThan(bar!.y)
+  })
+}
