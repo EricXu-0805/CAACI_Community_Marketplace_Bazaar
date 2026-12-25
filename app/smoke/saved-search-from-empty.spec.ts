@@ -120,6 +120,23 @@ test('request words fit the field without a partial emoji', async ({ page }) => 
   await expect(page.getByRole('dialog').locator('.fs-input input')).toHaveValue('a'.repeat(59))
 })
 
+// Each of these is one character on screen, written in several code points, and crosses unit 60.
+const WHOLE_AT_THE_LIMIT = {
+  family: '\u{1f468}\u200d\u{1f469}\u200d\u{1f467}',
+  flag: '\u{1f1fa}\u{1f1f8}',
+  keycap: '1\ufe0f\u20e3',
+  'skin tone': '\u{1f44d}\u{1f3fd}',
+}
+for (const [name, emoji] of Object.entries(WHOLE_AT_THE_LIMIT)) {
+  test(`request words keep a ${name} emoji whole at the limit`, async ({ page }) => {
+    await seedSearchRequest(page)
+    await searchForRequest(page, 'a'.repeat(58) + emoji + ' desk')
+    await expect(page.locator('.empty .empty-btn')).toHaveCount(2)
+    await page.locator('.empty .empty-btn').first().click()
+    await expect(page.getByRole('dialog').locator('.fs-input input')).toHaveValue('a'.repeat(58))
+  })
+}
+
 test('control: an empty feed without words offers listing creation', async ({ page }) => {
   const f = await seedSearchRequest(page)
   await page.goto('/#/pages/index/index')

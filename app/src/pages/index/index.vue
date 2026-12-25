@@ -1495,8 +1495,19 @@ function goToDetail(id: string) {
 
 async function goSavedSearch() {
   await awaitAuthReady()
-  // The form takes 60 UTF-16 units; a cut never leaves half an emoji.
-  const keyword = searchText.value.replace(/\s+/g, ' ').trim().slice(0, 60).replace(/[\uD800-\uDBFF]$/, '').trim()
+  // The form takes 60 UTF-16 units. The cut falls between two characters as they are shown, so it
+  // never splits an emoji, even one written in several code points (a family, a flag, a skin tone);
+  // where Intl.Segmenter is missing it only keeps surrogate pairs whole.
+  const words = searchText.value.replace(/\s+/g, ' ').trim()
+  let cut = words.slice(0, 60).replace(/[\uD800-\uDBFF]$/, '')
+  if (words.length > 60 && typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+    cut = ''
+    for (const part of Array.from(new Intl.Segmenter().segment(words), ({ segment }) => segment)) {
+      if (cut.length + part.length > 60) break
+      cut += part
+    }
+  }
+  const keyword = cut.trim()
   if (!keyword) return
   const target = '/pages/saved-searches/index'
   // The words travel beside the address, never in it.
