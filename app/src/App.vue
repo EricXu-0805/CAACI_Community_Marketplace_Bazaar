@@ -1721,7 +1721,9 @@ onLaunch((launchOptions) => {
           })
           const m = html.match(/\/assets\/index-([\w-]+)\.js/)
           const live = m ? m[1] : null
-          if (live && live !== bootHash && live !== promptedHash) {
+          // A question already on the screen would be replaced by this one, and whoever asked it
+          // would wait for an answer for ever. The next return to the tab asks again.
+          if (live && live !== bootHash && live !== promptedHash && !dialogOpen()) {
             prompting = true
             promptedHash = live
             uni.showModal({

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { installTopicFixture, text } from './community-topic-fixture'
 
 // This case needs Vite's emitted preload wrapper; a dev-server event mock
 // cannot prove that Vue's handled lazy-route rejection reaches our recovery.
@@ -63,4 +64,30 @@ test('a missing compiled route reloads once and restores the requested journey',
   expect(lifecycle).not.toContain('chunk-fixture:undefined-route-module')
   await expect(page).toHaveURL(/pages\/login\/index\?intent=/)
   await expect(page.getByText('The connection timed out, click the screen to try again.')).toHaveCount(0)
+})
+
+test('a new version is announced, but not in the place of a question already asked', async ({ page }) => {
+  await installTopicFixture(page)
+  let released = false
+  await page.route(url => url.pathname === '/' && url.searchParams.has('_v'), route => released
+    ? route.fulfill({ contentType: 'text/html', body: '<script type="module" src="/assets/index-nextrelease.js"></script>' })
+    : route.continue())
+  await page.goto('/#/pages/settings/index', { waitUntil: 'networkidle' })
+  const title = page.locator('uni-modal .uni-modal__title')
+  const comeBack = () => Promise.all([
+    page.waitForResponse(response => new URL(response.url()).searchParams.has('_v')),
+    page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')) }),
+  ])
+  released = true
+
+  await page.locator('[role="button"][aria-label="Sign Out"]').first().click()
+  await expect(title).toHaveText(text('settings.signOutTitle'))
+  await comeBack()
+  await page.waitForTimeout(500)
+  await expect(title, 'the notice took the place of the question').toHaveText(text('settings.signOutTitle'))
+
+  await page.locator('uni-modal .uni-modal__btn_default').click()
+  await expect(page.locator('uni-modal')).toBeHidden()
+  await comeBack()
+  await expect(title).toHaveText(text('app.updateTitle'))
 })
