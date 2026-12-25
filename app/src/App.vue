@@ -226,6 +226,10 @@ function queueGateNavigation() {
 }
 
 watch([currentUser, authState, profileLoadState], queueGateNavigation)
+// Whoever signs in is no first-time visitor, whichever page the gate opens next.
+watch(authState, (state) => {
+  if (state === 'authenticated') { try { uni.setStorageSync('welcomed', '1') } catch {} }
+})
 startRestrictionNotice()
 uni.$on('auth:resume-profile-recovery', queueGateNavigation)
 onUnmounted(() => {
@@ -1756,7 +1760,7 @@ onLaunch((launchOptions) => {
     }
     try {
       const routedToReset = detectAuthRecoveryAndRoute()
-      if (!routedToReset && !welcomeRoutingExempt && !uni.getStorageSync('welcomed')) {
+      if (!routedToReset && !welcomeRoutingExempt && !oauthCallbackInFlight.value && !uni.getStorageSync('welcomed')) {
         if (canonicalWelcomeReturn) {
           // A shared link opens what it points to. That page is this visitor's
           // introduction, so the welcome pages count as seen; the page stays

@@ -52,13 +52,14 @@ export async function serveSignIn(page: Page, options: { readonly user?: string 
 
 /**
  * The end of a sign-in through a provider. The app leaves for the provider's site and is loaded
- * again on the way back: at the login page it left, with the provider's one-time code in the
- * address, and with the session that sign-in produced. This is that reload. The session is put
- * where the app's own storage keeps it, and the document is loaded afresh, so nothing the page
- * held in memory survives. No code verifier is stored, so the stub code is never exchanged.
+ * again on the way back: at the login page it left, or at `address` if the app asked for another
+ * one, with the provider's one-time code in it, and with the session that sign-in produced. This
+ * is that reload. The session is put where the app's own storage keeps it, and the document is
+ * loaded afresh, so nothing the page held in memory survives. No code verifier is stored, so the
+ * stub code is never exchanged.
  */
-export async function returnFromProvider(page: Page, user: string = READER) {
-  const loginPage = new URL(page.url())
+export async function returnFromProvider(page: Page, user: string = READER, address: string = page.url()) {
+  const landing = new URL(address, page.url())
   await page.addInitScript(([ref, uid, email]) => {
     const generation = 'provider-return-generation-0001'
     localStorage.setItem(`sb-${ref}-auth-token`, JSON.stringify({
@@ -71,8 +72,8 @@ export async function returnFromProvider(page: Page, user: string = READER) {
     }))
     localStorage.setItem(`sb-${ref}-auth-token-auth-boundary-v2`, JSON.stringify({ v: 2, mode: 'allowed', generation }))
   }, [supabaseRefForBuild(), user, SIGN_IN_EMAIL] as const)
-  loginPage.searchParams.set('code', 'synthetic-provider-code')
-  await page.goto(loginPage.toString())
+  landing.searchParams.set('code', 'synthetic-provider-code')
+  await page.goto(landing.toString())
 }
 
 /** Fills the login form that is on screen and submits it. */

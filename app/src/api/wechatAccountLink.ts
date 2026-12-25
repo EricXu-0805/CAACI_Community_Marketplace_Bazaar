@@ -5,11 +5,21 @@ import { readBoundedJsonResponse } from './boundedJson'
 export type WechatAction = 'capabilities' | 'login' | 'link_status' | 'link_issue' | 'link_preview' | 'link_confirm'
 export interface WechatLinkPreview { nickname: string; email_label: string; expires_at: string; confirmation: string }
 
+function wechatLoginUrl(): string {
+  // The website asks the address it was opened at: its security policy refuses any other host.
+  // #ifdef H5
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return window.location.origin + '/api/auth/wechat-login'
+  }
+  // #endif
+  return `${BASE_URL}/api/auth/wechat-login`
+}
+
 /** Never persist or put link codes, provider codes or confirmation proofs in URLs. */
 export async function wechatAccountRequest<T = Record<string, any>>(
   action: WechatAction, fields: Record<string, unknown> = {}, accessToken = '',
 ): Promise<T> {
-  const response = await platformFetch(`${BASE_URL}/api/auth/wechat-login`, {
+  const response = await platformFetch(wechatLoginUrl(), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
     body: JSON.stringify({ ...fields, action }),

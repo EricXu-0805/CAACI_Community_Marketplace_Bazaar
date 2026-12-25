@@ -207,7 +207,7 @@ async function onSave() {
     const { data: verification, error: vErr } = await recoveryClient.auth.verifyOtp({ email: e, token: submittedCode, type: 'recovery' })
     if (vErr) {
       captureAuthFailure(vErr, 'reset-verify-otp')
-      const expired = (vErr as any)?.code === 'otp_expired' || /expired|invalid|token/i.test(vErr.message || '')
+      const expired = vErr.code === 'otp_expired' || (vErr.name === 'AuthApiError' && /expired|invalid|token/i.test(vErr.message))
       if (mounted) uni.showToast({ title: expired ? t('resetPw.codeInvalid') : friendlyErrorMessage(vErr, lang.value as 'en' | 'zh'), icon: 'none', duration: 3000 })
       saving.value = false
       return
