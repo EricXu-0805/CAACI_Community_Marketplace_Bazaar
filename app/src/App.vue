@@ -1207,6 +1207,21 @@ function installActionSheetKeyboardAccess() {
   if (actionSheetA11yInstalled || typeof document === 'undefined') return
   actionSheetA11yInstalled = true
 
+  // A tap on a menu item is not one click but several: uni adds a click to every item each time a
+  // menu opens or closes. A second menu asked for by the first of them took over these same items at
+  // once, so one tap on "Report" also answered the question why, and in the first menu of a visit a
+  // reason further down than that menu was long answered nothing. A menu therefore opens a task
+  // later, when the tap that asked for it is over.
+  // uni also keeps the last title for every later menu that gives none.
+  if (typeof uni.addInterceptor === 'function') {
+    uni.addInterceptor('showActionSheet', {
+      invoke(args: { title?: string }) {
+        args.title ??= ''
+        return new Promise(resolve => setTimeout(() => resolve(args)))
+      },
+    })
+  }
+
   const enhanced = new WeakSet<HTMLElement>()
   const sweep = () => {
     document.querySelectorAll<HTMLElement>(SHEET_HOST).forEach((host) => {
