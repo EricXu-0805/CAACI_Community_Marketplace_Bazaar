@@ -572,7 +572,7 @@ const SEARCH_SYNONYMS: [string, string[]][] = [
   ['书柜', ['bookshelf', 'bookcase', 'ikea billy']],
   ['货架', ['shelf', 'shelving', 'kallax']],
   ['抽屉', ['drawer', 'dresser']],
-  ['台灯', ['lamp']],
+  ['台灯', ['lamp', 'esk ligh']],
   ['镜子', ['mirror', 'full length mirror']],
   ['地毯', ['rug', 'carpet']],
 
@@ -598,11 +598,12 @@ const SEARCH_SYNONYMS: [string, string[]][] = [
   ['帽子', ['hat', 'cap', 'beanie']],
   ['围巾', ['scarf']],
 
-  // "合租房" and "短租房" also say 租房, and its list takes all the room: their own word goes first.
-  ['合租', ['合租']],
-  ['短租', ['短租']],
-  ...['租房', '转租'].map((key): [string, string[]] => [key,
-    ['租房', '转租', 'suble', 'apartment', ' rent', ' lease', 'housing', 'studio', 'takeover', 'rent:', 'tilities', '租约']]),
+  // "rent" and "lease" stay whole: a title that opens with one ("Lease transfer") has no space before it.
+  ...['租房', '租房子'].map((key): [string, string[]] => [key,
+    ['租房', 'suble', 'apartment', 'rent', 'lease', 'housing', 'studio', '转租', '出租', '租约', 'b1b', 'b2b']]),
+  ['短租房', ['短租', '租房', 'suble', 'hort term', 'rent', 'lease', 'apartment', 'housing', 'studio', 'hort-term', '转租']],
+  ['合租房', ['合租', '租房', 'roommate', 'suble', 'rent', 'lease', 'apartment', 'housing', 'studio', '室友', '转租']],
+  ['转租', ['转租', 'suble', 'rent', ' lease', 'takeover', '租房', '转lease', 'lease tr', 'lease转', 'apartment', '租约']],
   ['室友', ['室友', 'roommate', '合租']],
   ['公寓', ['apartment', 'studio', 'one bedroom', 'two bedroom']],
 
@@ -645,7 +646,7 @@ const SEARCH_SYNONYMS: [string, string[]][] = [
   ['mattress', ['床垫']],
   ['sofa', ['沙发']],
   ['couch', ['沙发']],
-  ['lamp', ['台灯', '灯']],
+  ['lamp', ['lamp', '台灯', '灯', 'esk ligh']],
   ['monitor', ['显示器']],
   ['keyboard', ['键盘']],
   ['mouse', ['鼠标']],
@@ -896,9 +897,10 @@ const SEARCH_SYNONYMS: [string, string[]][] = [
    * so an EN→EN search ("apple" → MacBook listings) actually finds
    * relevant items even though the title doesn't contain "apple".
    *
-   * Order does not matter: expandSearch decides which keys a query sets
-   * off (a key inside a longer key that matched is not one of them), and
-   * dedupes results via the Set, so duplication across entries is harmless.
+   * expandSearch decides which keys a query sets off (a key inside a longer
+   * key that matched is not one of them), and dedupes results via the Set, so
+   * duplication across entries is harmless. When a query sets off several keys,
+   * the one that stands first in this table gets two places a turn.
    */
   ['apple', ['macbook', 'iphone', 'ipad', 'airpods', 'imac', 'mac', '苹果', 'apple watch']],
   ['mac', ['macbook', 'imac', 'apple', 'mac mini', 'mac studio']],
@@ -924,18 +926,17 @@ const SEARCH_SYNONYMS: [string, string[]][] = [
   ['shoes', ['sneakers', 'boots', '鞋']],
   ['jacket', ['coat', 'hoodie', '外套']],
 
-  // Each list holds its own words: "求拼车" sends what was typed and the list, never the key. The airports
-  // stand before the rides, so "拼车 ORD" keeps its airport words.
+  // Each list holds its own words: "求拼车" sends what was typed and the list, never the key.
   ...['机场', '接机', '奥黑尔', 'airport', 'o\'hare', 'o\u2019hare', 'ohare', 'ord'].map((key): [string, string[]] => [key,
-    ['机场', '接机', 'irport', 'o\'hare', 'o\u2019hare', ' ord ', '奥黑尔', '去ord', 'ohare', 'cago ord', '芝加哥 ord']]),
+    ['机场', 'irport', '接机', ' ord ', '奥黑尔', 'o\'hare', 'o\u2019hare', '去ord', 'ohare', 'cago ord', '芝加哥 ord']]),
   ...['拼车', '顺风车', '搭车', 'ride', 'rideshare', 'carpool'].map((key): [string, string[]] => [key,
-    ['拼车', '顺风车', '搭车', 'a ride', 'ride to ', 'rides ', 'arpool', '接机', 'o\'hare', 'cago ord', '芝加哥 ord']]),
+    ['拼车', 'arpool', 'a ride', '顺风车', 'ride to ', 'rides ', '搭车', '接机', 'o\'hare', 'cago ord', '芝加哥 ord']]),
   ['合租', ['合租', '室友', 'roommate', '转租', 'sublease', 'sublet']],
   ['roommate', ['roommate', '室友', '合租']],
   ['短租', ['短租', '转租', '租房', 'sublease', 'sublet', 'hort term', 'hort-term']],
   ['房子', ['房子', '租房', '转租', '公寓', 'apartment', 'sublease', 'sublet']],
-  ...['手机卡', '电话卡', 'sim card', 'sim卡', 'sim 卡'].map((key): [string, string[]] => [key,
-    ['手机卡', '电话卡', 'sim c', 'sim卡', 'sim 卡', 'esim']]),
+  ...['手机卡', '电话卡', 'sim card', 'simcard', 'sim卡', 'sim 卡'].map((key): [string, string[]] => [key,
+    ['手机卡', '电话卡', 'sim c', 'sim卡', 'sim 卡', 'esim', 'one plan', 'simcar', 'sim-c']]),
   ['火锅', ['火锅', 'hot pot', 'hotpot']],
   ['hot pot', ['火锅', 'hot pot', 'hotpot']],
   ['hotpot', ['火锅', 'hot pot', 'hotpot']],
@@ -974,21 +975,38 @@ function keyMatches(q: string, key: string): Array<[number, number]> {
   return found
 }
 
+// What state a thing is in and how it changes hands. Beside another word these lists come last: "二手电脑"
+// is about computers, and "used" stands in the titles of everything else as well.
+const STATE_WORDS = new Set(['免费', '包邮', '议价', '议价空间', '全新', '九成新', '八成新', '二手', '自提', '配送', '急售', '毕业'])
+
 export function expandSearch(query: string): string[] {
   const q = query.toLowerCase().trim()
   if (!q) return [q]
   const matches = SEARCH_SYNONYMS.map(([keyword]) => keyMatches(q, keyword.toLowerCase()))
   const spans = matches.flat()
-  // The lists of these three hold them cut, and the cut finds every title with the word. Sent whole they
+  // The lists of these four hold them cut, and the cut finds every title with the word. Sent whole they
   // only add what is spelt nearly alike: "sim card" puts an "SD card" first. "ride" has no such cut.
-  const terms = new Set<string>(['airport', 'carpool', 'sim card'].includes(q) ? [] : [q])
-  SEARCH_SYNONYMS.forEach(([, synonyms], i) => {
+  const terms = new Set<string>(['airport', 'carpool', 'sim card', 'simcard'].includes(q) ? [] : [q])
+  const lists = new Map<string, string[]>()
+  SEARCH_SYNONYMS.forEach(([keyword, synonyms], i) => {
     // A key written only inside a longer key that also matched is part of that
     // key's text, not a term of its own: "\u4e66\u684c" asks for desks and not
     // also for "\u4e66", and "mac mini" not also for "mac".
     const own = matches[i].some(([from, to]) => !spans.some(([f, t]) => f <= from && to <= t && t - f > to - from))
-    if (own) for (const s of synonyms) terms.add(s.toLowerCase())
+    if (own) lists.set(keyword, [...lists.get(keyword) ?? [], ...synonyms.map(s => s.toLowerCase())])
   })
+  // The server takes twelve terms and reads eight in the community. Two words that each have a list share
+  // them in turns, two terms of the first and one of the next: one after the other, the first takes them all.
+  const waiting = [...lists].filter(([keyword]) => !STATE_WORDS.has(keyword)).map(([, list]) => list)
+  while (waiting.some(list => list.length)) {
+    waiting.forEach((list, i) => {
+      for (let room = i ? 1 : 2; room && list.length;) {
+        const term = list.shift()!
+        if (!terms.has(term)) { terms.add(term); room-- }
+      }
+    })
+  }
+  for (const list of lists.values()) for (const term of list) terms.add(term)
   return Array.from(terms).slice(0, 12)
 }
 

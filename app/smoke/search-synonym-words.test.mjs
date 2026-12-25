@@ -144,36 +144,44 @@ const EVERYDAY = ['Desk', 'Standing desk', 'AirPods', 'AirPods Pro', 'Airbrush k
   'Gift card', 'SD card', 'Memory card', 'Swim cap', 'Shorts', 'Short dress', 'Spring jacket', 'Size M', 'Bridesmaid dress', 'Pride flag',
   'Utility cart', 'Mechanical keyboard', 'Extension cord', 'Record player', 'Order of the Phoenix', 'Border collie plush',
   'Chicago Bulls ticket', 'Lightning cable', 'iPhone 13', 'Frying pan', 'Flower pot', 'Full time job', 'Parking spot',
-  'Please help me choose a phone plan', 'Parents visiting for graduation', 'Current students only']
-const HOME_POSTS = ['租房避坑指南', '转租需要房东同意吗', 'How do I break my lease early?', 'Is $900 rent normal here?',
-  'Subletting for the summer', 'Best apartment near the Quad?']
-const HOMES = ['Lease takeover at Octave, January to July', 'Take over my lease, 1b1b', 'Room to rent near Grainger',
-  'Studio at Octave', 'Off-campus housing for two', 'Rent: $850 a month']
-const AIRPORT = ['机场', '接机', '求接机', '奥黑尔', 'airport', 'O\'Hare', 'O\u2019Hare', 'ohare', 'ORD', 'UIUC to ORD', 'ride to ORD',
-  '拼车 ORD', '求拼车去机场']
+  'Please help me choose a laptop', 'Parents visiting for graduation', 'Current students only', 'Mac Studio M2', 'Night light']
+const RENTING = ['租房避坑指南', 'How do I break my lease early?', 'Lease signing for fall 2027', '签lease要注意什么',
+  'Is $900 rent normal here?', 'Rent went up 8% this year', 'Subletting for the summer', 'Best apartment near the Quad?']
+const SUBLETTING = '转租需要房东同意吗'
+const HOMES = ['Lease takeover at Octave, January to July', 'Take over my lease, 1b1b', '转lease，Green 街一室一卫', 'Room to rent near Grainger',
+  'Rent: $850 a month', 'Sublet at Latitude']
+const AIRPORT = ['机场', '接机', '求接机', '奥黑尔', 'airport', 'O\'Hare', 'O\u2019Hare', 'ohare', 'ORD', 'UIUC to ORD']
 const RIDE = ['拼车', '求拼车', '顺风车', '搭车', 'ride', 'rideshare', 'carpool']
+const AIRPORT_RIDE = ['ride to ORD', 'airport ride', '拼车 ORD', 'ORD拼车', '求拼车去机场']
 
-// The queries; what the community finds, which reads the first eight terms; and what the listings find
-// besides with all twelve, in a title, a destination or the first line of a description.
-for (const [queries, posts, listings = []] of [
-  [['租房', '转租'], HOME_POSTS, [...HOMES, 'Utilities included, free laundry', '租约到七月底']],
-  [['求租房', '租房子', '香槟租房', '求转租'], HOME_POSTS, [...HOMES, 'Utilities included, free laundry']],
-  [['合租房'], [...HOME_POSTS, '合租怎么分水电费'], HOMES],
-  [['短租房'], [...HOME_POSTS, '短租三个月求推荐'], HOMES],
+// The queries; what the community finds, which reads the first eight terms; what the listings find besides
+// with all twelve, in a title, a destination or the first line of a description; and the words of the list
+// that everyday titles hold. "lease" and "rent" stand whole, because a title that opens with one has no
+// space before it: "Please", "Parents" and "Current" come with them, and "Mac Studio" with "studio".
+for (const [queries, posts, listings = [], inside = []] of [
+  [['租房', '求租房', '租房子', '香槟租房'], [...RENTING, 'Studio near the Quad?', 'Off-campus housing for two'], [SUBLETTING, ...HOMES, '租约到七月底'], ['lease', 'rent', 'studio']],
+  [['转租', '求转租'], [SUBLETTING, 'Subletting for the summer', 'How do I break my lease early?', 'Rent went up 8% this year', '租房避坑指南'],
+    [...HOMES, 'Lease Transfer - Octave 3b3b', 'lease转让，近 Grainger', '租约到七月底'], ['rent']],
+  [['合租房'], [...RENTING, '合租怎么分水电费', 'Looking for a roommate'], [SUBLETTING, ...HOMES, 'Studio near the Quad?', 'Off-campus housing for two'], ['lease', 'rent', 'studio']],
+  [['短租房'], [...RENTING, '短租三个月求推荐', 'Short term room over winter break'], [SUBLETTING, ...HOMES, 'Studio near the Quad?', 'Off-campus housing for two'], ['lease', 'rent', 'studio']],
   [['合租', '求合租', '室友', 'roommate'], ['合租怎么分水电费', '找室友，春季', 'Looking for a roommate']],
   [['短租', '求短租'], ['短租三个月求推荐', '转租需要房东同意吗', 'Subletting for the summer', 'Short-term lease, May to August', 'Short term room over winter break']],
   [['房子', '找房子'], ['这边的房子冬天冷吗', '租房避坑指南', '转租需要房东同意吗', '公寓什么时候开始找', 'Best apartment near the Quad?', 'Subletting for the summer']],
   [['床', '单人床', '双人床'], ['床垫去哪里买划算', 'Where to buy a cheap mattress?'],
     ['Queen size frame', 'King size frame', 'Twin size frame, black metal', 'Twin XL topper', 'Queen box spring', 'Full box spring', 'Twin bed, white']],
-  [['台灯', 'lamp'], ['台灯，三档调光', 'IKEA floor lamp']],
+  [['台灯', 'lamp', 'lamps', 'floor lamp'], ['台灯，三档调光', 'IKEA floor lamp', 'LED desk light with USB']],
   [AIRPORT, ['机场接送求推荐', '接机被放鸽子了怎么办', '寒假怎么去奥黑尔最省钱', 'Which bus goes to the airport?', 'Splitting an Uber to O\'Hare',
     'O\u2019Hare on Friday, two seats left', 'Anyone driving to ORD on Friday?'],
     ['Chicago ORD', '芝加哥 ORD 机场', 'Driving to OHare Saturday morning', '周五去ORD，还有两个空位']],
   [RIDE, ['周日拼车，两个空位', '顺风车靠谱吗', '有人一起搭车去圣路易斯吗', 'Need a ride on Friday', 'Ride to Midway on the 21st',
     'Rides from campus every Sunday', 'Carpool for Thanksgiving?'],
     ['Chicago ORD', '芝加哥 ORD 机场', 'O\'Hare Terminal 5', '求接机，1 月 10 日下午到']],
-  [['手机卡', '电话卡', 'sim card', 'sim卡', 'SIM 卡'],
-    ['手机卡哪家信号好', '电话卡和银行卡哪个先办', 'SIM card at the airport or in town?', 'SIM卡一张，没拆封', '哪里买 SIM 卡最方便', 'Does an eSIM work here?']],
+  [AIRPORT_RIDE, ['周日拼车，两个空位', 'Carpool for Thanksgiving?', '1月9日ORD到学校拼车', '机场接送求推荐', '接机被放鸽子了怎么办',
+    'Which bus goes to the airport?', 'Anyone driving to ORD on Friday?'],
+    ['Chicago ORD', '芝加哥 ORD 机场', 'Splitting an Uber to O\'Hare', 'Need a ride on Friday', '周五去ORD，还有两个空位']],
+  [['手机卡', '电话卡', 'sim card', 'simcard', 'sim卡', 'SIM 卡'],
+    ['手机卡哪家信号好', '电话卡和银行卡哪个先办', 'SIM card at the airport or in town?', 'SIM卡一张，没拆封', '哪里买 SIM 卡最方便', 'Does an eSIM work here?',
+      'Which phone plan is best for students?'], ['US simcard, never used', 'T-Mobile SIM-card, 30 days']],
   [['火锅', '火锅店', 'hot pot', 'hotpot'], ['火锅底料去哪里买', 'Hot pot place that is open late?', 'Electric hotpot']],
   [['电饭煲', '小电饭煲', '电饭锅', 'rice cooker'], ['宿舍能用电饭煲吗', '小电饭锅，九成新', 'Is a rice cooker allowed in the dorm?', 'Zojirushi, 5.5 cups']],
   [['课本', '教材'], ['课本去哪里买便宜', 'PHYS 211 教材', 'Where do you find cheap textbooks?']],
@@ -181,19 +189,48 @@ for (const [queries, posts, listings = []] of [
   for (const query of queries) {
     test(`"${query}" finds what is meant by it and brings nothing else`, () => {
       const terms = expandSearch(query)
-      const typed = ['airport', 'carpool', 'sim card'].includes(query) ? [] : [query.toLowerCase()]
+      const typed = ['airport', 'carpool', 'sim card', 'simcard'].includes(query) ? [] : [query.toLowerCase()]
       assert.deepEqual(terms.slice(0, typed.length), typed)
       for (const title of posts) assert.ok(taken(terms.slice(0, 8), title), `${query} finds "${title}" early: ${terms.join(' | ')}`)
       for (const title of listings) assert.ok(taken(terms, title), `${query} finds "${title}": ${terms.join(' | ')}`)
       // The typed words go out as typed, whatever they are inside of or near to ("ride" is in
-      // "bridesmaid"); the terms added to them are not. Three words go out only cut ("irport").
-      for (const title of EVERYDAY) assert.ok(!taken(terms.slice(typed.length), title), `${query} brings "${title}": ${terms.join(' | ')}`)
+      // "bridesmaid"); the terms added to them are not. Four words go out only cut ("irport").
+      for (const title of EVERYDAY) {
+        if (inside.some(word => title.toLowerCase().includes(word))) continue
+        assert.ok(!taken(terms.slice(typed.length), title), `${query} brings "${title}": ${terms.join(' | ')}`)
+      }
     })
   }
 }
 
+// Two words that each have a list, against titles that hold only one of them.
+for (const [queries, titles] of [
+  [['租房 室友', '租房找室友', '室友 租房'], ['租房避坑指南', 'Lease signing for fall 2027', '找室友，春季', 'Looking for a female roommate']],
+  [['转租 室友'], [SUBLETTING, 'Subletting for the summer', '找室友，春季', 'Looking for a female roommate']],
+  [['床 桌子', '桌子和床'], ['Desk, white', 'Bed frame, full']],
+]) {
+  for (const query of queries) {
+    test(`"${query}" finds a title with either of its two words`, () => {
+      const terms = expandSearch(query)
+      assert.ok(terms.length <= 12)
+      for (const title of titles) assert.ok(taken(terms.slice(0, 8), title), `${query} finds "${title}" early: ${terms.join(' | ')}`)
+    })
+  }
+}
+
+test('a word for the state of a thing leaves the places to the thing', () => {
+  for (const state of ['二手', '全新', '免费', '九成新', '急售', '毕业']) {
+    for (const thing of ['电脑', '耳机', '书桌']) {
+      const meant = expandSearch(thing).slice(1)
+      assert.deepEqual(expandSearch(state + thing).slice(1, 1 + meant.length), meant)
+    }
+  }
+  assert.deepEqual(expandSearch('二手书桌').slice(-2), ['used', 'pre-owned'])
+  assert.deepEqual(expandSearch('二手'), ['二手', 'used', 'pre-owned'])
+})
+
 test('a ride to the airport stands above whatever the typed word itself brings', () => {
-  for (const query of [...AIRPORT, ...RIDE]) {
+  for (const query of [...AIRPORT, ...RIDE, ...AIRPORT_RIDE]) {
     const terms = expandSearch(query)
     for (const place of ['Chicago ORD', '芝加哥 ORD 机场']) {
       for (const title of EVERYDAY) assert.ok(score(terms, place) > score(terms, title), `${query}: "${place}" before "${title}"`)
