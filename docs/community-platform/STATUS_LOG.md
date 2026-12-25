@@ -11246,3 +11246,41 @@ REJECTED | anon posts a topic | 42501 | permission denied for table posts
 - 门禁 C-1r（841a8e55）：type-check、H5 构建、打包后验收 124 条通过、两个小程序构建，打开发布页或社区页的 42 个公开 smoke spec 加 #410、#411 的按键与 token-refresh spec 共 668 条通过、1 条原有跳过、0 失败（包括 C-1 里超时的那条话题页用例），CI 边界 3838 条（3837 通过、0 失败、1 跳过）。
 - 推送 代码第 1 次（C 预算 1/4）：head 841a8e550d14fa0b808cef25c32466d9c1d63afe，持容器锁推送；r11 起初停在 main_other（脚本只认 #409），改为认 supervisor 的 #409、#411、#410 后通过；17d 扫描（基准 5b7cab3a，diff-base ba0a0e20、841a8e55）与 pre-push 钩子通过，ls-remote 与本地一致。
 - 草稿 PR #413（草稿，base main），第一行「After merge: supervised H5, release 2」，写明没有试真机。下一条: B 合成
+### L905 · 2026-12-25 01:23 CT · D-72 B：合成（第 7–11 项与第 6 项 f）
+- task_id: D-72.6f、D-72.7–D-72.11；提交（从 wip cherry-pick，作者与提交者都是 OMO），按裁定 2 的顺序：87cbf22b 第 7 项、30e0c1f5 第 8 项、10b3abac 第 9 项、0b606a71 第 10 项 5–8 点、9933a5dc 第 6 项 f、2683f534 第 11 项、4aeae817 第 10 项 1–4 点。两处冲突：detail/index.vue 的 utils 引入行（取两边的并集），seller-publish-responsive.spec.ts（第 9 项的资料页用例与第 10 项的私聊页头用例两边都留）。之后 `merge --no-ff` origin/main cd69ea56（带 #409、#411、#410），合并提交 5fa6fe5d，没有冲突。d72-checks 通过；新增的非 ASCII 行只有 D-72 第 9 项 d 点名的 utils/index.ts:232「不能屏蔽自己」。
+- 主会话逐行对照过第 7、8、9（经报告）、11 项的原字与钉住的行（7 b `const joinLabel`、7 d `if (options.prefill`、8 b 两处都算 listingPriceLabel、9 c 那段 isBlocked 不变）。
+- 红与绿（$EV/B7、B8、B9、B10、B11、B6f）：每项先在原码上红、改后绿；第 7、9、10 项与第 11 项的红在接手子任务手上重取过；type-check 与小程序构建都通过；截图 390×844 与 1280×800、中英文、换颜色的深浅两色（资料页另有 1180），逐张看过。
+- 中断：B7、B8、B9 因模型用量上限停下，由 unspecified-high 子任务按各自的笔记接手；B6f 由原子任务完成。下一条: B 两审一驳
+### L906 · 2026-12-25 01:23 CT · D-72 B：两审一驳与修复
+- 规则审：两条 major（两条新测试用 keyboard.press 打开菜单，违背 #410 的规矩：seller-publish-responsive :195、community-report-views :113），一条 minor（截到 60 个单位时仍会切开多段表情）；按 UTF-16 单位计数与表单一致，不算问题。缺陷审：同样两条 major，另一条 major（话题回复「…」那条用例的 toBeHidden 不会失败），四条 minor（页头用 press 打开资料页、换账号那条用例从没点到菜单项、没有「A 存、B 取」的测试、表情截断）。
+- 反驳：两条按键用例成立、major；toBeHidden 那条降为 minor（去掉 touchstart.stop 仍会因遮罩而红，但那个检查本身不会失败）；页头那条驳回（打开的是页面，不是对话框、菜单或滚轮）；其余三条 minor 成立。没有新的 blocker。
+- 修复（子任务 Bfix，wip/d72-bfix-20261224 从 5fa6fe5d 起），cherry-pick 到 B 为 cee7c7b3（测试：话题与资料页菜单按住按键直到菜单出现再松开；toBeHidden 换成对 showActionSheet 的计数；换账号后旧菜单什么都不做；A 存、B 取拿不到）与 121ea1be（搜索词按字形截到 60 个单位以内，不再切开家庭、国旗、键帽、肤色表情；没有 Intl.Segmenter 时只保代理对完整）。每条改过的测试都在临时去掉对应防护时红、恢复后绿；临时改动提交前都已恢复。下一条: B 门禁与第一次推送
+### L907 · 2026-12-25 01:23 CT · D-72 B：门禁与第一次推送、草稿 PR
+- 全量门禁 B-1（121ea1be）：install、type-check、H5、打包后验收 124 条、两个小程序构建通过；全量公开 smoke 1185 通过、1 跳过、2 失败（community-earlier-replies.spec.ts:435，话题页 1440 宽，浅色与深色：第二次点「更早的回复」后 10 秒内没出现第 5 条）；smoke 红了就停，CI 边界未跑，没有推送。
+- 查因：A-1、C-1r 里这 8 条 bounded returned-draft 各 24–28 秒，B-1 里 29–33 秒；两次门禁共有的 208 条测试 B/A 耗时中位数 1.03，变慢的只有登录后回复很多的话题页。原文没把这个 spec 列为冻结或钉住，是 B 自己的缺陷，改代码不改测试。子任务 Bperf 在 d72-bfix 上测：话题用例平均 34.6 秒，去掉每条回复的「…」后 27.2 秒，未改动的评论弹层对照 28.1 秒，确认是每行一个 UIcon 组件加 v-html SVG。
+- 修复 eaa05e80（cherry-pick 到 B 为 c9546751）：只改 post/index.vue；more-horizontal 的 SVG 在脚本里变成一次 data URI，作为 --cs-more-glyph 设在回复列表上，每个 .cs-more 用 ::before 加 mask 画出来；9 g 的字形、--text-subtle、hit-target、a11y.more、触摸不启动长按都不变。话题用例回到 26.4–31.0 秒；前后截图 390/1280、浅深、中英一致（主会话看过并排图）；读 post/index.vue 的 18 个 node 测试 367/367，report-views、earlier-replies、guest-reply 70 通过。
+- 合并 main 73a9947d（A 的 #412）：dfceb2bf，没有冲突；话题页头未登录显示 A 的语言按钮、登录后显示 B 的「…」，390 宽截图（英文浅色与深色、中文浅色，未登录与登录各一张）主会话看过，两者从不同时出现；A 改过的 status.reserved、detail.wants，B 的测试都从字典读，不用改。
+- 门禁 B-2（c9546751）：type-check、H5 构建、打包后验收 124 条通过、两个小程序构建，合并与修复影响到的 55 个公开 smoke spec（两个 PR 改过的全部 spec、话题页、社区页与首页、登录返回与保存搜索）926 条通过、1 条原有跳过、0 失败（包括 B-1 里红的两条 1440 话题用例），CI 边界 3992 条（3991 通过、0 失败、1 跳过）。
+- 推送 代码第 1 次（B 预算 1/4）：head c9546751e0da45198db13503fbbd0aea7d448dbd，持容器锁推送；r11、17d 扫描（基准 5b7cab3a，diff-base 5fa6fe5d、dfceb2bf）与 pre-push 钩子通过，ls-remote 与本地一致
+- 草稿 PR #415（草稿，base main），正文写明全量门禁跑在 121ea1be、它的两条红与修复，以及合 main 与修复之后的门禁。下一条: S 建分支
+### L908 · 2026-12-25 01:23 CT · D-72 S：两审一驳与 SR2
+- task_id: D-72.14；审的是 wip/d72-s-20261224 上 5b7cab3a..3637d43a（32b61f08 迁移 O、_ops、RUNBOOK 一节与测试；3637d43a 设置里的开关与退订页那一句），S 要在 A、B、C 推出后从 main cherry-pick 这两个提交建，所以提前审；建好后核对 patch-id 与所审一致。
+- 缺陷审：两条 minor。SD1：切换成功后开关就地更新，若那一刻恰有一次资料刷新在途且读的是切换前的资料，开关会显示旧状态，直到下一次资料加载（数据库里是对的）；SD2：失败用例只在 toast 出现后才看状态。规则审：三条 minor。SR1：REGRESSION 只从 ACL 看匿名被拒；SR2：O 一节少了 N 一节关于冻结 REGRESSION 的那几句；SR3：S 的门禁清单要加 #410 带来的 key-press-answers-once.spec.ts（已加，共 23 个 spec）。O 与三个 _ops 的 sha256、RUNBOOK 一节第一行、失败表「没有答复」那一行逐字核过，没有问题。
+- 反驳：SD1、SR2 成立（minor）；SD2 驳回（boundary 测试已覆盖等待中的状态）；SR1 驳回（ACL 检查是权威的，no-account 用例已覆盖 42501）；SR3 已处理。没有新的 blocker。
+- 【OMO自决】SD1 不改代码：要在设置页里另加资料刷新的防护，而 D-72 要求 useAuth.ts 不动；窗口很窄，下一次资料加载就对，记入 STATUS 的限制一节。
+- SR2（子任务 Sfix）：在本地一次性数据库上重放 O 之前的 198 个迁移（0 错误），把 65 个冻结的 REGRESSION 在加 O 前后各跑一遍，0 个结果或第一处报错有变化（Sfix/frozen-regression-before-after.tsv）；L 一节的两条例外照旧（REGRESSION_20261114015420 的 30 个 B14-post-i18n、另 3360 个通过；guard regression 停在 permission denied for table posts）。随后 38842ed3 在 O 一节照 N 的原话（N 换成 O）补上那四句；读 RUNBOOK 的 14 个测试文件 120/120。没碰任何托管库。下一条: S 建分支、门禁、推送
+### L909 · 2026-12-25 01:23 CT · D-72 C：supervisor 首轮复审七处与第二次推送
+- task_id: D-72.12、D-72.13；supervisor 对 #413（841a8e55）的首轮复审：2 major、5 minor。子任务 Cfix（wip/d72-cfix-20261225 从 841a8e55 起）每点一个提交，红在前；第 4 点只是更强的测试，在原码上本就绿（记为对照）。
+- 七点：纠正过的字段离开后不再在页面返回时拿回焦点（只有被点名的字段失焦才清，leavePublishPage 也清）；第一次发帖遇 23505 且按 id 读回的那条标题、板块、正文不同时，不算已发：留在编辑器、换新 id、显示 plaza.publishNotFound、草稿存到新 id 下，重试路径不动；只含 blob: 照片的草稿不存；上传计数在商品发出后数；住房和拼车的问题行本身滚到中间（390×553 断言在发布栏之上）；明细只在内容真变时才清问题行；未动过的表单真的离开后清掉旧问题行。
+- usePlaza.ts 不在裁定 2 给 C 的文件清单里：内容比较放在 createPost 里，因为第一次创建的 23505 回应在那里到达；只改了这一处。supervisor 准许这一处例外（复审第 3 点）；d72-checks 以 D72_OUTSIDE_OK 放行这一个文件，PR 正文同样写明。
+- 合并 main 73a9947d：0b184223，没有冲突；cherry-pick 后的范围与 Cfix 原提交 patch-id 一致。
+- 门禁 C-2（a64e5e45）：type-check、H5 构建、打包后验收 124 条通过、两个小程序构建，合并与这次改动影响到的 47 个公开 smoke spec（两个 PR 改过的全部 spec、打开发布页或社区页的 spec、按键与页面键盘两份）748 条通过、1 条原有跳过、0 失败，CI 边界 3866 条（3865 通过、0 失败、1 跳过）。
+- 推送 代码第 2 次（C 预算 2/4）：head a64e5e45c9f66b0db1bf94280db61bff85101b23；第一次进 push.sh 时它自己的 d72-checks 没带上 usePlaza.ts 的放行而停下，带上后重推；17d 扫描（基准 841a8e55，diff-base 0b184223）8 个提交、294 行、0 发现，pre-push 钩子通过，ls-remote 与本地一致；#413 正文加了「复审后的改动」一节。下一条: S 建分支、门禁、推送
+### L910 · 2026-12-25 01:23 CT · D-72 S：建分支、门禁、supervisor 首轮复审与第一次推送、草稿 PR
+- task_id: D-72.14、D-72.15；A、B、C 都推出后（A #412 已合并，B #415，C #413）从 main 73a9947d 建 ~/work/illini-email-switch（umask 022，目录 755），cherry-pick 32b61f08、3637d43a、38842ed3 为 e994aa8e、0beae03c、e4188e2d；与审过的 wip diff patch-id 一致（7a0c6ba2）。d72-checks：新增的 supabase 文件恰为 O 与三份 _ops，manifest 多一行且哈希对得上。
+- 门禁 S-1（e4188e2d）：install、typecheck、H5 构建与编译验收（124 passed）、两个小程序构建、23 个 spec 的冒烟（398 passed，1 个原有 skip，0 failed）都过。CI boundary 第一次 3860 个：3853 pass、6 fail、1 skip，indexed-listing-search 的 libc、icu 两例「concurrency barrier was not reached」（238 s）和 rollup-rebuild-integrity 四例 spawnSync python3 ETIMEDOUT，主机负载约 17（我们的 CI 加另一位用户）；第二次 3860 个：3858 pass、1 fail（icu 那一例，94 s）、1 skip。都是时限，S 没碰，也都不在冻结清单里，照 FINAL 25 ③4g 的先例只重跑这一步。第三次在跑时 supervisor 首轮复审到了，我停掉 s-build-2.sh 免得推出旧头；ciboundary.sh 的 EXIT trap 因此写了一行假的「ci-gate-S-1r2 rc=0」（没有汇总），回执里已标 VOID，遗留的本人容器已移除。
+- 【supervisor】S 首轮复审（号池，SQL 与前端各一份，头 e4188e2d）：没有 major；O、PRECHECK、VERIFY、REGRESSION 与 manifest 不再改（上库脚本照它们的哈希写好）。四处小改：README:92 逐条清单在 N 之后、「以及」之前补上 O，加起来 199；设置页新行的说明加 id，这一行 aria-describedby 指向它，aria-label 不变，用例断言能读到（在 e4188e2d 上 en、zh 两例红，其余四例绿）；email-reminder-delivery.test.mjs 删掉不可能红的 before 与那句 deepEqual；RUNBOOK 一节第一行改为「first staging, then a read-only comparison with production, then production; a mismatch or a stop waits for the owner」（发布负责人 12-25 定为常规），「this checklist does not authorize an agent」那句保留，PR 第一行同改。提交 3568304b、ae3b2723、1c2ff131；supabase/ 一字未动。
+- 门禁 S-2（1c2ff131）：typecheck、两个小程序构建、打开设置页的 8 个冒烟 spec（166 passed，1 个原有 skip，0 failed）、CI boundary 3860 个：3859 pass、0 fail、1 skip（含 README 计数与 drift 测试）都过；d72-checks 通过，supabase/ 与 e4188e2d 一字不差。
+- 本地全迁移回放沿用同一份 O 的结果（O 字节未变）：PostgreSQL 17.6 上不含 O 的 198 个迁移 0 错误，再跑 PRECHECK、O、VERIFY；75 个冻结 VERIFY 结果与 65 个冻结 REGRESSION 在加 O 前后都不变。没碰任何托管库。
+- 推送 代码第 1 次（S 预算 1/4）：head 1c2ff1319cc179963e9843dd61cc7e38870e67f5，持容器锁推送；r11、17d 扫描（基准 73a9947d，0 发现）与 pre-push 钩子通过，ls-remote 与本地一致。
+- 草稿 PR #416（base main），第一行与 RUNBOOK 一节第一行同为 supervisor 改定的文字，正文附 O 与三份 _ops 的 sha256。下一条: #414 进 main 后 B、C、S 各并一次 main 再推，四个 PR 的 CI 结论与收尾
