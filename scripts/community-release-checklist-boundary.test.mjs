@@ -68,6 +68,10 @@ const FROZEN = {
   'PRECHECK_20261223172052_write_limits_and_moderation.sql': ['ac00deefbe99a97abf56c788558368cfb8973a92dc77f48f210a43a8ac821be7', '15895456f5cddc3a31cc49dd590ebda536098e80b7cad4c97dc64baf389780b3'],
   'VERIFY_20261223172052_write_limits_and_moderation.sql': ['6c6b0300f347c9c531a3af7777c497a6e3d4b7c612d418142cd5ed689711c4b5', '566d4ecce888d310e78f8cd4071874c0b33bf79aa8072b61fac6974c654ae210'],
   'REGRESSION_20261223172052_write_limits_and_moderation.sql': ['f7561c7521114d7cb17b93785d946188481063fa348ecdba28cf8f57011267df', '543526beb37ca58359abb032790e22aa678d8fcd454408d80fc7444c04825e46'],
+  '20261224165903_email_reminder_switch.sql': ['e1522ad61a8889e7f438d2763404a8549658386f55d009d52f97797f020f984d', '3673b429135a46ac429fee723cd94bd6f506ee5135ff547146cf0447796aab04'],
+  'PRECHECK_20261224165903_email_reminder_switch.sql': ['687466096e33c1c900130b1e7a4834097724b18e73a8fe6e62ac671cd3680d00', '1da0b433a8d9a40c93f2777146b7a2ff60d5253de15f245a8e0844596f4e9431'],
+  'VERIFY_20261224165903_email_reminder_switch.sql': ['3532b9828c75a57486d25b28206ee64c00878f38ebbfd68a41827c11baea90c0', 'eb2cb2f7746572b896c21e8cf65bc6075a1747c31b83716a583abe5f23748ac4'],
+  'REGRESSION_20261224165903_email_reminder_switch.sql': ['b7d6564fafdee13ceed872574e6fe3cfa43ed0d8196d990748f75bcf39775b81', '829aa8df3909bf49121d1b4197e3a0a43fcfd355c328e3cdd164e2ad3c0ac3c7'],
   [CAP]: ['9100124c52d6c9524b4a28ce24a9bf7b67f0dfc460f8e5f458fc2c4729b36f5d', 'f73ce24d57fc8fa638e82ef66de6efe21e163883afa0e51bbfcc95032851d1e7'],
   [MEMBER]: ['ad6068460143fac194a4e7438e6882a76d4562c3281b8d3e8e088867cef9b223', '3b0a2f6ce4d6ec7314f8edd81d0b4429cf2be58a1e2b145b5e36acc9057e2566'],
   [REPLY]: ['5b07b7308f7c825273af387ad15749eac8fc98947730a4bbeb0d67e5e88caa82', '201b50abd79e145736d32e2ff3682da2d61578f1fca129ef4c80208b5d8c6ebe'],
@@ -688,6 +692,42 @@ test('N is in the write limits and moderation release', async () => {
   assert.deepEqual(tables[4].split('\n').slice(2).map(cells), [['`' + stem + '` absent', '1'], [stem, String(verified)]])
 })
 
+test('O is in the email reminder switch release', async () => {
+  const pending = (await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH)
+  const migration = pending.find(file => file.endsWith('_email_reminder_switch.sql'))
+  assert.ok(migration, 'migration O is waiting for its release section')
+  const regressionName = 'REGRESSION_' + migration
+  const regression = await readFile(new URL('supabase/_ops/' + regressionName, root), 'utf8')
+  assert.deepEqual([sha256(regression), sha256(regression.split('\n').filter(line => line !== '\\set ON_ERROR_STOP on').join('\n'))],
+    FROZEN[regressionName], 'O: regression bytes')
+  const source = await readFile(new URL('RUNBOOK.md', root), 'utf8')
+  const verifyN = 'VERIFY_20261223172052_write_limits_and_moderation.sql'
+  const { tables, steps } = await checkRelease(source, {
+    heading: '### Email reminder switch release', files: [migration],
+    rechecks: [verifyN, 'VERIFY_20261223014707_block_boundary_allows_closing.sql',
+      'VERIFY_20261223014705_moderation_latin_word_start.sql',
+      'VERIFY_20261222182610_listing_sold_without_buyer.sql',
+      'VERIFY_20261222180810_community_reply_survives_parent.sql', VERIFY_D, CAP, REPLY],
+    suffix: ' (O).', hashed: true, firstErrors: [],
+    switches: { [verifyN]: 't', [REPLY]: 't' },
+  })
+  const failures = tables[3].split('\n')
+  assert.deepEqual(cells(failures[0]), ['Failure', 'State of the database', 'Next'])
+  assert.deepEqual(failures.slice(2).map(line => cells(line)[0]), [
+    'No answer to a PRECHECK, VERIFY or switch read', 'PRECHECK fails', 'APPLY: committed',
+    'APPLY: absent', 'APPLY: unknown', 'VERIFY of O fails',
+    'Steps 4-' + steps.length + ' or a switch read fail',
+  ])
+  const precheck = await readFile(new URL('supabase/_ops/PRECHECK_' + migration, root), 'utf8')
+  for (const refusal of ['email_reminder_switch_precheck_already_applied',
+    'email_reminder_switch_precheck_missing_n', 'email_reminder_switch_precheck_column']) {
+    assert.ok(cells(failures.find(line => line.startsWith('| PRECHECK fails ')))[1].includes('`' + refusal + '`'))
+    assert.ok(precheck.includes("RAISE EXCEPTION '" + refusal + "'"))
+  }
+  const stem = migration.replace(/\.sql$/, '')
+  assert.deepEqual(tables[4].split('\n').slice(2).map(cells), [['`' + stem + '` absent', '1'], [stem, '3']])
+})
+
 test('neither switch turns on before the campus checks release has passed step 9 on both databases', async () => {
   const source = await readFile(new URL('RUNBOOK.md', root), 'utf8')
   for (const heading of ['## Reply notice switch', '## Member events switch']) {
@@ -705,7 +745,7 @@ test('neither switch turns on before the campus checks release has passed step 9
 })
 
 test('no migration after the released sections is waiting without a release section', async () => {
-  assert.deepEqual((await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH), ['20261222180810_community_reply_survives_parent.sql', '20261222182610_listing_sold_without_buyer.sql', '20261223014705_moderation_latin_word_start.sql', '20261223014707_block_boundary_allows_closing.sql', '20261223073549_write_retries_and_meetup_followups.sql', '20261223172050_post_translation_server_owned.sql', '20261223172052_write_limits_and_moderation.sql'],
+  assert.deepEqual((await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH), ['20261222180810_community_reply_survives_parent.sql', '20261222182610_listing_sold_without_buyer.sql', '20261223014705_moderation_latin_word_start.sql', '20261223014707_block_boundary_allows_closing.sql', '20261223073549_write_retries_and_meetup_followups.sql', '20261223172050_post_translation_server_owned.sql', '20261223172052_write_limits_and_moderation.sql', '20261224165903_email_reminder_switch.sql'],
     'a migration after F needs its own release section in RUNBOOK.md and in this test')
 })
 
