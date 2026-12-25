@@ -1,0 +1,330 @@
+import { test, expect, type Page, type WebSocketRoute } from '@playwright/test'
+import { CURRENT_CONSENT_VERSION } from '../src/legal'
+import { supabaseRefForBuild } from './supabase-ref'
+import en from '../src/composables/i18n/messages/en'
+
+/*
+ * A chat page stays open under the pages opened from it. Its header opens the
+ * other person's profile, and Message there opens a second chat page. Back on
+ * the first chat it shows its own conversation again: only its own messages,
+ * what is sent there and what arrives there, and no new-message notice for the
+ * conversation on screen.
+ *
+ * Everything here is synthetic. A message arrives the way the hosted service
+ * delivers it, as a Postgres Changes frame on a socket that completes the
+ * SDK's own handshake.
+ */
+test.use({ viewport: { width: 390, height: 844 } })
+
+const ME = '11111111-1111-4111-8111-111111111111'
+const PEER = '22222222-2222-4222-8222-222222222222'
+const ITEM = '33333333-3333-4333-8333-333333333333'
+const LISTING = '44444444-4444-4444-8444-444444444444'
+const DIRECT = '55555555-5555-4555-8555-555555555555'
+const INBOX_TOPIC = `realtime:user-${ME}-new-messages`
+const threadTopic = (conversation: string) => `realtime:messages:${conversation}`
+let nextMessage = 0
+const messageId = () => `66666666-6666-4666-8666-${String(++nextMessage).padStart(12, '0')}`
+
+interface Binding { id: number; event: string; table: string; filter?: string }
+interface Row {
+  id: string; conversation_id: string; sender_id: string; content: string
+  message_type: string; is_read: boolean; created_at: string
+}
+
+async function chats(page: Page) {
+  const me = {
+    id: ME, nickname: 'Buyer', avatar_url: null, bio: '', location: 'UIUC', tos_version: CURRENT_CONSENT_VERSION,
+    suspension_level: 0, suspended_until: null, is_illini_verified: false, created_at: '2026-08-01T00:00:00Z',
+  }
+  const peer = { ...me, id: PEER, nickname: 'Seller', created_at: '2026-09-15T12:00:00Z' }
+  const item = {
+    id: ITEM, user_id: PEER, title: 'Study desk', title_i18n: null, description: 'An adjustable desk.', price: 80,
+    category: 'furniture', listing_type: 'sell', condition: 'good', status: 'active', negotiable: true,
+    images: [], image_dimensions: [], location: 'UIUC', listing_details: null,
+    created_at: '2026-09-10T18:00:00Z', view_count: 1, favorite_count: 0, profile: peer,
+  }
+  const rows: Row[] = []
+  const seed = (conversation: string, content: string, minute: number) => rows.push({
+    id: messageId(), conversation_id: conversation, sender_id: PEER, content, message_type: 'text', is_read: true,
+    created_at: `2026-09-16T10:${String(minute).padStart(2, '0')}:00.000Z`,
+  })
+  // Enough of the listing conversation to scroll.
+  for (let n = 1; n <= 24; n++) seed(LISTING, `Listing message ${n}`, n)
+  seed(DIRECT, 'Direct message 1', 30)
+
+  const conversation = (id: string) => {
+    const direct = id === DIRECT
+    const latest = rows.filter(row => row.conversation_id === id).at(-1)!
+    return {
+      id, is_direct: direct, item_id: direct ? null : ITEM, item: direct ? null : item, buyer_id: ME, seller_id: PEER,
+      buyer: me, seller: peer, created_at: '2026-09-16T10:00:00Z', last_message_at: latest.created_at,
+      is_pinned_buyer: false, is_pinned_seller: false, is_muted_buyer: false, is_muted_seller: false,
+      is_unread_buyer: false, is_unread_seller: false, latest_messages: [latest], unread_messages: [],
+    }
+  }
+  // PostgREST's own predicates, so a poll that takes over from the socket does not replay history.
+  const messageRows = (url: URL) => {
+    const params = url.searchParams
+    const eq = (key: string) => params.get(key)?.match(/^eq\.(.+)$/)?.[1]
+    const cursor = params.get('or')?.match(/^\(created_at\.(gt|lt)\.([^,]+),and\(created_at\.eq\.[^,]+,id\.(?:gt|lt)\.([^)]+)\)\)$/)
+    const sender = params.get('sender_id')
+    const order = (params.get('order') || 'created_at.desc,id.desc').split(',')
+    return rows.filter((row) => {
+      if (eq('conversation_id') && row.conversation_id !== eq('conversation_id')) return false
+      if (eq('id') && row.id !== eq('id')) return false
+      if (sender?.startsWith('neq.') && row.sender_id === sender.slice(4)) return false
+      if (cursor) {
+        const delta = Date.parse(row.created_at) - Date.parse(cursor[2]) || row.id.localeCompare(cursor[3])
+        if (cursor[1] === 'gt' ? delta <= 0 : delta >= 0) return false
+      }
+      return true
+    }).sort((a, b) => {
+      for (const clause of order) {
+        const [field, direction] = clause.split('.')
+        const delta = field === 'id' ? a.id.localeCompare(b.id) : a.created_at.localeCompare(b.created_at)
+        if (delta) return direction === 'desc' ? -delta : delta
+      }
+      return 0
+    }).slice(0, Number(params.get('limit') || 200))
+      .map(row => ({ ...row, sender: row.sender_id === ME ? me : peer }))
+  }
+
+  const sockets = new Set<{ route: WebSocketRoute; joined: Map<string, Binding[]> }>()
+  const reads = new Map<string, number>()
+  const held = new Map<string, Promise<void>>()
+
+  await page.addInitScript(([ref, id]) => {
+    localStorage.setItem('welcomed', '1'); localStorage.setItem('lang', 'en'); localStorage.setItem('theme_pref', 'light')
+    const generation = 'chat-back-to-its-own-conversation'
+    localStorage.setItem(`sb-${ref}-auth-token`, JSON.stringify({ tag: 'caaci-auth-value-v2', generation,
+      value: JSON.stringify({ access_token: 'stub', refresh_token: 'stub', token_type: 'bearer', expires_in: 3600,
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+        user: { id, email: 'fixture@example.invalid', aud: 'authenticated', role: 'authenticated' } }) }))
+    localStorage.setItem(`sb-${ref}-auth-token-auth-boundary-v2`, JSON.stringify({ v: 2, mode: 'allowed', generation }))
+  }, [supabaseRefForBuild(), ME] as const)
+  // The SDK's Phoenix v2 handshake: every join, leave and heartbeat is acknowledged.
+  await page.routeWebSocket(/supabase\.co/, (route) => {
+    const socket = { route, joined: new Map<string, Binding[]>() }
+    sockets.add(socket)
+    route.onMessage((message) => {
+      if (typeof message !== 'string') return
+      const [joinRef, ref, topic, event, payload] = JSON.parse(message)
+      let response: object = {}
+      if (event === 'phx_join') {
+        const bindings = (payload.config?.postgres_changes || [])
+          .map((filter: object, index: number) => ({ ...filter, id: index + 1 }))
+        socket.joined.set(topic, bindings)
+        response = { postgres_changes: bindings }
+      } else if (event === 'phx_leave') {
+        socket.joined.delete(topic)
+      }
+      route.send(JSON.stringify([joinRef, ref, topic, 'phx_reply', { status: 'ok', response }]))
+    })
+  })
+  await page.route(url => url.pathname.startsWith('/api/'), route => route.fulfill({ contentType: 'application/json',
+    body: JSON.stringify({ flagged: false, categories: [], messages: [], events: [] }) }))
+  await page.route('**/*.supabase.co/**', async (route) => {
+    const request = route.request(), url = new URL(request.url()), path = url.pathname
+    const eq = (key: string) => url.searchParams.get(key)?.match(/^eq\.(.+)$/)?.[1]
+    if (request.method() === 'HEAD') {
+      return route.fulfill({ status: 200, body: '',
+        headers: { 'content-range': '*/0', 'access-control-expose-headers': 'content-range' } })
+    }
+    let data: unknown = []
+    if (path.endsWith('/rpc/get_my_profile')) data = me
+    else if (path.includes('/rpc/')) data = null
+    else if (path.endsWith('/profiles')) data = [me, peer].filter(p => !eq('id') || p.id === eq('id'))
+    else if (path.endsWith('/items') || path.endsWith('/items_visible')) {
+      data = [item].filter(i => (!eq('id') || i.id === eq('id')) && (!eq('user_id') || i.user_id === eq('user_id')))
+    } else if (path.endsWith('/conversations')) {
+      if (url.searchParams.get('id')?.startsWith('gt.')) data = []
+      else if (eq('id')) data = [conversation(eq('id')!)]
+      else if (eq('is_direct') === 'true') data = [conversation(DIRECT)]
+      // In id order, as the keyset read of the conversation list expects.
+      else data = [conversation(LISTING), conversation(DIRECT)]
+    } else if (path.endsWith('/messages')) {
+      if (request.method() === 'POST') {
+        const body = request.postDataJSON()
+        const row: Row = { ...body, is_read: false, created_at: new Date().toISOString() }
+        rows.push(row)
+        data = [{ ...row, sender: me }]
+      } else if (request.method() === 'GET') {
+        const conversationId = eq('conversation_id')
+        if (conversationId && url.searchParams.get('select')?.includes('sender:')) {
+          reads.set(conversationId, (reads.get(conversationId) || 0) + 1)
+          const wait = held.get(conversationId)
+          if (wait) await wait
+        }
+        data = messageRows(url)
+      }
+    }
+    if (request.headers().accept?.includes('vnd.pgrst.object') && Array.isArray(data)) data = data[0] ?? null
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify(data) })
+  })
+
+  return {
+    joined: () => [...sockets].flatMap(socket => [...socket.joined.keys()]),
+    /** Reads of a conversation's own history. */
+    reads: (conversation: string) => reads.get(conversation) || 0,
+    /** Leaves every history read of the conversation unanswered until the returned function is called. */
+    holdReads(conversation: string) {
+      let release!: () => void
+      held.set(conversation, new Promise<void>((resolve) => { release = resolve }))
+      return () => { held.delete(conversation); release() }
+    },
+    /** The other person sends a message: stored, then pushed to every channel that subscribed to it. */
+    deliver(conversation: string, content: string): Row {
+      const row: Row = {
+        id: messageId(), conversation_id: conversation, sender_id: PEER, content,
+        message_type: 'text', is_read: false, created_at: new Date().toISOString(),
+      }
+      rows.push(row)
+      const matches = (filter = '') => {
+        const [, column, operator, value] = /^(\w+)=(eq|neq)\.(.+)$/.exec(filter) || []
+        const actual = (row as unknown as Record<string, string>)[column]
+        return operator === 'eq' ? actual === value : operator === 'neq' ? actual !== value : false
+      }
+      for (const socket of sockets) {
+        for (const [topic, bindings] of socket.joined) {
+          const ids = bindings
+            .filter(binding => binding.table === 'messages' && binding.event === 'INSERT' && matches(binding.filter))
+            .map(binding => binding.id)
+          if (!ids.length) continue
+          socket.route.send(JSON.stringify([null, null, topic, 'postgres_changes', { ids, data: {
+            schema: 'public', table: 'messages', commit_timestamp: row.created_at, type: 'INSERT',
+            columns: [], record: row, errors: null,
+          } }]))
+        }
+      }
+      return row
+    },
+  }
+}
+
+// Only the page on screen.
+const shown = (page: Page, selector: string) => page.locator(selector).filter({ visible: true })
+const openPages = (page: Page) => page.evaluate(() => (window as unknown as { getCurrentPages: () => unknown[] }).getCurrentPages().length)
+const scroller = (page: Page) => shown(page, '.message-list').locator('.uni-scroll-view-content')
+
+/** Records every toast the app asks for from here on. */
+async function recordToasts(page: Page) {
+  await page.evaluate(() => {
+    const host = window as unknown as { uni: { showToast: (options: { title?: string }) => unknown }; __toasts: string[] }
+    host.__toasts = []
+    const show = host.uni.showToast
+    host.uni.showToast = (options) => { host.__toasts.push(String(options?.title ?? '')); return show.call(host.uni, options) }
+  })
+  return () => page.evaluate(() => (window as unknown as { __toasts: string[] }).__toasts)
+}
+
+/*
+ * The inbox moves a conversation's preview in the same step in which it decides
+ * whether to show a new-message notice, so a changed preview means that
+ * decision has been made.
+ */
+function readInbox(page: Page) {
+  return page.evaluate(async (me) => {
+    const modulePath = '/src/composables/useMessages.ts'
+    const { useMessages } = await import(modulePath)
+    return useMessages().fetchConversations(me, { force: true, silent: true })
+  }, ME)
+}
+
+function inboxPreview(page: Page, conversation: string) {
+  return page.evaluate(async (id) => {
+    const modulePath = '/src/composables/useMessages.ts'
+    const { useMessages } = await import(modulePath)
+    const row = useMessages().conversations.value.find((c: { id: string }) => c.id === id)
+    return (row?.last_message_preview as string | undefined) ?? null
+  }, conversation)
+}
+
+/** From the open chat: its header, the profile's Message, and the second chat page. */
+async function openSecondChat(page: Page, second: string) {
+  await shown(page, '.ch-info[role="button"]').click()
+  await expect(page).toHaveURL(new RegExp(`pages/seller/index\\?id=${PEER}`))
+  await page.getByRole('button', { name: en['seller.message'], exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`pages/chat/index\\?id=${second}`))
+  await expect.poll(() => openPages(page)).toBe(3)
+  await expect(shown(page, '.msg-input textarea')).toBeVisible()
+}
+
+/** Back from the second chat to the profile, then back to the first chat. */
+async function backTwice(page: Page, first: string) {
+  await shown(page, '.ch-back').click()
+  await expect(page).toHaveURL(new RegExp(`pages/seller/index\\?id=${PEER}`))
+  await shown(page, '.secondary-page--seller .back-btn').click()
+  await expect(page).toHaveURL(new RegExp(`pages/chat/index\\?id=${first}`))
+  await expect.poll(() => openPages(page)).toBe(1)
+}
+
+test('back from a direct chat, a listing chat shows only its own messages and sends and receives there', async ({ page }) => {
+  const state = await chats(page)
+  await page.goto(`/#/pages/chat/index?id=${LISTING}`)
+  await expect(shown(page, '.message-list')).toContainText('Listing message 24')
+  await expect.poll(() => state.joined()).toEqual(expect.arrayContaining([INBOX_TOPIC, threadTopic(LISTING)]))
+  await shown(page, '.msg-input textarea').fill('A draft for later')
+  // Somewhere in the middle of the conversation; set again until the opening scroll has finished.
+  await expect.poll(() => scroller(page).evaluate(async (content) => {
+    const list = content.parentElement!
+    list.scrollTop = 200
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    return list.scrollTop
+  })).toBe(200)
+
+  await openSecondChat(page, DIRECT)
+  await expect(shown(page, '.message-list')).toContainText('Direct message 1')
+
+  const release = state.holdReads(LISTING)
+  const readsBefore = state.reads(LISTING)
+  await backTwice(page, LISTING)
+  // While its history is read again, the first chat shows its own messages and nothing else.
+  await expect(shown(page, '.message-list')).toBeVisible()
+  await expect(shown(page, '.message-list'), 'the first chat shows another conversation').not.toContainText('Direct message 1')
+  await expect(shown(page, '.message-list')).toContainText('Listing message 24')
+  await expect.poll(() => state.reads(LISTING), 'the first chat did not read its own history again').toBeGreaterThan(readsBefore)
+  const reread = page.waitForResponse(response => {
+    const url = new URL(response.url())
+    return url.pathname.endsWith('/messages') && url.searchParams.get('conversation_id') === `eq.${LISTING}`
+  })
+  release()
+  await reread
+  await expect(shown(page, '.message-list')).toContainText('Listing message 1')
+  await expect(shown(page, '.message-list')).not.toContainText('Direct message 1')
+  await expect(shown(page, '.msg-input textarea')).toHaveValue('A draft for later')
+  expect(await scroller(page).evaluate(content => content.parentElement!.scrollTop)).toBe(200)
+
+  await shown(page, '.msg-input textarea').fill('Sent after coming back')
+  await page.getByRole('button', { name: en['a11y.sendMessage'], exact: true }).click()
+  await expect(shown(page, '.message-list')).toContainText('Sent after coming back')
+
+  const arrived = state.deliver(LISTING, 'Arrived after coming back')
+  await expect(shown(page, '.message-list')).toContainText(arrived.content)
+  await expect(shown(page, '.message-list')).not.toContainText('Direct message 1')
+})
+
+test('back on a direct chat opened twice, a message in it brings no new-message notice', async ({ page }) => {
+  const state = await chats(page)
+  await page.goto(`/#/pages/chat/index?id=${DIRECT}`)
+  await expect(shown(page, '.message-list')).toContainText('Direct message 1')
+  await expect.poll(() => state.joined()).toEqual(expect.arrayContaining([INBOX_TOPIC, threadTopic(DIRECT)]))
+  // The conversation list is read, as the messages page reads it, so its previews move as messages arrive.
+  // The inbox may read it at the same time; then that read is the one that lands.
+  await readInbox(page)
+  await expect.poll(() => inboxPreview(page, DIRECT)).toBe('Direct message 1')
+
+  await openSecondChat(page, DIRECT)
+  await backTwice(page, DIRECT)
+  await expect(shown(page, '.msg-input textarea')).toBeVisible()
+
+  const toasts = await recordToasts(page)
+  state.deliver(DIRECT, 'Direct message 2')
+  await expect.poll(() => inboxPreview(page, DIRECT)).toBe('Direct message 2')
+  expect(await toasts(), 'a notice for the conversation on screen').toEqual([])
+
+  // Control: a message in a conversation that is not on screen still brings the notice.
+  state.deliver(LISTING, 'Listing message 25')
+  await expect.poll(() => inboxPreview(page, LISTING)).toBe('Listing message 25')
+  expect(await toasts()).toEqual([en['msg.newMessage']])
+})

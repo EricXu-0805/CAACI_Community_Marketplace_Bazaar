@@ -459,6 +459,16 @@
   </view>
 </template>
 
+<script lang="ts">
+/*
+ * A chat page stays mounted under the pages opened from it, so two threads can
+ * be alive at once, even on the same conversation. The thread on screen reports
+ * its conversation to the inbox; a thread that closes clears that report only
+ * while it is still the one that made it.
+ */
+let reportingThread: object | null = null
+</script>
+
 <script setup lang="ts">
 import { ref, shallowRef, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useAuth } from '../composables/useAuth'
@@ -510,7 +520,7 @@ const props = defineProps<{ conversationId: string; prefill?: string; embedded?:
 const { t, tc, lang, localize } = useI18n()
 
 const { currentUser, requireAuth, awaitAuthReady } = useAuth()
-const { messages, hasEarlierMessages, fetchMessages, fetchEarlierMessages, sendMessage, addPendingMessage, discardPendingMessage, subscribeToMessages, markAsRead, fetchConversationDetail, setConversationPinned, setConversationMuted } = useMessages()
+const { messages, hasEarlierMessages, fetchMessages, fetchEarlierMessages, sendMessage, addPendingMessage, discardPendingMessage, resumeMessagesConversation, subscribeToMessages, markAsRead, fetchConversationDetail, setConversationPinned, setConversationMuted } = useMessages()
 const { offers, fetchOffers, resetOffers, makeOffer, respondToOffer, subscribeToOffers } = useOffers()
 const { meetups, fetchMeetups, resetMeetups, proposeMeetup, respondToMeetup, rescheduleAccepted, subscribeToMeetups } = useMeetups()
 const { subscribeConversationPresence } = usePresence()
@@ -1317,15 +1327,73 @@ onMounted(async () => {
  * layout, and conversationId is already cleared and reassigned as the pane
  * switches between conversations.
  */
-watch(conversationId, id => setOpenConversation(id || null), { immediate: true })
+const threadIdentity = {}
+function reportOpenConversation(id: string | null) {
+  reportingThread = threadIdentity
+  setOpenConversation(id)
+}
+watch(conversationId, id => reportOpenConversation(id || null), { immediate: true })
 
-// The open-conversation signal is cleared inside, after `mounted = false`:
+/*
+ * Opening another chat from a page on top of this one (the header's profile,
+ * then Message) hands that chat the shared timeline and the open-conversation
+ * report. Back on screen, this thread reports its conversation again, takes
+ * the timeline back with the rows it showed and reads its history again. The
+ * composer, the quote and the scroll position stay as they were. A hidden
+ * browser tab hides and shows the page too: nothing is torn down for that.
+ */
+let shownBeforeHide: { rows: Message[]; scrollTop: number } | null = null
+
+function onPageHide() {
+  const id = conversationId.value
+  if (!mounted || !id) return
+  let scrollTop = 0
+  // #ifdef H5
+  scrollTop = resolveHtmlElement(messageListEl.value)
+    ?.querySelector('.uni-scroll-view-content')?.parentElement?.scrollTop ?? 0
+  // #endif
+  shownBeforeHide = { rows: messages.value.filter(m => m.conversation_id === id), scrollTop }
+}
+
+function onPageShow() {
+  const id = conversationId.value
+  const shown = shownBeforeHide
+  shownBeforeHide = null
+  if (!mounted || !id) return
+  reportOpenConversation(id)
+  if (!conversationAccessReady.value || conversationUnavailable.value) return
+  if (!resumeMessagesConversation(id, shown?.rows ?? [])) return
+  const epoch = threadEpoch
+  const stillShown = () => isThreadEpochCurrent(epoch) && conversationId.value === id
+  // #ifdef H5
+  // The page is put back into the document after this hook.
+  if (shown) nextTick(() => {
+    const scroller = resolveHtmlElement(messageListEl.value)
+      ?.querySelector('.uni-scroll-view-content')?.parentElement
+    if (scroller && stillShown()) scroller.scrollTop = shown.scrollTop
+  })
+  // #endif
+  fetchMessages(id).then(() => {
+    const userId = currentUser.value?.id
+    if (!stillShown() || !userId) return
+    if (isThreadVisible() && messages.value.some(m => m.sender_id !== userId && !m.is_read)) refreshReadState(id, userId)
+  }).catch(() => {
+    if (stillShown()) uni.showToast({ title: t('chat.fail'), icon: 'none' })
+  })
+}
+
+defineExpose({ onPageShow, onPageHide })
+
+// The open-conversation report is cleared inside, after `mounted = false`:
 // clearing that flag first is the teardown invariant
 // product-journey-state-boundary pins, and nothing here depends on the order.
 onUnmounted(() => {
   mounted = false
   reportLoading.cancel()
-  setOpenConversation(null)
+  if (reportingThread === threadIdentity) {
+    reportingThread = null
+    setOpenConversation(null)
+  }
   stopAccountTransitionListener()
   teardownThreadSubscriptions()
   resetOffers()

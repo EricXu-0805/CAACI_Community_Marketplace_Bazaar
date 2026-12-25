@@ -264,6 +264,20 @@ export function useMessages() {
     pendingMessages.delete(id)
   }
 
+  /* A chat page stays mounted under the pages opened from it, and one of them
+     can open another chat, which takes this shared timeline. Back on screen, a
+     thread takes it back with the rows it showed, so no other conversation's
+     messages are drawn while its history is read again. False when the
+     timeline is still its own. */
+  function resumeMessagesConversation(conversationId: string, rows: readonly Message[]): boolean {
+    if (activeMessagesConversationId === conversationId) return false
+    activateMessagesConversation(conversationId)
+    messages.value = rows
+      .filter(row => row.conversation_id === conversationId)
+      .map(row => pendingMessages.get(row.id) || row)
+    return true
+  }
+
   function settlePendingMessage(id: string, sent?: Message) {
     const pending = pendingMessages.get(id)
     // A history/realtime acknowledgement may have already confirmed this id.
@@ -1024,6 +1038,7 @@ export function useMessages() {
     sendMessage,
     addPendingMessage,
     discardPendingMessage,
+    resumeMessagesConversation,
     getOrCreateConversation,
     getOrCreateDirectConversation,
     subscribeToMessages,
