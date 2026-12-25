@@ -519,14 +519,14 @@ export function debounce<T extends (...args: any[]) => any>(
 /*
  * The server looks for a term inside words and also takes titles spelt nearly like it. So some terms are
  * cut on purpose: "irport" is in every "airport" but, unlike "airport", is not near "AirPods". The space
- * in " rent" keeps "parents" out, and "a ride" is not in "bridesmaid". A request takes twelve terms, and
+ * in " lease" keeps "please" out, and "a ride" is not in "bridesmaid". A request takes twelve terms, and
  * the community reads the first eight.
  */
 const SEARCH_SYNONYMS: [string, string[]][] = [
-  ['电脑', ['laptop', 'computer', 'macbook', 'pc', 'dell', 'hp', 'lenovo', 'asus', 'acer', 'thinkpad', 'surface', 'razer', 'alienware']],
+  ['电脑', ['laptop', 'computer', 'macbook', 'pc', 'dell', 'thinkpad', 'lenovo', 'asus', 'hp', 'acer', 'surface', 'razer', 'alienware']],
   ['笔记本', ['电脑', 'laptop', 'notebook', 'macbook', 'thinkpad', 'surface']],
-  // Else the two rows above share the places, and ASUS and Acer get none.
-  ...['笔记本电脑', '笔记本 电脑'].map((key): [string, string[]] => [key,
+  // Else the two rows above share the places, and HP and Acer get none.
+  ...['笔记本电脑', '笔记本 电脑', '电脑笔记本', '电脑 笔记本'].map((key): [string, string[]] => [key,
     ['laptop', '电脑', 'macbook', 'computer', 'thinkpad', 'dell', 'lenovo', 'hp', 'asus', 'acer', 'surface']]),
   ['台式', ['desktop', 'pc', 'tower']],
   ['苹果', ['apple', 'mac', 'macbook', 'imac', 'iphone', 'ipad']],
@@ -608,7 +608,7 @@ const SEARCH_SYNONYMS: [string, string[]][] = [
   ['合租房', ['合租', '租房', 'roommate', 'suble', 'rent', 'lease', 'apartment', 'housing', 'studio', '室友', '转租']],
   ['转租', ['转租', 'suble', 'rent', ' lease', 'takeover', '租房', '转lease', 'lease tr', 'lease转', 'apartment', '租约']],
   ['室友', ['室友', 'roommate', '合租']],
-  ['公寓', ['apartment', 'studio', ' bedroom']],
+  ['公寓', ['apartment', 'studio', ' bedroom ']],
 
   ['家具', ['furniture', 'ikea']],
   ['厨具', ['kitchen', 'cookware', 'pot', 'pan']],
@@ -859,7 +859,7 @@ const SEARCH_SYNONYMS: [string, string[]][] = [
   ['苹果', ['apple', 'iphone', 'ipad', 'macbook', 'mac', 'airpods', 'apple watch']],
   ['三星', ['samsung', 'galaxy']],
   ['华为', ['huawei']],
-  ['小米', ['xiaomi', 'redmi', 'mi ']],
+  ['小米', ['xiaomi', '小米', 'redmi', '米家', 'mijia', 'mi ']],
   ['任天堂', ['nintendo', 'switch']],
   ['索尼', ['sony', 'playstation', 'ps5']],
   ['微软', ['microsoft', 'xbox', 'surface']],
@@ -929,7 +929,7 @@ const SEARCH_SYNONYMS: [string, string[]][] = [
   ['shoes', ['sneakers', 'boots', '鞋']],
   ['jacket', ['coat', 'hoodie', '外套']],
 
-  // Each list holds its own words: "求拼车" sends what was typed and the list, never the key.
+  // Each list holds its own words: "求拼车" sends what was typed and then the list, never the key.
   ...['机场', '接机', '奥黑尔', 'airport', 'o\'hare', 'o\u2019hare', 'ohare', 'ord'].map((key): [string, string[]] => [key,
     ['机场', 'irport', '接机', ' ord ', '奥黑尔', 'o\'hare', 'o\u2019hare', '去ord', 'ohare', 'cago ord', '芝加哥 ord']]),
   ...['拼车', '顺风车', '搭车', 'ride', 'rideshare', 'carpool'].map((key): [string, string[]] => [key,

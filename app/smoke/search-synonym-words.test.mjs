@@ -173,11 +173,12 @@ for (const [queries, posts, listings = [], inside = []] of [
     ['Queen size frame', 'King size frame', 'Twin size frame, black metal', 'Twin XL topper', 'Queen box spring', 'Full box spring', 'Twin bed, white']],
   [['台灯', 'lamp', 'lamps', 'floor lamp'], ['台灯，三档调光', 'IKEA floor lamp', 'LED desk light with USB']],
   [['lamp', 'lamps', 'floor lamp'], ['落地灯，暖光']],
-  [['电脑', '笔记本电脑', '笔记本 电脑', '二手笔记本电脑'], ['电脑坏了去哪里修', 'Where can I get my laptop fixed?', 'Which computer for CS?', 'MacBook Air M2', 'Dell XPS 13', 'Lenovo Legion 5'],
+  [['电脑'], ['Is a gaming PC overkill for MechSE?', 'Linux on a ThinkPad, any trouble?'], [], ['laptop']],
+  [['电脑', '笔记本电脑', '笔记本 电脑', '电脑笔记本', '电脑 笔记本', '二手笔记本电脑'], ['电脑坏了去哪里修', 'Where can I get my laptop fixed?', 'Which computer for CS?', 'MacBook Air M2', 'Dell XPS 13', 'Lenovo Legion 5'],
     ['HP Envy x360', 'ASUS ZenBook 14', 'Acer Swift 3', 'ThinkPad X1 Carbon', 'Surface Pro 8'], ['laptop']],
   [['笔记本'], ['电脑坏了去哪里修', 'Where can I get my laptop fixed?', 'MacBook Air M2', 'ThinkPad X1 Carbon', 'Surface Pro 8'], ['Notebook, 14 inch'], ['laptop']],
   [['苹果'], ['iPhone 15 Pro', 'MacBook Air M2', 'iPad mini'], ['AirPods, second generation', 'Apple Watch SE'], ['airpods', 'iphone', 'mac']],
-  [['小米'], ['Redmi Buds 4', 'Mi Band 8, black', 'Xiaomi power bank']],
+  [['小米'], ['Redmi Buds 4', 'Mi Band 8, black', 'Xiaomi power bank', '米家台灯，几乎没用', 'Mijia air purifier']],
   [['公寓'], ['Two bedroom at Bankier, $1100', 'Studio near the Quad?', 'Apartment on Green, May to August'], [], ['studio']],
   [AIRPORT, ['机场接送求推荐', '接机被放鸽子了怎么办', '寒假怎么去奥黑尔最省钱', 'Which bus goes to the airport?', 'Splitting an Uber to O\'Hare',
     'O\u2019Hare on Friday, two seats left', 'Anyone driving to ORD on Friday?'],
@@ -218,6 +219,7 @@ for (const [queries, titles] of [
   [['转租 室友'], [SUBLETTING, 'Subletting for the summer', '找室友，春季', 'Looking for a female roommate']],
   [['床 桌子', '桌子和床'], ['Desk, white', 'Bed frame, full']],
   [['公寓转租'], [SUBLETTING, 'Apartment on Green, May to August']],
+  [['笔记本 显示器'], ['电脑坏了去哪里修', 'Monitor, 27 inch']],
 ]) {
   for (const query of queries) {
     test(`"${query}" finds a title with either of its two words`, () => {
@@ -237,6 +239,12 @@ test('two terms of the first word and one of each other take their turns, and no
   }
   // Both lists begin with "desk". The second one sends its next word in its place.
   assert.deepEqual(expandSearch('桌子 书桌').slice(1, 4), ['desk', 'table', 'study desk'])
+})
+
+test('the community reads no maker whose letters stand inside other words, and homes stand above curtains', () => {
+  for (const title of ['Which PHP class is good?', 'Touchpad gestures for slides']) assert.ok(!taken(expandSearch('电脑').slice(0, 8), title), title)
+  const homes = expandSearch('公寓')
+  assert.ok(score(homes, 'Two bedroom at Bankier, $1100') > score(homes, 'Blackout curtains for bedroom'))
 })
 
 test('beside another word, what else a maker makes comes last', () => {
