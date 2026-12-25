@@ -161,7 +161,7 @@ test('Escape in the composer asks before it drops what was typed', async ({ page
   const TYPED = 'A guide that took an evening to write'
   await installTopicFixture(page)
   await page.goto('/#/pages/plaza/index', { waitUntil: 'networkidle' })
-  await page.getByRole('button', { name: /Post the first one/ }).first().click()
+  await page.getByRole('button', { name: text('home.firstPost') }).first().click()
   const editor = page.locator('.composer-fullpage')
   const box = editor.locator('textarea').first()
   await box.fill(TYPED)

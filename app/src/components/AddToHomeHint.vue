@@ -47,7 +47,8 @@ onMounted(() => {
     const standalone = nav.standalone === true
       || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
     dismissedForSession = localStorage.getItem(KEY) === '1'
-    if (!isIOS || standalone || dismissedForSession) return
+    // WeChat's built-in browser has no Add to Home Screen for the hint to point at.
+    if (!isIOS || standalone || dismissedForSession || /MicroMessenger/i.test(ua)) return
 
     // A phone can enter in a >768px landscape viewport and rotate to portrait
     // without remounting this component. Re-evaluate width on every resize so

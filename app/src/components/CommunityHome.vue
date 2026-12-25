@@ -10,7 +10,7 @@
     <view class="ch-wrap">
       <view v-if="!isLoggedIn && !guestClosed" class="ch-guest">
         <text class="ch-guest-t">{{ t('app.tagline') }}</text>
-        <text class="ch-btn-line" role="button" @click="emit('login')">{{ t('home.join') }}</text>
+        <text class="ch-btn-line" role="button" @click="emit('login', 'signup')">{{ t('home.join') }}</text>
         <view class="ch-guest-x" role="button" :aria-label="t('home.dismiss')" @click="closeGuest">
           <UIcon name="close" size="xs" color="ink-quiet" />
         </view>
@@ -289,7 +289,8 @@ const emit = defineEmits<{
   (event: 'latestSort', sort: HomeLatestSort): void
   (event: 'events'): void
   (event: 'retry'): void
-  (event: 'login'): void
+  /** Join asks for the sign-up tab. */
+  (event: 'login', mode?: 'signup'): void
 }>()
 
 // The latest list's tabs. On a phone the week's busiest topics are a last tab of this

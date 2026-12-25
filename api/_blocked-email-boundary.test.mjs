@@ -303,19 +303,23 @@ function digestFetch(options = {}) {
         return json(options.currentNotificationError.body, options.currentNotificationError.status)
       }
       if (asksForConversation && url.searchParams.get('limit') === '0') return json([])
+      // A request that asks for unread rows is answered with those alone, as PostgREST answers it.
+      const asked = rows => json(
+        url.searchParams.get('is_read') === 'is.false' ? rows.filter(row => row.is_read !== true) : rows,
+      )
       const idFilter = url.searchParams.get('id') || ''
       if (idFilter.startsWith('in.(')) {
         const ids = new Set(idFilter.slice(4, -1).split(','))
         const exactRows = options.exactNotifications || (
           asksForConversation ? (options.notifications || []) : (options.legacyNotifications || [])
         )
-        return json(exactRows.filter(row => ids.has(row.id)))
+        return asked(exactRows.filter(row => ids.has(row.id)))
       }
       if (typeof options.notificationPage === 'function') {
-        return json(options.notificationPage(url, asksForConversation))
+        return asked(options.notificationPage(url, asksForConversation))
       }
       if ((url.searchParams.get('user_id') || '').startsWith('gt.')) return json([])
-      return json(asksForConversation ? (options.notifications || []) : (options.legacyNotifications || []))
+      return asked(asksForConversation ? (options.notifications || []) : (options.legacyNotifications || []))
     }
     if (url.pathname.startsWith('/rest/v1/') && method === 'PATCH') return empty()
     if (url.pathname === '/rest/v1/notifications' && method === 'POST') {
@@ -609,6 +613,94 @@ test('the digest does not load in-app-only notices in the first place', async ()
   const pending = mock.calls.find(call => call.url.pathname === '/rest/v1/notifications'
     && call.url.searchParams.get('emailed_at') === 'is.null')
   assert.deepEqual(pending.url.searchParams.getAll('body'), ['not.like.comment_reply:*', 'not.like.followed_post_reply:*'])
+})
+
+/*
+ * D-72 item 3. A notice its reader has already opened on the site is not
+ * mailed: the nightly scan asks for unread rows only. The rows claimed for one
+ * mail are then read back by id alone, so that mail goes out whole.
+ */
+for (const [schema, pending] of [
+  ['current', { notifications: [queuedNotification({ type: 'system', conversation_id: null })] }],
+  ['legacy', {
+    currentNotificationError: missingConversationColumn(),
+    legacyNotifications: [queuedNotification({ type: 'system', conversation_id: undefined })],
+  }],
+]) {
+  test(`on the ${schema} schema the scan asks for unread notices only and the claimed rows are read by id alone`, async () => {
+    const mock = digestFetch({ ...pending, profiles: [recipientProfile()] })
+    const body = await (await runDigest(mock.fetch)).json()
+    const reads = mock.calls.filter(call => call.method === 'GET' && call.url.pathname === '/rest/v1/notifications')
+    const scans = reads.filter(call => call.url.searchParams.get('emailed_at') === 'is.null')
+    const claimed = reads.filter(call => call.url.searchParams.has('id'))
+
+    assert.equal(body.usersNotified, 1)
+    assert.ok(scans.length > 0, 'the run never scanned for pending notices')
+    for (const scan of scans) assert.deepEqual(scan.url.searchParams.getAll('is_read'), ['is.false'])
+    assert.equal(claimed.length, 1)
+    assert.equal(claimed[0].url.searchParams.has('is_read'), false)
+  })
+}
+
+test('a notice already read on the site is left out of the mail', async () => {
+  const mock = digestFetch({
+    notifications: [
+      queuedNotification({ type: 'system', title: 'Read on the site', conversation_id: null, is_read: true }),
+      queuedNotification({ id: NOTIFICATION_2, type: 'system', title: 'Still unread', conversation_id: null, is_read: false }),
+    ],
+    profiles: [recipientProfile()],
+  })
+  const body = await (await runDigest(mock.fetch)).json()
+  const resend = mock.calls.find(call => call.url.hostname === 'api.resend.com')
+
+  assert.equal(body.notifications, 1)
+  assert.match(resend.body.html, /Still unread/)
+  assert.doesNotMatch(resend.body.html, /Read on the site/)
+  assert.deepEqual(
+    mock.calls.find(call => call.url.pathname.endsWith('/rpc/claim_notification_email_delivery')).body.notification_ids_in,
+    [NOTIFICATION_2],
+  )
+})
+
+test('a notice read on the site after its mail was claimed still goes out with that mail', async () => {
+  // The control. A claim names the rows of one mail, and that mail is sent as claimed.
+  const scanned = [
+    queuedNotification({ type: 'system', title: 'First notice', conversation_id: null }),
+    queuedNotification({ id: NOTIFICATION_2, type: 'system', title: 'Second notice', conversation_id: null }),
+  ]
+  const mock = digestFetch({
+    notifications: scanned,
+    exactNotifications: [{ ...scanned[0], is_read: true }, scanned[1]],
+    profiles: [recipientProfile()],
+  })
+  const response = await runDigest(mock.fetch)
+  const body = await response.json()
+  const resend = mock.calls.find(call => call.url.hostname === 'api.resend.com')
+
+  assert.equal(response.status, 200)
+  assert.equal(body.usersNotified, 1)
+  assert.equal(body.notifications, 2)
+  assert.match(resend.body.html, /First notice/)
+  assert.match(resend.body.html, /Second notice/)
+  assert.equal(mock.calls.filter(call => call.url.pathname.endsWith('/rpc/complete_notification_email_delivery')).length, 1)
+})
+
+test('a lone reply is mailed under what happened, and its title leads to the reply', async () => {
+  const notice = replyNotice('post_comment')
+  const mock = digestFetch({ notifications: [notice], profiles: [recipientProfile()] })
+  const body = await (await runDigest(mock.fetch)).json()
+  const mail = mock.calls.find(call => call.url.hostname === 'api.resend.com').body
+
+  assert.equal(body.notifications, 1)
+  // The subject is the sentence the row itself prints, not a count of rows.
+  assert.ok(mail.html.includes(`>${mail.subject}</div>`), 'the subject is not the sentence its row prints')
+  // The address starts at the origin this deployment is served from.
+  assert.ok(
+    mail.html.includes(
+      `<a href="https://app.test/#/pages/post/index?id=${TOPIC}&amp;reply_at=${encodeURIComponent(notice.created_at)}"`,
+    ),
+    'the title does not lead to the reply',
+  )
 })
 
 test('queued conversation notifications send and stamp when the pair is unblocked', async () => {

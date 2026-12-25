@@ -93,8 +93,8 @@
         />
         <text v-if="emailError" id="login-email-error" class="field-error" role="alert">{{ emailError }}</text>
         <EmailDomainHint :email="email" :disabled="formBusy" @accept="email = $event; emailError = ''" />
-        <view v-if="isIlliniEmail" class="illini-hint">
-          <UIcon name="check" size="xs" color="success" />
+        <view v-if="mode === 'signup'" :class="['illini-hint', { on: isIlliniEmail }]">
+          <UIcon v-if="isIlliniEmail" class="ih-tick" name="check" size="xs" color="success" />
           <text class="ih-text">{{ t('login.illiniEmail') }}</text>
         </view>
       </view>
@@ -349,6 +349,7 @@ function authorizeCurrentLoginReturn(expectedUserId?: string): boolean {
 }
 
 function scheduleHomeRedirect(delay: number, expectedUserId?: string) {
+  try { uni.setStorageSync('welcomed', '1') } catch {}
   // Bind the nonce to the identity that completed authentication now. The
   // delayed callback revalidates that same identity generation, so an A -> B
   // switch during the success toast cannot carry A's target into B.
@@ -381,6 +382,8 @@ async function refreshWechatCapabilities() {
 onLoad((options) => {
   void refreshWechatCapabilities()
   loginIntentNonce = readLoginIntentNonce(options?.intent)
+  // "Join" arrives with mode=signup and opens on the sign-up tab. No other value names a tab.
+  if (options?.mode === 'signup') mode.value = 'signup'
   // #ifdef H5
   try {
     oauthReturnExpected = !!loginIntentNonce
@@ -1010,15 +1013,21 @@ async function onSubmit() {
 }
 
 .form-group { margin-bottom: 18px; }
-/* Illini-email affordance — sage pill that appears once the address ends
-   in @illinois.edu, hinting at the verified-badge path. */
+/* The sign-up tab's note on campus addresses. Plain until the address ends in
+   @illinois.edu; then it turns sage with a tick, the way to the verified badge. */
 .illini-hint {
-  display: inline-flex; align-items: center; gap: 5px;
-  margin-top: 8px; padding: 3px 10px;
-  border-radius: var(--radius-pill);
-  background: var(--success-soft);
+  display: flex; align-items: flex-start; gap: 5px;
+  margin-top: 8px;
+  &.on {
+    padding: 3px 10px;
+    border-radius: var(--radius-md);
+    background: var(--success-soft);
+  }
 }
-.ih-text { font-size: 11px; font-weight: 500; color: var(--success); line-height: 1; }
+/* The 16px tick sits in the middle of the first 18px line. */
+.ih-tick { margin-top: 1px; }
+.ih-text { font-size: 12px; font-weight: 500; color: var(--text-secondary); line-height: 1.5; }
+.illini-hint.on .ih-text { color: var(--success-text); }
 .form-label {
   display: block; font-size: 13px; color: var(--text-muted);
   margin-bottom: 7px; font-weight: 500;

@@ -50,7 +50,8 @@ export async function installTopicFixture(page: Page, options: {
   readonly user?: string | null
   readonly level?: number
   readonly verified?: boolean
-  readonly lang?: 'en' | 'zh'
+  /** null saves no language: the browser's decides, and what the page saves later is kept. */
+  readonly lang?: 'en' | 'zh' | null
   readonly theme?: 'light' | 'dark'
 } = {}): Promise<TopicFixture> {
   const user = options.user === undefined ? READER : options.user
@@ -71,7 +72,7 @@ export async function installTopicFixture(page: Page, options: {
   })
   await page.addInitScript(([ref, uid, lang, theme]) => {
     localStorage.setItem('welcomed', '1')
-    localStorage.setItem('lang', lang)
+    if (lang) localStorage.setItem('lang', lang)
     localStorage.setItem('theme_pref', theme)
     if (!uid) return
     const generation = 'topic-fixture-generation-0001'
@@ -84,7 +85,7 @@ export async function installTopicFixture(page: Page, options: {
       }),
     }))
     localStorage.setItem(`sb-${ref}-auth-token-auth-boundary-v2`, JSON.stringify({ v: 2, mode: 'allowed', generation }))
-  }, [REF, user, options.lang ?? 'en', options.theme ?? 'light'] as const)
+  }, [REF, user, options.lang === undefined ? 'en' : options.lang, options.theme ?? 'light'] as const)
 
   const profile = {
     id: user, nickname: 'Reader', avatar_url: null, tos_version: CURRENT_CONSENT_VERSION, bio: '', location: 'UIUC',

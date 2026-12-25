@@ -131,10 +131,10 @@ test('a share card says when the listing is no longer on sale', async () => {
   const [active, reserved, sold] = [await unfurl('active'), await unfurl('reserved'), await unfurl('sold')]
 
   assert.match(sold, /Sold \/ 已售出/, 'a sold listing unfurled as if it were on sale')
-  assert.match(reserved, /Reserved \/ 已预定/, 'a reserved listing unfurled as if it were on sale')
+  assert.match(reserved, /Reserved \/ \u5df2\u9884\u7559/, 'a reserved listing unfurled as if it were on sale')
   // The control: an on-sale listing must NOT be labelled, or the assertions
   // above are satisfied by a card that says "sold" about everything.
-  assert.doesNotMatch(active, /Sold|Reserved|已售出|已预定/)
+  assert.doesNotMatch(active, /Sold|Reserved|\u5df2\u552e\u51fa|\u5df2\u9884\u7559/)
   for (const label of [sold, reserved, active]) assert.match(label, /Desk lamp · \$15/)
   // The status has to be read from the row, not guessed.
   for (const select of selects) assert.match(select, /(^|,)status(,|$)/)

@@ -6,10 +6,10 @@ export const config = { runtime: 'edge' }
 
 /*
  * Off-platform notification digest (the biggest retention leak: notifications
- * were in-app only). Reads un-emailed notification rows via the service key,
- * groups per user, sends each user a digest via Resend, and marks the rows
- * emailed_at so they're never sent twice. Intended to run on a daily Vercel
- * cron (see vercel.json), but is also safe to hit manually for testing.
+ * were in-app only). Reads un-emailed, still unread notification rows via the
+ * service key, groups per user, sends each user a digest via Resend, and marks
+ * the rows emailed_at so they're never sent twice. Intended to run on a daily
+ * Vercel cron (see vercel.json), but is also safe to hit manually for testing.
  *
  * SAFETY — this sends real email, so the gate is deliberately paranoid:
  *   · Requires Authorization: Bearer ${CRON_SECRET} (timing-safe). If
@@ -271,6 +271,10 @@ function priceText(amount, lang) {
  */
 const UNREAD_COUNT_BODY_RE = /^\u4f60\u6709\s*(\d+)\s*\u6761\u672a\u8bfb\u6d88\u606f\s*\u00b7\s*\d+\s*unread messages?$/
 
+// The '<key>:<uuid>' shape described above BODY_SENTINELS and nothing looser,
+// so a body that is real copy is never read as a key.
+const KEYED_BODY_RE = /^([a-z_]+):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i
+
 function bodyText(raw, lang) {
   const unread = UNREAD_COUNT_BODY_RE.exec(raw || '')
   if (unread) {
@@ -280,7 +284,7 @@ function bodyText(raw, lang) {
     // A reader who never chose a language keeps both, as stored.
     return raw
   }
-  const keyed = /^([a-z_]+):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(raw || '')
+  const keyed = KEYED_BODY_RE.exec(raw || '')
   const forms = BODY_SENTINELS[keyed ? keyed[1] : raw]
   if (forms) {
     if (lang === 'zh') return forms.zh
@@ -331,12 +335,41 @@ function titleText(raw, lang) {
   return `${forms.en} · ${forms.zh}`
 }
 
+/*
+ * Where a row's title leads: the page the notification list opens for the same
+ * row (notificationDestination in app/src/api/notifications.ts), except that a
+ * reminder of unread messages opens its own conversation, which every mailed
+ * one carries. The first kind that fits decides. An id that is not a UUID, or
+ * a row with no page of its own (a warning, a report or appeal outcome),
+ * leaves the title plain.
+ */
+function rowLink(n) {
+  const page = (name, id, more = '') => (
+    UUID_RE.test(id) ? `${APP_URL}/#/pages/${name}/index?id=${id}${more}` : ''
+  )
+  const [, key, target] = KEYED_BODY_RE.exec(n.body || '') || []
+  if (key === 'post_comment') {
+    // The reply is named by the instant it was written, as the notification list names it.
+    return page('post', target, n.created_at ? `&reply_at=${encodeURIComponent(n.created_at)}` : '')
+  }
+  if (key === 'post_like' || key === 'post_comment_like') return page('post', target)
+  if (key === 'new_follower') return page('seller', target)
+  if (n.type === 'offer' || n.type === 'meetup' || n.type === 'unread_message') return page('chat', n.conversation_id)
+  return page('detail', n.item_id)
+}
+
 function rowHtml(n, lang) {
   const icon = TYPE_ICON[n.type] || '🔔'
+  const link = rowLink(n)
+  const title = esc(titleText(n.title, lang))
+  // A linked title keeps the title's colour and is told apart by its underline.
+  const heading = link
+    ? `<a href="${esc(link)}" style="color:#2A2521;text-decoration:underline;line-height:24px">${title}</a>`
+    : title
   return `<tr><td style="padding:12px 0;border-bottom:1px solid #ECE5DA;vertical-align:top">
     <span style="display:inline-block;width:26px;height:26px;line-height:26px;text-align:center;border-radius:50%;background:#F5D9CE;color:#A03A24;font-weight:700;font-size:13px">${esc(icon)}</span>
   </td><td style="padding:12px 0 12px 12px;border-bottom:1px solid #ECE5DA">
-    <div style="font-size:15px;font-weight:600;color:#2A2521">${esc(titleText(n.title, lang))}</div>
+    <div style="font-size:15px;font-weight:600;color:#2A2521">${heading}</div>
     ${n.body ? `<div style="font-size:13px;color:#6B6459;margin-top:2px">${esc(bodyText(n.body, lang))}</div>` : ''}
   </td></tr>`
 }
@@ -364,6 +397,28 @@ function copyFor(lang) {
     unsubLink: zh ? '一键退订' : en ? 'Unsubscribe' : 'Unsubscribe · 一键退订',
     samplePreview: zh ? '示例预览' : en ? 'Sample preview' : 'Sample preview · 示例预览',
   }
+}
+
+/*
+ * The subject of a mail that carries one row says what happened, when the row
+ * has a page to lead to and the template has fixed words for it: an offer or a
+ * meetup by its headline, a keyed body or the unread reminder by its sentence.
+ * Every other mail keeps the count, so a title or a body that somebody wrote
+ * (a listing's title, an amount, a place) stays out of the subject line. It
+ * stands outside copyFor, where every function takes a count.
+ */
+function digestSubject(rows, lang) {
+  const [row] = rows
+  if (rows.length === 1 && rowLink(row)) {
+    if ((row.type === 'offer' || row.type === 'meetup') && Object.hasOwn(BILINGUAL_TITLES, row.title)) {
+      return titleText(row.title, lang)
+    }
+    const keyed = KEYED_BODY_RE.exec(row.body || '')
+    if (Object.hasOwn(BODY_SENTINELS, keyed ? keyed[1] : row.body) || UNREAD_COUNT_BODY_RE.test(row.body || '')) {
+      return bodyText(row.body, lang)
+    }
+  }
+  return copyFor(lang).updates(rows.length)
 }
 
 function digestHtml(rows, isSample, unsubToken, lang = null) {
@@ -570,7 +625,8 @@ async function notificationConversationColumnAvailable() {
 async function loadPendingNotificationPage(since, conversationColumnAvailable, afterUserId) {
   const cursor = afterUserId ? `&user_id=gt.${encodeURIComponent(afterUserId)}` : ''
   const inAppOnly = IN_APP_ONLY_BODY_KEYS.map(key => `&body=not.like.${key}:*`).join('')
-  const prefix = `notifications?emailed_at=is.null&created_at=gte.${since}${cursor}${inAppOnly}`
+  // A notice the reader has already opened on the site is not mailed.
+  const prefix = `notifications?emailed_at=is.null&is_read=is.false&created_at=gte.${since}${cursor}${inAppOnly}`
   const suffix = `&order=user_id.asc,created_at.desc&limit=${NOTIFICATION_PAGE_SIZE}`
   const currentPath = `${prefix}&select=id,user_id,type,title,body,created_at,item_id,conversation_id${suffix}`
   const legacyPath = `${prefix}&select=id,user_id,type,title,body,created_at,item_id${suffix}`
@@ -635,6 +691,8 @@ async function loadPendingNotifications(since, conversationColumnAvailable) {
 async function loadNotificationsByIds(ids, conversationColumnAvailable) {
   if (!ids.length) return []
   const inList = `(${ids.map(encodeURIComponent).join(',')})`
+  // By id alone: a claimed batch is mailed whole, also when one of its notices
+  // has been opened on the site since the scan.
   const prefix = `notifications?id=in.${inList}`
   if (conversationColumnAvailable) {
     return sbGet(`${prefix}&select=id,user_id,type,title,body,created_at,item_id,conversation_id&limit=${ids.length}`)
@@ -985,7 +1043,7 @@ async function handleRequest(req) {
         const lang = langById.get(userId) || null
         await resendSend(
           to,
-          copyFor(lang).updates(claimedRows.length),
+          digestSubject(claimedRows, lang),
           digestHtml(claimedRows, false, tokenById.get(userId), lang),
           deliveryClaim.key,
         )
