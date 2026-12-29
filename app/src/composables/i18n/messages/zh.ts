@@ -651,7 +651,6 @@ const zh: Record<string, string> = {
   'chat.discardFailed': '丢弃发送失败的消息',
   'chat.discarded': '已丢弃发送失败的消息',
   'chat.deleted': '已删除',
-  'chat.fail': '发送失败',
   'chat.unavailableTitle': '暂时无法打开对话',
   'chat.accessCheckFailed': '暂时无法验证对话访问权限，请检查网络后重试',
   'chat.imageUploadFailed': '图片上传失败 — 请重试',

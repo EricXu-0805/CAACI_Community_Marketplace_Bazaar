@@ -654,7 +654,6 @@ const en: Record<string, string> = {
   'chat.discardFailed': 'Discard failed message',
   'chat.discarded': 'Failed message discarded',
   'chat.deleted': 'Deleted',
-  'chat.fail': 'Failed to send',
   'chat.unavailableTitle': 'Conversation unavailable',
   'chat.accessCheckFailed': "We couldn't verify access to this conversation. Check your connection and try again.",
   'chat.imageUploadFailed': 'Image upload failed — please retry',

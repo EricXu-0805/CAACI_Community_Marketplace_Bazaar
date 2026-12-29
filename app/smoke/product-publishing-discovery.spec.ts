@@ -620,6 +620,7 @@ test('discovery: hide, undo, reload and restore are reversible',async({page})=>{
  await expect(card).toHaveCount(0);await expect(page.locator('.discovery-undo')).toBeVisible();expect(hidden.size).toBe(1)
  await page.getByRole('button',{name:'Undo',exact:true}).click();await expect(card).toBeVisible();expect(hidden.size).toBe(0)
  await card.locator('.card-more').click();await page.locator('.uni-actionsheet__cell').filter({hasText:/^Not interested$/}).click()
+ await expect.poll(()=>hidden.size).toBe(1)
  await page.reload();await expect(page.locator('.card-title')).toHaveCount(1);await expect(card).toHaveCount(0)
  await page.locator('.filter-btn:visible').click()
  await page.getByRole('button',{name:'Restore hidden items (1)',exact:true}).click()
