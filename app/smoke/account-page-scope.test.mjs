@@ -148,6 +148,8 @@ test('fetchMyItems never caches or returns A after B becomes current', async () 
     '../utils/itemStorage': 'export const ownedItemImagePaths=()=>[], uploadLimitRefusal=()=>null',
     '../utils/publicResource': 'export const assertI18nWrite=()=>{}, assertPublicMediaWrite=()=>{}, sanitizeItemResources=x=>x',
     '../utils/sentry': 'export const captureException=()=>{}',
+    // D-74: the file of the search, which the web page loads with the first one. Nothing here depends on it.
+    '../search/load': 'export const loadSearch = async () => null',
     // D-49 write backstop and refusal parser; this test reads as an unrestricted account.
     './useRestriction': 'export const assertWritesAllowed=()=>{}',
     '../utils/suspension': source('src/utils/suspension.ts'),

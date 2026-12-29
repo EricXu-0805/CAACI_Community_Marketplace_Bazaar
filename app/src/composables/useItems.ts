@@ -22,6 +22,10 @@ import { ownedItemImagePaths, uploadLimitRefusal } from '../utils/itemStorage'
 import { parseSuspensionRefusal, restrictionError } from '../utils/suspension'
 import { assertWritesAllowed } from './useRestriction'
 import { captureException } from '../utils/sentry'
+// #ifdef H5
+import { loadSearch } from '../search/load'
+import type { Pages } from '../search'
+// #endif
 import {
   assertI18nWrite,
   assertPublicMediaWrite,
@@ -50,6 +54,10 @@ type BrowseId = { id: string; reason: 'interest' | 'recent' }
 // Without this counter a slow earlier request can resolve AFTER a faster
 // later one and overwrite the new tab's data with the old tab's data.
 let latestRequestId = 0
+// #ifdef H5
+// The search on the page. `pages` is null where the server's order stands, as it does in the mini-program.
+let listingSearch: { key: string; pages: Pages<Item> | null } | null = null
+// #endif
 // Advance past the last raw row so inserts/deletions above a chronological
 // page cannot shift an offset and duplicate or skip the next listing.
 let latestFeedKey = ''
@@ -260,6 +268,9 @@ function resetItemState() {
   // A request that finishes after A -> B must not repopulate the singleton
   // with A's filtered snapshot or release B's loading/error state.
   latestRequestId += 1
+  // #ifdef H5
+  listingSearch = null
+  // #endif
   latestFeedKey = ''
   latestFeedToday = ''
   latestFeedCursors.clear()
@@ -277,6 +288,31 @@ export function useItems() {
   const { hiddenIds, loadHiddenItems } = useDiscovery()
   const { t, lang } = useI18n()
   const moderation = useModeration()
+
+  // #ifdef H5
+  /** One page of a search in the order of the page; null where the server's order stands. */
+  async function readSearchPage(options: Parameters<typeof fetchItems>[0] & object, key: string): Promise<Item[] | null> {
+    const { search = '', page = 0, priceMin, priceMax } = options
+    if (page === 0) {
+      const run = listingSearch = { key, pages: null as Pages<Item> | null }
+      // Three calls may be needed. None is, once the list shows something else.
+      const wanted = () => { if (listingSearch !== run) throw new Error('search_replaced') }
+      const file = await loadSearch()
+      wanted()
+      run.pages = file && file.searchListings<Item>(search, async (terms, limit, offset) => {
+        wanted()
+        const { data } = await searchItemsWithCompatibility(supabase, {
+          ...options,
+          priceMin: priceMin !== undefined && priceMin >= 0 ? priceMin : null,
+          priceMax: priceMax !== undefined && priceMax >= 0 ? priceMax : null,
+          terms, page: offset / limit, pageSize: limit,
+        })
+        return data
+      })
+    }
+    return listingSearch?.key === key && listingSearch.pages ? listingSearch.pages(page, PAGE_SIZE) : null
+  }
+  // #endif
 
   async function fetchItems(options: {
     detailDate?: string
@@ -309,6 +345,9 @@ export function useItems() {
       discoveryStarted = false
       discoveryPreferences = null
       discoveryPending = null
+      // #ifdef H5
+      listingSearch = null
+      // #endif
       latestFeedCursors.clear()
       latestFeedKey = feedKey
       latestFeedToday = plainList ? campusDateStringNoIntl(new Date()) : ''
@@ -337,6 +376,14 @@ export function useItems() {
       let searchHasMore: boolean | undefined
       let nextCursor: FeedCursor | undefined
 
+      // #ifdef H5
+      const found = search?.trim() ? await readSearchPage(options, feedKey) : null
+      if (requestId !== latestRequestId) return
+      if (found) {
+        data = found
+        searchHasMore = found.length === PAGE_SIZE
+      } else
+      // #endif
       if (search && search.trim()) {
         /*
          * Search path → call search_items_fuzzy RPC (migration 038).
