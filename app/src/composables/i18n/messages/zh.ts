@@ -1080,7 +1080,7 @@ const zh: Record<string, string> = {
   'plaza.boardScope.campus-life': '课程、考试、校园里的事。选课经验也可以发在学长学姐说。',
   'plaza.boardScope.settling-market': '租房、银行卡、驾照、公交。买卖东西请去「二手」。',
   'plaza.boardScope.alumni-career': '选课、实习、读研，问问过来人。',
-  'plaza.boardScope.events-social': '拼车、饭搭子、自习、看球。有固定时间地点的聚会可以在活动页发起。',
+  'plaza.boardScope.events-social': '拼车、饭搭子、自习、看球。定了日期和座位的拼车请发到「二手」的「拼车」。有固定时间地点的聚会可以在活动页发起。',
   'plaza.boardScope.local-deals': '香槟附近吃喝和小店。只写自己去过的，不发未经核实的商家优惠。',
   'home.navMarket': '二手',
   'home.weekNew': '本周 {n} 新帖',

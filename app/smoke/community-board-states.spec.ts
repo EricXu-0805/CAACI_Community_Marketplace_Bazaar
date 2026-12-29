@@ -2,6 +2,8 @@ import { test, expect, type Page } from '@playwright/test'
 import { supabaseRefForBuild } from './supabase-ref'
 import { visualAudit } from './visual-audit'
 import { CURRENT_CONSENT_VERSION } from '../src/legal'
+import zh from '../src/composables/i18n/messages/zh'
+import en from '../src/composables/i18n/messages/en'
 
 /*
  * HOME.5 (SPEC 6.1, 6.2, 7): a board page opens with its name, what belongs
@@ -116,12 +118,12 @@ async function signIn(page: Page) {
   }, [REF, UID] as const)
 }
 
-async function open(page: Page, path: string, state: Feed, options: { theme?: 'light' | 'dark'; signedIn?: boolean } = {}) {
-  await page.addInitScript(theme => {
+async function open(page: Page, path: string, state: Feed, options: { theme?: 'light' | 'dark'; signedIn?: boolean; lang?: 'zh' | 'en' } = {}) {
+  await page.addInitScript(([theme, lang]) => {
     localStorage.setItem('welcomed', '1')
-    localStorage.setItem('lang', 'zh')
+    localStorage.setItem('lang', lang)
     localStorage.setItem('theme_pref', theme)
-  }, options.theme || 'light')
+  }, [options.theme || 'light', options.lang || 'zh'] as const)
   await page.emulateMedia({ colorScheme: options.theme || 'light' })
   if (options.signedIn) await signIn(page)
   await serve(page, state, options.signedIn ? PROFILE : undefined)
@@ -166,6 +168,25 @@ for (const size of [PHONE, DESKTOP]) {
       await expect(composerBoard(page, '落脚香槟')).toHaveAttribute('aria-pressed', 'true')
       await expect(composerBoard(page, '校园日常')).toHaveAttribute('aria-pressed', 'false')
     })
+
+    if (size.mobile) for (const [lang, words, lines] of [['zh', zh, 3], ['en', en, 5]] as const) {
+      test(`the buddy board says where a ride with a date and seats belongs, shown whole (${lang})`, async ({ page }) => {
+        await open(page, '?board=events-social', feed([...SETTLING, ...BUDDIES]), { signedIn: true, lang })
+        const scope = page.locator('.board-head .bh-scope')
+        await expect(scope).toHaveText(words['plaza.boardScope.events-social'])
+        // It names the place a ride goes by the words the app shows for it: the Market tab and its Rideshare category.
+        await expect(scope).toContainText(words['home.navMarket'])
+        await expect(scope).toContainText(words['cat.rideshare'])
+        const shown = await scope.evaluate(el => {
+          const range = document.createRange()
+          range.selectNodeContents(el)
+          const tops = new Set([...range.getClientRects()].filter(rect => rect.width > 0).map(rect => Math.round(rect.top)))
+          const box = el.getBoundingClientRect()
+          return { lines: tops.size, cut: el.scrollHeight > el.clientHeight + 1, inWindow: box.left >= 0 && box.right <= window.innerWidth }
+        })
+        expect(shown).toEqual({ lines, cut: false, inWindow: true })
+      })
+    }
 
     test('① fewer than three topics: the filler follows the list and starts a topic in this board', async ({ page }) => {
       await open(page, '?board=events-social', feed([...SETTLING, ...BUDDIES]), { signedIn: true })

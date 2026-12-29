@@ -1088,7 +1088,7 @@ const en: Record<string, string> = {
   'plaza.boardScope.campus-life': 'Classes, exams and campus life. Course-planning advice also fits Ask alumni.',
   'plaza.boardScope.settling-market': "Housing, banking, driver's licenses, buses. To buy or sell, use Market.",
   'plaza.boardScope.alumni-career': "Courses, internships and grad school. Ask people who've been there.",
-  'plaza.boardScope.events-social': 'Rides, meals, study sessions, games. Gatherings with a set time and place can go on the Events page.',
+  'plaza.boardScope.events-social': 'Rides, meals, study sessions, games. For a ride with a set date and seats, use Market, under Rideshare. Gatherings with a set time and place can go on the Events page.',
   'plaza.boardScope.local-deals': "Food and shops around town. Write about places you've been; no unverified promotions.",
   'home.navMarket': 'Market',
   'home.weekNew': '{n} new this week',
