@@ -37,6 +37,7 @@
 | 小程序 | 微信后台，AppID `wxc3da81aa8852a6ff` | 名称、类目、提审归 Eric | |
 | DNS | Cloudflare（illinimarket.com，2026-06-25 注册） | | |
 | 邮件发送 | Resend，发件域 `send.illinimarket.com`；Auth 邮件模板以 Supabase 后台为准，`supabase/email-templates/` 只是仓库副本 | | |
+| 订阅的搜索 | `saved_searches`；新商品由 `public.process_listing_notification_job(integer)` 逐条对照 | 关键词里的每个词都要出现在标题、描述、它们的译文或拼车的起点、终点里；拼车、顺风车、ride、rides、rideshare、carpool 六个词还对得上「拼车」类别的每一条（迁移 Q，D-73 第 11 项，修改 D-70 第 2 项 b） | 不改次数上限、拉黑、游标和等译文的规则 |
 | 邮件提醒开关 | `profiles.email_digest_opt_out` | 本人在设置里经 `public.set_my_email_reminders(p_on boolean)` 开关（迁移 O，D-72 第 14 项：SECURITY DEFINER，只授权 authenticated；未登录 42501，NULL 22023；只写本人这一行）；退订链接（`api/unsubscribe.js`）写 true；每日邮件（`api/notification-digest.js`）和约见邮件（`api/meetup-notify.js`）发送前都读它 | 不影响站内通知、验证码和改密码邮件 |
 
 ---
@@ -605,10 +606,11 @@ GRANT UPDATE (cancelled_at, status_note) ON TABLE public.community_events TO aut
 | 8 | 二手：现有商品 feed 首页，`limit(6)`，只取 active | 「二手好物」 |
 | 9 | 热议候选（只在 #7 里有 ≥5 条 7 天内、`comment_count ≥ 3` 的话题时才发）：取这些帖的 `post_comments` `select('post_id,user_id')`，在客户端数不同的非作者用户 | 「本周热议」阈值 |
 | 10 | 活动（P4.8 之后）：`list_community_events` 取未来 30 天、只要 caaci、partner、campus，`limit_in = 3` | 「近期活动」 |
+| 11 | 指南：`posts` 条件同 #6，加 `.eq('is_official', true).eq('is_featured', true)`，从新到旧，`limit(5)`，`.retry(false)`；读不到时只用 #1–#6 带来的指南，不挡首页 | 「新来先看」：新话题再多，指南也在 |
 
 - 首页只取话题（`title IS NOT NULL`）。动态只出现在「全部讨论」。
 - P3.1 合并后，#1–#6 改按 `last_activity_at` 排序。
-- 判断：冷启动阶段有 20–60 条帖子，10 个并行请求可以接受；首页加载的 p95 超过 1.5 秒时，再合并成一个 SECURITY INVOKER 的 RPC。
+- 判断：冷启动阶段有 20–60 条帖子，11 个并行请求可以接受；首页加载的 p95 超过 1.5 秒时，再合并成一个 SECURITY INVOKER 的 RPC。
 
 ---
 

@@ -18,7 +18,7 @@ Eric 答复待定项：在 PR #369 或 V5 草稿 PR 留言「D-xx：选 A（补�
 - **D-10 活动页四类来源**（2026-11-12，Eric 弹窗）：CAACI 官网、官方账号转发的合作组织活动、用户发起、UIUC 学校活动。Eric 原话：「关键就是不能乱，这个得思考一下怎么处理」。防乱规则写在 SPEC 6.7.1。
 - **D-11 官网 PR**（2026-11-12，Eric 弹窗）：授权 OMO 从 fork 向 a2751012962/caaciorg 提 PR，新增 GET /api/public-events，由官网维护者审阅合并。OMO 不碰 Brevo 和周报 cron。fork 权限见 D-31。
 - **D-12 H5 与小程序同时发布**（2026-11-12，Eric 弹窗）：Eric 没有采纳网页先行的建议。如果 D-30 查出要换类目或换主体，这一条由 Eric 重议。
-- **D-13 官方内容账号**（2026-11-12，Eric 弹窗）：协会公用邮箱对应的站内账号，环境变量 COMMUNITY_OFFICIAL_PROFILE_ID。staging 与生产的 profile id 由 Eric 提供（E6）。2026-12-24 发布负责人改定：用负责人自己的站内账号；协会公用邮箱的账号注册后可以并列（D-72 第 6 项 e）。
+- **D-13 官方内容账号**（2026-11-12，Eric 弹窗）：协会公用邮箱对应的站内账号，环境变量 COMMUNITY_OFFICIAL_PROFILE_ID。staging 与生产的 profile id 由 Eric 提供（E6）。2026-12-24 发布负责人改定：用负责人自己的站内账号；协会公用邮箱的账号注册后可以并列（D-72 第 6 项 e）。2026-12-25 发布负责人再定：协会的账号这次不注册，首批帖子都由负责人自己的账号发。
 - **D-14 V5 文件结构**（2026-11-12，Eric 弹窗）：精简为 8 个文件（README、STATUS 加 STATUS_LOG、BACKLOG、SPEC、ENGINEERING、RUNBOOK、DECISIONS、OMO_PROMPT），旧材料进 appendix/；放分支 codex/community-plan-v5，开草稿 PR，不合 main（E1）。
 - **D-15 公开 demo**（2026-11-12，Eric 弹窗）：品牌、板块名与视觉定稿后，更新到原网址 https://illini-community-demo.vercel.app/（以后可换新域名），保留旧部署可回退（BRAND.7）。
 - **D-16 配置修正四项**（2026-11-12，Eric 弹窗）：npm 版本声明与 CI 一致（Node 22 自带的 npm 10.9.x）；缺 PostgreSQL 17 时 CI 下测试失败而不是静默跳过，并支持 PG_BIN_DIR；品牌色统一 #B9452C；Playwright 升到 1.65.0（1.61 起支持 Ubuntu 26.04，1.65.0 于 2026-11-05 发布），CI 不再固定 Ubuntu 24.04（P1.2–P1.5）。
@@ -30,7 +30,7 @@ Eric 答复待定项：在 PR #369 或 V5 草稿 PR 留言「D-xx：选 A（补�
 - **D-22 玉米粒**（2026-11-12，Eric 弹窗）：保留为将来积分/会员积分的名字，属 P7，首批不建表、不加文案。
 - **D-23 域名暂不注册**（2026-11-12，Eric 弹窗）：cornfieldforum.com/.org、cornfield.app 等 2026-11-12 查询未注册，有被抢注的风险；内测前再提醒 Eric（D-36）。illinimarket.com 保留，新域名启用后 301 跳转至少一年（BRAND.6）。旧域名跳转的最早停止日期：待 BRAND.6 写入（新域名启用日加 1 年）。
 - **D-24 首页结构**（2026-11-12，Eric 弹窗）：板块网格加全站最新，规格以 appendix/research/homepage.md 为准。桌面 1280 主栏 2×3 六宫格（5 个讨论板块加二手好物，每格 4 条），下面全站最新 15 条（最新回复 / 新发布 / 待回答），右栏新来先看、近期活动、本周热议（达阈值才出现）、关于本站；手机 390 按板块分节，每节 3 条。homepage.md 与 SPEC 冲突的写法，以 SPEC 为准（SPEC §2 术语表、§5.1）。
-- **D-25 冷启动低风险组合**（2026-11-12，Eric 弹窗）：内容见「冷启动内容政策」，依据 appendix/research/cold-start-legal.md。
+- **D-25 冷启动低风险组合**（2026-11-12，Eric 弹窗）：内容见「冷启动内容政策」，依据 appendix/research/cold-start-legal.md。2026-12-25 发布负责人改定：指南可以由 AI 起草，负责人看过点头才发；末尾不署名，写「最后核实：YYYY-MM-DD」，AI 起草的再写「用 AI 协助整理，日期和价钱以原网页为准。」；「永远不做」各条不变。
 - **D-26 以 CAACI 名义运营**（2026-11-12，Eric 弹窗）：社区条款、DMCA 指定代理人登记、转载授权都用 CAACI 名义；需主席/董事会正式同意（D-37）。后果见「运营主体」。
 - **D-27 默认采用四项**（2026-11-12，Eric 授权按推荐处理，不再单独确认）：徽章「伊利诺伊认证 / Verified Illini」改为「校园邮箱已验证 / Campus email verified」（BRAND.3）；小程序显示名改为「玉米地」，不带「论坛」以避开类目资质，由 Eric 在微信后台改，改前核对服务类目、主体类型、剩余改名次数（D-30、BRAND.5）；「二手 / Market」保留为站内分区名；新 logo 用印章风格的「玉」或「玉米地」（D-34），不用 Block I 和学校的橙蓝配色。
 - **D-31 caaciorg 的 fork 权限**（2026-11-12，Eric 在 Claude Code 弹窗选定、由 Claude 代发到 PR #370 留言 https://github.com/EricXu-0805/CAACI_Community_Marketplace_Bazaar/pull/370#issuecomment-6845368862）：选 A。原话：「Eric 建 fork EricXu-0805/caaciorg，把它加进 tony-ws 的令牌，给 Contents、Pull requests 读写；上游 PR 由 Eric 在网页上开」。同一留言写明 fork 和令牌权限还没加（E8），P4.3 推送前仍要等 E8 完成；在那之前 P4.3 只在本地写。
@@ -5227,6 +5227,7 @@ Eric 答复待定项：在 PR #369 或 V5 草稿 PR 留言「D-xx：选 A（补�
      - Ask the supervisor before going on: a goal that does not hold in the code, a frozen or pinned test red for a reason not named here, a text or limit you would change.
      - ⑦ takes what was cut, the "Not here" points worth keeping, D-71's open ⑦ points (its numbers), and whether focusField (login/index.vue:314) moves the focus on the built H5 (check, do not fix).
      - When every PR has a CI conclusion, stop and report as there, with the sha256 of O and its `_ops`.
+- **D-73 第二十七批：没找到东西的人有下一步；值班的人收得到举报、看得全、当场能处理；搜索订阅也看拼车的路线（迁移 Q）**（2026-12-29 CT，supervisor 按 D-43 定并写入）：发布负责人还没答的有七项（第 1、2、6、7、8、9、12 项），标着 [WAITS FOR THE OWNER]，supervisor 发消息逐项放行之前一个字也别写；其余各项不等它们。supervisor 同日定：「找搭子」的板块说明写清楚拼车该发在哪里（第 3 项）；社区列表和「关注的人」滑到底要接着往下读（第 4 项）；没登录的人在手机上打开别人发来的商品、主页、活动、板块，当场能换语言（第 5 项）；举报选了原因，后面那句写不写都会发出去（第 9 项）；搜索订阅把拼车的起点、终点也算进去（第 11 项，修改 D-70 第 2 项 b）。SPEC 与 ENGINEERING 已照 D-73 第 3、5、11 项对齐。
 
 ## 待定
 
@@ -5300,7 +5301,7 @@ P5.5 的 scripts/pilot-metrics.sql 与本表逐字一致。改定义只改本表
 | 活动信息核对 | 转发活动的录入与核对、学校活动挑选（D-33）、活动被举报后的下架 | Eric（兼任）、轮值伙伴（D-28） | 待填 | 合作组织撤回后 48 小时内下架（SPEC 6.7.11） |
 | 官方账号 | admin@caaciorg.com 对应的站内账号：发站务帖与新来先看、开活动讨论 | Eric 持有登录 | — | profile id 见 E6 |
 
-前四行任一「负责人」或「每周小时」为空，就不进 P5（LEGAL.6）。站务写的指南署名「整理：{实名}」。
+前四行任一「负责人」或「每周小时」为空，就不进 P5（LEGAL.6）。站务写的指南不署名，末尾写「最后核实：YYYY-MM-DD」，AI 起草的加一句说明（D-25，2026-12-25 改定）。
 
 ## 授权边界
 
@@ -5338,7 +5339,7 @@ P5.5 的 scripts/pilot-metrics.sql 与本表逐字一致。改定义只改本表
 这部分全由人做：执行任务是 CONTENT.1–CONTENT.6，OMO 不访问任何外站（RUNBOOK「STOP 清单」）。风险矩阵、判例和模板 A–E 原文在 [appendix/research/cold-start-legal.md](appendix/research/cold-start-legal.md)。
 
 可以做：
-1. 人工浏览外站（尽量不登录），只为收集常见问题。问题用自己的话写，答案写成原创指南；事实引 UIUC、ISSS、MTD、市政府等官方页面，并写「最后核实：YYYY-MM-DD」。LLM 只润色自己写的稿子。
+1. 人工浏览外站（尽量不登录），只为收集常见问题。问题用自己的话写，答案写成原创指南；事实引 UIUC、ISSS、MTD、市政府等官方页面，并写「最后核实：YYYY-MM-DD」。AI 可以起草，发布负责人看过点头才发，末尾写明用了 AI（2026-12-25 改定）；别人的帖子照旧不交给 AI 改写。
 2. 请 CAACI 校友、董事、学长学姐和好帖作者本人用自己的账号来发。
 3. 特别好的外站帖，一对一请作者书面授权（模板 C、D、E，每周不超过 10 条），在正文开头用模板 B 署名，知乎内容加「发表于知乎」；每篇在授权记录表里有一行。
 4. 不定期发「外站导读」：每篇 3–5 个讨论串，每串不超过 150 字的自己的概括，最多引 1 句原文，附链接和模板 A 署名；敏感话题不写用户名。

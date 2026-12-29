@@ -135,7 +135,7 @@ CAACI 的中文全称照 caaciorg.com 的写法，本文件不自造。
 | 申诉 | 申诉 | Appeal | 管理动作 decide_appeal（现有） | 沿用现有流程 |
 | 账号受限 | 账号受限 | Restricted | suspensions；`suspended.*` | 文案里「评论」改「回复」 |
 | 官方账号 | 发布负责人自己的站内账号，昵称照旧；协会公用邮箱的账号注册后可以并列（徽章「官方」） | The release lead's own account, nickname unchanged; an account of the association's mailbox may join it (badge Official) | `COMMUNITY_OFFICIAL_PROFILE_ID`；`posts.is_official` | 只有管理员逐条标了「官方」的帖子带徽章，这些账号的其他帖子是普通帖子；活动讨论帖用列在第一位的账号发；客户端不能写 is_official（D-13、D-72） |
-| 站务（角色） | 站务 | Site team | 无 | Eric 和轮值伙伴（D-08、D-28）；团队写的指南署名「整理：{实名}」 |
+| 站务（角色） | 站务 | Site team | 无 | Eric 和轮值伙伴（D-08、D-28）；团队写的指南不署名，末尾写「最后核实：YYYY-MM-DD」，AI 起草的加一句说明 |
 | 校园邮箱验证徽章 | 校园邮箱已验证 | Campus email verified | `profiles.is_illini_verified` | 见 1.6 |
 | 活动 | 活动 | Events | public.community_events；pages/events/index、pages/event/detail/index、pages/event/create/index | 四类来源同一种卡片，见 6.7 |
 | 活动来源：CAACI | CAACI 主办 | Hosted by CAACI | `source_type='caaci'` | 来自官网公开活动接口 |
@@ -162,7 +162,7 @@ slug 不改。卡片说明用于首页板块卡（≤16 字）；板块页说明
 | campus-life | 校园日常 | Campus life | 课程、考试、校园里的事 / Classes, exams, campus life | 课程、考试、校园里的事。选课经验也可以发在学长学姐说。/ Classes, exams and campus life. Course-planning advice also fits Ask alumni. |
 | settling-market | 落脚香槟 | Settling in | 租房、银行卡、驾照、公交 / Housing, banks, licenses, buses | 租房、银行卡、驾照、公交。买卖东西请去「二手」。/ Housing, banking, driver's licenses, buses. To buy or sell, use Market. |
 | alumni-career | 学长学姐说 | Ask alumni | 选课、实习、读研，问过来人 / Courses, internships, grad school | 选课、实习、读研，问问过来人。/ Courses, internships and grad school. Ask people who've been there. |
-| events-social | 找搭子 | Find a buddy | 拼车、饭搭子、自习、看球 / Rides, meals, study, games | 拼车、饭搭子、自习、看球。有固定时间地点的聚会可以在活动页发起。/ Rides, meals, study sessions, games. Gatherings with a set time and place can go on the Events page. |
+| events-social | 找搭子 | Find a buddy | 拼车、饭搭子、自习、看球 / Rides, meals, study, games | 拼车、饭搭子、自习、看球。定了日期和座位的拼车请发到「二手」的「拼车」。有固定时间地点的聚会可以在活动页发起。/ Rides, meals, study sessions, games. For a ride with a set date and seats, use Market, under Rideshare. Gatherings with a set time and place can go on the Events page. |
 | local-deals | 吃喝好店 | Around town | 香槟附近吃喝和小店 / Food and shops nearby | 香槟附近吃喝和小店。只写自己去过的，不发未经核实的商家优惠。/ Food and shops around town. Write about places you've been; no unverified promotions. |
 
 英文板块名最长 12 个字符（Find a buddy），chip 不换行。
@@ -354,7 +354,7 @@ slug 不改。卡片说明用于首页板块卡（≤16 字）；板块页说明
 2. 顺序固定，不随数据变化。区块按阈值显示或隐藏，隐藏时不留「暂无内容」空框。例外：5 个讨论板块和二手卡一直在，内容不够时用补位行。
 3. 一个区块只用一种形态：讨论是文字行，二手是图片加价格，活动是日期块。首页不出现大卡片帖子、正文摘要和带配图的帖子；摘要只在板块页和全部讨论出现。
 4. 去重：同一个帖子在首页只出现一次。优先级：置顶 > 板块卡 > 全站最新 > 本周热议。
-5. 每张板块卡：桌面最多 4 行、手机 3 行；最多 1 条置顶；同一作者最多 2 行。官方账号的帖子：守则和指南（放进新来先看的官方帖）最多 5 条，取最新；其他官方帖从新到旧，只在整个首页的官方帖不满 3 条时补到 3 条；其余照常进全部讨论。
+5. 每张板块卡：桌面最多 4 行、手机 3 行；最多 1 条置顶；同一作者最多 2 行。官方账号的帖子：守则和指南（放进新来先看的官方帖）最多 5 条，取最新，置顶的不受 5 条限制；其他官方帖里最新的一条总能参加排位，指南再多也不挤掉它，再往下从新到旧，只在整个首页的官方帖不满 3 条时补到 3 条；其余照常进全部讨论。
 6. 板块色只用在 3px 色条和板块名上（D-35 后）；主色只给「发话题」；不用渐变、插画、轮播、图标墙；最小字号 12px。
 7. 文字：板块说明不超过 16 字、写具体话题；区块标题只用名词；按钮写动作（「发话题」「全部活动」）；不用 emoji，不放口号。
 8. 首页永远不出现：广告；签到、积分、勋章、道具；等级榜、活跃排行；「历史上的今天」、新闻聚合；未经核实的商家优惠；AI 生成的摘要；没有标注来源的转载或翻译；显示为 0 的计数；浏览量、在线人数、注册人数。
@@ -404,7 +404,7 @@ slug 不改。卡片说明用于首页板块卡（≤16 字）；板块页说明
 | # | 元素 | 规格 |
 |---|---|---|
 | 1 | 手机顶栏与标签行 | 同 5.3 ①②，当前板块高亮；顶栏左侧加返回箭头回社区首页 |
-| 2 | 板块头 | 板块名 22px/600；板块页说明 13px `--ink-soft`（第 3 节）；右侧文字按钮「发话题」，打开面板时预选该板块 |
+| 2 | 板块头 | 板块名 22px/600；板块页说明 13px `--ink-soft`（第 3 节）；右侧文字按钮「发话题」，打开面板时预选该板块；H5 宽度 <768px 且未登录时，「发话题」下面是语言切换按钮（高 44px），登录后不显示（D-73） |
 | 3 | 排序 tab | P3.4 前：新发布｜热门。P3.4 起：最新回复｜新发布｜待回答｜热门，默认最新回复。「关注的人」不出现在板块页 |
 | 4 | 置顶 | 该板块的置顶话题排最上 |
 | 5 | 话题行 | 6.3 节；只列该板块的话题，动态没有板块，不出现 |
@@ -676,7 +676,7 @@ slug 不改。卡片说明用于首页板块卡（≤16 字）；板块页说明
 | 10 | 安全提示（只在网友发起）：「见面选公共场所；费用当面 AA，不要提前转账给不认识的人；遇到问题点右上角「举报」。」 |
 | 11 | CAACI 同步来源：「来源信息核对于 {M月D日 HH:mm}」；学校行：「来源信息核对于 {M月D日 HH:mm}，以学校页面为准」（来自 community_campus_event_checked_at）；13px `--ink-quiet` |
 | 12 | 页底「信息有误？告诉站务」：H5 打开 mailto:help@illinimarket.com（主题预填活动标题），小程序复制邮箱 |
-| 13 | 右上角菜单：复制链接；网友发起另有「举报」（举报对应话题）；发起人本人另有「取消活动」 |
+| 13 | 右上角菜单：复制链接；网友发起另有「举报」（举报对应话题）；发起人本人另有「取消活动」。H5 宽度 <768px 且未登录时，菜单左边是语言切换按钮（高 44px），登录后不显示；商品详情在价格那一行的右边、对方主页在页头末尾也有同样的按钮（D-73） |
 
 P4.9由官方账号开讨论时，正文固定为「这里是这场活动的讨论帖，时间和地点以活动页为准。」不把具体时间地点写进帖子，活动改期后仍以活动页为准。英文界面也使用这段中文正文；按D-43采用现有行为（D-59第9d项）。
 
@@ -1429,7 +1429,7 @@ RPC 错误码对应的 key（错误码清单在 ENGINEERING §9.9）：`member_e
 
 | 内容 | 谁发 | 放在哪 | 站内写法 |
 |---|---|---|---|
-| 原创指南 | 作者本人账号或官方账号 | 对应板块；长期有用的由管理员放进新来先看 | 正文末尾一行「整理：{实名}」；事实来自官方页面时加「最后核实：YYYY-MM-DD」；吃喝好店的亲自体验在标题后加「（编辑亲测）」，照片自己拍 |
+| 原创指南 | 作者本人账号或官方账号 | 对应板块；长期有用的由管理员放进新来先看 | 正文末尾一行「最后核实：YYYY-MM-DD」，AI 起草的接着写「用 AI 协助整理，日期和价钱以原网页为准。」，不署名（D-25，2026-12-25 改定）；吃喝好店的亲自体验在标题后加「（编辑亲测）」，照片自己拍 |
 | 校友回答 | 校友本人账号 | 话题回复 | 普通回复，不加标注 |
 | 外站导读 | 官方账号 | 对应板块，不定期，不做每周栏目 | 标题「外站导读 · {主题}」；每个讨论串 ≤150 字自己的概括、最多引 1 句原文、附链接，串末加模板 A；不截图，不搬图；一亩三分地不作固定来源 |
 | 授权转载 | 官方账号（或作者本人） | 对应板块 | 正文开头模板 B；知乎内容加「发表于知乎」 |
