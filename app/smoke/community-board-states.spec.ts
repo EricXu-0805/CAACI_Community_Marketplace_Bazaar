@@ -169,7 +169,7 @@ for (const size of [PHONE, DESKTOP]) {
       await expect(composerBoard(page, '校园日常')).toHaveAttribute('aria-pressed', 'false')
     })
 
-    if (size.mobile) for (const [lang, words, lines] of [['zh', zh, 3], ['en', en, 5]] as const) {
+    if (size.mobile) for (const [lang, words] of [['zh', zh], ['en', en]] as const) {
       test(`the buddy board says where a ride with a date and seats belongs, shown whole (${lang})`, async ({ page }) => {
         await open(page, '?board=events-social', feed([...SETTLING, ...BUDDIES]), { signedIn: true, lang })
         const scope = page.locator('.board-head .bh-scope')
@@ -177,14 +177,12 @@ for (const size of [PHONE, DESKTOP]) {
         // It names the place a ride goes by the words the app shows for it: the Market tab and its Rideshare category.
         await expect(scope).toContainText(words['home.navMarket'])
         await expect(scope).toContainText(words['cat.rideshare'])
+        // Shown whole: not cut and inside the window. How many lines it takes depends on the fonts of the machine.
         const shown = await scope.evaluate(el => {
-          const range = document.createRange()
-          range.selectNodeContents(el)
-          const tops = new Set([...range.getClientRects()].filter(rect => rect.width > 0).map(rect => Math.round(rect.top)))
           const box = el.getBoundingClientRect()
-          return { lines: tops.size, cut: el.scrollHeight > el.clientHeight + 1, inWindow: box.left >= 0 && box.right <= window.innerWidth }
+          return { cut: el.scrollHeight > el.clientHeight + 1, inWindow: box.left >= 0 && box.right <= window.innerWidth }
         })
-        expect(shown).toEqual({ lines, cut: false, inWindow: true })
+        expect(shown).toEqual({ cut: false, inWindow: true })
       })
     }
 
