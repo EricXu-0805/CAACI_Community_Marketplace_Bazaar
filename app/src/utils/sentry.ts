@@ -474,6 +474,27 @@ export function captureAuthFailure(err: unknown, source: string): void {
   captureException(err, { tags: { source } })
 }
 
+/**
+ * How long a search took, how many rows came and in how many calls: one
+ * transaction, on the share of traces that is sampled. The words are not for
+ * here, and nothing else about the search is.
+ */
+export function recordSearch(room: 'community' | 'market', startedAt: number, rows: number, calls: number): void {
+  // #ifdef H5
+  try {
+    Sentry.startInactiveSpan({
+      name: `search ${room}`,
+      op: 'search',
+      startTime: startedAt,
+      forceTransaction: true,
+      attributes: { rows, calls },
+    }).end()
+  } catch {
+    console.warn('[sentry] recordSearch failed')
+  }
+  // #endif
+}
+
 export function addBreadcrumb(crumb: {
   category: string
   message: string

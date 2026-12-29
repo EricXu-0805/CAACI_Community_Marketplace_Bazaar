@@ -49,7 +49,7 @@ export function scrubTraceValue(value: unknown, depth = 0): unknown {
     for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
       if (/password|secret|cookie|authorization|access.?token|refresh.?token|api.?key/i.test(key)) {
         clean[key] = REDACTED
-      } else if (/^(?:url\.)?(?:query|search|fragment|hash)(?:\.|$)|query_string/i.test(key)) {
+      } else if (/^(?:url\.|http\.)?(?:query|search|fragment|hash)(?:\.|$)|query_string/i.test(key)) {
         clean[key] = REDACTED
       } else {
         clean[key] = scrubTraceValue(entry, depth + 1)
