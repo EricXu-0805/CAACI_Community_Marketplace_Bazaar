@@ -279,6 +279,11 @@ function goTab(url: string) { uni.switchTab({ url }) }
 .cx-chip-t { font-size: 14px; color: var(--ink-soft); white-space: nowrap; }
 .cx-chip.on { box-shadow: inset 0 0 0 1px var(--brand); }
 .cx-chip.on .cx-chip-t { color: var(--brand); }
+/* #ifdef H5 */
+/* The region label gives way before the search and the bell leave the window. */
+.cx-top .cx-regions, .cx-top .cx-region { flex: 0 1 auto; min-width: 0; }
+.cx-top .cx-region { overflow: hidden; text-overflow: ellipsis; }
+/* #endif */
 
 /* #ifdef MP-WEIXIN */
 /*

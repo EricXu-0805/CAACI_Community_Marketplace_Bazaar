@@ -17,6 +17,10 @@
         <UIcon name="chevron-left" size="xs" color="accent-primary" />
       </view>
       <text class="header-title">{{ t('nav.events') }}</text>
+      <!-- #ifdef H5 -->
+      <!-- D-73 item 5: a signed-out reader changes the language here. Below 768px only, as on the topic page. -->
+      <LanguageToggle v-if="authState === 'anonymous'" class="header-language" />
+      <!-- #endif -->
       <EventMenu v-if="event && !loading" :event="event" @cancelled="onCancelled" />
     </view>
 
@@ -94,10 +98,13 @@
  */
 // #ifdef H5
 import AppSidebar from '../../../components/AppSidebar.vue'
+import LanguageToggle from '../../../components/LanguageToggle.vue'
 import CommunityHeader from '../../../components/CommunityHeader.vue'
 import { useEventHeader } from '../../../composables/useEventHeader'
+import { useAuth } from '../../../composables/useAuth'
 const { desktop, search: headerSearch, isLoggedIn: headerLoggedIn, home: headerHome,
   all: headerAll, submit: headerSubmit, board: headerBoard, login: headerLogin } = useEventHeader()
+const { authState } = useAuth()
 // #endif
 import { mpChromeVars, mpThemeClass } from '../../../composables/useMpChrome'
 const mpChrome = mpChromeVars()
@@ -260,6 +267,12 @@ function onCancelled(result: { readonly id: string; readonly cancelled_at: strin
 }
 .back-btn { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .header-title { flex: 1; font-size: 17px; font-weight: 600; color: var(--ink); }
+/* #ifdef H5 */
+.header .header-language { padding: 0; margin: -6px 0; }
+@media (min-width: 768px) {
+  .header .header-language { display: none; }
+}
+/* #endif */
 .ed { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-5) var(--space-4) var(--space-8); background: var(--surface); }
 .ed-title { font-size: 22px; line-height: 30px; font-weight: 600; color: var(--ink); }
 .ed-off { text-decoration: line-through; color: var(--ink-quiet); }

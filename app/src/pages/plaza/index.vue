@@ -55,7 +55,13 @@
         <text v-if="selectedCategory === 'events-social'" class="bh-events" role="button" tabindex="0" data-test="board-events"
           @click="openEvents" @keydown.enter.prevent="openEvents">{{ t('events.calendarLink') }}</text>
       </view>
-      <text class="bh-compose" role="button" @click="openComposer">{{ t('plaza.write') }}</text>
+      <view class="bh-side">
+        <text class="bh-compose" role="button" @click="openComposer">{{ t('plaza.write') }}</text>
+        <!-- #ifdef H5 -->
+        <!-- D-73 item 5: a signed-out reader changes the language here; the top bar has no room for it. Below 768px only, as on the topic page. -->
+        <LanguageToggle v-if="authState === 'anonymous'" class="bh-language" />
+        <!-- #endif -->
+      </view>
     </view>
 
     <!-- Feed tabs live OUTSIDE the scroll area (directly under search) so
@@ -795,6 +801,7 @@ import { dimsToAspectStyle, readNaturalDims } from '../../utils/imgStyle'
 import type { ImageDim } from '../../types'
 // #ifdef H5
 import AppSidebar from '../../components/AppSidebar.vue'
+import LanguageToggle from '../../components/LanguageToggle.vue'
 // #endif
 import { BASE_URL } from '../../config/runtime'
 import CustomTabBar from '../../components/CustomTabBar.vue'
@@ -830,7 +837,7 @@ const { isDark } = useTheme()
 const defaultAvatarSrc = computed(() =>
   isDark.value ? '/static/default-avatar-dark.svg' : '/static/default-avatar.svg'
 )
-const { currentUser, isLoggedIn, requireAuth: requireSignIn, awaitAuthReady } = useAuth()
+const { currentUser, isLoggedIn, authState, requireAuth: requireSignIn, awaitAuthReady } = useAuth()
 const replyRestricted = computed(() => isSuspensionActive(currentUser.value))
 const { posts, loading, hasMore, fetchError, fetchPosts, invalidatePosts, fetchPost, createPost, recoverCreatedPost, deletePost, toggleLike, toggleCommentLike, fetchComments, loadEarlierComments, findComment, rereadCommentsUnder, createComment, deleteComment, fetchMyActiveItems, clearPosts } = usePlaza()
 const { following, followingLoaded, loadMyFollowing } = useFollow()
@@ -3824,6 +3831,14 @@ function promptReport(targetType: 'post' | 'user' | 'item' | 'comment', targetId
 .bh-name { font-family: var(--font-serif); font-size: var(--t-h2); line-height: var(--lh-h2); font-weight: 600; color: var(--ink); }
 .bh-scope { font-size: var(--t-caption); line-height: var(--lh-caption); color: var(--ink-soft); }
 .bh-events { align-self: flex-start; min-height: var(--space-7); font-size: var(--t-caption); line-height: var(--space-7); color: var(--ink-soft); cursor: pointer; }
+.bh-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-1); }
+/* #ifdef H5 */
+.board-head .bh-language { padding: 0; }
+.bh-language :deep(.u-btn) { padding: 0 var(--space-3); background: transparent; }
+@media (min-width: 768px) {
+  .board-head .bh-language { display: none; }
+}
+/* #endif */
 .bh-compose {
   flex: none; padding: 0 var(--space-3); border-radius: var(--radius-sm);
   font-size: 14px; line-height: var(--space-7); color: var(--ink); white-space: nowrap;
