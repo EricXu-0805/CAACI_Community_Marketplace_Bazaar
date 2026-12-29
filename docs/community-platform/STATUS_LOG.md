@@ -11331,3 +11331,47 @@ REJECTED | anon posts a topic | 42501 | permission denied for table posts
 - 三条分支都从 f8efb795 建：D codex/community-finding-20261230（~/work/illini-finding）、E codex/community-duty-20261230（~/work/illini-duty）、Q codex/community-notice-20261230（~/work/illini-notice）；D 的并行起草用 ~/work/d73-d1、d73-d2、d73-d3（本地 wip 分支，不推送）。依赖从树相同的工作树拷贝（lockfile 与 253e009e 相同），回执在子任务开工前写好。
 - 先做：D 第 3、4、5、15、16 项，E 第 10 项，Q 第 11 项；第 1、2、6、7、8、9、12 项等发布负责人答复、supervisor 放行，放行之前一个字不写。
 - 发布负责人 12-30 让继续：STATUS 第 5 行与 FINAL 第二十六批 ④ 记的「暂停下一批」到此为止（supervisor 12-29 开工消息）。BACKLOG CONTENT.2 照 D-25（2026-12-25 改定）改两处：指南可以由 AI 起草，负责人看过点头才发；末尾不署名，写「最后核实」与 AI 协助的说明。续跑提醒只留一个 3600 秒的。下一条: D、E、Q 各自实现
+
+### L919 · 2026-12-29 14:36 CT · D-73 第 3 项（D）：「找搭子」板块写明拼车去处
+- task_id: D-73.3；只改 plaza.boardScope.events-social（zh.ts:1083、en.ts:1091）为原文的字，boardDesc、boardAsk 不动。提交 12a9ea36（起草 b4d890b6，wip/d73-d1）。
+- 红：community-board-states.spec.ts 新例，基线上板块说明里既无「二手」也无「拼车」（$EV/3/red.log）；绿 38 个，中文三行、英文五行；settling-market 与 community-home-catalog 为对照，前后都绿。截图 8 张（390、1280，中英，深浅）。行号与 f8efb795 一致。
+
+### L920 · 2026-12-29 14:36 CT · D-73 第 4 项（D）：社区列表与「关注的人」滑到底接着读
+- task_id: D-73.4；plaza/index.vue（#plaza-feed-panel 加 @scroll，loadMore 之后 loadAtEnd）、following/index.vue（.list）照原文 a、b，debounce 只是 import。提交 2366c787（起草 8e9061ea，wip/d73-d2；在第 5 项之后摘上，patch-id 相同）。
+- 红：read-failure-states.spec.ts，基线上「关注的人」停在 75 中的 60、社区列表停在 50 中的 40（$EV/4/red.log）；绿 19/19。对照：停在中间或真末尾 600 毫秒内不再读、第二页失败只请求一次，前后都绿。截图 8 张。
+
+### L921 · 2026-12-29 14:36 CT · D-73 第 5 项（D）：分享链接去的四页有语言按钮
+- task_id: D-73.5；event/detail、seller、detail、plaza 板块头，CommunityHeader.vue 两条 H5 规则；夹具 community-member-event-fixture.ts:19、:48 放行 lang null。提交 6ec73d74（起草 54fd30c3，wip/d73-d3）与 7058db23（审查 DD1、DD2：两个对照先等登录状态落定）。
+- 红：shared-links-return-after-welcome-and-sign-in.spec.ts，基线上 13 例失败：四页 390、360 无按钮 8 例，铃铛 5 例。代码与原文不符处：原文 5 f 说 360、375、390 铃铛右边都在窗外，基线上「板块页、英文、390px」本来就在窗内，那一例是对照不是红（以代码为准）。绿 124（含 48 张截图运行）。
+- DD1、DD2 的先红：把页面临时改坏（按钮不渲染、资料晚 1.5 秒到）时旧对照照样过、新对照失败（$EV/5/review-fix/）；页面已还原，绿 76。
+
+### L922 · 2026-12-29 14:36 CT · D-73 第 15 项（D）：去 Google 慢时保住已填的字
+- task_id: D-73.15；login/index.vue 在 pageshow 旁加 pagehide（googleTap++、googleLoading 置真），同加同删；计时器上方注释改正。提交 c088750e（起草 798a0301，wip/d73-d2）。
+- 红：login-cancel-navigation.spec.ts，基线上十秒后 pagehide 邮箱框仍可编辑（$EV/15/red.log）；计时那一例在基线上绿，去掉 tap === googleTap 后红过一次（red-timer-check-removed.log）；绿 23/23。
+
+### L923 · 2026-12-29 14:36 CT · D-73 第 16 项（D）：两处小改
+- task_id: D-73.16；product-publishing-discovery.spec.ts 重载前等第二次隐藏到达；chat.fail 从 zh.ts、en.ts 删除（没有地方拼出这个键，git grep 为空）。提交 5c1724bd（起草 0c43bae8）。竞态在一次性副本里做出（旧写法重载后剩 2 张卡）；30 个读词典的 node 测试 793/793 前后都绿。
+
+### L924 · 2026-12-29 14:36 CT · D-73 D：两审一驳、门禁、第一次推送
+- 审查：DD（找错）三条 minor 全在测试（DD1、DD2 立、DD3 驳回：原文 4 c 写明 600 毫秒）；DR（规则）DR1 major＝合起来的头还没过门禁（推送前在最终头上跑）、DR2 见 L921、DR3 PR 正文不点名等待项（已删）。反驳 ref-D1 同上。
+- 门禁 在 7058db23 上：类型检查、H5 构建与验收、小程序构建与 CI 检查、全量公开 smoke 1433 过 1 跳过 0 失败、CI 边界 4134 个测试 4133 过 1 跳过 0 失败。推送 1/4：7058db2313250e0153d09eccdf4e5425aaba343c，草稿 PR #418（base main），17d 扫描 0。
+
+### L925 · 2026-12-29 14:36 CT · D-73 第 10 项（E）：值班的人用的文档
+- task_id: D-73.10；docs/admin/RUNBOOK.md（:243–245 举报队列、L5 行、决策树、阶梯下一句）、RUNBOOK.md「Backup & restore」两节（公开照片的副本、数据库之外的设置）；Topics tab 不提（第 8 项在等）。提交 b611ec51。每句对代码的依据在 $EV/10/claims.md；读两份 RUNBOOK 的 13 个测试文件 118/118 前后都绿。
+- 两审一驳：ED1、ER1（major，反驳维持）——决策树「Severe (CSAM, doxing, threats)」下是原文的「screenshots, remove the content, then L5 permanent」；ED2（一个人的头像、昵称、简介在后台也删不掉）、ED4（详情页清单没写 Remove content）minor；ED3 驳回；ER2 见门禁。改法都要改原文的字，问了 supervisor 两次都没在 30 分钟内答复，照原文，进 FINAL ⑦。
+
+### L926 · 2026-12-29 14:36 CT · D-73 E：门禁与第一次推送
+- 只有文档：照 D-69 第 13 项只跑 CI 边界（在已提交的头上，补上 ER2 说的证据）（b611ec51：4134 个测试 4133 过 1 跳过 0 失败，含 runbook 的检查）。D、Q 都推出后推：推送 1/4 b611ec5170315c863ffd4df0c203b54d42dd2d16，草稿 PR #420，第一行「documents only, nothing to release」。
+
+### L927 · 2026-12-29 14:36 CT · D-73 第 11 项（Q）：搜索订阅读拼车路线（迁移 Q）
+- task_id: D-73.11；Qts 20261229171725；public.process_listing_notification_job(integer) 函数体 md5 7e862ef80da2ac688dc2034bcf92e969 → bb876fd95b7a0a0384ab18202a15e787，只多原文 a 的两处与它们弄错的两句注释。五个提交 ca538f97、2bf9a2f6、e2bfd586、f6e5a1fc、285eb715。
+- sha256：迁移 89fb49270f499ae2786bee614d03cda0afac2d94092b3fc8313fda9cf6e830e2，PRECHECK 856aab302560f84d5df76a0437f432e809f9f8c1fbcb460fa265964b8d983be4，VERIFY 06d6880931f4e45560aa26a132317a373fa1e41dbb9b19b638f8490a6d62cfb4，REGRESSION 9e7c8d2221c781612c117d1bf7c7ca3a2d5d7feb9e4422fcb043e74da120b2a3。
+- 红：durable-background-jobs.test.mjs 第二个测试（本地 PostgreSQL，skipped 0）基线上 2 例失败、绿 357/357；REGRESSION Q 无 Q 时 4 例失败、有 Q 5/5；第 11 d 项两个测试先红后绿。回放：76 个冻结 VERIFY、66 个冻结 REGRESSION 有无 Q 各跑一遍，只有 VERIFY K、L、N 变，正好是三条交接行；L-SQL 200/200。
+- 简报把 20261223073549 叫成 N（它是 K），子任务照 D-73 做了，没被带偏。
+
+### L928 · 2026-12-29 14:36 CT · D-73 Q：两审一驳、门禁、第一次推送
+- 审查：QD 一条 minor（关键词里的全角空格在 C locale 下拆不开，原有问题，改法在 useSavedSearch.ts，超出 11 a → ⑦）；QR 一条 minor（saved-search smoke 红过一次，见 L929）。反驳 ref-Q1：两条都立、都不是 Q 的缺陷。QD 违反只读在 /tmp 写过一个副本，已删。
+- 门禁 Q-1：install、typecheck、h5、h5accept、mp、mpci 过；saved-search smoke 111 过、1 失败（见 L929）；【OMO自决】不整套重跑，在同一个头上补 CI 边界与回放 在 285eb715 上：CI 边界 4138 个测试 4137 过 1 跳过 0 失败（含第 11 项的 PostgreSQL 测试），本地全迁移回放 200/200、0 错误，带 I、K、L、N、O、Q 的 PRECHECK、VERIFY、REGRESSION。推送 1/4 285eb7153165c2d163a662dfd023a045210e3363，草稿 PR #419，第一行照第 13 项。
+
+### L929 · 2026-12-29 14:36 CT · 原有的偶发失败：saved-search-from-empty.spec.ts
+- 点了空结果页「有了告诉我」按钮后页面停在首页、没有跳到搜索订阅页（几个不同用例轮流红）。照 D-68 第 11 b 项在 detached 的 f8efb795 上单跑：一轮 80 次 0 失败，反序一轮 160 次 5 失败；Q 上 400 次 5 失败。跟着机器负载走，跟本批无关。这个 spec 属于等放行的第 1 项，不冻结也不钉住，本批不改；进 FINAL ⑦。下一条: 三个 PR 的 CI 结论；supervisor 放行的消息与第 10 项三处文字的答复
