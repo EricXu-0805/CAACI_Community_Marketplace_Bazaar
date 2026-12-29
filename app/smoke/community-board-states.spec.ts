@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { supabaseRefForBuild } from './supabase-ref'
 import { visualAudit } from './visual-audit'
 import { CURRENT_CONSENT_VERSION } from '../src/legal'
+import { readPosts, searchesPosts } from './posts-table.mjs'
 
 /*
  * HOME.5 (SPEC 6.1, 6.2, 7): a board page opens with its name, what belongs
@@ -51,7 +52,8 @@ interface Feed {
   /** Resolves when the first page may be answered. */
   hold: Promise<void> | null
   requests: number[]
-  searches: Record<string, unknown>[]
+  /** What the searches asked for; the reads of the lists stay in `requests`. */
+  searches: URL[]
   /** Who the signed-in reader follows; null makes that read fail. */
   follows: string[] | null
   /** The user_id filter of each posts read, '' when it had none. */
@@ -66,6 +68,10 @@ async function serve(page: Page, state: Feed, profile?: Record<string, unknown>)
   await page.route('**/*.supabase.co/**', async route => {
     const request = route.request(), url = new URL(request.url())
     const json = (body: unknown) => route.fulfill({ contentType: 'application/json', headers: { 'content-range': '0-0/0' }, body: JSON.stringify(body) })
+    if (searchesPosts(url.href)) {
+      state.searches.push(url)
+      return json(readPosts(state.rows.map(row => ({ region: 'cu', ...row })), url.href))
+    }
     if (url.pathname.endsWith('/rest/v1/posts')) {
       const limit = Number(url.searchParams.get('limit') || 20)
       const category = url.searchParams.get('category')?.replace(/^eq\./, '')
@@ -87,10 +93,6 @@ async function serve(page: Page, state: Feed, profile?: Record<string, unknown>)
     if (url.pathname.endsWith('/rest/v1/follows')) {
       if (!state.follows) return route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"boom"}' })
       return json(state.follows.map(followee_id => ({ followee_id })))
-    }
-    if (url.pathname.endsWith('/rest/v1/rpc/search_community_posts')) {
-      state.searches.push(request.postDataJSON())
-      return json([])
     }
     return json(url.pathname.endsWith('/rest/v1/rpc/get_my_profile') && profile ? profile : [])
   })
@@ -231,10 +233,11 @@ for (const size of [PHONE, DESKTOP]) {
       await expect(page.locator('.topic-row')).toHaveCount(5)
       const field = page.locator(size.mobile ? '.sb-input input' : '.cx-search input')
       await field.fill('二手冰箱')
-      // The search RPC cannot narrow by author, so the result is shown under the first tab.
+      // A search does not narrow by author, so the result is shown under the first tab.
       await expect(page.locator('#plaza-feed-panel .empty .empty-text')).toHaveText('没找到和「二手冰箱」有关的话题')
       await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true')
       expect(state.searches.length).toBeGreaterThan(0)
+      expect(state.searches.filter(url => url.searchParams.has('user_id'))).toEqual([])
       await tabs(page).nth(4).click()
       await expect(field).toHaveValue('')
       await expect(page.locator('.topic-row')).toHaveCount(5)
@@ -358,7 +361,8 @@ for (const size of [PHONE, DESKTOP]) {
       // The field reaches the model behind a throttle; the result line is drawn from the model.
       const empty = page.locator('#plaza-feed-panel .empty')
       await expect(empty.locator('.empty-text')).toHaveText('没找到和「二手冰箱」有关的话题')
-      expect(state.searches.at(-1)).toMatchObject({ region_in: 'cu' })
+      expect(state.searches.map(url => url.searchParams.get('region'))).toContain('eq.cu')
+      expect(state.searches.filter(url => url.searchParams.get('region') !== 'eq.cu')).toEqual([])
       await empty.getByRole('button', { name: '发话题', exact: true }).click()
       await expect(page.locator('.topic-title-input input')).toHaveValue('二手冰箱')
     })

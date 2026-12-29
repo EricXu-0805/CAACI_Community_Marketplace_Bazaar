@@ -12,6 +12,10 @@ import { expandSearch, friendlyErrorMessage } from '../utils'
 import { checkContent, clearLocalDuplicate, isLocalDuplicate, remoteModerate } from '../utils/contentSafety'
 import { mpTextGate } from './useWechatSecCheck'
 import { addBreadcrumb, captureException } from '../utils/sentry'
+// #ifdef H5
+import { loadSearch } from '../search/load'
+import type { Pages } from '../search'
+// #endif
 import {
   assertI18nWrite,
   assertPublicMediaWrite,
@@ -56,6 +60,19 @@ const likeInFlight = new Map<string, AccountRequestToken>()
 // so every consumer of usePlaza() shares one race surface. Mirrors the same
 // pattern applied to useItems.ts in commit 66466d3.
 let latestRequestId = 0
+
+// #ifdef H5
+/** False: a search asks search_community_posts, as the mini-program does. */
+const DIRECT_SEARCH = true
+// For all calls of one page together, the file of the search included. After that the server's function is asked.
+const DIRECT_SEARCH_TIMEOUT_MS = 10_000
+// The search on the page. `pages` is null as soon as it goes on through the server's function.
+let directSearch: { key: string; pages: Pages<Post> | null; calls: AbortController } | null = null
+function stopDirectSearch() {
+  directSearch?.calls.abort()
+  directSearch = null
+}
+// #endif
 
 /**
  * The feed is process-wide, but liked_by_me is account-private.  Invalidate
@@ -130,6 +147,9 @@ export type RetryAttachResult = {
 
 function resetPlazaState() {
   latestRequestId += 1
+  // #ifdef H5
+  stopDirectSearch()
+  // #endif
   posts.value = []
   loading.value = false
   hasMore.value = true
@@ -161,6 +181,10 @@ const POST_SELECT = `${POST_COLUMNS},
     display_order,
     item:items(${ATTACHED_ITEM_FIELDS})
   )`
+// #ifdef H5
+// The same, for a condition on the author: a post whose author does not meet it stays away.
+const POST_SELECT_BY_AUTHOR = POST_SELECT.replace('posts_user_id_fkey(', 'posts_user_id_fkey!inner(')
+// #endif
 
 // An attached item that was soft-deleted (e.g. via account deletion,
 // migration 058) comes back as a post_items row whose embedded `item` is
@@ -398,11 +422,76 @@ export function usePlaza() {
   // Fence the previous feed immediately, without dropping pending attachments.
   function invalidatePosts() {
     latestRequestId += 1
+    // #ifdef H5
+    stopDirectSearch()
+    // #endif
     posts.value = []
     loading.value = false
     hasMore.value = true
     fetchError.value = ''
   }
+
+  // #ifdef H5
+  /**
+   * The posts of a board under a tab, in its order, narrowed to what a search asks for. Which posts these are is said
+   * in fetchPosts too, for the feed; smoke/community-search.test.mjs holds the two against each other.
+   */
+  function searchQuery(select: string, category: PostCategory | undefined, sort: PlazaSort, narrow: (q: any) => any) {
+    let q: any = supabase.from('posts').select(select).eq('status', 'active').eq('region', ACTIVE_REGION)
+    if (category) q = q.eq('category', category)
+    if (sort === 'unanswered') {
+      q = q.not('title', 'is', null).is('answered_at', null)
+        .gte('created_at', new Date(Date.now() - UNANSWERED_WINDOW_MS).toISOString())
+    }
+    if (sort === 'hot') q = q.gte('created_at', new Date(Date.now() - HOT_WINDOW_MS).toISOString())
+    q = narrow(q).order('is_pinned', { ascending: false })
+    if (sort === 'hot') q = q.order('like_count', { ascending: false }).order('comment_count', { ascending: false })
+    return q
+      .order(sort === 'active' ? 'last_activity_at' : 'created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .order('display_order', { foreignTable: 'post_items', ascending: true })
+  }
+
+  /**
+   * One page of a search, read from `posts` as the feed reads them and put in order here. Null: the server's function
+   * has to answer, for this page and for those after it.
+   */
+  async function readSearchPage(text: string, page: number, category: PostCategory | undefined, sort: PlazaSort): Promise<Post[] | null> {
+    const key = JSON.stringify([text, category, sort]), calls = new AbortController()
+    if (page === 0) directSearch = { key, pages: null, calls }
+    const search = directSearch
+    if (!search || search.key !== key || (page > 0 && !search.pages)) return null
+    search.calls = calls
+    let late = false
+    const timer = setTimeout(() => { late = true; calls.abort() }, DIRECT_SEARCH_TIMEOUT_MS)
+    try {
+      if (page === 0) {
+        const file = await loadSearch()
+        if (!file || calls.signal.aborted) return null
+        // The library would send a failed read three more times before it says so.
+        const run = async (q: any) => {
+          const { data, error } = await q.retry(false).abortSignal(search.calls.signal)
+          if (error) throw error
+          return data as Post[]
+        }
+        search.pages = file.searchCommunity<Post>(text, {
+          read: (condition, limit, offset) => run(searchQuery(POST_SELECT, category, sort, q => q.or(condition)).range(offset, offset + limit - 1)),
+          by: (expression, limit) => run(searchQuery(POST_SELECT_BY_AUTHOR, category, sort, q => q.filter('profile.nickname', 'imatch', expression)).limit(limit)),
+        })
+      }
+      return await search.pages!(page, PAGE_SIZE)
+    } catch (err: any) {
+      search.pages = null
+      // A refusal has a code. A connection that is down says so again when the server's function is asked.
+      if (late || (err?.code && !calls.signal.aborted)) {
+        captureException(late ? { name: 'SearchTimeout' } : err, { tags: { source: 'plaza.search_direct' }, level: 'warning' })
+      }
+      return null
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  // #endif
 
   /*
    * `authors` narrows the list to posts those people wrote: the 关注的人 tab
@@ -422,6 +511,10 @@ export function usePlaza() {
     }
     loading.value = true
     fetchError.value = ''
+    // #ifdef H5
+    // Nobody waits for the answers of an older search any more.
+    if (page === 0) stopDirectSearch()
+    // #endif
     try {
       const moderation = useModeration()
       if (currentUser.value) {
@@ -437,6 +530,12 @@ export function usePlaza() {
         hasMore.value = false
         return true
       }
+      // #ifdef H5
+      const found = searching && DIRECT_SEARCH ? await readSearchPage(search!, page, category, sort) : null
+      if (requestId !== latestRequestId) return
+      if (found) data = found
+      else
+      // #endif
       if (search && search.trim()) {
         // Community search includes titles and applies the board before paging.
         // The legacy search_posts_fuzzy RPC remains for older clients. Match content OR

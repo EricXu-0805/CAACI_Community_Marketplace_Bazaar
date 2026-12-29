@@ -9,6 +9,7 @@ import posts20 from './fixtures/community-home/20-posts.mjs'
 import posts60 from './fixtures/community-home/60-posts.mjs'
 import emptyBoard from './fixtures/community-home/empty-board.mjs'
 import { now as NOW, items as ITEMS, makePost } from './fixtures/community-home/helpers.mjs'
+import { asksForTitle, readPosts, searchesPosts } from './posts-table.mjs'
 
 /*
  * HOME.3 (SPEC 5.2, 5.3): the community tab opens on the forum home and the
@@ -157,6 +158,7 @@ async function serve(page: Page, data: Served, profile?: Record<string, unknown>
     }
     if (url.pathname.endsWith('/rest/v1/posts')) {
       seen.posts.push(url)
+      if (searchesPosts(url.href)) return json(readPosts(data.posts.map(row => ({ region: 'cu', ...row })), url.href))
       if (data.guidesDown && url.searchParams.get('is_featured') === 'eq.true') {
         return route.fulfill({ status: 503, contentType: 'application/json', body: '{"message":"unavailable"}' })
       }
@@ -478,9 +480,9 @@ for (const size of [PHONE, DESKTOP]) {
         await expect(page.locator('.topic-row')).toHaveCount(20)
 
         await page.locator('.sb-input input').fill('拼车')
-        await expect.poll(() => seen.rpc).toContain('search_community_posts')
+        await expect.poll(() => seen.posts.some(url => searchesPosts(url.href) && asksForTitle(url.href, '拼车'))).toBe(true)
         // Until P4.10 the field searches the community only; the home's own events read is not a search.
-        expect(seen.rpc.filter(name => name !== 'search_community_posts' && name !== 'list_community_events')).toEqual([])
+        expect(seen.rpc.filter(name => name !== 'list_community_events')).toEqual([])
       })
 
       test('the views have addresses: a board, all discussions, and an unknown one opens the home', async ({ page }) => {
@@ -696,8 +698,8 @@ for (const size of [PHONE, DESKTOP]) {
         await field.locator('input').fill('拼车')
         await field.locator('input').press('Enter')
         await expect(page).toHaveURL(/pages\/plaza\/index\?view=all$/)
-        await expect.poll(() => seen.rpc).toContain('search_community_posts')
-        expect(seen.rpc.filter(name => name !== 'search_community_posts' && name !== 'list_community_events')).toEqual([])
+        await expect.poll(() => seen.posts.some(url => searchesPosts(url.href) && asksForTitle(url.href, '拼车'))).toBe(true)
+        expect(seen.rpc.filter(name => name !== 'list_community_events')).toEqual([])
         await expect(field.locator('input')).toHaveValue('拼车')
       })
 

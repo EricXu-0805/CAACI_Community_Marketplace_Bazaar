@@ -48,6 +48,9 @@ const shared = {
   ref, useI18n: () => ({ t: key => key, lang: ref('en') }), onAccountTransition: () => {},
   useModeration: () => ({ blockedIds: ref(new Set()), ensureLoaded: async () => ({ ok: true }) }),
   friendlyErrorMessage: () => 'failed', expandSearch,
+  // The words go out like this from the mini-program, and from the web page when its own search cannot run (D-74);
+  // search-query.test.mjs has what the web page sends otherwise.
+  loadSearch: async () => null,
 }
 
 // What the listing search asks the server for.
