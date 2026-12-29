@@ -475,6 +475,9 @@ test.describe('a signed-out reader changes the language where a shared link lead
       await page.goto(`/#${shown.path}`)
       await shown.landed(page, 'en')
       await shown.reads(page, 'en')
+      // Sign-in has settled: the sidebar of every one of these pages names the fixtures' reader once
+      // the profile is in, and the page counts the reader as signed in from then on.
+      await expect(page.locator('.app-sidebar .asb-me-nm')).toHaveText('Reader')
       await expect(languageChoice(page, shown)).toHaveCount(0)
     })
   }
@@ -488,7 +491,9 @@ test.describe('from 768px the pages a shared link leads to leave the language to
       await page.goto(`/#${shown.path}`)
       await shown.landed(page, 'en')
       await shown.reads(page, 'en')
-      await expect(languageChoice(page, shown)).toBeHidden()
+      // The page has a button for this signed-out reader, and from 768px it is not shown.
+      await expect(languageChoice(page, shown)).toHaveCount(1)
+      await expect(languageChoice(page, shown)).toHaveCSS('display', 'none')
     })
   }
 })
