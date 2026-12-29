@@ -3539,3 +3539,103 @@ D-72 第 16 项指定的：
 ### ⑧ 代发布负责人定的事
 
 本批没有新增需要发布负责人决定的产品政策；第二十四批 ⑦3、⑦5 至 ⑦8 仍待定。supervisor 的裁定记在对应 L 号：置顶胜出与登录即写 welcomed（L896、L901）、A 合并与 B、C 合 main（L901 之后各条）、C 首轮七处与 usePlaza.ts 例外（L909）、S 首轮四处与 O 的常规上库流程（L910）、B、C 第二轮复审（L911、L912）、#414 进 main 与受保护的名字（L913）、10:15Z 号池复审与 B 第三轮、合并顺序 S、C、B 与暂停下一批（L914）、#416 合并与 update branch、复审 ef5d12e6 后的修补（L915）。
+
+## 第二十七批（D-73）
+
+### ① 交付与结论
+
+| 分支 | PR（草稿，base main） | 最终 head | 推送 | 最后一次 CI | 合并 |
+|---|---|---|---|---|---|
+| D codex/community-finding-20261230（第 3、4、5、15、16 项） | #418 | 4e1e2cba45f43b40799bf8e7e6ae9d95353a8d98（第 1 次 7058db23） | 2 次 | run 52616251270 failure（4e1e2cba）：Boundary regressions、Build H5、Build mp-weixin、Type-check 通过；Smoke (public page sweep) 1434 例里 1427 过、6 跳过、只红 1 例 saved-search-from-empty.spec.ts:31（en，点了按钮停在首页），就是 L929 那个在 f8efb795 上也会失败的偶发，与本批无关；第 3 项英文那例已过；Smoke (protected staging account)、Production release readiness、Supabase Preview 按设计跳过。第 1 次推送 7058db23 上的 run 52606605741 只红第 3 项英文那例（行数），已由第 2 次推送改正（L930） | 未合并（草稿，等 supervisor）；合并后受监督的 H5 |
+| E codex/community-duty-20261230（第 10 项，只有文档） | #420 | b611ec5170315c863ffd4df0c203b54d42dd2d16 | 1 次 | run 52608508959 success（b611ec51）：Boundary regressions、Build H5、Build mp-weixin、Smoke (public page sweep)、Type-check 通过；Smoke (protected staging account)、Production release readiness、Supabase Preview 按设计跳过 | 未合并（草稿，等 supervisor）；不用发布 |
+| Q codex/community-notice-20261230（第 11 项，迁移 Q） | #419 | 285eb7153165c2d163a662dfd023a045210e3363 | 1 次 | run 52607296958 success（285eb715）：Boundary regressions、Build H5、Build mp-weixin、Smoke (public page sweep)、Type-check 通过；Smoke (protected staging account)、Production release readiness、Supabase Preview 按设计跳过 | 未合并（草稿，等 supervisor）；先 O，Q 上测试库、与线上库只读比对、再上线上库，然后合并，再受监督的 H5 |
+
+Q（未上任何托管库）：
+- 迁移 20261229171725_saved_search_ride_route.sql 89fb49270f499ae2786bee614d03cda0afac2d94092b3fc8313fda9cf6e830e2
+- PRECHECK 856aab302560f84d5df76a0437f432e809f9f8c1fbcb460fa265964b8d983be4
+- VERIFY 06d6880931f4e45560aa26a132317a373fa1e41dbb9b19b638f8490a6d62cfb4
+- REGRESSION 9e7c8d2221c781612c117d1bf7c7ca3a2d5d7feb9e4422fcb043e74da120b2a3
+- 函数体 md5 7e862ef80da2ac688dc2034bcf92e969 → bb876fd95b7a0a0384ab18202a15e787。第 12 项等发布负责人，没有它的文件。
+
+等发布负责人、没有写一个字的：第 1、2 项（D）、第 6、7、8、9 项（E）、第 12 项（Q）。
+
+### ② 逐项验收
+
+0. 开工背景逐字照录进 STATUS 与 L918；BACKLOG CONTENT.2 照 2026-12-25 改定的 D-25 改两处（L918）。
+3. 第 3 项「找搭子」写明拼车去处（D）：完成，先红后绿（L919）。
+4. 第 4 项社区列表与「关注的人」滑到底接着读（D）：完成（L920）。
+5. 第 5 项分享链接去的四页的语言按钮（D）：完成；原文 5 f 的一例在基线上本来就绿，以代码为准当对照（L921）；审查 DD1、DD2 两个对照已改（L921、L924）。
+10. 第 10 项值班的人用的文档（E）：完成，照原文；两审一驳留下的三处要改原文的字，问了 supervisor 没有答复，进 ⑦（L925）。
+11. 第 11 项迁移 Q（Q）：完成（L927）。
+13. 第 13 项门禁：D 全量 （7058db23：全量公开 smoke 1433 过、0 失败；CI 边界 4134 个测试 0 失败）；E 只跑 CI 边界 （b611ec51：4134 个测试 0 失败）；Q 的门禁（L928）与本地全迁移回放（L927）。PR 第一行照第 13 项。
+14. 第 14 项材料与收尾：本节与 STATUS_LOG L918 至 L931。
+15. 第 15 项去 Google 慢时保住已填的字（D）：完成（L922）。
+16. 第 16 项两处小改（D，单独一个提交）：完成（L923）。
+第 1、2、6、7、8、9、12 项：等发布负责人，未写。
+
+### ③ 【OMO自决】与偏差
+1. D 的五项在三个 wip 工作树里并行起草，主会话按项摘到 D；第 4 项在第 5 项之后摘上，字节不同只因 plaza/index.vue 先被第 5 项改过，用 patch-id 核过相同。
+2. 第 3 项：只比词典的检查在基线上也不会红，所以红例另查说明里有没有「二手」与「拼车」两个词（读词典）和中文三行、英文五行。
+3. 第 16 项：竞态在一次性副本里用延迟第二次隐藏做出来；提交的修复不靠等时间。
+4. 第 5 项：活动页的 useAuth 放进已有的 H5 脚本块；CommunityHeader 两条规则单独一个 H5 块；板块页按钮与「发话题」之间 var(--space-1)；注释写「Below 768px only」。DD1 用算出来的 display 判断、DD2 等侧栏出现读者的名字；红例另加一轮（按钮不渲染、资料晚 1.5 秒）证明旧对照会空过。
+5. 第 4 项：「停在真末尾」用 45 人、30 条更新，让真末尾在基线上也到得了；「只请求一次」等 600 毫秒不再滚动。
+6. 第 15 项：计时那一例按页面自己的 performance.now() 推钟，因为 WebKit 里 runFor 之后才开始的一趟会把页面的计时器钟往前推而 Date 不动。
+7. 第 10 项：加了两句承上启下的话；「Never copy」的措辞。
+8. 第 11 项：只读比对把被替换的那一个函数体以外的任何指纹差异都当对不上；PRECHECK 用 md5 核 N、O 在；交接行按 N、L、K 排；改正了函数体里被改动弄错的两句注释（它们在函数体里，算进新 md5）。
+9. 我的简报把 20261223073549 叫成 N，它是 K；子任务照 D-73 做了。
+10. 搜索订阅 smoke 的清单从 12 个只按字面匹配到的 spec 收窄到 5 个（三个 saved-search-*、community-watch-save、pages.smoke）。
+11. saved-search-from-empty.spec.ts 的偶发失败在基线上也有（L929）：Q 的门禁不整套重跑（一次约三分之一会再碰上），在同一个头上补 CI 边界与回放；D、Q 的推送脚本照同一规则：smoke 的失败全在这个 spec、别的步骤都过，才补 CI 边界并在门禁行写明。
+12. DR3：PR 正文不点名等待项（第 14 项只让报告点名），三份正文都删了那句。PR 正文只用 ASCII，两个中文词改用英文说明。
+13. 审查子任务 QD 违反只读，在 /tmp 写过一个 diff 副本，主会话删掉。
+14. 第 10 项三处文字：第一次只问 CSAM（30 分钟无答复），两审一驳之后合成一问再问（30 分钟无答复）；照原文推，不在公开的 PR 正文里提。
+15. 推送脚本 d-push.sh、q-push.sh 起初没在容器锁下调用 push.sh（上一批是在锁下）：d-push.sh 运行中没改（bash 边执行边读脚本；推送时没有别的容器），q-push.sh、e-push.sh 改成在锁下，Q 等 D 推完再推。
+16. ER2：第 10 项的绿日志记在工作区上；E 推送前在已提交的头 b611ec51 上跑 CI 边界补上。
+17. 推送先后：D、Q 先推，E 只有第 10 项，照裁定 2 最后推。
+18. #418 的 CI 只红第 3 项英文那例：GitHub 的机器把英文说明折成 6 行（本地 5 行）。这一例改成判断完整显示（不截断、在窗口内），对两个词的检查照旧；原文的「中文三行、英文五行」是本地看到的样子，D-73 的字不改；D 第 2 次推送 4e1e2cba（L930）。
+
+### ④ 发布负责人或 supervisor 接手
+- 【supervisor 做】合并顺序 D、E、Q；E 只有文档时 Q 可以先合。
+- Q：先 O；Q 先上测试库，再与线上库做一次只读比对，再上线上库；对不上或中途停下等发布负责人；然后合并，再受监督的 H5（RUNBOOK「Saved search ride route release」一节；页面先发会承诺任务还做不到的事）。
+- D 合并后受监督的 H5；E 不用发布。
+- 等发布负责人答复的七项（第 1、2、6、7、8、9、12 项）：supervisor 放行后照第 5 项裁定写进原分支或新分支。
+
+### ⑤ 【硬】与【暂停推送】事件
+
+推送与扫描对账（tools/scan17d.log）：
+- D 推送 2 次：L259（7058db23）、L266（4e1e2cba）；开 PR L260，改正文 L267。
+- Q 推送 1 次：L261（285eb715）；开 PR L262。
+- E 推送 1 次：L263（b611ec51）；开 PR L264。
+- 材料推送：L258（aa4ad118）、L265（53ac6091）；第 3 次是收尾，与本节同一提交，扫描行在本节写成之后。每次 17d 都是 0 发现，推送后 ls-remote 与本地一致。
+没有【硬】事件，没有【暂停推送】。
+子任务：agents.json 记 15 个。
+
+### ⑥ 未测项与风险
+1. Q 未在任何托管库执行；PRECHECK、VERIFY 与只读比对是发布步骤。
+2. 小程序只构建、没有真机运行（第 4 项的补读、第 5 项只在 H5 有）。
+3. saved-search-from-empty.spec.ts 在负载高时会偶发失败，main 上同样（L929）。
+4. 第 10 项决策树里 CSAM 那一支的文字（⑦1）。
+
+### ⑦ 下一批与明确未做
+本批砍掉的：无（软限内没有砍）。
+
+本批发现、未做：
+1. docs/admin/RUNBOOK.md 决策树「Severe (CSAM, doxing, threats)」下是第 10 b 项原文的「screenshots, remove the content, then L5 permanent」，粗体那句也涵盖 CSAM；对 CSAM 截图是错的做法（两路审查与反驳都定为 major）。建议另起一行：CSAM 不截图、不下载、不转发，移除内容、L5、当时告诉负责人；:488「Don't apply L5 without screenshots」加「(never for CSAM)」。等 supervisor。
+2. 一个人的头像、昵称、简介在后台也删不掉，头像在公开存储里（ED2）；文档该说一句。等 supervisor。
+3. 「From the detail sheet you can:」清单没写 Remove content；删除后详情页关掉，要重新 Open 才能封禁（ED4）。等 supervisor。
+4. 搜索订阅关键词里的全角空格（U+3000）在 C locale 下拆不开，整串当一个词（QD1，原有）；改法是保存时把中间的空白规整成半角空格（useSavedSearch.ts）。
+5. saved-search-from-empty.spec.ts 偶发：点了空结果页的按钮后停在首页（L929），属于第 1 项的 spec。
+6. 390 宽搜索订阅卡片右边没有边距、右边没有圆角（原有，Q11 看到）。
+7. 第 3 项「Not here」：到「二手」的链接、移动话题。
+8. 第 4 项「Not here」：第一页比窗口还短的情形。
+9. 第 5 项「Not here」：活动页、板块页 1024px 起没有语言按钮。
+10. 第 11 项「Not here」：住房的名字、中文分词、路线的翻译（Chicago 找不到 芝加哥 ORD 机场，ORD 能）、改过的商品与旧商品不通知。
+11. 第 15 项「Not here」：问 Google 时离开、按 Back 之后 Safari 显示的那句提示；十秒之后用邮箱登录、随后又被带去 Google。
+
+第二十六批 ⑦ 的编号去向：
+- 1 focusField 不移动焦点：仍未做。
+- 2 列表、卖家、活动、板块页没有未登录的语言按钮：第 5 项在手机上做了；活动页、板块页 1024px 起仍没有（本节 9）。
+- 3 至 24：本批都没做（13 分类与价格属于等放行的第 1 项）。
+- 第二十六批里仍开着的第二十五批、第二十四批编号：去向照旧，本批没碰。
+
+### ⑧ 代发布负责人定的事
+本批没有新增需要发布负责人决定的产品政策；第 1、2、6、7、8、9、12 项等发布负责人答复，第二十四批 ⑦3、⑦5 至 ⑦8 仍待定。第 10 项三处文字（⑦1 至 3）等 supervisor。

@@ -11375,3 +11375,15 @@ REJECTED | anon posts a topic | 42501 | permission denied for table posts
 
 ### L929 · 2026-12-29 14:36 CT · 原有的偶发失败：saved-search-from-empty.spec.ts
 - 点了空结果页「有了告诉我」按钮后页面停在首页、没有跳到搜索订阅页（几个不同用例轮流红）。照 D-68 第 11 b 项在 detached 的 f8efb795 上单跑：一轮 80 次 0 失败，反序一轮 160 次 5 失败；Q 上 400 次 5 失败。跟着机器负载走，跟本批无关。这个 spec 属于等放行的第 1 项，不冻结也不钉住，本批不改；进 FINAL ⑦。下一条: 三个 PR 的 CI 结论；supervisor 放行的消息与第 10 项三处文字的答复
+
+### L930 · 2026-12-29 16:11 CT · D-73 D：#418 的 CI 与第二次推送
+- #418 在 7058db23 上的 CI（run 52606605741）只红公开页面巡检的一例：community-board-states.spec.ts 第 3 项英文那例，GitHub 的机器把英文说明在 390px 折成 6 行，本地是 5 行（没截断、在窗口内）；中文 3 行照过。是我们测试钉了随字体变的行数，不是代码的问题。
+- 【OMO自决】这一例改成判断完整显示（不截断、在窗口内），对「二手」「拼车」两个词的检查照旧（基线上的红就靠它们）；原文「中文三行、英文五行」是本地看到的样子，D-73 的字不改。提交 4e1e2cba；类型检查与 community-board-states.spec.ts 30 过；推送 2/4（扫描 0），#418 正文加「Changed after the first push」一节。
+- 拉 CI 日志时 gh 默认的 /tmp 缓存目录属于这台机器上的另一个用户，没碰，改用 API 把这个 job 的日志拉到证据目录。
+
+### L931 · 2026-12-29 16:11 CT · D-73 收尾
+- 三个 PR 的 CI：D #418 run 52616251270 failure（4e1e2cba），只红公开巡检里 saved-search-from-empty.spec.ts:31 一例，就是 L929 那个在 f8efb795 上也会失败的偶发；第 3 项那例已过，其余 job 通过；没有重跑；Q #419 run 52607296958 success（285eb715）；E #420 run 52608508959 success（b611ec51）。三个都是草稿，base main，合并顺序 D、E、Q，由 supervisor 合并；Q 先上两库（RUNBOOK「Saved search ride route release」）。
+- 推送：D 2 次、E 与 Q 各 1 次代码推送；材料推送 3 次（aa4ad118、53ac6091 与本条所在的提交）。等发布负责人的第 1、2、6、7、8、9、12 项没有写一个字；第 10 项三处文字（FINAL ⑦1 至 3）等 supervisor。
+- 临时工作树 d73-d1、d73-d2、d73-d3 与 detached 的 d73-base 已用不带 --force 的 `git worktree remove` 移除；wip/d73-* 本地分支保留、不推送；三条分支的工作树留着。
+- 推送脚本的疏漏：d-push.sh、q-push.sh 起初没在容器锁下调用 push.sh；q-push.sh、e-push.sh 改成在锁下，Q 等 D 推完再推，D 推送时没有别的容器在跑。
+- Q 与 _ops 的 sha256 见 L927 与 FINAL 第二十七批 ①。续跑提醒已取消；本批停下，不接 BACKLOG。下一条: 等 supervisor 合并与放行
