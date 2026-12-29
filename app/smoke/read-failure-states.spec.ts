@@ -414,10 +414,10 @@ async function servePaged(
  * descendant actually overflows, so drive that element rather than the window.
  * Silent when nothing overflows: the regression under test empties the list,
  * and what has to report that is the assertion below, not a helper throwing
- * about scrollability.
+ * about scrollability. With `top` it stops there instead of at the end.
  */
-async function scrollFeedToBottom(page: Page, rootSelector: string) {
-  await page.evaluate((sel) => {
+async function scrollFeedToBottom(page: Page, rootSelector: string, top?: number) {
+  await page.evaluate(([sel, top]) => {
     const root = document.querySelector(sel)
     if (!root) return
     const candidates = [root, ...root.querySelectorAll('*')] as HTMLElement[]
@@ -426,8 +426,34 @@ async function scrollFeedToBottom(page: Page, rootSelector: string) {
       return /(auto|scroll)/.test(cs.overflowY) && el.scrollHeight > el.clientHeight + 4
     })
     if (!scroller) return
-    scroller.scrollTop = scroller.scrollHeight
-  }, rootSelector)
+    scroller.scrollTop = top ?? scroller.scrollHeight
+  }, [rootSelector, top] as const)
+}
+
+/**
+ * uni's <scroll-view> drops a "reached the end" that comes within 200 ms of its last one, measured
+ * with the scroll event's own time. One and the same time for every scroll event makes it drop every
+ * one after the first, on any machine (as the last case of home-listing-progress.spec.ts does).
+ */
+async function sameScrollTime(page: Page) {
+  await page.addInitScript(() => {
+    const time = Object.getOwnPropertyDescriptor(Event.prototype, 'timeStamp')!.get!
+    Object.defineProperty(Event.prototype, 'timeStamp', {
+      configurable: true,
+      get() { return this.type === 'scroll' ? 1000 : time.call(this) },
+    })
+  })
+}
+
+/** The rows of a list that ends after `total` of them. */
+function endsAfter(rowsFor: (count: number, offset: number) => unknown[], total: number) {
+  return (count: number, offset: number) => rowsFor(Math.max(0, Math.min(count, total - offset)), offset)
+}
+
+/** Reads of any page after the first, which both pages read twice. */
+function laterReads(state: PagedState): number {
+  return Object.entries(state.pageRequests)
+    .reduce((sum, [index, count]) => sum + (Number(index) > 0 ? count : 0), 0)
 }
 
 test('following keeps its loaded people when the next page fails', async ({ page }) => {
@@ -453,6 +479,63 @@ test('following keeps its loaded people when the next page fails', async ({ page
     'a failed second page erased the people already on screen',
   ).toBeVisible()
   await expect(page.getByRole('button', { name: 'Retry', exact: true })).toBeVisible()
+})
+
+test('following reads on to its last person, one scroll to the end after another', async ({ page }) => {
+  const state: PagedState = { pageRequests: {}, failPagesFrom: Infinity }
+  await sameScrollTime(page)
+  await seedSession(page)
+  await servePaged(page, '/rest/v1/follows', FOLLOW_PAGE_SIZE, endsAfter(followRows, 75), state)
+
+  await page.goto('/#/pages/following/index', { waitUntil: 'domcontentloaded' })
+  const rows = page.locator('.people .person-row')
+  await expect(rows).toHaveCount(FOLLOW_PAGE_SIZE)
+  await expect.poll(async () => {
+    await scrollFeedToBottom(page, '.list')
+    return rows.count()
+  }, { timeout: 15_000 }).toBe(75)
+})
+
+test('control: following reads nothing more while it rests in the middle or at its end', async ({ page }) => {
+  const state: PagedState = { pageRequests: {}, failPagesFrom: Infinity }
+  await sameScrollTime(page)
+  await seedSession(page)
+  await servePaged(page, '/rest/v1/follows', FOLLOW_PAGE_SIZE, endsAfter(followRows, 45), state)
+
+  await page.goto('/#/pages/following/index', { waitUntil: 'domcontentloaded' })
+  const rows = page.locator('.people .person-row')
+  await expect(rows).toHaveCount(FOLLOW_PAGE_SIZE)
+  await scrollFeedToBottom(page, '.list', 300)
+  await page.waitForTimeout(600)
+  expect(laterReads(state)).toBe(0)
+
+  await expect.poll(async () => {
+    await scrollFeedToBottom(page, '.list')
+    return rows.count()
+  }, { timeout: 15_000 }).toBe(45)
+  const all = laterReads(state)
+  await scrollFeedToBottom(page, '.list', 300)
+  await page.waitForTimeout(250)
+  await scrollFeedToBottom(page, '.list')
+  await page.waitForTimeout(600)
+  expect(laterReads(state)).toBe(all)
+})
+
+test('control: following asks for a next page that failed once, and not again by itself', async ({ page }) => {
+  const state: PagedState = { pageRequests: {}, failPagesFrom: 1 }
+  await sameScrollTime(page)
+  await seedSession(page)
+  await servePaged(page, '/rest/v1/follows', FOLLOW_PAGE_SIZE, followRows, state)
+
+  await page.goto('/#/pages/following/index', { waitUntil: 'domcontentloaded' })
+  await expect(page.locator('.people .person-row')).toHaveCount(FOLLOW_PAGE_SIZE)
+  await expect.poll(async () => {
+    await scrollFeedToBottom(page, '.list')
+    return state.pageRequests[1] ?? 0
+  }, { timeout: 15_000 }).toBeGreaterThan(0)
+  await expect(page.getByText('Failed to load', { exact: true })).toBeVisible()
+  await page.waitForTimeout(600)
+  expect(state.pageRequests[1]).toBe(1)
 })
 
 test('following still fills the screen with the failure when the first page fails', async ({ page }) => {
@@ -538,6 +621,63 @@ test('plaza keeps its loaded posts when the next page fails', async ({ page }) =
   await retryMore.click()
   await expect(page.getByText(`Paged post ${PLAZA_PAGE_SIZE + 1}`, { exact: true })).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('plaza reads on to its last update, one scroll to the end after another', async ({ page }) => {
+  const state: PagedState = { pageRequests: {}, failPagesFrom: Infinity }
+  await sameScrollTime(page)
+  await seedSession(page)
+  await servePaged(page, '/rest/v1/posts', PLAZA_PAGE_SIZE, endsAfter(postRows, 50), state)
+
+  await page.goto('/#/pages/plaza/index?view=all', { waitUntil: 'domcontentloaded' })
+  const cards = page.locator('.posts .post-card')
+  await expect(cards).toHaveCount(PLAZA_PAGE_SIZE)
+  await expect.poll(async () => {
+    await scrollFeedToBottom(page, '#plaza-feed-panel')
+    return cards.count()
+  }, { timeout: 15_000 }).toBe(50)
+})
+
+test('control: plaza reads nothing more while it rests in the middle or at its end', async ({ page }) => {
+  const state: PagedState = { pageRequests: {}, failPagesFrom: Infinity }
+  await sameScrollTime(page)
+  await seedSession(page)
+  await servePaged(page, '/rest/v1/posts', PLAZA_PAGE_SIZE, endsAfter(postRows, 30), state)
+
+  await page.goto('/#/pages/plaza/index?view=all', { waitUntil: 'domcontentloaded' })
+  const cards = page.locator('.posts .post-card')
+  await expect(cards).toHaveCount(PLAZA_PAGE_SIZE)
+  await scrollFeedToBottom(page, '#plaza-feed-panel', 300)
+  await page.waitForTimeout(600)
+  expect(laterReads(state)).toBe(0)
+
+  await expect.poll(async () => {
+    await scrollFeedToBottom(page, '#plaza-feed-panel')
+    return cards.count()
+  }, { timeout: 15_000 }).toBe(30)
+  const all = laterReads(state)
+  await scrollFeedToBottom(page, '#plaza-feed-panel', 300)
+  await page.waitForTimeout(250)
+  await scrollFeedToBottom(page, '#plaza-feed-panel')
+  await page.waitForTimeout(600)
+  expect(laterReads(state)).toBe(all)
+})
+
+test('control: plaza asks for a next page that failed once, and not again by itself', async ({ page }) => {
+  const state: PagedState = { pageRequests: {}, failPagesFrom: 1 }
+  await sameScrollTime(page)
+  await seedSession(page)
+  await servePaged(page, '/rest/v1/posts', PLAZA_PAGE_SIZE, postRows, state)
+
+  await page.goto('/#/pages/plaza/index?view=all', { waitUntil: 'domcontentloaded' })
+  await expect(page.locator('.posts .post-card')).toHaveCount(PLAZA_PAGE_SIZE)
+  await expect.poll(async () => {
+    await scrollFeedToBottom(page, '#plaza-feed-panel')
+    return state.pageRequests[1] ?? 0
+  }, { timeout: 15_000 }).toBeGreaterThan(0)
+  await expect(page.getByRole('alert').getByRole('button', { name: "Couldn't load more. Tap to retry.", exact: true })).toBeVisible()
+  await page.waitForTimeout(600)
+  expect(state.pageRequests[1]).toBe(1)
 })
 
 test('plaza still fills the screen with the failure when the first page fails', async ({ page }) => {

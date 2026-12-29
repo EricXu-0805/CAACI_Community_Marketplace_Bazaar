@@ -105,6 +105,7 @@
       :refresher-triggered="refreshing"
       @refresherrefresh="onRefresh"
       @scrolltolower="loadMore"
+      @scroll="loadAtEnd"
     >
       <view class="feed-cols">
       <view class="feed-main">
@@ -770,7 +771,7 @@ const mpChrome = mpChromeVars()
 // #ifndef H5
 import AppToast from '../../components/AppToast.vue'
 // #endif
-import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { ref, reactive, computed, getCurrentInstance, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { onLoad, onShow, onShareAppMessage, onShareTimeline, onUnload } from '@dcloudio/uni-app'
 
 import { useI18n } from '../../composables/useI18n'
@@ -794,7 +795,7 @@ import { readAccountPrivateStorage, writeAccountPrivateStorage, removeAccountPri
 import type { Post, PostComment, Item } from '../../types'
 import { POST_CATEGORIES, POST_TITLE_MAX, normalizePostTopic, type PostCategory } from '../../utils/communityPost'
 import { safeItemMediaUrls } from '../../utils/publicResource'
-import { formatTime, formatPrice, compressImage, friendlyErrorMessage, quickTranslate, thumbUrl, listingPriceLabel } from '../../utils'
+import { debounce, formatTime, formatPrice, compressImage, friendlyErrorMessage, quickTranslate, thumbUrl, listingPriceLabel } from '../../utils'
 import { DIALOG_DANGER, DIALOG_WARN } from '../../utils/dialogColors'
 import { isSuspensionActive } from '../../utils/suspension'
 import { dimsToAspectStyle, readNaturalDims } from '../../utils/imgStyle'
@@ -1779,6 +1780,20 @@ async function loadMore(retry = false) {
   const loaded = await loadFeed(nextPage)
   if (loaded) pageIdx.value = nextPage
 }
+
+// uni drops a "reached the end" that comes within 200 ms of the last one, and a list that rests at
+// its end sends no other. So look once more when the scrolling has stopped. A page no longer shown
+// measures zero.
+const instance = getCurrentInstance()
+const loadAtEnd = debounce(() => {
+  if (!visiblePosts.value.length || loading.value || !hasMore.value || fetchError.value) return
+  const query = uni.createSelectorQuery().in(instance?.proxy)
+  query.select('.feed').boundingClientRect()
+  query.select('.feed .posts').boundingClientRect()
+  query.exec(([viewport, content]: Array<UniApp.NodeInfo | null>) => {
+    if (viewport?.height && content && content.bottom! <= viewport.bottom! + 50) void loadMore()
+  })
+}, 250)
 
 async function onToggleLike(post: Post) {
   await awaitAuthReady()

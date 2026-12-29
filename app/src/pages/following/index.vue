@@ -9,7 +9,7 @@
       <text class="header-title" role="heading" aria-level="1">{{ t('nav.following') }}</text>
     </view>
 
-    <scroll-view class="list" scroll-y :scroll-top="scrollTopVal" :scroll-with-animation="false" @scrolltolower="loadMore">
+    <scroll-view class="list" scroll-y :scroll-top="scrollTopVal" :scroll-with-animation="false" @scrolltolower="loadMore" @scroll="loadAtEnd">
       <view v-if="loading && people.length === 0" class="people">
         <view v-for="n in 6" :key="'ps' + n" class="person-row">
           <view class="pr-avatar u-sk"></view>
@@ -73,7 +73,7 @@ import AppSidebar from '../../components/AppSidebar.vue'
 // #endif
 import { mpChromeVars, mpThemeClass } from '../../composables/useMpChrome'
 const mpChrome = mpChromeVars()
-import { ref, computed, nextTick, onMounted, watch } from 'vue'
+import { ref, computed, getCurrentInstance, nextTick, onMounted, watch } from 'vue'
 import { onShow, onUnload } from '@dcloudio/uni-app'
 import { useI18n } from '../../composables/useI18n'
 import { useTheme } from '../../composables/useTheme'
@@ -81,7 +81,7 @@ import { useFollow } from '../../composables/useFollow'
 import { localizeLocation } from '../../composables/useCampusSpots'
 import type { FollowedProfile } from '../../composables/useFollow'
 import { useAuth } from '../../composables/useAuth'
-import { friendlyErrorMessage, navigateBackOr } from '../../utils'
+import { debounce, friendlyErrorMessage, navigateBackOr } from '../../utils'
 import { createAccountPageScope } from '../../composables/accountPageScope'
 import UAvatar from '../../components/UAvatar.vue'
 import UEmptyArt from '../../components/UEmptyArt.vue'
@@ -209,6 +209,20 @@ async function loadMore() {
     if (followingPageScope.isCurrent(request)) loading.value = false
   }
 }
+
+// uni drops a "reached the end" that comes within 200 ms of the last one, and a list that rests at
+// its end sends no other. So look once more when the scrolling has stopped. A page no longer shown
+// measures zero.
+const instance = getCurrentInstance()
+const loadAtEnd = debounce(() => {
+  if (!followingPageAlive || !people.value.length || loading.value || !hasMore.value || loadError.value) return
+  const query = uni.createSelectorQuery().in(instance?.proxy)
+  query.select('.list').boundingClientRect()
+  query.select('.list .people').boundingClientRect()
+  query.exec(([viewport, content]: Array<UniApp.NodeInfo | null>) => {
+    if (viewport?.height && content && content.bottom! <= viewport.bottom! + 50) void loadMore()
+  })
+}, 250)
 
 watch(() => currentUser.value?.id || null, (uid, previousUid) => {
   if (uid === previousUid) return
