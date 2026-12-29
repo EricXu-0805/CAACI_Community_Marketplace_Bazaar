@@ -43,9 +43,10 @@ export function orderRows<T>(rows: T[], query: SearchQuery, textOf: (row: T) => 
   const place = (measure: Share) => texts.map(t => Math.max(measure(t.title), 0.5 * measure(t.body)))
   const hits = query.pieces.map(piece => {
     const own = place(holdingPiece(piece)), same = place(holding(piece.same, true))
-    // "雨散" may mean "雨伞", but not where people do write "雨散".
-    const near = own.some(Boolean) ? [] : place(holding(piece.near, true))
-    return own.map((h, i) => Math.max(h, 0.9 * same[i], 0.8 * (near[i] ?? 0), texts[i].named ? 0.5 : 0))
+    // Where somebody wrote the word as typed, perhaps with the same slip, what was meant counts half. Chinese is no
+    // slip once people write it: "雨散" means "雨伞" only where nobody writes "雨散".
+    const near = place(holding(piece.near, true)), part = !own.some(Boolean) ? 0.8 : HAN.test(piece.own[0]) ? 0 : 0.5
+    return own.map((h, i) => Math.max(h, 0.9 * same[i], part * near[i], texts[i].named ? 0.5 : 0))
   })
   // The fewer rows hold a piece, the more it says. One that nobody holds says nothing about the others.
   const weights = hits.map(h => h.filter(Boolean).length).map(count => (count ? Math.log(1 + Math.max(rows.length, 20) / (1 + count)) : 0))

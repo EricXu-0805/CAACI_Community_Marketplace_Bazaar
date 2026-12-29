@@ -40,6 +40,17 @@ test('one word goes out as it did, and a word in another spelling as both', () =
   for (const query of ['red desk', 'D\u00e9sk', '\u98a8\u7b8f', 'deks']) assert.equal(readQuery(query).plain, false, query)
 })
 
+test('the community is asked only for what gives a topic a place', () => {
+  // The list of the app goes by "phone" alone and brings phones; the market takes them behind the phone plans.
+  assert.ok(expandSearch('phone plan').includes('iphone'))
+  assert.ok(marketTerms(readQuery('phone plan')).includes('iphone'))
+  assert.equal(asks('phone plan', 'iPhone case'), false)
+  assert.ok(asks('phone plan', 'Which phone plan do you have?'))
+  // Words for the same thing do count: \u6c99\u53d1 is a couch, \u516c\u5bd3 an apartment.
+  assert.ok(asks('couch', '\u6c99\u53d1'))
+  assert.ok(asks('\u516c\u5bd3', 'Apartment to share'))
+})
+
 test('letters and numbers are found with or without the sign or the space between them', () => {
   for (const [query, ...texts] of [
     ['x15', 'Lens X-15', 'lens x 15', 'the X15 lens'], ['drop-in', 'Drop-in hours', 'drop in hours', 'dropin'],
@@ -104,11 +115,16 @@ test('a slip is read as the word that was meant, a word that is right is not', (
   const near = query => readQuery(query).pieces.flatMap(piece => piece.near)
   assert.ok(near('libarry').includes('library'))
   assert.ok(near('swiming').includes('swimming'))
+  assert.ok(near('aprking').includes('parking'))
   // \u6e38\u6cf3: swimming, \u7531\u6cf3 sounds the same; \u535a\u7269\u9986: museum.
   assert.ok(near('youyong').includes('\u6e38\u6cf3'))
   assert.ok(near('\u7531\u6cf3').includes('\u6e38\u6cf3'))
   assert.ok(near('bo wu guan').includes('\u535a\u7269\u9986'))
-  for (const right of ['password', 'policy', 'shopping', 'leather', 'eating', 'paper', 'please']) assert.deepEqual(near(right), [], right)
+  for (const right of ['password', 'policy', 'shopping', 'leather', 'eating', 'paper', 'please', 'closed', 'route', 'dance', 'sushi', 'headache']) {
+    assert.deepEqual(near(right), [], right)
+  }
+  // Right words that no list has: "driver", "fridge" and "cleaning" begin with another letter.
+  for (const right of ['river', 'bridge', 'learning']) assert.deepEqual(near(right), [], right)
 })
 
 // ---- bounds --------------------------------------------------------------------------------------------------------
@@ -169,9 +185,12 @@ test('the rows come by how much of the question they hold, and where', () => {
   assert.deepEqual(rowsFor('hammock'), [])
 })
 
-test('what was meant counts only where nobody wrote the word itself', () => {
-  assert.deepEqual(rowsFor('libarry', 'The library is open', 'Libarry Lane'), [1])
+test('what was meant comes behind the word as typed, and Chinese that people do write is no slip', () => {
+  assert.deepEqual(rowsFor('libarry', 'The library is open', { title: 'Opening hours', body: 'Of the library.' }, 'Libarry Lane', 'Piano'), [2, 0, 1])
   assert.deepEqual(rowsFor('libarry', 'The library is open'), [0])
+  // \u7531\u6cf3 sounds like \u6e38\u6cf3 (swimming).
+  assert.deepEqual(rowsFor('\u7531\u6cf3', '\u6e38\u6cf3', '\u7531\u6cf3'), [1])
+  assert.deepEqual(rowsFor('\u7531\u6cf3', '\u6e38\u6cf3'), [0])
 })
 
 test('an author counts by the whole nickname that was typed', () => {
@@ -183,8 +202,10 @@ test('the second try looks for the sound and for parts of a word', () => {
   // \u98ce\u4e89 sounds like \u98ce\u7b5d (kite), which no list knows.
   const again = secondTry(readQuery('\u98ce\u4e89')), text = row => ({ title: row, body: '' })
   assert.deepEqual(orderRows(['\u653e\u4e00\u53ea\u98ce\u7b5d', '\u4e89\u7b2c\u4e00'], again, text, true), ['\u653e\u4e00\u53ea\u98ce\u7b5d'])
-  const slip = secondTry(readQuery('telescpoe'))
-  assert.ok(looseForumTerms(slip).some(part => 'telescope'.includes(part.replace(/\[e\u00e9\]/g, 'e'))))
-  assert.deepEqual(orderRows(['Telescope to lend', 'Teleprompter'], slip, text, true), ['Telescope to lend'])
+  for (const typed of ['telescpoe', 'delescope']) {
+    const slip = secondTry(readQuery(typed))
+    assert.ok(looseForumTerms(slip).some(part => 'telescope'.includes(part.replace(/\[e\u00e9\]/g, 'e'))), typed)
+    assert.deepEqual(orderRows(['Telescope to lend', 'Teleprompter'], slip, text, true), ['Telescope to lend'], typed)
+  }
   assert.equal(secondTry(readQuery('24/7')), null)
 })

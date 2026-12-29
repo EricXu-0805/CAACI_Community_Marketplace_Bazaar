@@ -14,7 +14,7 @@ export interface Piece {
   own: string[]
   /** The same meaning in other words, from words.ts and SEARCH_SYNONYMS. Counts a little less. */
   same: string[]
-  /** What was probably meant. Counts only when no row holds the piece itself. */
+  /** What was probably meant. Counts less, and for Chinese only when no row holds the piece itself. */
   near: string[]
   /** Chinese that no list knows: `own` is every two characters of it, and a row may hold a part. */
   run?: string
@@ -168,6 +168,9 @@ export function misspelt(word: string, words: Iterable<string>): string | undefi
   }
   return best
 }
+/** The known word that was meant. Few get the first letter wrong, but many a right word differs from another only there. */
+const meant = (word: string, all: Known) =>
+  misspelt(word, [...all.latin].filter(other => other[0] === word[0] || (other[0] === word[1] && other[1] === word[0])))
 
 // ---- cutting -------------------------------------------------------------------------------------------------------
 // What a question is made of besides the thing it asks about. The first two end a word wherever they stand, unless a
@@ -248,7 +251,7 @@ function cutLatin(text: string, all: Known): Piece[] {
   // Every token as the lists would spell it.
   const fixed = tokens.map(token => {
     const word = stem(token)
-    return !LETTERS.test(word) || small(token) || all.latin.has(word) || all.other.has(word) ? word : misspelt(word, all.latin) ?? word
+    return !LETTERS.test(word) || small(token) || all.latin.has(word) || all.other.has(word) ? word : meant(word, all) ?? word
   })
   for (let i = 0; i < tokens.length;) {
     // A subject and its number are one course ("math 221", "cs 225"), and one letter belongs to the word behind it ("h mart").

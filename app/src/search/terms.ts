@@ -64,7 +64,10 @@ export function forumTerms(query: SearchQuery): string[] {
   }
   // Chinese as typed is in the classes already.
   const own = [...turns(query.pieces.map(p => p.own)), ...query.typed.filter(word => !HAN.test(word))]
-  const all = [...own.map(asked(false)), ...[...listed(query), ...others(query)].map(asked(true))].filter(t => t.term.trim())
+  // The lists of the app also go by a part of what was typed: "phone plan" brings "iphone". What no row gets a place by
+  // (order.ts) would only take the room of the rows that do.
+  const counted = new Set(query.pieces.flatMap(p => [...p.near, ...p.same])), more = listed(query).filter(word => counted.has(word))
+  const all = [...own.map(asked(false)), ...[...more, ...others(query)].map(asked(true))].filter(t => t.term.trim())
   // What holds a term that is sent already ("macbook" beside "mac", the text beside its pieces) can bring nothing new.
   const needed = all.filter(({ term, as }, i) => !all.some((o, j) => (j < i || o.term.length < term.length) && o.as !== as && o.found.test(term)))
   return unique(needed.map(t => t.as)).slice(0, MOST_FORUM)

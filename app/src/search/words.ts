@@ -279,5 +279,5 @@ export const WORDS = `
 购物|逛街|shopping
 棒球|baseball
 
-policy|leather|metal|paper|light|height|margin|charge|chance|matter|source|branch|officer|commuter|reader|trailer|painter|painting|eating|baking|packing|giving|coming|checking|choosing|tracking|removing|better|faster|former|recent|urban|internal|interest|import|transport|location|duration|division|concept|economics|electrical|expensive|practical|independent|instruction|registered|gallery|softball
+policy|leather|metal|paper|light|height|margin|charge|chance|matter|source|branch|officer|commuter|reader|trailer|painter|painting|eating|baking|packing|giving|coming|checking|choosing|tracking|removing|better|faster|former|recent|urban|internal|interest|import|transport|location|duration|division|concept|economics|electrical|expensive|practical|independent|instruction|registered|gallery|softball|close|closed|grainger|christie|sushi|salmon|dance|string|pilates|powder|headache|goggles|speeding|route|canyon|planet|casino|champion|tutorial|spelling|doctoral|registrar|resident|residency|marker|scanning|denial|protector|christian|keychain|monkey|rocket|statue|promotion|customer|guidance|assistance|alignment|convert|converter|electronic|equation|patent|concern|scenario|include|included|mounting|watching|charter|wright|medicaid|matebook|safari|alabama
 `
