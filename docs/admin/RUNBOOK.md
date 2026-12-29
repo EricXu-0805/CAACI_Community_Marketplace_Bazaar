@@ -240,9 +240,11 @@ last-owner access could be affected.
 
 ### 1. Triage reports
 
-Open the dashboard → **Reports** tab. The default view shows every
-report regardless of status, newest first. Click **Open** on a report
-to see the full detail.
+Open the dashboard → **Reports** tab. It opens on **Pending**: one card
+for each reported listing, topic, reply, message or person, the one that
+has waited longest first, marked after 24 and 48 hours. **All** also
+shows reports already handled. Click **Open** on a card to see the full
+detail.
 
 From the detail sheet you can:
 - **Open target** — jumps to the actual item/post page in a new route,
@@ -272,7 +274,11 @@ Write it as if the banned user will read it — because they will.
 | **L2** | 72 hours | Recurring minor offense, mild abuse, repeat spammer. Blocks posts / items / comments / messages during the window. |
 | **L3** | 7 days | Deceptive listings (scam attempt), targeted harassment, obvious sockpuppet. Existing public items/posts are hidden from other users only while an L3+ action is currently started, unlifted, and unexpired. Visibility returns automatically at expiry; do not lift an expired action merely to refresh cached state. |
 | **L4** | 30 days | Serious abuse, confirmed scam with victim, CSAM-adjacent, repeat L3. Triggers shadow-ban. Shared device fingerprints are only advisory candidates for manual review; they are never automatic proof or an automatic sanction. |
-| **L5** | Permanent | CSAM, doxing, credible threats, admin compromise, multi-strike L4. Triggers shadow-ban. No automatic lift; any linked-account action requires separate evidence and a separate audited decision. |
+| **L5** | Permanent | CSAM, doxing (screenshots, then remove the content, then ban), credible threats, admin compromise, multi-strike L4. Triggers shadow-ban. No automatic lift; any linked-account action requires separate evidence and a separate audited decision. |
+
+**Doxing, or any photo that has to disappear: take the screenshots,
+remove the content, then ban.** **Remove content** also moves its photos
+to private storage. A private message cannot be removed; ban the person.
 
 ### 3. Decide an appeal
 
@@ -384,7 +390,7 @@ First offense?
     ├── Harmful (scam, harassment)
     │   └── L3 (7d) + shadow-ban existing content
     └── Severe (CSAM, doxing, threats)
-        └── L5 permanent
+        └── screenshots, remove the content, then L5 permanent
 
 Repeat offense?
 ├── Was L1 → escalate to L2

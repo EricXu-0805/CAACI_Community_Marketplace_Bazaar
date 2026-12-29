@@ -273,6 +273,39 @@ the database collation, and verify against the original ranking before use.
 The repository's local synthetic listing recovery drill now includes the cache;
 it does not replace hosted Auth/Storage/backup-point recovery evidence.
 
+### Copy of the public photos
+
+Database backups leave out the photo bytes, so copy the public bucket
+separately:
+
+```bash
+# Reads only. Run on the owner's machine, linked to production.
+DEST="/path/on/the/encrypted/disk/item-images-$(date +%Y%m%d_%H%M)"
+supabase storage cp -r ss:///item-images "$DEST" --experimental
+find "$DEST" -type f | wc -l
+```
+
+Compare the number with
+`supabase storage ls -r ss:///item-images --experimental | wc -l`, open ten
+files, and only then delete the previous copy: a photo deleted by its owner
+leaves the copy within a month. Run it once before the site is announced,
+then monthly. Never copy `chat-media` or `moderation-evidence`. The first run
+has yet to prove the command.
+
+### Settings outside the database
+
+These settings live outside the database, so no database backup holds them.
+Where they are written down:
+
+- [ENV_CHECKLIST: Supabase Auth — manual dashboard setup](ENV_CHECKLIST.md#supabase-auth--manual-dashboard-setup-not-env-vars)
+- [Email templates](supabase/email-templates/README.md)
+- [Support email](docs/admin/SUPPORT_EMAIL.md)
+- [Creating the alert rule](#creating-the-alert-rule-do-this-once-before-launch)
+
+Not written down anywhere yet: the rate limits of signing in, the lifetime of
+codes and sessions, and the DNS records of the mail domain. Their values never
+go into this file.
+
 ### Restore from automatic backup
 
 This is destructive — it overwrites the live DB. Don't do it without the team's
