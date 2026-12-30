@@ -5,6 +5,13 @@ export const communityNavigation = {
   pendingSearch: null as string | null,
 }
 
+export function openCommunity(view: 'home' | 'all', query = '') {
+  communityNavigation.pendingBoard = null
+  communityNavigation.pendingView = view
+  communityNavigation.pendingSearch = query.trim() || null
+  uni.switchTab({ url: '/pages/plaza/index' })
+}
+
 export function openCommunityBoard(board: string) {
   communityNavigation.pendingBoard = board
   communityNavigation.pendingView = null

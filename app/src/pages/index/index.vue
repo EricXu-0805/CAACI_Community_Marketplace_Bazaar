@@ -515,6 +515,11 @@
         <template v-else-if="searchText">
           <view class="empty-btn empty-btn-search" role="button" :aria-label="t('home.notifyWhenPosted')" @click="goSavedSearch">{{ t('home.notifyWhenPosted') }}</view>
           <view class="empty-btn empty-btn-search empty-btn-quiet" role="button" :aria-label="t('home.clearSearch')" @click="searchText = ''; onSearch()">{{ t('home.clearSearch') }}</view>
+          <!-- No aria-label: the text is its name, and an error report names a tapped element by its label, which would carry the words. -->
+          <view class="empty-link" role="button" @click="openCommunity('all', searchText)">
+            <text class="empty-link-text">{{ t('home.searchCommunity', { q: searchText.trim() }) }}</text>
+            <UIcon name="chevron-right" size="sm" color="ink-soft" />
+          </view>
         </template>
         <view v-else class="empty-btn" role="button" :aria-label="t('home.postItem')" @click="goPublish()">{{ t('home.postItem') }}</view>
       </view>
@@ -590,6 +595,7 @@ import {
   writeAccountPrivateStorage,
 } from '../../api/accountLocalPrivacy'
 import { consumeHomeNavigationIntent, stagePublishNavigationIntent, stageSavedSearchNavigationIntent } from '../../api/navigationIntent'
+import { openCommunity } from '../../api/communityNavigation'
 
 const { bottomInset: filterBottomInset, visibleHeight: filterVisibleHeight } = useVisualViewportBounds()
 const filterViewportStyle = computed(() => ({
@@ -1702,7 +1708,7 @@ async function goPublish(type: 'sell' | 'wanted' = listingType.value) {
   /* Inset cream fill, not white — on the white header a white field
      vanished and read as empty space. The 1-step-deeper surface makes
      it read as a tappable search slot. */
-  flex: 1; display: flex; align-items: center;
+  flex: 1; min-width: 0; display: flex; align-items: center;
   background: var(--surface-alt);
   border: 0.5px solid var(--border-hair);
   border-radius: var(--radius-md);
@@ -2217,6 +2223,12 @@ async function goPublish(type: 'sell' | 'wanted' = listingType.value) {
   display: flex; align-items: center; justify-content: center;
 }
 .empty-btn-quiet { margin-top: 0; background: var(--paper-2); color: var(--ink); }
+.empty-link {
+  display: flex; align-items: center; justify-content: center; gap: 2px;
+  max-width: calc(100% - 64px); min-height: 44px; box-sizing: border-box;
+  color: var(--ink-soft); font-size: 14px; cursor: pointer;
+}
+.empty-link-text { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .back-top {
   position: fixed; right: 16px; bottom: calc(116px + env(safe-area-inset-bottom, 0px));

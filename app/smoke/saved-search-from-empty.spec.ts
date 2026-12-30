@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Request } from '@playwright/test'
 import { serveSignIn, signInWithPassword } from './sign-in-fixture'
 import { SEARCH_READER, SEARCH_WORDS, seedSearchRequest, searchForRequest } from './saved-search-request-fixture'
 
@@ -102,7 +102,79 @@ for (const lang of ['zh', 'en'] as const) {
     await expect(page.locator('.empty .empty-title')).toHaveText(f.copy['home.categoryEmptySell'].replace('{category}', category))
     await expect(pill).toHaveAttribute('aria-pressed', 'true')
   })
+
+  test(`an empty search goes on in the community in ${lang}`, async ({ page }) => {
+    const f = await seedSearchRequest(page, { lang })
+    const addresses: string[] = []
+    page.on('framenavigated', frame => { if (frame === page.mainFrame()) addresses.push(frame.url()) })
+    await searchForRequest(page, 'desk lamp')
+    const line = page.locator('.empty .empty-link')
+    await expect(line).toBeVisible()
+    await expect(line).toHaveText(f.copy['home.searchCommunity'].replace('{q}', 'desk lamp'))
+    const searched = page.waitForRequest(request => namesWords(request, ['desk', 'lamp']))
+    await line.click()
+    await searched
+    await expect(page).toHaveURL(/#\/pages\/plaza\/index\?view=all$/)
+    await expect(page.locator('.search-bar .sb-input input')).toHaveValue('desk lamp')
+    await page.locator('.empty .state-btn').click()
+    await expect(page.locator('.topic-title-input input')).toHaveValue('desk lamp')
+    expect(addresses.filter(address => /desk|lamp/.test(decodeURIComponent(address)))).toEqual([])
+  })
 }
+
+/** Whether a request names every one of the words, in its address or in its body. */
+function namesWords(request: Request, words: string[]) {
+  const text = `${decodeURIComponent(request.url())} ${request.postData() || ''}`
+  return words.every(word => text.includes(word))
+}
+
+test('an empty search goes on in all boards and the latest activity of the community', async ({ page }) => {
+  const f = await seedSearchRequest(page)
+  const board = 'campus-life'
+  // Reached by taps: a page opened at an address with a query is drawn anew by the next tab switch.
+  await page.goto('/#/pages/plaza/index')
+  await page.getByRole('button', { name: f.copy['a11y.search'], exact: true }).click()
+  await page.locator('.board-filters').getByRole('button', { name: f.copy[`plaza.category.${board}`], exact: true }).click()
+  const unanswered = page.getByRole('tab', { name: f.copy['plaza.tab.unanswered'], exact: true })
+  await unanswered.click()
+  await expect(unanswered).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('.board-filters .board-chip.active')).toHaveText(f.copy[`plaza.category.${board}`])
+  await page.locator('.tabbar').getByRole('button', { name: f.copy['nav.home'], exact: true }).click()
+  await page.locator('.search-proxy:visible').click()
+  const input = page.locator('.sf-input input')
+  await input.fill('desk lamp')
+  await input.press('Enter')
+  await expect(page.locator('.search-proxy .sf-text:visible')).toHaveText('desk lamp')
+  const line = page.locator('.empty .empty-link')
+  await expect(line).toBeVisible()
+  // The market's own search has sent the words before; only what leaves after the tap counts.
+  const asked: string[] = []
+  page.on('request', request => { if (namesWords(request, ['desk', 'lamp'])) asked.push(`${decodeURIComponent(request.url())} ${request.postData() || ''}`) })
+  await line.click()
+  await expect(page.locator('.board-filters .board-chip.active')).toHaveText(f.copy['plaza.allBoards'])
+  await expect(page.getByRole('tab', { name: f.copy['plaza.tab.active'], exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('.empty .state-btn')).toBeVisible()
+  expect(asked.length).toBeGreaterThan(0)
+  expect(asked.filter(text => text.includes(board))).toEqual([])
+})
+
+test('control: a search with results offers no community line', async ({ page }) => {
+  await seedSearchRequest(page)
+  await page.route(/\/rpc\/search_items_fuzzy/, route => route.fulfill({
+    contentType: 'application/json', headers: { 'content-range': '0-0/1' },
+    body: JSON.stringify([{
+      id: 'lamp-1', user_id: 'seller', title: 'Desk lamp', description: '', price: 12, category: 'furniture',
+      condition: 'good', status: 'active', listing_type: 'sell', location: 'Champaign', location_verified: false,
+      images: [], view_count: 0, created_at: '2026-11-20T00:00:00Z', updated_at: '2026-11-20T00:00:00Z',
+    }]),
+  }))
+  await page.goto('/#/pages/search/index')
+  const input = page.locator('.sf-input input')
+  await input.fill('desk lamp')
+  await input.press('Enter')
+  await expect(page.locator('.card').filter({ hasText: 'Desk lamp' }).first()).toBeVisible()
+  await expect(page.locator('.empty-link')).toHaveCount(0)
+})
 
 test('a request form stays closed after closing and returning to the page', async ({ page }) => {
   const f = await seedSearchRequest(page)

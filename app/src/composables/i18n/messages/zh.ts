@@ -267,6 +267,7 @@ const zh: Record<string, string> = {
   'home.categoryEmptyWanted': '「{category}」暂时没有求购信息',
   'home.seeRequests': '看求购',
   'home.seeForSale': '看在售',
+  'home.searchCommunity': '去社区搜「{q}」',
   'home.retry': '重试',
   'home.shareItem': '分享',
   'home.unsave': '取消收藏',

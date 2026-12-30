@@ -1064,7 +1064,8 @@ onShow(() => {
     followAddress()
   }
   syncAddress()
-  if (pendingSearch) { searchText.value = pendingSearch; onSearchSubmit() }
+  // A search handed on from another page looks in all boards and the default tab, not in what was left here.
+  if (pendingSearch) { selectedCategory.value = null; activeTab.value = 'active'; searchText.value = pendingSearch; onSearchSubmit() }
   if (homeStale) refreshStaleHome()
 })
 

@@ -267,6 +267,7 @@ const en: Record<string, string> = {
   'home.categoryEmptyWanted': 'No requests in {category} right now',
   'home.seeRequests': 'See requests',
   'home.seeForSale': "See what's for sale",
+  'home.searchCommunity': 'Search Community for "{q}"',
   'home.retry': 'Retry',
   'home.shareItem': 'Share',
   'home.unsave': 'Remove from saved',
