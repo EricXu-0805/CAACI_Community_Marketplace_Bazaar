@@ -296,6 +296,7 @@ for (const width of [390, 1280]) {
       await expect(reason).toBeVisible()
       await page.screenshot({ path: testInfo.outputPath(`event-report-${width}-light-en.png`), animations: 'disabled' })
       await reason.click()
+      await page.getByRole('button', { name: text('welcome.skip'), exact: true }).click()
       await expect.poll(() => announced(page)).toContain(text('report.thanksCommunity'))
       expect(fixture.reportCalls).toEqual([{
         reporter_id: READER, target_type: 'post', target_id: TOPIC.id,
