@@ -8,6 +8,11 @@ import { readPosts, searchPosts, searchesPosts } from './posts-table.mjs'
  * search_items_fuzzy_v2 by the terms it is given. What goes out for which query is in search-query.test.mjs, what
  * happens when a request fails or comes late in community-search.test.mjs and market-search.test.mjs.
  */
+/**
+ * The search is a file of its own, and the page waits five seconds for it before it asks the server alone. A slow
+ * machine has the file before the clock of a case starts.
+ */
+const withSearch = (page: Page) => page.evaluate(async (file) => { await import(file) }, '/src/search/index.ts')
 const HOUR = 3_600_000
 const BLOCKED = '66666666-6666-4666-8666-666666666666'
 type Topic = typeof TOPIC & { region: string }
@@ -40,6 +45,7 @@ async function community(page: Page, topics: Topic[], options: { user?: string |
     return route.fulfill({ json: searchPosts(topics, asked) })
   })
   await page.goto('/#/pages/plaza/index?view=all', { waitUntil: 'networkidle' })
+  await withSearch(page)
   return seen
 }
 const rows = (page: Page) => page.locator('.topic-row')
@@ -119,6 +125,7 @@ test('a blocked author is in no result', async ({ page }) => {
     json: readPosts([topic(1, 'Library card', { user_id: BLOCKED }), topic(2, 'Library hours'), topic(3, 'Piano lessons')], route.request().url()),
   }))
   await page.goto('/#/pages/plaza/index?view=all', { waitUntil: 'networkidle' })
+  await withSearch(page)
   await expect(titles(page)).toHaveText(['Library hours', 'Piano lessons'])
   await page.locator('.sb-input input').fill('libarry')
   await expect(titles(page)).toHaveText(['Library hours'])
@@ -153,6 +160,7 @@ async function market(page: Page, listings: Listing[]) {
     return route.fulfill({ json: found.slice(asked.offset_in, asked.offset_in + asked.limit_in) })
   })
   await page.goto('/#/')
+  await withSearch(page)
   return calls
 }
 const cards = (page: Page) => page.locator('.card .card-title')

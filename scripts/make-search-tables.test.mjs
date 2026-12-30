@@ -6,13 +6,17 @@ import { digestOf, findUconv, makeTables, TABLES } from './make-search-tables.mj
 
 /*
  * app/src/search/tables.ts is what make-search-tables.mjs writes. Where uconv is installed the script runs again here.
- * Another version of ICU may know a few characters more or read one differently, so there 99 of 100 have to be the same
- * and all of the common ones. Without uconv the digest tells whether the file or the script changed alone, and the
+ * Another version of ICU may know a few characters more or read one differently, so there 99 of 100 pairs have to be the
+ * same, wherever the others stand, and all of the common ones. Without uconv the digest tells whether the file or the script changed alone, and the
  * tables are held against what Node itself knows.
  */
 const { simplified, soundOf } = loadSearchModule()('search/query')
+/** The pairs of a table, read as query.ts reads the one of the file. */
+const pairs = traditional => Object.entries(Object.fromEntries(loadSearchModule(undefined, code => code.replace(/TRADITIONAL = '[^']*'/, () => `TRADITIONAL = '${traditional}'`))('search/query').simplified())).map(pair => pair.join(''))
 const committed = readFileSync(TABLES, 'utf8')
 const table = (text, name) => new RegExp(`${name} = '([^']*)'`).exec(text)[1]
+/** How many of the pairs of one table the other has too. */
+const alike = (before, after) => before.filter(pair => after.has(pair)).length / before.length
 const syllables = text => new Map(Array.from(table(text, 'SYLLABLES').matchAll(/([a-z]+)(.)/gu), ([, sound, character]) => [character, sound]))
 
 test('the digest in the file is of this script and of these tables', () => {
@@ -24,13 +28,16 @@ test('the script writes this file', { skip: !findUconv() && 'uconv (ICU) is not 
   if (version(made) === version(committed)) return assert.equal(made, committed)
   const [was, is] = [syllables(committed), syllables(made)]
   assert.ok([...was].filter(([character, sound]) => is.get(character) === sound).length >= was.size * 0.99)
-  // The pairs are written as steps, so the texts are alike as far as the pairs are.
-  const [before, after] = [table(committed, 'TRADITIONAL'), table(made, 'TRADITIONAL')]
-  let same = 0
-  while (same < before.length && before[same] === after[same]) same++
-  let tail = 0
-  while (tail < before.length - same && before.at(-1 - tail) === after.at(-1 - tail)) tail++
-  assert.ok(same + tail >= before.length * 0.99, `${same + tail} of ${before.length}`)
+  const before = pairs(table(committed, 'TRADITIONAL')), after = new Set(pairs(table(made, 'TRADITIONAL')))
+  assert.ok(alike(before, after) >= 0.99, `${alike(before, after)} of the pairs`)
+})
+
+test('tables that differ in a few pairs far apart are alike, and tables that differ in many are not', () => {
+  const all = pairs(table(committed, 'TRADITIONAL'))
+  assert.equal(all.length, simplified().size)
+  assert.deepEqual(pairs(''), [])
+  assert.ok(alike(all, new Set(all.filter((_, i) => i !== 40 && i !== all.length - 40))) >= 0.99)
+  assert.ok(alike(all, new Set(all.filter((_, i) => i % 50))) < 0.99)
 })
 
 test('the pairs are traditional characters and what they are simplified to', () => {
