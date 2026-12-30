@@ -728,7 +728,12 @@ function resetPostAccountState() {
   reportLoading.cancel()
 }
 
-const stopAccountTransitionListener = onAccountTransition(resetPostAccountState)
+const stopAccountTransitionListener = onAccountTransition(({ userId, previousUserId }) => {
+  resetPostAccountState()
+  // "Nobody is signed in" is announced once at the start even though nobody was before. The watch
+  // below sees no change in that, so a read the reset has just dropped is made again from here.
+  if (userId === previousUserId && (loading.value || loadingComments.value)) void loadPostForCurrentAccount()
+})
 onUnmounted(() => {
   pageMounted = false
   postLoadEpoch += 1
