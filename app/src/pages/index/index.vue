@@ -111,7 +111,7 @@
         <text class="fm-seg-label">{{ t('home.tabWanted') }}</text>
       </view>
     </view>
-    <view class="feed-publish u-press" role="button" :aria-label="t(listingType === 'wanted' ? 'home.publishWanted' : 'home.publishSell')" @click="goPublish">
+    <view class="feed-publish u-press" role="button" :aria-label="t(listingType === 'wanted' ? 'home.publishWanted' : 'home.publishSell')" @click="goPublish()">
       <UIcon name="plus" size="xs" color="ink-inverse" />
       <text>{{ t(listingType === 'wanted' ? 'home.publishWanted' : 'home.publishSell') }}</text>
     </view>
@@ -499,6 +499,14 @@
         <view class="empty-btn" role="button" :aria-label="t('home.retry')" @click="retryFeed">{{ t('home.retry') }}</view>
       </view>
 
+      <!-- A category alone with nothing in it: ask for one, or look at the other kind of listing there. -->
+      <view v-else-if="!loading && !initialLoading && filteredItems.length === 0 && emptyCategory" class="empty">
+        <UEmptyArt name="bag" />
+        <text class="empty-title empty-title-category">{{ t(listingType === 'wanted' ? 'home.categoryEmptyWanted' : 'home.categoryEmptySell', { category: t('cat.' + selectedCategory) }) }}</text>
+        <view class="empty-btn empty-btn-search" role="button" :aria-label="t('home.publishWanted')" @click="goPublish('wanted')">{{ t('home.publishWanted') }}</view>
+        <view class="empty-btn empty-btn-search empty-btn-quiet" role="button" :aria-label="t(listingType === 'wanted' ? 'home.seeForSale' : 'home.seeRequests')" @click="setListingType(listingType === 'wanted' ? 'sell' : 'wanted')">{{ t(listingType === 'wanted' ? 'home.seeForSale' : 'home.seeRequests') }}</view>
+      </view>
+
       <view v-else-if="!loading && !initialLoading && filteredItems.length === 0" class="empty">
         <UEmptyArt :name="searchText ? 'search' : 'bag'" />
         <text class="empty-title">{{ activeFilterCount > 0 || selectedCategory ? t('home.filteredEmpty') : searchText ? t('home.noResults') : (listingType === 'wanted' ? t('home.emptyWantedTitle') : t('home.emptyTitle')) }}</text>
@@ -508,7 +516,7 @@
           <view class="empty-btn empty-btn-search" role="button" :aria-label="t('home.notifyWhenPosted')" @click="goSavedSearch">{{ t('home.notifyWhenPosted') }}</view>
           <view class="empty-btn empty-btn-search empty-btn-quiet" role="button" :aria-label="t('home.clearSearch')" @click="searchText = ''; onSearch()">{{ t('home.clearSearch') }}</view>
         </template>
-        <view v-else class="empty-btn" role="button" :aria-label="t('home.postItem')" @click="goPublish">{{ t('home.postItem') }}</view>
+        <view v-else class="empty-btn" role="button" :aria-label="t('home.postItem')" @click="goPublish()">{{ t('home.postItem') }}</view>
       </view>
     </scroll-view>
 
@@ -862,6 +870,7 @@ const activeFilterCount = computed(() => {
   if (!searchText.value.trim() && sortBy.value !== 'latest') c++
   return c
 })
+const emptyCategory = computed(() => !!selectedCategory.value && !searchText.value && activeFilterCount.value === 0)
 
 const displayItems = computed(() => items.value)
 
@@ -1524,8 +1533,8 @@ async function goSavedSearch() {
   uni.navigateTo({ url: target })
 }
 
-async function goPublish() {
-  const intent = { listingType: listingType.value, category: selectedCategory.value || '' } as const
+async function goPublish(type: 'sell' | 'wanted' = listingType.value) {
+  const intent = { listingType: type, category: selectedCategory.value || '' } as const
   await awaitAuthReady()
   const target = `/pages/publish/index?listingType=${intent.listingType}${intent.category ? `&category=${intent.category}` : ''}`
   if (!requireAuth(target) || stopIfRestricted()) return
@@ -2196,6 +2205,7 @@ async function goPublish() {
 }
 .empty-title { font-size: 16px; color: var(--ink); font-weight: 600; }
 .empty-sub { font-size: 13px; color: var(--ink-quiet); text-align: center; padding: 0 32px; }
+.empty-title-category { text-align: center; padding: 0 32px; }
 .empty-btn {
   margin-top: 18px; padding: 11px 32px;
   background: var(--accent-primary); color: var(--ink-inverse); border-radius: 22px;
