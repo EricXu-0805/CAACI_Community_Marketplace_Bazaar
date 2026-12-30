@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { installTopicFixture, text, TOPIC } from './community-topic-fixture'
-import { readPosts, searchPosts, searchesPosts } from './posts-table.mjs'
+import { readPosts, searchPosts, searchesPosts, withSearch } from './posts-table.mjs'
 
 /*
  * D-74: the search of the web page understands a slip, a whole question, pinyin and traditional characters. Here in
@@ -8,11 +8,6 @@ import { readPosts, searchPosts, searchesPosts } from './posts-table.mjs'
  * search_items_fuzzy_v2 by the terms it is given. What goes out for which query is in search-query.test.mjs, what
  * happens when a request fails or comes late in community-search.test.mjs and market-search.test.mjs.
  */
-/**
- * The search is a file of its own, and the page waits five seconds for it before it asks the server alone. A slow
- * machine has the file before the clock of a case starts.
- */
-const withSearch = (page: Page) => page.evaluate(async (file) => { await import(file) }, '/src/search/index.ts')
 const HOUR = 3_600_000
 const BLOCKED = '66666666-6666-4666-8666-666666666666'
 type Topic = typeof TOPIC & { region: string }
@@ -26,8 +21,8 @@ const topic = (n: number, title: string, fields: Partial<Topic> = {}): Topic => 
 const TELESCOPE = topic(1, 'Telescope night on the quad')
 const TOPICS = [TELESCOPE, topic(2, 'Piano lessons for beginners'), topic(3, 'Where to store a hammock in winter')]
 
-/** The community over these topics. `refuse` turns the reads of a search down. */
-async function community(page: Page, topics: Topic[], options: { user?: string | null; refuse?: boolean } = {}) {
+/** The community over these topics. `refuse` turns the reads of a search down, `refuseFunction` the function of the server. */
+async function community(page: Page, topics: Topic[], options: { user?: string | null; refuse?: boolean; refuseFunction?: boolean } = {}) {
   await installTopicFixture(page, { user: options.user ?? null })
   const seen = { searches: [] as URL[], fallbacks: [] as Record<string, unknown>[] }
   await page.route('**/rest/v1/posts?**', route => {
@@ -42,7 +37,9 @@ async function community(page: Page, topics: Topic[], options: { user?: string |
   await page.route('**/rest/v1/rpc/search_community_posts', route => {
     const asked = route.request().postDataJSON() as { terms_in: string[] }
     seen.fallbacks.push(asked)
-    return route.fulfill({ json: searchPosts(topics, asked) })
+    return options.refuseFunction
+      ? route.fulfill({ status: 500, json: { code: '57014', message: 'canceling statement due to statement timeout' } })
+      : route.fulfill({ json: searchPosts(topics, asked) })
   })
   await page.goto('/#/pages/plaza/index?view=all', { waitUntil: 'networkidle' })
   await withSearch(page)
@@ -139,6 +136,20 @@ test('where the read of a search is refused, the function of the server answers 
   expect(seen.fallbacks.at(-1)).toMatchObject({ terms_in: ['telescope'], region_in: 'cu', limit_in: 20, offset_in: 0 })
   await expect(page.locator('#plaza-feed-panel [role="alert"]')).toHaveCount(0)
   await expect(page.locator('uni-toast')).toHaveCount(0)
+})
+
+test('where the function of the server fails behind a short list, a line says so and a tap brings the rest', async ({ page }) => {
+  const options = { refuseFunction: true }
+  await community(page, [topic(1, 'A cs question'), topic(2, 'CS225 exam notes'), topic(3, 'Piano lessons')], options)
+  await page.locator('.sb-input input').fill('cs')
+  await expect(titles(page)).toHaveText(['A cs question'])
+  const line = page.locator('#plaza-feed-panel .more-retry')
+  await expect(line).toHaveText(text('plaza.loadMoreFailed'))
+  await expect(page.locator('uni-toast')).toHaveCount(0)
+  options.refuseFunction = false
+  await line.click()
+  await expect(titles(page)).toHaveText(['A cs question', 'CS225 exam notes'])
+  await expect(line).toHaveCount(0)
 })
 
 // ---- market --------------------------------------------------------------------------------------------------------

@@ -3,7 +3,7 @@ import { supabaseRefForBuild } from './supabase-ref'
 import { CURRENT_CONSENT_VERSION } from '../src/legal'
 import en from '../src/composables/i18n/messages/en'
 import zh from '../src/composables/i18n/messages/zh'
-import { readPosts, searchesPosts } from './posts-table.mjs'
+import { readPosts, searchesPosts, withSearch } from './posts-table.mjs'
 
 // Mocked HTTP sessions must never reach the hosted Realtime service.
 test.beforeEach(async ({ page }) => {
@@ -195,6 +195,7 @@ for (const width of [390, 1280]) {
     await expect(page.getByText('Legacy campus update', { exact: true })).toHaveCount(0)
     // All discussions searches from the top bar on phones and from the page header on desktop (HOME.3).
     const search = page.locator(width < 1024 ? '.sb-input input' : '.cx-search input')
+    await withSearch(page)
     await search.fill('Quantum')
     await expect.poll(() => h.searches.length).toBeGreaterThan(0)
     expect(h.searches.map(url => url.searchParams.get('category')).filter(board => board !== 'eq.campus-life')).toEqual([])

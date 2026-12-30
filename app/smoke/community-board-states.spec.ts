@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { supabaseRefForBuild } from './supabase-ref'
 import { visualAudit } from './visual-audit'
 import { CURRENT_CONSENT_VERSION } from '../src/legal'
-import { readPosts, searchesPosts } from './posts-table.mjs'
+import { readPosts, searchesPosts, withSearch } from './posts-table.mjs'
 
 /*
  * HOME.5 (SPEC 6.1, 6.2, 7): a board page opens with its name, what belongs
@@ -232,6 +232,7 @@ for (const size of [PHONE, DESKTOP]) {
       await tabs(page).nth(4).click()
       await expect(page.locator('.topic-row')).toHaveCount(5)
       const field = page.locator(size.mobile ? '.sb-input input' : '.cx-search input')
+      await withSearch(page)
       await field.fill('二手冰箱')
       // A search does not narrow by author, so the result is shown under the first tab.
       await expect(page.locator('#plaza-feed-panel .empty .empty-text')).toHaveText('没找到和「二手冰箱」有关的话题')
@@ -357,6 +358,7 @@ for (const size of [PHONE, DESKTOP]) {
       await open(page, '?view=all', state, { signedIn: true })
       await expect(page.locator('.topic-row')).toHaveCount(5)
       const field = page.locator(size.mobile ? '.sb-input input' : '.cx-search input')
+      await withSearch(page)
       await field.fill('二手冰箱')
       // The field reaches the model behind a throttle; the result line is drawn from the model.
       const empty = page.locator('#plaza-feed-panel .empty')

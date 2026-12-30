@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { installMemberEvents, EVENT_ID, NOW } from './community-member-event-fixture'
 import { text } from './community-topic-fixture'
-import { asksForTitle, searchesPosts } from './posts-table.mjs'
+import { asksForTitle, searchesPosts, withSearch } from './posts-table.mjs'
 import { visualAudit } from './visual-audit'
 
 async function fixture(page: Page, options: { lang?: 'zh' | 'en'; theme?: 'light' | 'dark'; guest?: boolean; open?: boolean } = {}) {
@@ -217,6 +217,7 @@ test.describe('desktop event search handoff', () => {
         return
       }
       const originalUrl = page.url()
+      await withSearch(page)
       await input.pressSequentially('Synthetic')
       await page.waitForTimeout(600)
       await expect(page).toHaveURL(originalUrl)

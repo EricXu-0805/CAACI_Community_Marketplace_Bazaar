@@ -92,6 +92,12 @@ export function searchPosts(rows, { terms_in, sort_in = 'recent', limit_in = 20,
   return found.slice(offset, offset + Math.max(1, Math.min(limit_in, 100)))
 }
 
+/**
+ * The search is a file of its own, and the page waits five seconds for it before it asks the server alone. With this
+ * before the first typed search, a slow machine has the file before the clock of a case starts.
+ */
+export const withSearch = page => page.evaluate(async file => { await import(file) }, '/src/search/index.ts')
+
 /** Whether an address is one of a search, which reads topics by their words or by the nickname of their author. */
 export const searchesPosts = address => {
   const { pathname, searchParams } = new URL(address)

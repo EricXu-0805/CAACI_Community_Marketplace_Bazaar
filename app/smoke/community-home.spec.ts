@@ -9,7 +9,7 @@ import posts20 from './fixtures/community-home/20-posts.mjs'
 import posts60 from './fixtures/community-home/60-posts.mjs'
 import emptyBoard from './fixtures/community-home/empty-board.mjs'
 import { now as NOW, items as ITEMS, makePost } from './fixtures/community-home/helpers.mjs'
-import { asksForTitle, readPosts, searchesPosts } from './posts-table.mjs'
+import { asksForTitle, readPosts, searchesPosts, withSearch } from './posts-table.mjs'
 
 /*
  * HOME.3 (SPEC 5.2, 5.3): the community tab opens on the forum home and the
@@ -479,6 +479,7 @@ for (const size of [PHONE, DESKTOP]) {
         await expect(page.locator('.cx-title')).toHaveText('全部讨论')
         await expect(page.locator('.topic-row')).toHaveCount(20)
 
+        await withSearch(page)
         await page.locator('.sb-input input').fill('拼车')
         await expect.poll(() => seen.posts.some(url => searchesPosts(url.href) && asksForTitle(url.href, '拼车'))).toBe(true)
         // Until P4.10 the field searches the community only; the home's own events read is not a search.
@@ -695,6 +696,7 @@ for (const size of [PHONE, DESKTOP]) {
         expect(compose!.width).toBeCloseTo(72, 0)
         expect(compose!.height).toBeCloseTo(36, 0)
 
+        await withSearch(page)
         await field.locator('input').fill('拼车')
         await field.locator('input').press('Enter')
         await expect(page).toHaveURL(/pages\/plaza\/index\?view=all$/)
