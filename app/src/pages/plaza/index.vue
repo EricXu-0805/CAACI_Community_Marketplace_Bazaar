@@ -1642,6 +1642,7 @@ function resetPlazaAccountState() {
   translatingId.value = ''
   for (const id of Object.keys(translations)) delete translations[id]
   reportLoading.cancel()
+  pageIdx.value = 0
   clearPosts()
   clearHome()
 }
