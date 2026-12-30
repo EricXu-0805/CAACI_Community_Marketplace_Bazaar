@@ -4,7 +4,8 @@ import { community, HOSTILE, until } from './search-fixture.mjs'
 
 /*
  * The community search as the web page does it: usePlaza as shipped reads `posts` itself, through the real
- * supabase-js, and puts what comes back in order. The search function of the server answers where that fails.
+ * supabase-js, and puts what comes back in order. The search function of the server follows with what it finds besides,
+ * and answers alone where the reads fail.
  */
 const NOW = Date.parse('2026-12-20T12:00:00Z'), MINUTE = 60_000, DAY = 86_400_000
 const iso = ms => new Date(ms).toISOString()
@@ -40,7 +41,8 @@ test('a topic is found with a slip, a part, another language, the sound or the o
     assert.equal(titles(h)[0], wanted, query)
     assert.equal(titles(h).includes('Piano to give away'), false, query)
     assert.equal(h.fetchError.value, '')
-    assert.deepEqual(new Set(paths(h)), new Set(['posts']), 'the function of the server was asked')
+    // The first page is not full: the function is asked at once for what it has besides.
+    assert.deepEqual(paths(h).filter(path => path !== 'posts'), ['rpc/search_community_posts'], query)
   }
 })
 
@@ -62,7 +64,9 @@ test('a search reads under the board, the windows and the order of the feed', as
       await feed.fetchPosts({ sort, category, reset: true })
       await search.fetchPosts({ sort, category, search: 'pool', reset: true })
       const [shown] = feed.calls, name = `${sort}, ${category ?? 'every board'}`
-      const [byName, read] = [...search.calls].sort((a, b) => a.address.length - b.address.length)
+      const [byName, read] = search.calls.filter(call => call.path === 'posts').sort((a, b) => a.address.length - b.address.length)
+      const { terms_in, limit_in, ...filters } = search.calls.find(call => call.path !== 'posts').body
+      assert.deepEqual([terms_in, filters], [['pool'], { category_in: category ?? null, region_in: 'cu', sort_in: sort, offset_in: 0 }], name)
       const asked = (call, ...without) => [...new URL(call.address).searchParams].filter(([key]) => !without.includes(key))
       assert.deepEqual(asked(read, 'or', 'limit', 'offset'), asked(shown, 'limit', 'offset'), name)
       const author = asked(byName, 'limit', 'profile.nickname')
@@ -116,8 +120,9 @@ test('of many topics the ones with two of the words come, however old, and the p
   while (h.hasMore.value && page < 20) await h.fetchPosts({ search: 'pool towel', page: ++page })
   assert.equal(h.hasMore.value, false)
   assert.equal(new Set(h.posts.value.map(row => row.id)).size, h.posts.value.length)
-  // Of several words the best have come with the first page; nobody goes through all that hold one of them.
-  assert.equal(h.calls.length, 4)
+  // Of several words the best have come with the first page; nobody goes through all that hold one of them. At the
+  // end the function says once that it has nothing besides.
+  assert.deepEqual(paths(h), [...Array(5).fill('posts'), 'rpc/search_community_posts'])
 })
 
 test('the calls of a search go out together where one does not need the other', async () => {
@@ -129,9 +134,9 @@ test('the calls of a search go out together where one does not need the other', 
     open--
   } })
   await h.fetchPosts({ search: 'pool towel', reset: true })
-  // The words and the nickname, then two of the words and the titles.
-  assert.equal(h.calls.length, 4)
-  assert.equal(most, 2)
+  // The words and the nickname, then two of the words, the titles and the text as typed.
+  assert.equal(h.calls.length, 5)
+  assert.equal(most, 3)
 })
 
 test('a nickname finds the topics of its author', async () => {
@@ -158,7 +163,7 @@ test('time, rows and calls of a search are measured, never its words', async () 
   const [room, startedAt, ...numbers] = h.measured[0]
   assert.equal(room, 'community')
   assert.ok(Math.abs(Date.now() - startedAt) < 60_000)
-  assert.deepEqual(numbers, [1, 2])
+  assert.deepEqual(numbers, [1, 3])
 })
 
 test('whatever is typed, the addresses stay short and the reader sees no error', async t => {
@@ -168,11 +173,11 @@ test('whatever is typed, the addresses stay short and the reader sees no error',
     // More rows than one answer holds, so the reads of titles and of two pieces go out too.
     const h = community({ rows: Array.from({ length: 60 }, (_, i) => post(i, text)) }), name = JSON.stringify(text.slice(0, 30))
     await h.fetchPosts({ search: text, category: 'campus-life', sort: 'unanswered', reset: true })
-    assert.deepEqual([h.fetchError.value, h.reports, paths(h).filter(path => path !== 'posts')], ['', [], []], name)
+    assert.deepEqual([h.fetchError.value, h.reports], ['', []], name)
     for (const { address } of h.calls) assert.ok(address.length <= 5000, `${name}: ${address.length}`)
-    kinds = Math.max(kinds, h.calls.length)
+    kinds = Math.max(kinds, paths(h).filter(path => path === 'posts').length)
   }
-  assert.equal(kinds, 4)
+  assert.equal(kinds, 5)
 })
 
 // ---- where the page asks the server's function ---------------------------------------------------------------------
@@ -261,7 +266,7 @@ test('a read that hangs is given up after ten seconds and the function answers',
   const done = community({ rows: [post(1, POOL)] })
   await done.fetchPosts({ search: 'pool', reset: true })
   t.mock.timers.tick(60_000)
-  assert.ok(done.calls.length > 0 && done.calls.every(call => !call.signal.aborted))
+  assert.ok(done.calls.length > 0 && done.calls.every(call => !call.signal?.aborted))
 })
 
 // ---- searches that overlap -----------------------------------------------------------------------------------------
@@ -278,7 +283,7 @@ test('a newer search stops the older one, whose answer changes nothing any more'
   await older
   assert.deepEqual(titles(h), [POOL])
   assert.equal(h.loading.value, false)
-  assert.deepEqual(paths(h).filter(path => path !== 'posts'), [], 'the stopped search asked the function')
+  assert.deepEqual(h.calls.filter(call => call.path !== 'posts').map(call => call.body.terms_in), [['pool']], 'the stopped search asked the function')
   assert.deepEqual(h.reports, [])
 })
 

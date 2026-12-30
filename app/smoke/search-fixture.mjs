@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { createClient } from '@supabase/supabase-js'
 import { transformSync } from 'esbuild'
-import { readPosts } from './posts-table.mjs'
+import { readPosts, searchPosts } from './posts-table.mjs'
 
 const SRC = new URL('../src/', import.meta.url)
 
@@ -48,7 +48,7 @@ export const HOSTILE = [
 const ref = value => ({ value })
 export const quiet = { addBreadcrumb() {}, captureException() {}, recordSearch() {} }
 /** src/search with the word lists of the app. */
-export const loadSearchModule = (sentry = quiet) => loader({ 'utils/sentry': sentry, 'composables/useI18n': {}, vue: { ref } })
+export const loadSearchModule = (sentry = quiet, edit) => loader({ 'utils/sentry': sentry, 'composables/useI18n': {}, vue: { ref } }, edit)
 
 /** Answers of a server that the real supabase-js client asks. A request that is given up fails as a fetch does. */
 function client(answer) {
@@ -70,14 +70,14 @@ function client(answer) {
 
 /**
  * usePlaza over the posts of a test. `answer` may answer a request in the place of the table and of the function of
- * the server, or wait before it lets them.
+ * the server, or wait before it lets them. The function gives `found`, or what it finds among the rows.
  */
-export function community({ rows = [], found = [], answer, blocked = [], user = null, file, edit } = {}) {
+export function community({ rows = [], found, answer, blocked = [], user = null, file, edit } = {}) {
   const reports = [], measured = [], sentry = {
     ...quiet, captureException: (error, context) => reports.push([error, context]), recordSearch: (...numbers) => measured.push(numbers),
   }
   const { supabase, calls } = client(async call => (await answer?.(call)) ?? {
-    data: call.path === 'posts' ? readPosts(rows, call.address) : call.path === 'rpc/search_community_posts' ? found : [],
+    data: call.path === 'posts' ? readPosts(rows, call.address) : call.path === 'rpc/search_community_posts' ? found ?? searchPosts(rows, call.body) : [],
   })
   const search = loadSearchModule(sentry)
   const currentUser = ref(user && { id: user })
@@ -97,6 +97,11 @@ export function community({ rows = [], found = [], answer, blocked = [], user = 
     signOut() { currentUser.value = null; transitionAccount(null) },
   }
 }
+
+const holds = (row, term) => `${row.title}\n${row.description_i18n?.en ?? ''}\n${row.description_i18n?.zh ?? ''}`.toLowerCase()
+  .search(new RegExp(term.replace(/[.*+?^${}()|[\]]/g, '\\$&').replace(/(?<!\\)%/g, '[^]*').replace(/(?<!\\)_/g, '[^]'))) >= 0
+/** The function of the market, but for its order: every row that holds a term, as they stand. */
+export const listed = rows => args => rows.filter(row => args.terms_in.some(term => holds(row, term))).slice(args.offset_in, args.offset_in + args.limit_in)
 
 /** useItems over a function that answers a search of the market: `answer(args, name)` gives rows or an error. */
 export function market({ answer = () => [], blocked = [], file } = {}) {

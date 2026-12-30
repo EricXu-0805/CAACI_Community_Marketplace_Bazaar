@@ -65,6 +65,33 @@ export function readPosts(rows, address) {
   return found.slice(offset, asked.has('limit') ? offset + Number(asked.get('limit')) : undefined)
 }
 
+/** A term between % and % as ILIKE reads it: a backslash before a sign makes it mean itself. */
+const inside = term => new RegExp(term.replace(/\\([^])|([%_])|[.*+?^${}()|[\]\\]/g, (sign, meant, wild) => meant ? meant.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : wild === '%' ? '[^]*' : wild ? '[^]' : `\\${sign}`), 'i')
+const DAY = 86_400_000
+
+/**
+ * What search_community_posts answers for rows a test holds in memory, after its last definition under
+ * supabase/migrations: the first eight terms, inside the title, the text or the nickname of the author, under its
+ * filters and in its order. It also takes what is spelt nearly like a term, which is left out here: every row given
+ * here the function gives too.
+ */
+export function searchPosts(rows, { terms_in, sort_in = 'recent', limit_in = 20, offset_in = 0, category_in = null, region_in = 'cu' }) {
+  const terms = terms_in.slice(0, 8).filter(term => term.trim()).map(term => inside(term.slice(0, 100)))
+  const rank = row => Math.max(0, ...terms.map(term => Math.max(
+    term.test(row.title ?? '') ? 0.6 : 0, term.test(row.content ?? '') ? 0.4 : 0, term.test(row.profile?.nickname ?? '') ? 0.5 : 0)))
+  const since = days => new Date(Date.now() - days * DAY).toISOString()
+  const found = rows.filter(row => row.status === 'active' && row.region === region_in && (category_in === null || row.category === category_in)
+    && (sort_in !== 'hot' || row.created_at >= since(14))
+    && (sort_in !== 'unanswered' || (row.title != null && row.answered_at == null && row.created_at >= since(30))) && rank(row) > 0)
+  const keys = row => [Number(row.is_pinned), rank(row), sort_in === 'hot' ? row.like_count + row.comment_count : 0, sort_in === 'active' ? row.last_activity_at : '', row.created_at, row.id]
+  found.sort((a, b) => {
+    const [x, y] = [keys(a), keys(b)], at = x.findIndex((key, i) => key !== y[i])
+    return at < 0 ? 0 : x[at] < y[at] ? 1 : -1
+  })
+  const offset = Math.max(0, offset_in)
+  return found.slice(offset, offset + Math.max(1, Math.min(limit_in, 100)))
+}
+
 /** Whether an address is one of a search, which reads topics by their words or by the nickname of their author. */
 export const searchesPosts = address => {
   const { pathname, searchParams } = new URL(address)

@@ -258,6 +258,10 @@ function invalidateMyItems() {
   myItemsCache = null
 }
 
+const sentTerms = (search: string) => expandSearch(search)
+  .map(t => t.replace(/[%_]/g, '\\$&').slice(0, 100))
+  .filter(Boolean)
+
 function resetItemState() {
   discoveryPool = null
   discoveryOffset = 0
@@ -291,7 +295,7 @@ export function useItems() {
 
   // #ifdef H5
   /** One page of a search in the order of the page; null where the server's order stands. */
-  async function readSearchPage(options: Parameters<typeof fetchItems>[0] & object, key: string): Promise<Item[] | null> {
+  async function readSearchPage(options: Parameters<typeof fetchItems>[0] & object, key: string): Promise<{ rows: Item[]; more: boolean } | null> {
     const { search = '', page = 0, priceMin, priceMax } = options
     if (page === 0) {
       const run = listingSearch = { key, pages: null as Pages<Item> | null }
@@ -308,7 +312,7 @@ export function useItems() {
           terms, page: offset / limit, pageSize: limit,
         })
         return data
-      })
+      }, sentTerms(search))
     }
     return listingSearch?.key === key && listingSearch.pages ? listingSearch.pages(page, PAGE_SIZE) : null
   }
@@ -380,8 +384,8 @@ export function useItems() {
       const found = search?.trim() ? await readSearchPage(options, feedKey) : null
       if (requestId !== latestRequestId) return
       if (found) {
-        data = found
-        searchHasMore = found.length === PAGE_SIZE
+        data = found.rows
+        searchHasMore = found.more
       } else
       // #endif
       if (search && search.trim()) {
@@ -400,9 +404,7 @@ export function useItems() {
         // The words reach the RPC as a parameter, never inside a filter string,
         // so they keep their punctuation ("3.5mm jack"); only the LIKE wildcards
         // are escaped.
-        const sanitized = expandSearch(search)
-          .map(t => t.replace(/[%_]/g, '\\$&').slice(0, 100))
-          .filter(Boolean)
+        const sanitized = sentTerms(search)
         if (sanitized.length === 0) {
           hasMore.value = false
           loading.value = false

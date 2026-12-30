@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { installTopicFixture, text, TOPIC } from './community-topic-fixture'
-import { readPosts, searchesPosts } from './posts-table.mjs'
+import { readPosts, searchPosts, searchesPosts } from './posts-table.mjs'
 
 /*
  * D-74: the search of the web page understands a slip, a whole question, pinyin and traditional characters. Here in
@@ -37,7 +37,7 @@ async function community(page: Page, topics: Topic[], options: { user?: string |
   await page.route('**/rest/v1/rpc/search_community_posts', route => {
     const asked = route.request().postDataJSON() as { terms_in: string[] }
     seen.fallbacks.push(asked)
-    return route.fulfill({ json: topics.filter(row => asked.terms_in.some(term => row.title.toLowerCase().includes(term))) })
+    return route.fulfill({ json: searchPosts(topics, asked) })
   })
   await page.goto('/#/pages/plaza/index?view=all', { waitUntil: 'networkidle' })
   return seen
@@ -68,7 +68,8 @@ for (const width of [390, 1280]) {
       await field(page).fill('where can I see a telescope on campus')
       await expect(titles(page)).toHaveText([TELESCOPE.title])
       expect(seen.searches.length).toBeGreaterThan(0)
-      expect(seen.fallbacks).toEqual([])
+      // The function follows the reads, with the words as typed.
+      expect(seen.fallbacks.map(asked => asked.terms_in)).toContainEqual(['telescpoe'])
       // Nothing about it, nothing shown.
       await field(page).fill('xylophone')
       await expect(page.locator('#plaza-feed-panel .empty .empty-text')).toBeVisible()
@@ -107,7 +108,7 @@ test('a search stays on its board, and a sort tab orders its results', async ({ 
   await page.getByRole('tab', { name: text('plaza.tab.hot'), exact: true }).click()
   await expect(titles(page)).toHaveText(['Hammock B', 'Hammock A'])
   await expect(page.locator('.sb-input input')).toHaveValue('hammock')
-  expect(seen.fallbacks).toEqual([])
+  expect(seen.fallbacks.at(-1)).toMatchObject({ terms_in: ['hammock'], category_in: 'campus-life', sort_in: 'hot' })
 })
 
 test('a blocked author is in no result', async ({ page }) => {

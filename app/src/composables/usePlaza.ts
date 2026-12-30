@@ -456,7 +456,7 @@ export function usePlaza() {
    * One page of a search, read from `posts` as the feed reads them and put in order here. Null: the server's function
    * has to answer, for this page and for those after it.
    */
-  async function readSearchPage(text: string, page: number, category: PostCategory | undefined, sort: PlazaSort): Promise<Post[] | null> {
+  async function readSearchPage(text: string, page: number, category: PostCategory | undefined, sort: PlazaSort): Promise<{ rows: Post[]; more: boolean } | null> {
     const key = JSON.stringify([text, category, sort]), calls = new AbortController()
     if (page === 0) directSearch = { key, pages: null, calls }
     const search = directSearch
@@ -477,21 +477,52 @@ export function usePlaza() {
         search.pages = file.searchCommunity<Post>(text, {
           read: (condition, limit, offset) => run(searchQuery(POST_SELECT, category, sort, q => q.or(condition)).range(offset, offset + limit - 1)),
           by: (expression, limit) => run(searchQuery(POST_SELECT_BY_AUTHOR, category, sort, q => q.filter('profile.nickname', 'imatch', expression)).limit(limit)),
+          today: async (limit, offset) => {
+            if (directSearch !== search) throw new Error('search_replaced')
+            const { data, error } = await searchFunction(text, category, sort, limit, offset) ?? { data: [], error: null }
+            if (error) throw Object.assign(error, { fromFunction: true })
+            return (data ?? []) as Post[]
+          },
         })
       }
       return await search.pages!(page, PAGE_SIZE)
     } catch (err: any) {
-      search.pages = null
+      // What the function refuses reaches the reader as it always did, and the page can be asked for again.
+      if (err?.fromFunction) throw err
       // A refusal has a code. A connection that is down says so again when the server's function is asked.
       if (late || (err?.code && !calls.signal.aborted)) {
         captureException(late ? { name: 'SearchTimeout' } : err, { tags: { source: 'plaza.search_direct' }, level: 'warning' })
       }
-      return null
+      if (page === 0 || directSearch !== search) {
+        search.pages = null
+        return null
+      }
+      // The rows shown so far stay. The search has given up its reads: the function goes on from its first row, and
+      // a row that is shown does not come again.
+      return await search.pages!(page, PAGE_SIZE)
     } finally {
       clearTimeout(timer)
     }
   }
   // #endif
+
+  /** One call of search_community_posts for the words as typed; null where they leave no term to ask for. */
+  function searchFunction(text: string, category: PostCategory | undefined, sort: PlazaSort, limit: number, offset: number) {
+    // Escape literal % / _ (else they act as ILIKE wildcards and a query
+    // like "50% off" or "size_M" matches the whole feed) and cap length —
+    // same sanitization the item search uses (useItems.ts).
+    const terms = expandSearch(text)
+      .map(t => t.replace(/[%_]/g, '\\$&').slice(0, 100))
+      .filter(Boolean)
+    return terms.length === 0 ? null : supabase.rpc('search_community_posts', {
+      category_in: category ?? null,
+      region_in: ACTIVE_REGION,
+      terms_in: terms,
+      sort_in: sort,
+      limit_in: limit,
+      offset_in: offset,
+    })
+  }
 
   /*
    * `authors` narrows the list to posts those people wrote: the 关注的人 tab
@@ -524,7 +555,7 @@ export function usePlaza() {
       }
       const visibleAuthors = authors?.filter(id => !moderation.blockedIds.value.has(id))
 
-      let data: any, error: any
+      let data: any, error: any, searchMore: boolean | undefined
       if (keysetColumn && page > 0 && !cursor) {
         // There is no first page to continue from, so there is nothing after it.
         hasMore.value = false
@@ -533,8 +564,10 @@ export function usePlaza() {
       // #ifdef H5
       const found = searching && DIRECT_SEARCH ? await readSearchPage(search!, page, category, sort) : null
       if (requestId !== latestRequestId) return
-      if (found) data = found
-      else
+      if (found) {
+        data = found.rows
+        searchMore = found.more
+      } else
       // #endif
       if (search && search.trim()) {
         // Community search includes titles and applies the board before paging.
@@ -542,21 +575,9 @@ export function usePlaza() {
         // author nickname, ranked — so a person's name surfaces their posts
         // (#11) and typos/partial words match (#12). The RPC sorts internally
         // (pinned → rank → hot/recent → recency) and omits post_items chips.
-        // Escape literal % / _ (else they act as ILIKE wildcards and a query
-        // like "50% off" or "size_M" matches the whole feed) and cap length —
-        // same sanitization the item search uses (useItems.ts).
-        const terms = expandSearch(search)
-          .map(t => t.replace(/[%_]/g, '\\$&').slice(0, 100))
-          .filter(Boolean)
-        if (terms.length === 0) { hasMore.value = false; return }
-        const res = await supabase.rpc('search_community_posts', {
-          category_in: category ?? null,
-          region_in: ACTIVE_REGION,
-          terms_in: terms,
-          sort_in: sort,
-          limit_in: PAGE_SIZE,
-          offset_in: page * PAGE_SIZE,
-        })
+        const asked = searchFunction(search, category, sort, PAGE_SIZE, page * PAGE_SIZE)
+        if (!asked) { hasMore.value = false; return }
+        const res = await asked
         data = res.data; error = res.error
       } else if (visibleAuthors && visibleAuthors.length === 0) {
         data = []; error = null
@@ -641,7 +662,7 @@ export function usePlaza() {
         const seen = new Set(posts.value.map(post => post.id))
         posts.value.push(...result.filter(post => !seen.has(post.id) && !!seen.add(post.id)))
       }
-      hasMore.value = (data || []).length === PAGE_SIZE
+      hasMore.value = searchMore ?? (data || []).length === PAGE_SIZE
       return true
     } catch (err: any) {
       if (requestId !== latestRequestId) return

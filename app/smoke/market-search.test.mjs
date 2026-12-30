@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { market, until } from './search-fixture.mjs'
+import { listed as from, market, until } from './search-fixture.mjs'
 
 /*
  * The market search as the web page does it: useItems as shipped asks search_items_fuzzy_v2 with the terms the page
@@ -10,10 +10,6 @@ const item = (n, title, extra = {}) => ({
   id: `item-${String(n).padStart(4, '0')}`, user_id: 'seller', title, title_i18n: null, description_i18n: null, images: [], listing_details: null, ...extra,
 })
 const titles = h => h.items.value.map(row => row.title)
-const holds = (row, term) => `${row.title}\n${row.description_i18n?.en ?? ''}\n${row.description_i18n?.zh ?? ''}`.toLowerCase()
-  .search(new RegExp(term.replace(/[.*+?^${}()|[\]]/g, '\\$&').replace(/(?<!\\)%/g, '[^]*').replace(/(?<!\\)_/g, '[^]'))) >= 0
-/** The function of the server, but for its order: every row that holds a term, as they stand. */
-const from = rows => args => rows.filter(row => args.terms_in.some(term => holds(row, term))).slice(args.offset_in, args.offset_in + args.limit_in)
 
 test('a listing is found with a slip, the sound or a part of what was typed', async () => {
   // \u6e38\u6cf3\u955c: swimming goggles.
@@ -115,7 +111,7 @@ test('where only a further call of a search fails or hangs, the reader gets what
     const h = further(answer), search = h.fetchItems({ search: 'green lamp', reset: true })
     await until(() => h.calls.length === 2)
     if (name === 'hanging') {
-      t.mock.timers.tick(4_999)
+      t.mock.timers.tick(2_999)
       await new Promise(resolve => setImmediate(resolve))
       assert.equal(h.loading.value, true)
       t.mock.timers.tick(1)
