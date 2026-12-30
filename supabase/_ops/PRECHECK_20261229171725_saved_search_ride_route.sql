@@ -26,6 +26,12 @@ BEGIN
        IS DISTINCT FROM 'd9121bfca2009cfa8f308ec5d725e926' THEN
     RAISE EXCEPTION 'saved_search_ride_route_precheck_missing_o';
   END IF;
+  SELECT pg_catalog.md5(p.prosrc) INTO listed
+    FROM pg_catalog.pg_proc AS p
+   WHERE p.oid = pg_catalog.to_regprocedure('private.enforce_public_write_payload_boundary()');
+  IF listed IS DISTINCT FROM '4dcb398473a5b2a2afa69433b9e53f38' THEN
+    RAISE EXCEPTION 'saved_search_ride_route_precheck_drift:private.enforce_public_write_payload_boundary():%', coalesce(listed, 'missing');
+  END IF;
   IF NOT EXISTS (
     SELECT 1 FROM pg_catalog.pg_attribute
      WHERE attrelid = pg_catalog.to_regclass('public.items')

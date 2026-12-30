@@ -2116,20 +2116,20 @@ The read-only comparison with production comes after staging has passed step 11 
 step 1 on production. On production it reads the ledger by name, as under Before every run, and
 runs each VERIFY of steps 4-11 once: they say nothing of Q and pass without it. Between the two
 databases it compares fingerprints of functions, triggers, policies, indexes, columns and tables.
-Take the same fingerprints once before step 1 on staging: the two databases differ in a few older places, mostly comments and spacing. What was different then is no mismatch. The body of `public.process_listing_notification_job(integer)` is the one difference Q adds; any other new one, or any step that fails, is a mismatch: stop and wait for the owner.
+Take the same fingerprints once before step 1 on staging: the two databases differ in a few older places, mostly comments and spacing. What was different then is no mismatch. The bodies of `public.process_listing_notification_job(integer)` and `private.enforce_public_write_payload_boundary()` are the two differences Q adds; any other new one, or any step that fails, is a mismatch: stop and wait for the owner.
 
 #### Migration bytes
 
 | Migration file | File SHA-256 | BEGIN line | COMMIT line | Sent SQL SHA-256 |
 |---|---|---:|---:|---|
-| `20261229171725_saved_search_ride_route.sql` | `89fb49270f499ae2786bee614d03cda0afac2d94092b3fc8313fda9cf6e830e2` | 7 | 152 | `ff7552989d3b5db6557e8a61d359d5177cdecb1cdee56ce63ec947be90204700` |
+| `20261229171725_saved_search_ride_route.sql` | `288e0b8722514865db2da2c2447e6cbaf5c6c84ad7c1d8b429e85753ec24f696` | 10 | 357 | `0eaea0e0ff86d4ac7982d5ce8e05070d15ac475245e31139b90dce3c89daeff8` |
 
 #### SQL client directives
 
 | PRECHECK or VERIFY file | Remove line | File SHA-256 | Sent SQL SHA-256 |
 |---|---:|---|---|
-| `PRECHECK_20261229171725_saved_search_ride_route.sql` | 2 | `856aab302560f84d5df76a0437f432e809f9f8c1fbcb460fa265964b8d983be4` | `c0cf3ace04e669af7c41295a73aa72f2184eb2f2aa8aed5af50415c3db029369` |
-| `VERIFY_20261229171725_saved_search_ride_route.sql` | 5 | `06d6880931f4e45560aa26a132317a373fa1e41dbb9b19b638f8490a6d62cfb4` | `6668c698ddeb8eeea62535d0d8092e9b9a4ad3e51aa9adbb16613c1d4e5b62b5` |
+| `PRECHECK_20261229171725_saved_search_ride_route.sql` | 2 | `5d65fc257d0b923ce332669e13f4097224a1fec2f894f9ba1bce4b99d10150ca` | `d05629580487b1d847beea85cb6f760fcbc4d1df954729680d2f576b7f59a4d5` |
+| `VERIFY_20261229171725_saved_search_ride_route.sql` | 6 | `4745bf8b8cc8511e86f1fb17a2aa76843acdafee3bd1e68b9b2a4ff637fc7fa7` | `79b963d6b286c2697998d99d4bfcf37eaf0cb04c2b02ec9ad6f3c7b61fd3d33f` |
 | `VERIFY_20261224165903_email_reminder_switch.sql` | 2 | `3532b9828c75a57486d25b28206ee64c00878f38ebbfd68a41827c11baea90c0` | `eb2cb2f7746572b896c21e8cf65bc6075a1747c31b83716a583abe5f23748ac4` |
 | `VERIFY_20261223014707_block_boundary_allows_closing.sql` | 2 | `b0c980fa1e439c6ccb04d090264e55ec45dd06efc193e369f23025446d33cab3` | `9c46d0517f4fc7763b0be3c54c09c2b006b6522441e84b48cc9b68a59806aba5` |
 | `VERIFY_20261223014705_moderation_latin_word_start.sql` | 2 | `c7b5fdd7aed39023edf24c6c52215e0b36b20886dbb71ee0835a8eeca1ffbf5a` | `53187b830d84d58c319b4d6b82cf8bcca8ba57776da3b1757054cf33c105f585` |
@@ -2166,26 +2166,32 @@ In this section the Expected NOTICE column is what each file raises, with each s
 section requires; a fresh psql replay prints both switches at their default, enabled=f, and the hosted endpoint
 returns no NOTICE, so there each step is judged only by the rule at the top of this section.
 The order is `20261229171725` (Q). After step 11 run the two switch reads above; each
-must still return one row with enabled true. A run on a database goes from its starting
+must still return one row with enabled true. Topics whose translation gave up may then get
+another try, one reviewed row at a time, as docs/admin/BACKGROUND_JOBS.md describes.
+A run on a database goes from its starting
 step through step 11. Steps 4-11 are part of the release, not an optional extra: a run that
 stops after step 3 has not finished. Never run the two databases at the same time.
-Step 2 replaces the body of `public.process_listing_notification_job(integer)` in place; it changes
-no table, row, index, trigger or policy, and no declaration, attribute or grant of a function. A saved
-search also reads the origin and the destination of a ride, and on a ride the words for a ride count.
+Step 2 replaces the bodies of `public.process_listing_notification_job(integer)` and
+`private.enforce_public_write_payload_boundary()` in place; it changes no table, row, index, trigger or
+policy, and no declaration, attribute or grant of a function. A saved search also reads the origin and the
+destination of a ride, and on a ride the words for a ride count. The English text of a topic may be as long
+as that of a reply: 8000 characters and 32000 bytes.
 
 From step 2 on, `VERIFY_20261229171725_saved_search_ride_route.sql` carries every check of
-`VERIFY_20261223172052_write_limits_and_moderation.sql` with the one body fingerprint Q replaces.
+`VERIFY_20261223172052_write_limits_and_moderation.sql` with the two body fingerprints Q replaces.
 The member switch notice is retained. Wherever the Member events switch and Reply notice switch
 sections below name VERIFY of N, run VERIFY of Q instead. The earlier files remain unchanged;
-the first reported object changes in the following three files. These first errors are expected
+the first reported object changes in the following four files. These first errors are expected
 diagnostic results, not release success gates:
 
 - After `20261229171725`, VERIFY_20261223172052:
-  `write_retries_and_meetup_followups_function_body:public.process_listing_notification_job(integer):bb876fd95b7a0a0384ab18202a15e787`.
+  `write_limits_and_moderation_function_body:private.enforce_public_write_payload_boundary():71a374b62c22e38b47394f8db7f4c86f`.
 - After `20261229171725`, VERIFY_20261223172050:
   `write_retries_and_meetup_followups_function_body:public.process_listing_notification_job(integer):bb876fd95b7a0a0384ab18202a15e787`.
 - After `20261229171725`, VERIFY_20261223073549:
   `write_retries_and_meetup_followups_function_body:public.process_listing_notification_job(integer):bb876fd95b7a0a0384ab18202a15e787`.
+- After `20261229171725`, VERIFY_20261216144317:
+  `community_public_content_invisible_function_body:private.enforce_public_write_payload_boundary():71a374b62c22e38b47394f8db7f4c86f`.
 
 The two July ACL inventory diagnostics and the two frozen regression exceptions recorded in the
 L section remain in force. In particular, `REGRESSION_20261114015420_restricted_account_writes.sql`
@@ -2203,7 +2209,7 @@ a privilege by hand, and read the ledger by name before sending any APPLY again.
 | Failure | State of the database | Next |
 |---|---|---|
 | No answer to a PRECHECK, VERIFY or switch read | Not judged: there was no response, or the body was neither a result list nor a Postgres error, or the Postgres error was about the connection, the load, a timeout or a shutdown (SQLSTATE classes 08, 40, 53, 57 and 58, and 55P03 and XX000). That request changed nothing, and the ledger says whether Q is applied | Stop. Only with the release owner's approval, run again from the starting step the ledger gives. |
-| PRECHECK fails | This run changed nothing; `saved_search_ride_route_precheck_already_applied` means Q was applied before this run, `saved_search_ride_route_precheck_drift` means the body Q replaces is not the one it was written against, `saved_search_ride_route_precheck_missing_n` and `saved_search_ride_route_precheck_missing_o` mean N or O is not present as required, and `saved_search_ride_route_precheck_column` means the listing details column is not as required | Stop. Fix nothing on the database; the release owner reviews the error. |
+| PRECHECK fails | This run changed nothing; `saved_search_ride_route_precheck_already_applied` means Q was applied before this run, `saved_search_ride_route_precheck_drift` means a body Q replaces is not the one it was written against (for the write boundary the error goes on with `:private.enforce_public_write_payload_boundary():` and the md5 found), `saved_search_ride_route_precheck_missing_n` and `saved_search_ride_route_precheck_missing_o` mean N or O is not present as required, and `saved_search_ride_route_precheck_column` means the listing details column is not as required | Stop. Fix nothing on the database; the release owner reviews the error. |
 | APPLY: committed | The ledger holds the stem | Continue at the VERIFY step: step 3. |
 | APPLY: absent | The ledger does not hold the stem after repeated reads | Stop. Only with the release owner's approval, rerun from that migration's PRECHECK. |
 | APPLY: unknown | No ledger read succeeded | Send nothing until a ledger read by name succeeds. |
@@ -2218,7 +2224,7 @@ A ledger read by name for `20261229171725_saved_search_ride_route` gives the sta
 | `20261229171725_saved_search_ride_route` | 3 |
 
 Q adds no function, so `scripts/schema-drift-probe.mjs` lists nothing new for it; the probe does not
-compare the replaced body, so only the ledger and VERIFY of Q show whether Q is applied in full.
+compare the replaced bodies, so only the ledger and VERIFY of Q show whether Q is applied in full.
 Apply Q on both databases before merging Q; publish H5 under supervision after that merge.
 
 
@@ -2290,7 +2296,7 @@ and no script.
      On a database where `20261229171725_saved_search_ride_route` is applied, run
      `supabase/_ops/VERIFY_20261229171725_saved_search_ride_route.sql` instead of
      `VERIFY_20261223172052_write_limits_and_moderation.sql`: Q carries those checks on
-     with its function body and prints the same member switch line.
+     with its function bodies and prints the same member switch line.
 2. The H5 deployment that reads this database is the P3 release or later. The
    same deployment carries `api/notification-digest.js`, which keeps both keys
    out of the digest mail.
@@ -2633,7 +2639,7 @@ above: N carries those checks on with its function bodies and prints the same sw
 On a database where `20261229171725_saved_search_ride_route` is applied, run
 `supabase/_ops/VERIFY_20261229171725_saved_search_ride_route.sql` instead of
 `VERIFY_20261223172052_write_limits_and_moderation.sql`, in condition 1 and in the sentences
-above: Q carries those checks on with its function body and prints the same switch line.
+above: Q carries those checks on with its function bodies and prints the same switch line.
 
 ## Hotfix deploy
 

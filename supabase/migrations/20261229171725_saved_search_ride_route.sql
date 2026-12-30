@@ -1,16 +1,19 @@
--- D-73, migration Q: a saved search also reads the route of a ride, and the words for a ride find every ride.
--- One function body is replaced in place, public.process_listing_notification_job(integer), last written by
--- 20261223073549_write_retries_and_meetup_followups.sql. The text a keyword is looked for in also holds the origin
+-- D-73, migration Q: a saved search also reads the route of a ride, and the words for a ride find every ride; and
+-- the English text of a topic may be as long as that of a reply.
+-- Two function bodies are replaced in place. public.process_listing_notification_job(integer), last written by
+-- 20261223073549_write_retries_and_meetup_followups.sql: the text a keyword is looked for in also holds the origin
 -- and the destination of a ride, and on a ride a word that names a ride counts as found. Limits, blocks, cursors,
--- locks and the wait for a translation are as they were. No table, row, trigger, grant, signature or attribute
--- changes. VERIFY_20261229171725_saved_search_ride_route.sql checks the result.
+-- locks and the wait for a translation are as they were. private.enforce_public_write_payload_boundary(), last
+-- written by 20261223172052_write_limits_and_moderation.sql: the translations of a topic have the limits of the
+-- translation of a reply. No table, row, trigger, grant, signature or attribute changes.
+-- VERIFY_20261229171725_saved_search_ride_route.sql checks the result.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
 
--- The body replaced below must be the one migration K issued, the one staging and production hold; the body this
--- migration issues means it was applied before. Migrations N and O come first, and the details column the added
--- lines read is jsonb.
+-- The listing worker replaced below must be the one migration K issued, the one staging and production hold; the
+-- body this migration issues means it was applied before. Migrations N and O come first, the write boundary is the
+-- one N issued, and the details column the added lines read is jsonb.
 DO $precheck$
 DECLARE
   listed text;
@@ -33,6 +36,12 @@ BEGIN
        WHERE oid = pg_catalog.to_regprocedure('public.set_my_email_reminders(boolean)'))
        IS DISTINCT FROM 'd9121bfca2009cfa8f308ec5d725e926' THEN
     RAISE EXCEPTION 'saved_search_ride_route_missing_o';
+  END IF;
+  SELECT pg_catalog.md5(p.prosrc) INTO listed
+    FROM pg_catalog.pg_proc AS p
+   WHERE p.oid = pg_catalog.to_regprocedure('private.enforce_public_write_payload_boundary()');
+  IF listed IS DISTINCT FROM '4dcb398473a5b2a2afa69433b9e53f38' THEN
+    RAISE EXCEPTION 'saved_search_ride_route_drift:private.enforce_public_write_payload_boundary():%', coalesce(listed, 'missing');
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM pg_catalog.pg_attribute
@@ -148,5 +157,201 @@ BEGIN
   END IF;
   RETURN jsonb_build_object('worked',true,'scanned',scanned,'inserted',inserted);
 END $$;
+
+-- The translations of a topic have the limits of the translation of a reply: 8000 characters and 32000 bytes each,
+-- as public.finish_public_content_translation hands them in. What a member writes stays at 2000 characters, because
+-- a member's new topic carries its own text only. Every other line is the body
+-- 20261223172052_write_limits_and_moderation.sql issued.
+CREATE OR REPLACE FUNCTION private.enforce_public_write_payload_boundary()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog
+AS $function$
+DECLARE
+  request_origin text := private.public_write_request_origin();
+  exact_stickers constant text[] := ARRAY[
+    '[sticker:smile]',
+    '[sticker:laugh]',
+    '[sticker:love]',
+    '[sticker:thumbs-up]',
+    '[sticker:thumbs-down]',
+    '[sticker:clap]',
+    '[sticker:pray]',
+    '[sticker:cry]',
+    '[sticker:surprise]',
+    '[sticker:sparkle]',
+    '[sticker:fire]',
+    '[sticker:question]',
+    '[sticker:obo]',
+    '[sticker:verified-pickup]',
+    '[sticker:study-group]'
+  ];
+BEGIN
+  IF TG_TABLE_NAME = 'profiles' THEN
+    IF TG_OP = 'INSERT' OR NEW.nickname IS DISTINCT FROM OLD.nickname THEN
+      PERFORM private.assert_text_boundary(
+        NEW.nickname, 'profile_nickname', 1, 40, 160, false
+      );
+      PERFORM private.assert_moderated_text(NEW.nickname, 'profile_nickname');
+      IF coalesce(auth.jwt() ->> 'role', '') <> ''
+         AND private.is_reserved_nickname(NEW.nickname) THEN
+        RAISE EXCEPTION 'nickname_reserved' USING ERRCODE = '22023';
+      END IF;
+    END IF;
+    IF TG_OP = 'INSERT' OR NEW.avatar_url IS DISTINCT FROM OLD.avatar_url THEN
+      PERFORM private.assert_text_boundary(
+        NEW.avatar_url, 'profile_avatar', 0, 500, 500, true
+      );
+      PERFORM private.assert_local_avatar(
+        NEW.avatar_url, NEW.id, request_origin, false
+      );
+    END IF;
+    IF TG_OP = 'INSERT' OR NEW.bio IS DISTINCT FROM OLD.bio THEN
+      PERFORM private.assert_text_boundary(NEW.bio, 'profile_bio', 0, 200, 800, true);
+      PERFORM private.assert_moderated_text(NEW.bio, 'profile_bio');
+    END IF;
+    IF TG_OP = 'INSERT' OR NEW.location IS DISTINCT FROM OLD.location THEN
+      PERFORM private.assert_text_boundary(
+        NEW.location, 'profile_location', 0, 80, 320, true
+      );
+      PERFORM private.assert_moderated_text(NEW.location, 'profile_location');
+    END IF;
+    IF TG_OP = 'INSERT' OR NEW.status_text IS DISTINCT FROM OLD.status_text THEN
+      PERFORM private.assert_text_boundary(
+        NEW.status_text, 'profile_status', 0, 60, 240, true
+      );
+      PERFORM private.assert_moderated_text(NEW.status_text, 'profile_status');
+    END IF;
+    IF TG_OP = 'INSERT' OR NEW.status_emoji IS DISTINCT FROM OLD.status_emoji THEN
+      PERFORM private.assert_text_boundary(
+        NEW.status_emoji, 'profile_status_emoji', 0, 8, 64, true
+      );
+    END IF;
+
+  ELSIF TG_TABLE_NAME = 'items' THEN
+    IF TG_OP = 'INSERT' OR NEW.title IS DISTINCT FROM OLD.title THEN
+      PERFORM private.assert_text_boundary(NEW.title, 'item_title', 1, 200, 800, false);
+      PERFORM private.assert_public_content_visible(NEW.title, 'item_title');
+      PERFORM private.assert_moderated_text(private.public_content_judgment(NEW.title), 'item_title');
+    END IF;
+    IF TG_OP = 'INSERT' OR NEW.description IS DISTINCT FROM OLD.description THEN
+      PERFORM private.assert_text_boundary(
+        NEW.description, 'item_description', 0, 2000, 8000, true
+      );
+      PERFORM private.assert_moderated_text(private.public_content_judgment(NEW.description), 'item_description');
+    END IF;
+    IF TG_OP = 'INSERT' OR NEW.location IS DISTINCT FROM OLD.location THEN
+      PERFORM private.assert_text_boundary(NEW.location, 'item_location', 0, 80, 320, true);
+      PERFORM private.assert_moderated_text(NEW.location, 'item_location');
+    END IF;
+    IF TG_OP = 'INSERT' OR NEW.images IS DISTINCT FROM OLD.images THEN
+      PERFORM private.assert_local_media_array(
+        NEW.images, NEW.user_id, 9, request_origin, false, 'item_images'
+      );
+    END IF;
+    IF TG_OP = 'INSERT'
+       OR NEW.images IS DISTINCT FROM OLD.images
+       OR NEW.image_dimensions IS DISTINCT FROM OLD.image_dimensions THEN
+      PERFORM private.assert_image_dimensions(
+        NEW.image_dimensions, pg_catalog.cardinality(NEW.images), 9,
+        'item_image_dimensions'
+      );
+    END IF;
+    IF TG_OP = 'INSERT' OR NEW.title_i18n IS DISTINCT FROM OLD.title_i18n THEN
+      PERFORM private.assert_i18n_payload(
+        NEW.title_i18n, 'item_title_i18n', 200, 800, 16384
+      );
+    END IF;
+    IF TG_OP = 'INSERT'
+       OR NEW.description_i18n IS DISTINCT FROM OLD.description_i18n THEN
+      PERFORM private.assert_i18n_payload(
+        NEW.description_i18n, 'item_description_i18n', 2000, 8000, 65536
+      );
+    END IF;
+
+  ELSIF TG_TABLE_NAME = 'posts' THEN
+    IF TG_OP = 'INSERT' OR NEW.content IS DISTINCT FROM OLD.content THEN
+      -- The existing post-items flow uses exactly one ASCII space as its
+      -- durable placeholder for image-only / attached-item-only posts.
+      IF NEW.content IS DISTINCT FROM ' ' THEN
+        PERFORM private.assert_text_boundary(NEW.content, 'post_content', 1, 2000, 8000, false);
+        PERFORM private.assert_public_content_visible(NEW.content, 'post_content');
+        PERFORM private.assert_moderated_text(private.public_content_judgment(NEW.content), 'post_content');
+      END IF;
+    END IF;
+    IF TG_OP = 'INSERT' OR NEW.images IS DISTINCT FROM OLD.images THEN
+      PERFORM private.assert_local_media_array(
+        NEW.images, NEW.user_id, 4, request_origin, false, 'post_images'
+      );
+    END IF;
+    IF TG_OP = 'INSERT'
+       OR NEW.images IS DISTINCT FROM OLD.images
+       OR NEW.image_dimensions IS DISTINCT FROM OLD.image_dimensions THEN
+      PERFORM private.assert_image_dimensions(
+        NEW.image_dimensions, pg_catalog.cardinality(NEW.images), 4,
+        'post_image_dimensions'
+      );
+    END IF;
+    IF TG_OP = 'INSERT' OR NEW.content_i18n IS DISTINCT FROM OLD.content_i18n THEN
+      PERFORM private.assert_i18n_payload(
+        NEW.content_i18n, 'post_content_i18n', 8000, 32000, 65536
+      );
+    END IF;
+
+  ELSIF TG_TABLE_NAME = 'messages' THEN
+    IF TG_OP = 'INSERT'
+       OR NEW.content IS DISTINCT FROM OLD.content
+       OR NEW.message_type IS DISTINCT FROM OLD.message_type THEN
+      PERFORM private.assert_text_boundary(
+        NEW.content, 'message_content', 1, 2000, 8000, false
+      );
+      IF NEW.message_type <> 'text' THEN
+        RAISE EXCEPTION 'chat_media_private_storage_required'
+          USING ERRCODE = '22023';
+      ELSIF NEW.content = ANY (exact_stickers) THEN
+        NULL;
+      ELSIF NEW.content ~ '^\[sticker:[a-z-]+\]$' THEN
+        RAISE EXCEPTION 'public_write_boundary:invalid_sticker'
+          USING ERRCODE = '22023';
+      ELSE
+        PERFORM private.assert_moderated_text(NEW.content, 'message_content');
+      END IF;
+    END IF;
+
+  ELSIF TG_TABLE_NAME = 'post_comments' THEN
+    IF TG_OP = 'INSERT' OR NEW.content IS DISTINCT FROM OLD.content THEN
+      PERFORM private.assert_text_boundary(
+        NEW.content, 'comment_content', 1, 1000, 4000, false
+      );
+      PERFORM private.assert_public_content_visible(NEW.content, 'comment_content');
+      PERFORM private.assert_moderated_text(private.public_content_judgment(NEW.content), 'comment_content');
+    END IF;
+    IF TG_OP = 'INSERT' OR NEW.content_i18n IS DISTINCT FROM OLD.content_i18n THEN
+      PERFORM private.assert_i18n_payload(NEW.content_i18n, 'comment_content_i18n', 8000, 32000, 65536);
+    END IF;
+
+  ELSIF TG_TABLE_NAME = 'reports' THEN
+    IF TG_OP = 'INSERT' OR NEW.reason IS DISTINCT FROM OLD.reason THEN
+      PERFORM private.assert_text_boundary(NEW.reason, 'report_reason', 1, 50, 200, false);
+    END IF;
+    IF TG_OP = 'INSERT' OR NEW.note IS DISTINCT FROM OLD.note THEN
+      -- Report notes may quote the abuse being reported; size is authoritative,
+      -- but content moderation must not erase evidence or prevent reporting.
+      PERFORM private.assert_text_boundary(NEW.note, 'report_note', 0, 500, 2000, true);
+    END IF;
+
+  ELSIF TG_TABLE_NAME = 'ratings' THEN
+    IF TG_OP = 'INSERT' OR NEW.comment IS DISTINCT FROM OLD.comment THEN
+      PERFORM private.assert_text_boundary(
+        NEW.comment, 'rating_comment', 0, 500, 2000, true
+      );
+      PERFORM private.assert_moderated_text(NEW.comment, 'rating_comment');
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END
+$function$;
 
 COMMIT;

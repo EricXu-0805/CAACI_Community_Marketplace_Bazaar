@@ -10,6 +10,8 @@ SET LOCAL search_path = pg_catalog, public;
 -- REGRESSION_20261223073549_write_retries_and_meetup_followups.sql: members save their searches and list through the
 -- authenticated role and its row policies, and the listing worker is called as service_role, the role the API
 -- calls it with. Member 11 lists; members 21 to 28 each keep one saved search; member 28 has blocked member 11.
+-- Q also lets the English text of a topic be as long as that of a reply. Member 31 writes topics, replies and
+-- listings; the translation job claims and hands in its English text as service_role, as the API does.
 CREATE FUNCTION pg_temp.id(n integer) RETURNS uuid LANGUAGE sql IMMUTABLE AS
 $$ SELECT ('caac1229-2026-4000-8073-' || lpad(n::text,12,'0'))::uuid $$;
 
@@ -63,7 +65,9 @@ BEGIN
   SELECT string_agg(f.role_name || ' ' || f.signature, ', ') INTO missing
     FROM (VALUES
       ('authenticated', 'auth.uid()'),
-      ('service_role', 'public.process_listing_notification_job(integer)')
+      ('service_role', 'public.process_listing_notification_job(integer)'),
+      ('service_role', 'public.claim_public_content_translation()'),
+      ('service_role', 'public.finish_public_content_translation(text,uuid,bigint,uuid,text,text,text)')
     ) AS f(role_name, signature)
    WHERE to_regprocedure(f.signature) IS NULL
       OR NOT has_function_privilege(f.role_name, to_regprocedure(f.signature), 'EXECUTE');
@@ -75,6 +79,13 @@ BEGIN
   END IF;
 END
 $callable$;
+
+-- Member 31, a verified member who writes topics, replies and listings.
+INSERT INTO auth.users(id,email,aud,role,raw_user_meta_data)
+VALUES (pg_temp.id(31),'q-31@example.invalid','authenticated','authenticated',jsonb_build_object('nickname','Q member 31'));
+INSERT INTO public.profiles(id,nickname,email) VALUES (pg_temp.id(31),'Q member 31','q-31@example.invalid')
+ON CONFLICT (id) DO UPDATE SET nickname=excluded.nickname,email=excluded.email;
+UPDATE public.profiles SET is_illini_verified=true WHERE id=pg_temp.id(31);
 
 -- Each search is saved by its member through the API role, then dated a day back, as a search that existed before
 -- the listings of the cases. Each member keeps one, so that what a member is told belongs to one keyword.
@@ -159,6 +170,57 @@ $$ SELECT string_agg((SELECT count(*) FROM public.notifications AS n
      WHERE n.user_id = pg_temp.id(m.member) AND n.item_id = pg_temp.id(item) AND n.type = 'system' AND n.body = 'saved_search_match')::text,
      '' ORDER BY m.ord) FROM unnest(members) WITH ORDINALITY AS m(member, ord) $$;
 
+-- A text of exactly n characters: n times U+5468 U+4E94 U+4E0B U+5348 U+53EF U+4EE5 U+6765 U+53D6, pickup on Friday
+-- afternoon, cut to length; or an English sentence repeated and cut to length, ending in a full stop.
+CREATE FUNCTION pg_temp.chinese(n integer) RETURNS text LANGUAGE sql IMMUTABLE AS
+$$ SELECT left(repeat(E'\u5468\u4E94\u4E0B\u5348\u53EF\u4EE5\u6765\u53D6', n / 8 + 1), n) $$;
+CREATE FUNCTION pg_temp.english(n integer) RETURNS text LANGUAGE sql IMMUTABLE AS
+$$ SELECT left(repeat('Pickup on Friday afternoon. ', n / 28 + 1), n - 1) || '.' $$;
+-- A topic as the app writes it, written in Chinese, with the map the app sends or none.
+CREATE FUNCTION pg_temp.q_topic(row_id integer, body text, map jsonb DEFAULT NULL) RETURNS text LANGUAGE sql AS
+$$ SELECT format('WITH p AS (INSERT INTO public.posts(id,user_id,title,content,category,source_lang%s) VALUES (%L,auth.uid(),%L,%L,%L,%L%s) RETURNING 1) SELECT count(*) FROM p',
+     CASE WHEN map IS NULL THEN '' ELSE ',content_i18n' END, pg_temp.id(row_id), 'Q topic', body, 'campus-life', 'zh',
+     CASE WHEN map IS NULL THEN '' ELSE format(',%L', map) END) $$;
+-- A reply as the app writes it; the answer names the reply.
+CREATE FUNCTION pg_temp.q_reply(post integer, body text) RETURNS text LANGUAGE sql AS
+$$ SELECT format('WITH c AS (INSERT INTO public.post_comments(post_id,user_id,content) VALUES (%L,auth.uid(),%L) RETURNING id) SELECT id FROM c',
+     pg_temp.id(post), body) $$;
+CREATE FUNCTION pg_temp.q_item(row_id integer, title text, description text, english_title text, english_description text) RETURNS text LANGUAGE sql AS
+$$ SELECT format('WITH i AS (INSERT INTO public.items(id,user_id,title,description,price,category,source_lang,title_i18n,description_i18n) VALUES (%L,auth.uid(),%L,%L,20,%L,%L,%L,%L) RETURNING 1) SELECT count(*) FROM i',
+     pg_temp.id(row_id), title, description, 'other', 'en', jsonb_build_object('en', english_title), jsonb_build_object('en', english_description)) $$;
+-- The one translation job that is due is the one of this topic or reply; a lease it held has run out.
+CREATE FUNCTION pg_temp.due(kind text, content uuid) RETURNS void LANGUAGE sql AS $$
+  UPDATE translation_private.public_content_jobs SET available_at = now() + interval '1 day';
+  UPDATE translation_private.public_content_jobs SET available_at = now() - interval '1 minute', lease = NULL, lease_until = NULL
+   WHERE public_content_jobs.kind = due.kind AND content_id = due.content;
+$$;
+-- The translation job as the API runs it: it claims the job that is due and hands in the English text. The answer
+-- is the kind the claim named and what the finish returned.
+CREATE FUNCTION pg_temp.translate(english text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+  answer text;
+  job jsonb;
+BEGIN
+  answer := pg_temp.service('SELECT public.claim_public_content_translation()::text');
+  IF answer NOT LIKE 'ok:{%' THEN
+    RETURN 'claim ' || answer;
+  END IF;
+  job := substr(answer, 4)::jsonb;
+  RETURN (job ->> 'kind') || ' ' || pg_temp.service(format(
+    'SELECT public.finish_public_content_translation(%L, %L, %s, %L, %L, %L)::text',
+    job ->> 'kind', job ->> 'id', job ->> 'revision', job ->> 'lease', job ->> 'content', english));
+END
+$$;
+-- Whether the English text stored for a topic or reply is this one: true, false, or absent.
+CREATE FUNCTION pg_temp.stored(kind text, content uuid, english text) RETURNS text LANGUAGE sql AS
+$$ SELECT coalesce((SELECT (m.map ->> 'en') = english FROM (
+     SELECT p.content_i18n AS map FROM public.posts AS p WHERE stored.kind = 'post' AND p.id = stored.content
+     UNION ALL SELECT c.content_i18n FROM public.post_comments AS c WHERE stored.kind = 'comment' AND c.id = stored.content) AS m)::text, 'absent') $$;
+-- The translation job of a topic or reply: none, or the failure it last noted.
+CREATE FUNCTION pg_temp.translation_job(kind text, content uuid) RETURNS text LANGUAGE sql AS
+$$ SELECT coalesce((SELECT coalesce(j.last_failure, 'waiting') FROM translation_private.public_content_jobs AS j
+     WHERE j.kind = translation_job.kind AND j.content_id = translation_job.content), 'none') $$;
+
 CREATE TEMP TABLE ssrr_cases(ord integer, name text, statement text);
 INSERT INTO ssrr_cases VALUES
 (1,'a-ride-is-found-by-its-route-and-by-the-word-for-a-ride',$case$
@@ -209,6 +271,86 @@ PERFORM pg_temp.expect('one round of the worker', pg_temp.round(), 'done');
 PERFORM pg_temp.expect('job', pg_temp.job(106), 'complete');
 PERFORM pg_temp.expect('told: desk', pg_temp.told(106, ARRAY[27]), '1');
 PERFORM pg_temp.expect('told: car, share, carpool, Rideshare, ORD', pg_temp.told(106, ARRAY[25,26,22,24,21]), '00000');
+$case$),
+(6,'a-long-topic-keeps-an-english-text-of-five-thousand-characters',$case$
+PERFORM pg_temp.expect('member 31 writes a topic of 2000 characters with its own text', pg_temp.member(31,
+  pg_temp.q_topic(1801, pg_temp.chinese(2000), jsonb_build_object('zh', pg_temp.chinese(2000)))), 'ok:1');
+PERFORM pg_temp.expect('its job waits', pg_temp.translation_job('post', pg_temp.id(1801)), 'waiting');
+PERFORM pg_temp.due('post', pg_temp.id(1801));
+PERFORM pg_temp.expect('the job hands in 5000 characters', pg_temp.translate(pg_temp.english(5000)), 'post ok:true');
+PERFORM pg_temp.expect('the English is stored', pg_temp.stored('post', pg_temp.id(1801), pg_temp.english(5000)), 'true');
+PERFORM pg_temp.expect('the Chinese is as it was', (SELECT (content_i18n ->> 'zh') = pg_temp.chinese(2000) AND content = pg_temp.chinese(2000)
+  FROM public.posts WHERE id = pg_temp.id(1801))::text, 'true');
+PERFORM pg_temp.expect('the job is gone', pg_temp.translation_job('post', pg_temp.id(1801)), 'none');
+$case$),
+(7,'a-long-topic-keeps-an-english-text-of-eight-thousand-characters',$case$
+PERFORM pg_temp.expect('member 31 writes a topic of 2000 characters without a map', pg_temp.member(31,
+  pg_temp.q_topic(1802, pg_temp.chinese(2000))), 'ok:1');
+PERFORM pg_temp.due('post', pg_temp.id(1802));
+PERFORM pg_temp.expect('the job hands in 8000 characters', pg_temp.translate(pg_temp.english(8000)), 'post ok:true');
+PERFORM pg_temp.expect('the English is stored', pg_temp.stored('post', pg_temp.id(1802), pg_temp.english(8000)), 'true');
+PERFORM pg_temp.expect('the job is gone', pg_temp.translation_job('post', pg_temp.id(1802)), 'none');
+$case$),
+(8,'an-english-text-over-eight-thousand-characters-is-refused',$case$
+PERFORM pg_temp.expect('member 31 writes a topic of 2000 characters', pg_temp.member(31, pg_temp.q_topic(1803, pg_temp.chinese(2000))), 'ok:1');
+PERFORM pg_temp.due('post', pg_temp.id(1803));
+PERFORM pg_temp.expect('the job hands in 8001 characters', pg_temp.translate(pg_temp.english(8001)), 'post P0001:invalid_english_content');
+PERFORM pg_temp.expect('nothing is stored', pg_temp.stored('post', pg_temp.id(1803), pg_temp.english(8001)), 'absent');
+PERFORM pg_temp.expect('the job stays', pg_temp.translation_job('post', pg_temp.id(1803)), 'waiting');
+$case$),
+(9,'an-english-text-with-a-refused-word-or-nothing-visible-is-not-stored',$case$
+PERFORM pg_temp.expect('member 31 writes a topic', pg_temp.member(31, pg_temp.q_topic(1804, pg_temp.chinese(40))), 'ok:1');
+PERFORM pg_temp.due('post', pg_temp.id(1804));
+PERFORM pg_temp.expect('the job hands in a text with a refused word', pg_temp.translate('Pickup on Friday afternoon at the casino.'), 'post ok:true');
+PERFORM pg_temp.expect('nothing is stored', pg_temp.stored('post', pg_temp.id(1804), 'Pickup on Friday afternoon at the casino.'), 'absent');
+PERFORM pg_temp.expect('the job notes the translation', pg_temp.translation_job('post', pg_temp.id(1804)), 'invalid_translation');
+-- U+200B three times: no visible character.
+PERFORM pg_temp.expect('member 31 writes another topic', pg_temp.member(31, pg_temp.q_topic(1805, pg_temp.chinese(41))), 'ok:1');
+PERFORM pg_temp.due('post', pg_temp.id(1805));
+PERFORM pg_temp.expect('the job hands in invisible characters only', pg_temp.translate(repeat(E'\u200B', 3)), 'post ok:true');
+PERFORM pg_temp.expect('nothing is stored', pg_temp.stored('post', pg_temp.id(1805), repeat(E'\u200B', 3)), 'absent');
+PERFORM pg_temp.expect('the job notes the translation', pg_temp.translation_job('post', pg_temp.id(1805)), 'invalid_translation');
+$case$),
+(10,'a-member-topic-holds-its-own-text-of-two-thousand-characters-only',$case$
+PERFORM pg_temp.expect('2001 characters', pg_temp.member(31, pg_temp.q_topic(1806, pg_temp.chinese(2001))),
+  '22023:public_write_boundary:post_content_size');
+PERFORM pg_temp.expect('its text and a short other text', pg_temp.member(31, pg_temp.q_topic(1807, pg_temp.chinese(2000),
+  jsonb_build_object('zh', pg_temp.chinese(2000), 'en', pg_temp.english(40)))), '22023:public_write_boundary:post_content_i18n_original_only');
+PERFORM pg_temp.expect('nothing stored', (SELECT count(*)::text FROM public.posts WHERE id IN (pg_temp.id(1806), pg_temp.id(1807))), '0');
+$case$),
+(11,'a-long-other-text-in-a-member-topic-is-not-its-own',$case$
+PERFORM pg_temp.expect('its text and 5000 other characters', pg_temp.member(31, pg_temp.q_topic(1808, pg_temp.chinese(40),
+  jsonb_build_object('zh', pg_temp.chinese(40), 'en', pg_temp.english(5000)))), '22023:public_write_boundary:post_content_i18n_original_only');
+PERFORM pg_temp.expect('nothing stored', (SELECT count(*)::text FROM public.posts WHERE id = pg_temp.id(1808)), '0');
+$case$),
+(12,'the-limits-of-a-reply-stay',$case$
+PERFORM pg_temp.expect('member 31 writes a topic', pg_temp.member(31, pg_temp.q_topic(1809, pg_temp.chinese(40))), 'ok:1');
+PERFORM pg_temp.expect('a reply of 1001 characters', pg_temp.member(31, pg_temp.q_reply(1809, pg_temp.chinese(1001))),
+  '22023:public_write_boundary:comment_content_size');
+DECLARE
+  reply uuid;
+BEGIN
+  reply := substr(pg_temp.member(31, pg_temp.q_reply(1809, pg_temp.chinese(1000))), 4)::uuid;
+  PERFORM pg_temp.expect('a reply of 1000 characters waits for its English', pg_temp.translation_job('comment', reply), 'waiting');
+  PERFORM pg_temp.due('comment', reply);
+  PERFORM pg_temp.expect('the job hands in 8001 characters', pg_temp.translate(pg_temp.english(8001)), 'comment P0001:invalid_english_content');
+  PERFORM pg_temp.due('comment', reply);
+  PERFORM pg_temp.expect('the job hands in 8000 characters', pg_temp.translate(pg_temp.english(8000)), 'comment ok:true');
+  PERFORM pg_temp.expect('the English is stored', pg_temp.stored('comment', reply, pg_temp.english(8000)), 'true');
+  PERFORM pg_temp.expect('the job is gone', pg_temp.translation_job('comment', reply), 'none');
+END;
+$case$),
+(13,'the-limits-of-a-listing-title-and-description-stay',$case$
+PERFORM pg_temp.expect('a title of 201 characters', pg_temp.member(31, pg_temp.q_item(1812, pg_temp.english(201), 'Oak desk.', 'Oak desk', 'Oak desk.')),
+  '22023:public_write_boundary:item_title_size');
+PERFORM pg_temp.expect('a description of 2001 characters', pg_temp.member(31, pg_temp.q_item(1813, 'Oak desk', pg_temp.english(2001), 'Oak desk', 'Oak desk.')),
+  '22023:public_write_boundary:item_description_size');
+PERFORM pg_temp.expect('an English title of 201 characters', pg_temp.member(31, pg_temp.q_item(1814, 'Oak desk', 'Oak desk.', pg_temp.english(201), 'Oak desk.')),
+  '22023:public_write_boundary:item_title_i18n_en_size');
+PERFORM pg_temp.expect('an English description of 2001 characters', pg_temp.member(31, pg_temp.q_item(1815, 'Oak desk', 'Oak desk.', 'Oak desk', pg_temp.english(2001))),
+  '22023:public_write_boundary:item_description_i18n_en_size');
+PERFORM pg_temp.expect('a title of 200 and a description of 2000 characters, the same in English', pg_temp.member(31,
+  pg_temp.q_item(1816, pg_temp.english(200), pg_temp.english(2000), pg_temp.english(200), pg_temp.english(2000))), 'ok:1');
 $case$);
 
 CREATE TEMP TABLE ssrr_results(name text, passed boolean, detail text);
@@ -241,7 +383,7 @@ DECLARE
 BEGIN
   SELECT count(*) FILTER (WHERE r.passed), count(*) INTO passed, total FROM ssrr_results AS r;
   RAISE NOTICE 'SSRR_TOTAL|cases=%|pass=%|fail=%', total, passed, total - passed;
-  IF total <> 5 OR passed <> total THEN
+  IF total <> 13 OR passed <> total THEN
     RAISE EXCEPTION 'saved_search_ride_route_regression_failed';
   END IF;
 END

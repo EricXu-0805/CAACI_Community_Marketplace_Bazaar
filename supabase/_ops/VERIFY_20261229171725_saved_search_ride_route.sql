@@ -1,6 +1,7 @@
 -- Read-only verification for 20261229171725_saved_search_ride_route.sql. Run as postgres.
--- Every check of VERIFY_20261223172052_write_limits_and_moderation.sql, with the one body fingerprint Q replaces:
--- public.process_listing_notification_job(integer). The member switch notice is retained.
+-- Every check of VERIFY_20261223172052_write_limits_and_moderation.sql, with the two body fingerprints Q replaces:
+-- public.process_listing_notification_job(integer) and private.enforce_public_write_payload_boundary(). The member
+-- switch notice is retained.
 -- A later migration changing a checked object gets a new VERIFY file; do not change this one.
 \set ON_ERROR_STOP on
 BEGIN;
@@ -34,7 +35,7 @@ BEGIN
       ARRAY[]::text[], 0),
     (9, 'private.is_reserved_nickname(text)', '84442918ef0f2f4dd71e9f1920669cfc', false, 'i', 'pg_catalog.bool', '',
       ARRAY['raw']::text[], 0),
-    (10, 'private.enforce_public_write_payload_boundary()', '4dcb398473a5b2a2afa69433b9e53f38', true, 'v', 'pg_catalog.trigger', 'internal',
+    (10, 'private.enforce_public_write_payload_boundary()', '71a374b62c22e38b47394f8db7f4c86f', true, 'v', 'pg_catalog.trigger', 'internal',
       ARRAY[]::text[], 0),
     (11, 'public.handle_new_user()', '19bf6be7f8a54bacf8425b2becb5902d', true, 'v', 'pg_catalog.trigger', '',
       ARRAY[]::text[], 0),
@@ -707,7 +708,7 @@ BEGIN
     (1, 'private.public_content_judgment(text)', '0c6d97722697f0d736bdb12bf9f597ed', false, 'i', 'search_path=pg_catalog', ''),
     (2, 'private.assert_public_content_visible(text,text)', '7c41edd50114c890c790aac126104162', false, 'i', 'search_path=pg_catalog', ''),
     (3, 'private.assert_i18n_payload(jsonb,text,integer,integer,integer)', 'f4a6618df1ec3103f289b73d087ef5a4', true, 's', 'search_path=pg_catalog', 'internal'),
-    (4, 'private.enforce_public_write_payload_boundary()', '4dcb398473a5b2a2afa69433b9e53f38', true, 'v', 'search_path=pg_catalog', 'internal'),
+    (4, 'private.enforce_public_write_payload_boundary()', '71a374b62c22e38b47394f8db7f4c86f', true, 'v', 'search_path=pg_catalog', 'internal'),
     (5, 'private.validate_post_topic()', 'f818db45b6dc7136989852c116f47719', true, 'v', 'search_path=pg_catalog', 'internal'),
     (6, 'public.finish_public_content_translation(text,uuid,bigint,uuid,text,text,text)', '9e0ac3855972dc1e4272552b831bee51', false, 'v', 'search_path=""', 'service_role'),
     (7, 'public.finish_listing_translation(uuid,bigint,uuid,text,text,text,text,text)', 'fda6d11208e98d2486cbf034bde43fd0', false, 'v', 'search_path=pg_catalog', 'service_role')
@@ -724,7 +725,7 @@ BEGIN
     (1, 'private.public_content_judgment(text)', '0c6d97722697f0d736bdb12bf9f597ed', false, 'i', 'search_path=pg_catalog', ''),
     (2, 'private.assert_public_content_visible(text,text)', '7c41edd50114c890c790aac126104162', false, 'i', 'search_path=pg_catalog', ''),
     (3, 'private.assert_i18n_payload(jsonb,text,integer,integer,integer)', 'f4a6618df1ec3103f289b73d087ef5a4', true, 's', 'search_path=pg_catalog', 'internal'),
-    (4, 'private.enforce_public_write_payload_boundary()', '4dcb398473a5b2a2afa69433b9e53f38', true, 'v', 'search_path=pg_catalog', 'internal'),
+    (4, 'private.enforce_public_write_payload_boundary()', '71a374b62c22e38b47394f8db7f4c86f', true, 'v', 'search_path=pg_catalog', 'internal'),
     (5, 'private.validate_post_topic()', 'f818db45b6dc7136989852c116f47719', true, 'v', 'search_path=pg_catalog', 'internal'),
     (6, 'public.finish_public_content_translation(text,uuid,bigint,uuid,text,text,text)', '9e0ac3855972dc1e4272552b831bee51', false, 'v', 'search_path=""', 'service_role'),
     (7, 'public.finish_listing_translation(uuid,bigint,uuid,text,text,text,text,text)', 'fda6d11208e98d2486cbf034bde43fd0', false, 'v', 'search_path=pg_catalog', 'service_role')
@@ -744,7 +745,7 @@ BEGIN
     (1, 'private.public_content_judgment(text)', '0c6d97722697f0d736bdb12bf9f597ed', false, 'i', 'search_path=pg_catalog', ''),
     (2, 'private.assert_public_content_visible(text,text)', '7c41edd50114c890c790aac126104162', false, 'i', 'search_path=pg_catalog', ''),
     (3, 'private.assert_i18n_payload(jsonb,text,integer,integer,integer)', 'f4a6618df1ec3103f289b73d087ef5a4', true, 's', 'search_path=pg_catalog', 'internal'),
-    (4, 'private.enforce_public_write_payload_boundary()', '4dcb398473a5b2a2afa69433b9e53f38', true, 'v', 'search_path=pg_catalog', 'internal'),
+    (4, 'private.enforce_public_write_payload_boundary()', '71a374b62c22e38b47394f8db7f4c86f', true, 'v', 'search_path=pg_catalog', 'internal'),
     (5, 'private.validate_post_topic()', 'f818db45b6dc7136989852c116f47719', true, 'v', 'search_path=pg_catalog', 'internal'),
     (6, 'public.finish_public_content_translation(text,uuid,bigint,uuid,text,text,text)', '9e0ac3855972dc1e4272552b831bee51', false, 'v', 'search_path=""', 'service_role'),
     (7, 'public.finish_listing_translation(uuid,bigint,uuid,text,text,text,text,text)', 'fda6d11208e98d2486cbf034bde43fd0', false, 'v', 'search_path=pg_catalog', 'service_role')
