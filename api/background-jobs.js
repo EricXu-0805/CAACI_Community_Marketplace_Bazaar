@@ -23,6 +23,23 @@ const RUN_TIMEOUT_MS = 25_000
 const MAX_RESPONSE_BYTES = 256 * 1024
 const RETRY_AFTER_SECONDS = 600
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+// The people on duty, set only in Vercel. Without them a run reads no report.
+const REPORT_ALERT_TO = env('REPORT_ALERT_TO').split(',').map(address => address.trim()).filter(Boolean)
+const RESEND_API_KEY = env('RESEND_API_KEY')
+// The digest's sender and its default.
+const MAIL_FROM = env('DIGEST_FROM', '\u7389\u7c73\u5730 Cornfield <noreply@send.illinimarket.com>')
+const REPORT_ALERT_WINDOW_MS = 15 * 60_000
+const REPORT_ALERT_CALL_MS = 3_000
+const REPORT_ALERT_BUDGET_MS = 6_000
+const MODERATION_DASHBOARD = 'https://www.illinimarket.com/#/pages/admin/index'
+// What was reported: the Chinese word, the English word, and with its article.
+const REPORT_TARGET_WORDS = {
+  item: ['\u5546\u54c1', 'listing', 'a listing'],
+  user: ['\u7528\u6237', 'member', 'a member'],
+  message: ['\u79c1\u4fe1', 'message', 'a message'],
+  post: ['\u8bdd\u9898', 'topic', 'a topic'],
+  comment: ['\u56de\u590d', 'reply', 'a reply'],
+}
 
 function json(body, status = 200, headers = {}) {
   return new Response(JSON.stringify(body), {
@@ -168,6 +185,89 @@ async function rpc(origin, name, args, timeoutMs) {
   return parseJson(text)
 }
 
+// Plain text, Chinese first. It names only the kind of what was reported, and
+// the mail for many no number, so that one key always carries the same bytes.
+function reportAlertMail(kind) {
+  if (!kind) return {
+    subject: '\u6709\u591a\u6761\u65b0\u7684\u4e3e\u62a5 \u00b7 New reports',
+    text: `\u7389\u7c73\u5730\u6709\u591a\u6761\u65b0\u7684\u4e3e\u62a5\u5728\u7b49\u5904\u7406\u3002\u8bf7\u6253\u5f00\u5ba1\u6838\u540e\u53f0\uff1a${MODERATION_DASHBOARD}\n\n`
+      + `Several new reports are waiting in the Moderation Dashboard. ${MODERATION_DASHBOARD}`,
+  }
+  const [zh, en, enArticle] = REPORT_TARGET_WORDS[kind]
+  return {
+    subject: `\u6709\u65b0\u7684\u4e3e\u62a5\uff1a${zh} \u00b7 New report: ${en}`,
+    text: `\u7389\u7c73\u5730\u6709\u4e00\u6761\u65b0\u7684\u4e3e\u62a5\uff0c\u5bf9\u8c61\u662f${zh}\u3002\u8bf7\u6253\u5f00\u5ba1\u6838\u540e\u53f0\u5904\u7406\uff1a${MODERATION_DASHBOARD}\n\n`
+      + `A new report is waiting in the Moderation Dashboard. It is about ${enArticle}. ${MODERATION_DASHBOARD}`,
+  }
+}
+
+// Mails the people on duty about what was reported for the first time in the
+// last quarter hour. A target with an older pending report had its mail then.
+// Each mail's key names the target's oldest report in the window, so the runs
+// that follow repeat the same request and the provider sends it once.
+async function sendReportAlerts(origin, deadline, alerts) {
+  const until = Math.min(Date.now() + REPORT_ALERT_BUDGET_MS, deadline)
+  const timeLeft = () => {
+    const remaining = until - Date.now()
+    if (remaining <= 0) throw new Error('run_deadline_exceeded')
+    return Math.min(REPORT_ALERT_CALL_MS, remaining)
+  }
+  const readPending = async (params, withId) => {
+    const url = new URL('/rest/v1/reports', origin)
+    url.search = new URLSearchParams({ ...params, status: 'eq.pending', limit: '500' }).toString()
+    const { response, text } = await serviceCall(url, {
+      method: 'GET', headers: serviceHeaders({ Accept: 'application/json' }),
+    }, timeLeft())
+    if (!response.ok) throw new Error(`provider_status_${response.status}`)
+    const rows = parseJson(text)
+    if (!Array.isArray(rows) || !rows.every(row => row && Object.hasOwn(REPORT_TARGET_WORDS, row.target_type)
+        && UUID_RE.test(row.target_id || '') && (!withId || UUID_RE.test(row.id || '')))) throw new Error('provider_malformed')
+    return rows
+  }
+  const since = new Date(Date.now() - REPORT_ALERT_WINDOW_MS).toISOString()
+  const recent = await readPending({
+    select: 'id,target_type,target_id,created_at', created_at: `gte.${since}`, order: 'created_at.desc,id.desc',
+  }, true)
+  // Newest first: the 20 targets with the newest reports, each with its oldest report here.
+  const targets = new Map()
+  for (const row of recent) {
+    const key = `${row.target_type}/${row.target_id}`
+    const target = targets.get(key)
+    if (target) target.oldest = row.id
+    else if (targets.size < 20) targets.set(key, { kind: row.target_type, id: row.target_id, oldest: row.id })
+  }
+  if (!targets.size) return
+  const idsByKind = new Map()
+  for (const { kind, id } of targets.values()) idsByKind.set(kind, [...(idsByKind.get(kind) || []), id])
+  const waiting = await readPending({
+    select: 'target_type,target_id', created_at: `lt.${since}`,
+    or: `(${[...idsByKind].map(([kind, ids]) => `and(target_type.eq.${kind},target_id.in.(${ids.join(',')}))`).join(',')})`,
+  }, false)
+  for (const row of waiting) targets.delete(`${row.target_type}/${row.target_id}`)
+  const fresh = [...targets.values()]
+  if (!fresh.length) return
+  const quarterHour = new Date(Math.floor(Date.now() / 900_000) * 900_000).toISOString().slice(0, 16)
+  const mails = fresh.length > 10
+    ? [{ key: `report-alert/many/${quarterHour}`, ...reportAlertMail(null) }]
+    : fresh.slice(0, 2).map(target => ({ key: `report-alert/${target.oldest}`, ...reportAlertMail(target.kind) }))
+  for (const mail of mails) {
+    try {
+      // Its own headers: the database key never travels to the mail provider.
+      const { response } = await serviceCall('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${RESEND_API_KEY}`, 'Content-Type': 'application/json', 'Idempotency-Key': mail.key },
+        body: JSON.stringify({ from: MAIL_FROM, to: REPORT_ALERT_TO, subject: mail.subject, text: mail.text }),
+      }, timeLeft())
+      // 409: this key was used, or its first request is still running.
+      if (!response.ok && response.status !== 409) throw new Error(`provider_status_${response.status}`)
+      alerts.sent++
+    } catch (error) {
+      alerts.failure ??= error
+      alerts.failedCount++
+    }
+  }
+}
+
 async function handleRequest(request) {
   if (request.method !== 'GET') return json({ error: 'method_not_allowed' }, 405, { Allow: 'GET' })
   const origin = serviceOrigin()
@@ -187,6 +287,22 @@ async function handleRequest(request) {
   }
   const counts = { listing_batches: 0, notifications: 0, media_completed: 0, media_retried: 0, media_cancelled: 0 }
   let communitySync = null
+  if (REPORT_ALERT_TO.length) {
+    // Nothing here changes the rest of the run.
+    const alerts = { sent: 0, failedCount: 0, failure: null }
+    try {
+      await sendReportAlerts(origin, deadline, alerts)
+    } catch (error) {
+      alerts.failure = error
+      alerts.failedCount++
+    }
+    counts.report_alerts = alerts.sent
+    if (alerts.failedCount) {
+      const detail = { code: safeFailureCode(alerts.failure), failedCount: alerts.failedCount }
+      console.error('[background-jobs] report alert failed', detail)
+      await reportToSentry('api/background-jobs', 'report alert failed', detail)
+    }
+  }
   try {
     if (process.env.CHAT_VIDEO_MODERATION_ENABLED === 'true') {
       const video = await moderateVideoJob({ call, request: serviceCall, origin: origin.href, serviceHeaders, timeoutMs: timeLeft() })

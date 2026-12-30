@@ -2623,6 +2623,7 @@ functions, where nobody is watching a screen — the `logger` tag says which.
 | `api/resend-webhook` | hard bounced / marked as spam | mail is failing after Resend accepted it | see below |
 | `api/notification-digest` | any | the nightly digest run had send or mark failures | check the digest run's Vercel log |
 | `api/background-jobs` | community events sync needs attention | CAACI sync failed or partial, or rows were rejected; `apply_*` codes point to Supabase | [CAACI events sync](#caaci-events-sync) |
+| `api/background-jobs` | report alert failed | the mail about a new report did not go out; the Reports queue still shows the report | check `RESEND_API_KEY` and the Resend log |
 
 **The repeat count is the signal, not the single event.** Sentry groups these by
 message, so a cron that has failed every hour for a week is one issue with a

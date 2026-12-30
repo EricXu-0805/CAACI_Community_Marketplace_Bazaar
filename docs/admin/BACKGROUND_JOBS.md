@@ -93,6 +93,12 @@ runs; never reset every failed row or grant clients private-table access. A
 row that fails six more times needs its text or the provider looked at, not
 another reset.
 
+When `REPORT_ALERT_TO` is set, each run first mails the people on duty about
+what was reported for the first time in the last 15 minutes (one mail each for
+the two newest, or one for all when more than ten), counts the accepted
+requests in `report_alerts`, and never fails the run for it: a mail that does
+not go out raises the Sentry alert `report alert failed`.
+
 The digest now stores its user scan cursor before profile/provider processing.
 Opted-out users and mail errors keep their rows unemailed but cannot pin every
 run to the first 200 users. Cursor writes use compare-and-set; notification

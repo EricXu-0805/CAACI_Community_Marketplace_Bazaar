@@ -225,6 +225,18 @@ for (const lang of ['zh', 'en'] as const) {
     expect(await welcomed(page)).toBeNull()
   })
 
+  // The address in the mail about a new report opens the console, which asks for its own key.
+  test(`a first visit to the console shows its own key field (${lang})`, async ({ page }) => {
+    await installTopicFixture(page, { user: null, lang })
+    await page.addInitScript(() => localStorage.removeItem('welcomed'))
+    const visited = addressesOf(page)
+    await page.goto('/#/pages/admin/index', SETTLED)
+    await expect(page.locator('.gate .gate-input')).toBeVisible()
+    expect(new URL(page.url()).hash).toBe('#/pages/admin/index')
+    expect(viaWelcome(visited)).toEqual([])
+    expect(await welcomed(page)).toBeNull()
+  })
+
   test(`a first visit to the bare address goes through the welcome pages to the market home (${lang})`, async ({ page }) => {
     await installTopicFixture(page, { user: null, lang })
     await page.addInitScript(() => localStorage.removeItem('welcomed'))

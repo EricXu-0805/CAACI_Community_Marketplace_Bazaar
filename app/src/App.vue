@@ -1560,6 +1560,8 @@ onLaunch((launchOptions) => {
     // The button of a meetup mail opens the inbox, which asks a signed-out
     // reader to sign in there.
     '/pages/messages/index',
+    // The mail about a new report opens the console, which asks for its own key.
+    '/pages/admin/index',
   ]).has(launchRoutePath)
   // #ifdef H5
   installRoleButtonKeyboardAccess()
