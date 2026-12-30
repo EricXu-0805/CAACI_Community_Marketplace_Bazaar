@@ -93,9 +93,9 @@ runs; never reset every failed row or grant clients private-table access. A
 row that fails six more times needs its text or the provider looked at, not
 another reset.
 
-A post or comment of more than 400 characters is translated in parts that are
-requested at the same time, and one failed part fails the whole try. Each failed
-try logs one fixed reason, also returned as `public_translation_reason`:
+A post or comment of more than 400 characters is normally translated in parts
+that are requested at the same time, and one failed part fails the whole try.
+Each failed try logs one fixed reason, also returned as `public_translation_reason`:
 `timeout` (no answer within the limit), `http_<status>` (an HTTP error;
 `http_0` is a request without a usable HTTP answer), `malformed` (not the
 expected JSON), `cut` (the model stopped early), `empty`, `foreign_left`
