@@ -100,11 +100,11 @@ try logs one fixed reason, also returned as `public_translation_reason`:
 `http_0` is a request without a usable HTTP answer), `malformed` (not the
 expected JSON), `cut` (the model stopped early), `empty`, `foreign_left`
 (Chinese, Japanese or Korean characters left, also after a second request when
-time allowed one) or `too_long` (over 8,000 characters). The job itself keeps
-`provider_unavailable` for the first two and `invalid_translation` for the
-others. `invalid_translation` in the job also stands for an English text that the
-site's own word check did not accept when `finish_public_content_translation`
-saved it; the log cannot show that case.
+one was made) or `too_long` (over 8,000 characters or 32,000 bytes). The job
+itself keeps `provider_unavailable` for the first two and `invalid_translation`
+for the others. When `finish_public_content_translation` saves the English text,
+the database checks its length, invisible characters and words again. A refusal
+there is stored as `invalid_translation` too, and the log cannot show it.
 
 The digest now stores its user scan cursor before profile/provider processing.
 Opted-out users and mail errors keep their rows unemailed but cannot pin every
