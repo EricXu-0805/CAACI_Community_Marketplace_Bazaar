@@ -69,12 +69,13 @@ function longFixture(reply,content=LONG) {
  return {...f,parts,separators}
 }
 const rejoin=({parts,separators})=>separators[0]+parts.map((part,i)=>part+separators[i+1]).join('')
+const INVISIBLE=/[\u00ad\u200b-\u200d\u2060\ufeff]/g
 const brokenPair=/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
 
 test('cutting is lossless, bounded and never splits a surrogate pair on random texts',()=>{
  let seed=20261231
  const random=n=>{seed=(Math.imul(seed,1103515245)+12345)>>>0;return Math.floor(seed/4294967296*n)}
- const alphabets=[['周','五','a','😀','。','.',' ','\n'],['取','货','😀'],['a','\n','\n\n','\r\n',' '],['货'.repeat(60),'货'.repeat(199),'。','\n','　']]
+ const alphabets=[['周','五','a','😀','。','.',' ','\n'],['取','货','😀'],['a','\n','\n\n','\r\n',' '],['货'.repeat(60),'货'.repeat(199),'。','\n','　'],['货','取货。','12.50','https://example.org/a.b?c=1;d','x'.repeat(390),'! ',' ','\n'],['货'.repeat(150),'\u200b','\u00ad','\n','\ufeff']]
  for(let run=0;run<4000;run++) {
   const alphabet=alphabets[run%alphabets.length],length=1+random(4000)
   let text=''
@@ -85,7 +86,13 @@ test('cutting is lossless, bounded and never splits a surrogate pair on random t
   assert.equal(rejoin(split),text)
   assert.ok(split.parts.length<=(text.length<=2000?7:13),`${split.parts.length} parts for ${text.length}`)
   for(const part of split.parts){assert.ok(part.trim());assert.doesNotMatch(part,brokenPair)}
-  assert.ok(split.separators.every(separator=>!separator.trim()))
+  assert.ok(split.separators.every(separator=>!separator.replace(INVISIBLE,'').trim()))
+  let at=0
+  split.parts.slice(0,-1).forEach((part,i)=>{
+   at+=split.separators[i].length+part.length
+   const before=text.slice(0,at).match(/[!-~]*$/)[0],after=text.slice(at).match(/^[!-~]*/)[0]
+   if(before&&after)assert.ok(before.length+after.length>400,'a short ASCII run was cut')
+  })
  }
 })
 test('text is cut at line ends, then after a sentence mark, then at the size of a part',()=>{
@@ -94,8 +101,47 @@ test('text is cut at line ends, then after a sentence mark, then at the size of 
  const sentence='货'.repeat(299)+'。'
  assert.deepEqual(splitPublicContent(sentence+sentence).parts,[sentence,sentence])
  assert.deepEqual(splitPublicContent('货'.repeat(900)).parts.map(part=>part.length),[400,400,100])
- assert.deepEqual(splitPublicContent('货'.repeat(399)+'😀'+'货'.repeat(10)).parts.map(part=>part.length),[399,12])
+ assert.deepEqual(splitPublicContent('货'.repeat(399)+'😀'+'货'.repeat(100)).parts.map(part=>part.length),[399,102])
  assert.equal(splitPublicContent(Array(30).fill('短行').join('\n')).parts.length,1)
+})
+test('a long line is cut after a full-width mark in its second half, then after any mark, then at white space',()=>{
+ const lengths=text=>splitPublicContent(text).parts.map(part=>part.length)
+ const 货=n=>'货'.repeat(n)
+ assert.deepEqual(lengths(货(249)+'！'+货(99)+'. '+货(250)),[250,351])
+ assert.deepEqual(lengths(货(99)+'。'+货(199)+'? '+货(300)),[300,300])
+ assert.deepEqual(lengths(货(99)+'；'+货(400)),[100,400])
+ assert.deepEqual(lengths(货(299)+'.'+货(50)+' '+货(300)),[350,300])
+ assert.deepEqual(lengths(货(400)+' '+货(300)),[400,300])
+})
+test('a price, a link, a version and an e-mail address across the size of a part stay whole',()=>{
+ const link='https://example.org/'+'a.b?c=1;'.repeat(12)+'last'
+ assert.equal(link.length,120)
+ for(const run of ['12.50',link,'3.5.2','desk@example.org']) for(const before of [401-run.length,398,399]) {
+  const {parts}=splitPublicContent('货'.repeat(before)+run+'取'.repeat(300))
+  assert.equal(parts.length,2)
+  assert.ok(parts[1].startsWith(run),`${run} after ${before}`)
+ }
+ assert.deepEqual(splitPublicContent('x'.repeat(900)).parts.map(part=>part.length),[400,400,100])
+})
+test('a part under 40 characters joins its neighbour up to 480 characters',()=>{
+ const lengths=text=>splitPublicContent(text).parts.map(part=>part.length)
+ const 货=n=>'货'.repeat(n)
+ assert.deepEqual(lengths('标题\n'+货(399)+'\n第二部分\n'+货(398)),[402,403])
+ assert.deepEqual(lengths(货(39)+'\n'+货(400)),[440])
+ assert.deepEqual(lengths(货(40)+'\n'+货(400)),[40,400])
+ assert.deepEqual(lengths(货(400)+'\n'+货(39)),[440])
+ assert.deepEqual(lengths(货(400)+'\n'.repeat(41)+货(39)),[480])
+ assert.deepEqual(lengths(货(400)+'\n'.repeat(42)+货(39)),[400,39])
+})
+test('a line that shows nothing is space between two parts and leaves no hidden character in English',async()=>{
+ const line='货'.repeat(399),hidden='\u200b\u200d\u00ad\ufeff \u2060'
+ const text=`${line}\n${hidden}\n${line}`
+ assert.deepEqual(splitPublicContent(text),{parts:[line,line],separators:['',`\n${hidden}\n`,'']})
+ const f=longFixture(()=>answer('Part'),text)
+ // Both parts have the same text here, so the fixture sees one index.
+ assert.deepEqual(await translatePublicContent(f.options),{state:'complete'})
+ assert.equal(f.requests.length,2)
+ assert.equal(f.calls[1].args.english_in,'Part\n \nPart')
 })
 test('lines that cannot share a part make the parts larger, not more numerous',()=>{
  for(const [length,maxParts] of [[2000,7],[4000,13]]) {
