@@ -265,6 +265,8 @@
                 <view :class="['mini-btn', { disabled: topicBusy(p) }]" role="button" :tabindex="topicBusy(p) ? -1 : 0" :aria-disabled="topicBusy(p) ? 'true' : 'false'" @click="onOfficialTopic(p)">{{ t(p.is_official ? 'admin.unsetOfficial' : 'admin.setOfficial') }}</view>
                 <view :class="['mini-btn', { disabled: topicBusy(p) || !p.is_official }]" role="button" :tabindex="topicBusy(p) || !p.is_official ? -1 : 0" :aria-disabled="topicBusy(p) || !p.is_official ? 'true' : 'false'" @click="onFeatureTopic(p)">{{ t(p.is_featured ? 'admin.unfeature' : 'admin.feature') }}</view>
               </template>
+              <view :class="['mini-btn', 'danger', { disabled: topicBusy(p) }]" role="button" :tabindex="topicBusy(p) ? -1 : 0" :aria-disabled="topicBusy(p) ? 'true' : 'false'" @click="onTakedownContent({ target_type: 'post', target_id: p.id, title: topicLine(p) })">{{ t('admin.takedownContent') }}</view>
+              <view v-if="!p.is_official" :class="['mini-btn', 'danger', { disabled: banMutationBusy(p.author_id) }]" role="button" :tabindex="banMutationBusy(p.author_id) ? -1 : 0" :aria-disabled="banMutationBusy(p.author_id) ? 'true' : 'false'" @click="onBanPrompt(p.author_id, p.author_nickname)">{{ t('admin.banAuthor') }}</view>
             </template>
           </view>
           <text v-if="canMarkOfficial && p.status === 'active' && !p.is_official" class="card-meta">{{ t('admin.featureOfficialOnly') }}</text>
@@ -4572,7 +4574,9 @@ function reportWait(g: ReportGroup) {
 // putting it under "Start here" are the owner's; the database checks that again.
 const canMarkOfficial = computed(() => whoami.value?.role === 'owner')
 const topicMutationKey = (p: CommunityPostRow) => `topic:${p.id}`
+// Removing a topic from its card shares the lock of a removal from its report.
 const topicBusy = (p: CommunityPostRow) => moderationMutationBusy(topicMutationKey(p))
+  || takedownMutationBusy({ target_type: 'post', target_id: p.id })
 // A topic's title, or the first words of an update.
 const topicLine = (p: CommunityPostRow) => Array.from((p.title || p.content).trim()).slice(0, 60).join('')
 // SPEC 6.11: the start of the body; the list read cuts it at 200 characters. An update has no title,
@@ -5036,7 +5040,8 @@ function onTakedownContent(row: any) {
   if (!owner || moderationMutationBusy(mutationKey)) return
   showModerationReason({
     title: t('admin.takedownConfirmTitle'),
-    content: t('admin.takedownConfirmBody', {
+    // In a list of cards an id alone does not say which one is meant.
+    content: (row.title ? `${row.title}\n` : '') + t('admin.takedownConfirmBody', {
       type: boundedAuditField(row.target_type) || '—',
       id: boundedAuditField(row.target_id) || '—',
     }),
