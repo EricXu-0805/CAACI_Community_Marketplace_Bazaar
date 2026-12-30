@@ -125,3 +125,55 @@ test('Hot starts again from its first pages after a session refused on return', 
   expect(nextPage(), `the next page asked for after the first is the second (offsets asked: ${offsets.join(' ')})`).toBe(PAGE_SIZE)
   await expect(page.getByText(`Paged post ${PAGE_SIZE + 1}`, { exact: true })).toBeVisible()
 })
+
+/*
+ * Counts what the page does once the session is refused: the sign-in records it writes (one for each
+ * time it sends the reader to sign in), the times the auth client removes the session, and every
+ * promise nobody handled.
+ */
+type Watched = Window & { __signIn: string[]; __removed: number; __rejections: string[] }
+async function watchSignOut(page: Page) {
+  await page.addInitScript(key => {
+    const watched = window as unknown as Watched
+    watched.__signIn = []
+    watched.__removed = 0
+    watched.__rejections = []
+    const setItem = Storage.prototype.setItem
+    Storage.prototype.setItem = function (name: string, value: string) {
+      const nonce = /"nonce":"([^"]+)"/.exec(value)?.[1]
+      if (name === 'caaci.login-return.v1' && value.includes('"state":"staged"') && nonce && !watched.__signIn.includes(nonce)) {
+        watched.__signIn.push(nonce)
+      }
+      return setItem.call(this, name, value)
+    }
+    const removeItem = Storage.prototype.removeItem
+    Storage.prototype.removeItem = function (name: string) {
+      if (name === key) watched.__removed += 1
+      return removeItem.call(this, name)
+    }
+    window.addEventListener('unhandledrejection', event => {
+      const reason = event.reason as { errMsg?: string; message?: string } | undefined
+      watched.__rejections.push(String(reason?.errMsg || reason?.message || reason))
+    })
+  }, `sb-${REF}-auth-token`)
+}
+const watched = <K extends keyof Watched>(page: Page, name: K) => page.evaluate(name => (window as unknown as Watched)[name], name)
+
+test('saved searches send a session refused on return to sign in once', async ({ page }) => {
+  await serve(page)
+  await watchSignOut(page)
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto('/#/pages/saved-searches/index', { waitUntil: 'domcontentloaded' })
+  await expect(page.getByText(en['savedSearch.empty'], { exact: true })).toBeVisible()
+  expect(await watched(page, '__removed')).toBe(0)
+
+  await refuseSessionOnReturn(page)
+  // Both "signed out" have been said, and the sign-in page has opened.
+  await expect.poll(() => watched(page, '__removed')).toBe(2)
+  await expect(page).toHaveURL(/#\/pages\/login\/index\?intent=/)
+  await expect(page.getByRole('tab', { name: en['login.signIn'], exact: true })).toBeVisible()
+  expect(await watched(page, '__signIn'), 'the reader was sent to sign in once').toHaveLength(1)
+  expect(await watched(page, '__rejections')).toEqual([])
+  expect(errors).toEqual([])
+})
