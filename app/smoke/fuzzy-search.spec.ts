@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Locator, type Page } from '@playwright/test'
 import { installTopicFixture, text, TOPIC } from './community-topic-fixture'
 import { readPosts, searchPosts, searchesPosts, withSearch } from './posts-table.mjs'
 
@@ -11,6 +11,22 @@ import { readPosts, searchPosts, searchesPosts, withSearch } from './posts-table
 const HOUR = 3_600_000
 const BLOCKED = '66666666-6666-4666-8666-666666666666'
 type Topic = typeof TOPIC & { region: string }
+type Look = { lang?: 'en' | 'zh'; theme?: 'light' | 'dark' }
+const LINES = {
+  en: 'Nothing found for “libarry”. Showing results for “library”.',
+  zh: '没有找到“libarry”，下面是“library”的结果',
+}
+/** The line stands inside the page however narrow it is, and in a colour of its theme. */
+async function expectReadable(page: Page, line: Locator) {
+  await expect(line).toHaveAttribute('role', 'status')
+  const look = await line.evaluate(el => ({
+    wide: el.scrollWidth > el.clientWidth, right: el.getBoundingClientRect().right, color: getComputedStyle(el).color,
+    ink: getComputedStyle(Object.assign(el.appendChild(document.createElement('i')), { style: 'color: var(--ink-soft)' })).color,
+  }))
+  expect(look.wide).toBe(false)
+  expect(look.right).toBeLessThanOrEqual(page.viewportSize()!.width)
+  expect(look.color).toBe(look.ink)
+}
 const topic = (n: number, title: string, fields: Partial<Topic> = {}): Topic => {
   const posted = new Date(Date.now() - n * HOUR).toISOString()
   return {
@@ -18,12 +34,12 @@ const topic = (n: number, title: string, fields: Partial<Topic> = {}): Topic => 
     created_at: posted, updated_at: posted, last_activity_at: posted, ...fields,
   }
 }
-const TELESCOPE = topic(1, 'Telescope night on the quad')
-const TOPICS = [TELESCOPE, topic(2, 'Piano lessons for beginners'), topic(3, 'Where to store a hammock in winter')]
+const LIBRARY = topic(1, 'Library night on the quad')
+const TOPICS = [LIBRARY, topic(2, 'Piano lessons for beginners'), topic(3, 'Where to store a hammock in winter')]
 
 /** The community over these topics. `refuse` turns the reads of a search down, `refuseFunction` the function of the server. */
-async function community(page: Page, topics: Topic[], options: { user?: string | null; refuse?: boolean; refuseFunction?: boolean } = {}) {
-  await installTopicFixture(page, { user: options.user ?? null })
+async function community(page: Page, topics: Topic[], options: { user?: string | null; refuse?: boolean; refuseFunction?: boolean } & Look = {}) {
+  await installTopicFixture(page, { user: options.user ?? null, lang: options.lang, theme: options.theme })
   const seen = { searches: [] as URL[], fallbacks: [] as Record<string, unknown>[] }
   await page.route('**/rest/v1/posts?**', route => {
     const address = route.request().url()
@@ -64,15 +80,15 @@ for (const width of [390, 1280]) {
     test('a slip in the word still finds the topic, and the words stay in the field', async ({ page }) => {
       const seen = await community(page, TOPICS)
       await expect(rows(page)).toHaveCount(3)
-      await field(page).fill('telescpoe')
-      await expect(titles(page)).toHaveText([TELESCOPE.title])
-      await expect(field(page)).toHaveValue('telescpoe')
+      await field(page).fill('libarry')
+      await expect(titles(page)).toHaveText([LIBRARY.title])
+      await expect(field(page)).toHaveValue('libarry')
       // The question somebody would ask a person finds it too.
-      await field(page).fill('where can I see a telescope on campus')
-      await expect(titles(page)).toHaveText([TELESCOPE.title])
+      await field(page).fill('where can I find a library on campus')
+      await expect(titles(page)).toHaveText([LIBRARY.title])
       expect(seen.searches.length).toBeGreaterThan(0)
       // The function follows the reads, with the words as typed.
-      expect(seen.fallbacks.map(asked => asked.terms_in)).toContainEqual(['telescpoe'])
+      expect(seen.fallbacks.map(asked => asked.terms_in)).toContainEqual(['libarry'])
       // Nothing about it, nothing shown.
       await field(page).fill('xylophone')
       await expect(page.locator('#plaza-feed-panel .empty .empty-text')).toBeVisible()
@@ -130,10 +146,10 @@ test('a blocked author is in no result', async ({ page }) => {
 
 test('where the read of a search is refused, the function of the server answers and nobody sees an error', async ({ page }) => {
   const seen = await community(page, TOPICS, { refuse: true })
-  await page.locator('.sb-input input').fill('telescope')
-  await expect(titles(page)).toHaveText([TELESCOPE.title])
+  await page.locator('.sb-input input').fill('library')
+  await expect(titles(page)).toHaveText([LIBRARY.title])
   expect(seen.searches.length).toBeGreaterThan(0)
-  expect(seen.fallbacks.at(-1)).toMatchObject({ terms_in: ['telescope'], region_in: 'cu', limit_in: 20, offset_in: 0 })
+  expect(seen.fallbacks.at(-1)).toMatchObject({ terms_in: ['library'], region_in: 'cu', limit_in: 20, offset_in: 0 })
   await expect(page.locator('#plaza-feed-panel [role="alert"]')).toHaveCount(0)
   await expect(page.locator('uni-toast')).toHaveCount(0)
 })
@@ -152,6 +168,47 @@ test('where the function of the server fails behind a short list, a line says so
   await expect(line).toHaveCount(0)
 })
 
+for (const [lang, theme] of [['en', 'light'], ['zh', 'dark']] as const) {
+  test.describe(`the line for what was meant, ${lang}, ${theme}`, () => {
+    test.use({ viewport: { width: 320, height: 740 }, screen: { width: 320, height: 740 }, isMobile: true })
+
+    test('in the community: above the topics, and gone with the next search, a board and an empty field', async ({ page }) => {
+      await community(page, TOPICS, { lang, theme })
+      const field = page.locator('.sb-input input'), line = page.locator('#plaza-feed-panel .search-meant')
+      await expect(rows(page)).toHaveCount(3)
+      await expect(line).toHaveCount(0)
+      await field.fill('libarry')
+      await expect(line).toHaveText(LINES[lang])
+      await expect(titles(page)).toHaveText([LIBRARY.title])
+      await expectReadable(page, line)
+      expect((await line.boundingBox())!.y).toBeLessThan((await rows(page).first().boundingBox())!.y)
+      await field.fill('piano')
+      await expect(titles(page)).toHaveText(['Piano lessons for beginners'])
+      await expect(line).toHaveCount(0)
+      await field.fill('libarry')
+      await expect(line).toBeVisible()
+      // Nothing is there under another board, so nothing stands for anything.
+      await page.locator('.board-filters [role="button"]').last().click()
+      await expect(line).toHaveCount(0)
+      await field.fill('')
+      await expect(line).toHaveCount(0)
+    })
+
+    test('in the market: above the listings, and gone with the next search', async ({ page }) => {
+      await market(page, [listing(1, 'Library lamp'), listing(2, 'Piano stool')], { lang, theme })
+      const line = page.locator('.search-meant')
+      await searchFor(page, 'libarry')
+      await expect(line).toHaveText(LINES[lang])
+      await expect(cards(page)).toHaveText(['Library lamp'])
+      await expectReadable(page, line)
+      expect((await line.boundingBox())!.y).toBeLessThan((await cards(page).first().boundingBox())!.y)
+      await searchFor(page, 'piano')
+      await expect(cards(page)).toHaveText(['Piano stool'])
+      await expect(line).toHaveCount(0)
+    })
+  })
+}
+
 // ---- market --------------------------------------------------------------------------------------------------------
 const listing = (n: number, title: string) => ({
   id: `40000000-0000-4000-8000-${String(n).padStart(12, '0')}`, user_id: TOPIC.user_id, title, title_i18n: null, description_i18n: null, price: 20 + n,
@@ -159,8 +216,8 @@ const listing = (n: number, title: string) => ({
   status: 'active', created_at: new Date(Date.now() - n * HOUR).toISOString(), profile: TOPIC.profile,
 })
 type Listing = ReturnType<typeof listing>
-async function market(page: Page, listings: Listing[]) {
-  await installTopicFixture(page, { user: null })
+async function market(page: Page, listings: Listing[], options: Look = {}) {
+  await installTopicFixture(page, { user: null, ...options })
   const calls: { terms_in: string[]; limit_in: number; offset_in: number; category_in: string | null }[] = []
   // ILIKE '%term%': a % inside a term is any text, a _ any one character.
   const like = (term: string) => new RegExp(term.replace(/[.*+?^${}()|[\]]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.'), 'i')
@@ -182,21 +239,21 @@ async function searchFor(page: Page, words: string) {
 }
 
 test('a slip in the word still finds the listing, and its best match stands first', async ({ page }) => {
-  await market(page, [listing(1, 'Cover for a telescope'), listing(2, 'Piano stool'), listing(3, 'Telescope tripod'), listing(4, 'Red telescope with case')])
-  const about = ['Cover for a telescope', 'Red telescope with case', 'Telescope tripod']
-  await searchFor(page, 'telescpoe')
+  await market(page, [listing(1, 'Cover for a keyboard'), listing(2, 'Piano stool'), listing(3, 'Keyboard stand'), listing(4, 'Red keyboard with case')])
+  const about = ['Cover for a keyboard', 'Keyboard stand', 'Red keyboard with case']
+  await searchFor(page, 'keybord')
   await expect(cards(page)).toHaveCount(3)
   expect((await cards(page).allTextContents()).sort()).toEqual(about)
   // The cards stand in columns: the first one on the page is the first of the list.
-  await expect(cards(page).first()).toHaveText('Cover for a telescope')
-  await searchFor(page, 'red telescope')
-  await expect(cards(page).first()).toHaveText('Red telescope with case')
+  await expect(cards(page).first()).toHaveText('Cover for a keyboard')
+  await searchFor(page, 'red keyboard')
+  await expect(cards(page).first()).toHaveText('Red keyboard with case')
   expect((await cards(page).allTextContents()).sort()).toEqual(about)
 })
 
 test('the listings go on to the last one and end there', async ({ page }) => {
-  const calls = await market(page, Array.from({ length: 113 }, (_, i) => listing(i + 1, `Telescope ${i + 1}`)))
-  await searchFor(page, 'telescope')
+  const calls = await market(page, Array.from({ length: 113 }, (_, i) => listing(i + 1, `Keyboard ${i + 1}`)))
+  await searchFor(page, 'keyboard')
   await expect.poll(async () => { await scrollToEnd(page, '.feed'); return cards(page).count() }, { timeout: 40_000 }).toBe(113)
   expect(new Set(await cards(page).allTextContents()).size).toBe(113)
   expect(calls.every(call => call.limit_in <= 100)).toBe(true)

@@ -1047,6 +1047,10 @@ const en: Record<string, string> = {
   'plaza.emptyFollowing': "People you follow haven't posted yet.",
   'plaza.signInFollowing': 'Sign in to see posts from people you follow.',
   'plaza.searchEmpty': 'No topics match "{q}"',
+  // #ifdef H5
+  'search.meant': 'Nothing found for “{typed}”. Showing results for “{meant}”.',
+  'search.meantAnd': ', ',
+  // #endif
   'plaza.hidden': 'This content has been hidden',
   'plaza.hiddenOwner': 'This topic was hidden for breaking the community guidelines.',
   'plaza.hiddenContact': 'If you disagree, contact the site team.',

@@ -358,7 +358,7 @@
 
       <!-- Real Content -->
       <view v-else>
-        <AddToHomeHint v-if="filteredItems.length > 0 && !fetchError" />
+        <AddToHomeHint v-if="filteredItems.length > 0 && !fetchError" /><!-- #ifdef H5 --><SearchMeant v-if="meant.length && filteredItems.length && searchText.trim()" :pairs="meant" /><!-- #endif -->
         <!-- The only feedback that a search or a category tap changed the
              feed. Without a live region the list silently reshuffles. -->
         <view v-if="!loading && !fetchError && (searchText || selectedCategory)" class="result-count" role="status" aria-live="polite" aria-atomic="true">
@@ -561,7 +561,7 @@ import { BASE_URL } from '../../config/runtime'
 // #endif
 import type { ImageDim } from '../../types'
 // #ifdef H5
-import AppSidebar from '../../components/AppSidebar.vue'
+import AppSidebar from '../../components/AppSidebar.vue'; import SearchMeant from '../../components/SearchMeant.vue'
 // #endif
 import CustomTabBar from '../../components/CustomTabBar.vue'
 import UBadge from '../../components/UBadge.vue'
@@ -646,7 +646,7 @@ function pickupBadge(it: Item): { spot: boolean; label: string } | null {
   return { spot: tier === 'spot', label: t(tier === 'spot' ? 'pickup.safeSpot' : 'pickup.verifiedPickup') }
 }
 
-const { items, loading, hasMore, fetchError, fetchItems: readItems, clearItems } = useItems()
+const { items, loading, hasMore, fetchError, fetchItems: readItems, clearItems/* #ifdef H5 */, meant/* #endif */ } = useItems()
 const instance = getCurrentInstance()
 const { currentUser, requireAuth, awaitAuthReady } = useAuth()
 const { isFavorited, toggleFavorite, loadMyFavorites, favoriteIds } = useFavorites()
