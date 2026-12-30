@@ -111,6 +111,7 @@ export const WORDS = `
 访问学者|访学|visiting scholar
 邀请信|邀请函|invitation letter
 公证|notary
+海牙认证|apostille
 抽签|h1b|h 1b
 
 宿舍|dorm|dormitory|residence hall
@@ -138,6 +139,7 @@ export const WORDS = `
 行李|行李箱|箱子|luggage|baggage|suitcase
 打车|出租车|计程车|的士|taxi|uber|lyft
 拼车|carpool|rideshare
+包车|charter
 停车|车位|租车位|出租车位|求租车位|parking
 罚单|罚款|parking ticket|traffic ticket|citation
 驾照|驾驶证|驾驶执照|driver license|driver's license|driving license|driving test|dmv
@@ -188,6 +190,7 @@ export const WORDS = `
 邮寄|寄东西|邮局|mail|shipping|post office|usps|fedex
 打印|影印|列印|print|printing
 软件|software|adobe
+u盘|优盘|usb drive|flash drive
 电脑|笔电
 律师|lawyer|attorney|legal help
 警察|报警|police
@@ -216,6 +219,8 @@ export const WORDS = `
 早餐|早饭|breakfast|brunch
 素食|vegetarian|vegan
 清真|halal
+寿司|sushi
+沃尔玛|walmart
 
 图书馆|library
 自习室|自习|study room|study space
@@ -241,9 +246,11 @@ export const WORDS = `
 看电影|电影|电影院|movie|movie theater|cinema
 音乐会:yinyuehui|演唱会|concert
 演出|话剧|show|performance
+跳舞|舞蹈|dance
 克兰纳特|krannert
 博物馆|展览|美术馆|museum|art museum|exhibition
 看星星|天文台|天文|stargazing|observatory
+天文馆|planetarium
 春节|过年|新年|除夕|chinese new year|lunar new year|spring festival
 社团|俱乐部|student club|student organization
 志愿者|志愿|义工|volunteer|volunteering
@@ -309,6 +316,7 @@ export const ALIASES = [
   ['脚踏车', '自行车'], ['机车', '摩托车'], ['计程车', '出租车'], ['的士', '出租车'], ['公车', '公交'], ['捷运', '地铁'], ['网路', '网络'], ['冷气', '空调'],
   ['超商', '便利店'], ['便当', '盒饭'], ['影印', '打印'], ['列印', '打印'], ['笔电', '电脑'], ['租屋', '租房'], ['健保', '医保'],
   ['报道', '报到'], ['宵夜', '夜宵'], ['消夜', '夜宵'], ['音响', '音箱'], ['家居', '家具'], ['住房', '租房'], ['stationary', '文具'],
+  ['单车', '自行车'], ['滑鼠', '鼠标'], ['萤幕', '显示器'], ['印表机', '打印机'], ['软体', '软件'], ['雪柜', '冰箱'], ['泊车', '停车'], ['随身碟', 'u盘'], ['bycicle', 'bicycle'],
 ]
 
 /** Usual words with a character in them that is a little word elsewhere ("过", "着", "都"). Each is asked for whole. */

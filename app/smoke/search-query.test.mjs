@@ -8,8 +8,8 @@ import { HOSTILE, loadSearchModule } from './search-fixture.mjs'
  * alike was tried on version 17 (they use nothing but classes, bounds, | and groups).
  */
 const load = loadSearchModule()
-const { adopted, readQuery, fold } = load('search/query')
-const { expression, forumTerms, anyTerm, twoPieces, typedText, marketTerms, marketPairs, nickname } = load('search/terms')
+const { adopted, readQuery, fold, stem } = load('search/query')
+const { expression, forumTerms, anyTerm, oneStepFrom, twoPieces, typedText, marketTerms, marketPairs, nickname } = load('search/terms')
 const { meantBy, orderRows, unheld } = load('search/order')
 const { expandSearch } = load('utils')
 
@@ -125,6 +125,38 @@ test('an English word is read as another one that is a step away, or two from ei
   for (const right of ['parenting', 'vomiting', 'hiding', 'scamming', 'coursera', 'aprking', 'river', 'bridge', 'learning', 'password', 'shopping', 'james', 'olivia']) {
     assert.deepEqual(near(right), [], right)
   }
+})
+
+test('a plural is read as its word, and an s that is no plural stays', () => {
+  for (const pair of (
+    // The word without the s is another one, or none.
+    'news lens gas bus plus class chess canvas campus tennis physics mathematics economics series species atlas always perhaps tips glass boss virus '
+    + 'movies:movie cookies:cookie hoodies:hoodie brownies:brownie pies:pie ties:tie '
+    + 'buses:bus gases:gas lenses:lens classes:class campuses:campus canvases:canvas viruses:virus bosses:boss '
+    + 'boxes:box taxes:tax dishes:dish brushes:brush watches:watch couches:couch quizzes:quiz waltzes:waltz sizes:size prizes:prize '
+    + 'sublets:sublet leases:lease houses:house blouses:blouse courses:course licenses:license expenses:expense purses:purse '
+    + 'batteries:battery groceries:grocery parties:party activities:activity libraries:library bakeries:bakery '
+    + 'shoes:shoe tables:table bikes:bike desks:desk printers:printer keys:key'
+  ).split(' ')) {
+    const [word, one = word] = pair.split(':')
+    assert.equal(stem(word), one, word)
+  }
+  // What a topic holds is asked for, also where the plural is spelt otherwise.
+  for (const [query, text, found] of [
+    ['news', 'new phone for sale', false], ['news', 'campus news', true], ['lens', 'length of a lease', false], ['movies', 'movie night friday', true], ['movies', '电影院推荐', true],
+    ['movies', 'need help to move a sofa', false], ['buses', 'the bus is late', true], ['quizzes', 'a quiz in class', true], ['sizes', 'a size too small', true],
+    ['parties', 'a party tonight', true], ['puppies', 'puppy found', true],
+  ]) assert.equal(asks(query, text), found, `${query}: ${text}`)
+  assert.deepEqual(near('movies'), [])
+})
+
+test('right words of campus life are no slips, and are found in the other language', () => {
+  for (const [query, text] of [['sushi', '寿司店推荐'], ['dance class', '哪里可以学跳舞'], ['peoria charter', '包车去机场'], ['walmart', '沃尔玛几点关门'], ['planetarium', '天文馆门票'], ['calculus', '微积分作业'], ['apostille', '海牙认证怎么办'],
+    ['舞蹈', 'dance practice'], ['寿司', 'sushi for two']]) {
+    assert.deepEqual(near(query), [], query)
+    if (/[a-z]/.test(query)) assert.ok(asks(query, text), `${query}: ${text}`)
+  }
+  for (const [query, text] of [['滑鼠', '鼠标坏了'], ['螢幕', '显示器推荐'], ['印表機', '打印机没墨'], ['軟體', '软件下载'], ['雪櫃', '二手冰箱'], ['泊車', '停车问题'], ['隨身碟', '捡到一个 U盘'], ['bycicle', 'bicycle repair']]) assert.ok(asks(query, fold(text)), `${query}: ${text}`)
 })
 
 test('a Chinese word is read as another one that sounds alike, shares a character in its place and leaves nothing over', () => {
@@ -250,7 +282,7 @@ test('words of Taiwan and Hong Kong and other names bring what the word they sta
   const cars = expandSearch('车').slice(1), bikes = new Set(marketTerms(readQuery('自行车')))
   for (const bike of ['脚踏车', '腳踏車']) for (const term of marketTerms(readQuery('自行车')).slice(0, 8)) assert.ok(marketTerms(readQuery(bike)).includes(term), `${bike}: ${term}`)
   assert.ok(bikes.has('bike') && bikes.has('bicycle'))
-  for (const word of ['脚踏车', '腳踏車', '机车', '機車', '摩托车', '计程车', '計程車', '出租车']) {
+  for (const word of ['脚踏车', '腳踏車', '单车', '單車', '机车', '機車', '计程车', '計程車', '的士', '公车']) {
     for (const car of cars) assert.equal(marketTerms(readQuery(word)).includes(car), false, `${word}: ${car}`)
   }
   // Typed by itself the character does mean a car.
@@ -300,7 +332,7 @@ test('whatever is typed: short addresses, whole expressions, terms the server ta
     assert.ok(query.pieces.length <= 12 && query.text.length <= 100, name)
     assert.ok(terms.length <= 8, name)
     const again = adopted(query, query.pieces.filter(piece => piece.near.length))
-    const conditions = [anyTerm(query, terms), anyTerm(query, terms, ['title']), twoPieces(query), typedText(query), anyTerm(again, forumTerms(again))]
+    const conditions = [anyTerm(query, terms), anyTerm(query, terms, ['title']), twoPieces(query), typedText(query), anyTerm(again, forumTerms(again)), anyTerm(query, [...forumTerms(again), oneStepFrom(query, 'planatarium')])]
     for (const condition of terms.length ? conditions : []) {
       assert.ok(encodeURIComponent(condition).length <= 4000, name)
       // One expression a column and what joins them: nothing typed stands outside the quotes, and no quote inside.
@@ -317,6 +349,14 @@ test('whatever is typed: short addresses, whole expressions, terms the server ta
       for (const term of list) assert.ok(term.trim() && term.length <= 200 && !/(^|[^\\])(\\\\)*\\$/.test(term), `${name}: ${term}`)
     }
   }
+})
+
+test('one step from a word is a letter more, less or another one, or two that changed places, behind the same first letter', () => {
+  const query = readQuery('gazebo'), like = new RegExp(oneStepFrom(query, 'gazebo'))
+  for (const [text, found] of [['a gazebbo', true], ['gazebow', true], ['gzebo', true], ['gazeb', true], ['gazibo', true], ['gazbeo!', true], ['two gazibos', true],
+    ['razebo', false], ['agazebo', false], ['gazbo hut', true], ['gzbo', false], ['gazibory', false], ['gzabeo', false]]) assert.equal(like.test(text), found, text)
+  // A word so long that the address would be too: nothing is asked.
+  assert.equal(oneStepFrom(query, 'abcdefghijklmnopqrst'), '')
 })
 
 test('a question without anything to ask for asks nothing', () => {

@@ -3,9 +3,9 @@
  * nobody else pays for the lists in it; the mini-program does not have it.
  */
 import { captureException, recordSearch } from '../utils/sentry'
-import { meantBy, orderRows, unheld, type RowText } from './order'
-import { adopted, readQuery, strays, unique, type Piece } from './query'
-import { anyTerm, forumTerms, marketPairs, marketTerms, nickname, twoPieces, typedText } from './terms'
+import { meantBy, orderRows, unheld, wordsLike, type RowText } from './order'
+import { adopted, isUnknown, readQuery, strays, unique, type Piece } from './query'
+import { anyTerm, forumTerms, leftOver, marketPairs, marketTerms, nickname, oneStepFrom, twoPieces, typedText } from './terms'
 
 /** What was typed, where nothing holds it, and the word the rows were found by. */
 export type Meant = { typed: string; meant: string }[]
@@ -82,7 +82,7 @@ const FORUM_ROWS = 50
 const FORUM_ROWS_LATER = 100
 
 export function searchCommunity<T extends Row>(text: string, reads: CommunityReads<T>): Pages<T> {
-  const typed = readQuery(text), author = nickname(typed), english = /[a-z]{2}/.test(typed.text), without = strays(typed, 'aliases')
+  const typed = readQuery(text), author = nickname(typed), english = /[a-z]{2}/.test(typed.text), without = strays(typed)
   const textOf = (post: any): RowText => ({
     title: post.title ?? '', body: lines(post.content, english && post.content_i18n?.en), name: post.profile?.nickname, pinned: post.is_pinned,
   })
@@ -128,24 +128,33 @@ export function searchCommunity<T extends Row>(text: string, reads: CommunityRea
     if (first) {
       const [found, named] = await first
       // A full answer has room for the newest rows only: ask for the ones that hold two pieces, for titles, for the
-      // text as it was typed. Beside other words the ones that may be slips go before the titles: whether somebody
-      // wrote them decides about the guess.
+      // text as it was typed. Beside other words the ones that may be slips and that no row holds yet go before the
+      // titles: whether somebody wrote them decides about the guess.
       const full = found.length === FORUM_ROWS, single = query.pieces.length < 2
-      const unsure = { ...query, pieces: query.pieces.filter(piece => piece.near.length) }
+      const guessable = query.pieces.filter(piece => piece.near.length || isUnknown(piece))
+      const unsure = { ...query, pieces: unheld([...found, ...named], query, textOf, guessable) }
       const third = single || !unsure.pieces.length ? anyTerm(query, terms, ['title']) : anyTerm(unsure, forumTerms(unsure))
       const further = full ? unique([twoPieces(query), third, typedText(query)]).filter(condition => condition && condition !== any) : []
       const all = [...found, ...(await Promise.all(further.map(condition => read(condition)))).flat(), ...named]
       // One word goes on through the older rows. Of several, the best have come.
       older = { ...older, condition: any, over: !full || !single }
-      missing = unheld([...all, ...rest.waiting], query, textOf)
-      if (missing.length) {
-        const kept = query.pieces
-        query = adopted(query, missing)
-        // The rows with the other words are here: this read is for the guesses alone.
-        const guessed = { ...query, pieces: query.pieces.filter(piece => !kept.includes(piece)) }
-        const condition = anyTerm(guessed, forumTerms(guessed)), more = await read(condition)
-        all.push(...more)
-        older = { ...older, condition, over: more.length < FORUM_ROWS || !single }
+      const lost = unheld([...all, ...rest.waiting], query, textOf, guessable), sure = lost.filter(piece => piece.near.length)
+      // The rows with the other words are here: this read is for the guesses alone, and for the words that are one
+      // step from a word no list has.
+      const next = adopted(query, sure), guessed = { ...next, pieces: next.pieces.filter(piece => !query.pieces.includes(piece)) }
+      const steps = lost.filter(piece => !piece.near.length).map(piece => ({ piece, like: oneStepFrom(query, piece.typed!) })).filter(step => step.like)
+      const wanted = [...forumTerms(guessed), ...steps.map(step => step.like)]
+      if (wanted.length) {
+        const condition = anyTerm(guessed, wanted), call = read(condition)
+        const more = await (all.length || !sure.length ? added(call, 'plaza.search_more') : call) ?? []
+        // What the rows hold is the guess for such a word.
+        for (const { piece, like } of steps) piece.near = wordsLike(more, like, textOf)
+        if (more.length) missing = lost.filter(piece => piece.near.length)
+        if (missing.length) {
+          query = adopted(query, missing)
+          all.push(...more)
+          older = { ...older, condition, over: more.length < FORUM_ROWS || !single }
+        }
       }
       rows = ordered(all)
     }
@@ -166,18 +175,18 @@ export function searchCommunity<T extends Row>(text: string, reads: CommunityRea
 // ---- market --------------------------------------------------------------------------------------------------------
 /** One call of the market's search function under everything the page filters by. */
 export type AskMarket<T> = (terms: string[], limit: number, offset: number) => Promise<T[]>
-/** The most rows the function gives at once. */
-const MARKET_ROWS = 100
+/** The most rows the function gives at once, and the most terms it takes. */
+const MARKET_ROWS = 100, MARKET_TERMS = 12
 
 /** `sent`: the terms the page has always sent for this text. */
 export function searchListings<T extends Row>(text: string, askMarket: AskMarket<T>, sent: string[]): Pages<T> {
   const query = readQuery(text), out = strays(query)
-  sent = sent.filter(term => !out.has(term))
   let terms = marketTerms(query), missing: Piece[] = []
+  sent = [...sent, ...leftOver(query, terms)].filter(term => !out.has(term)).slice(0, MARKET_TERMS)
   // The function gives both languages of the description, not the plain one.
   const textOf = (item: any): RowText => ({
     title: lines(item.title, item.title_i18n?.zh, item.title_i18n?.en, item.listing_details?.origin, item.listing_details?.destination),
-    body: lines(item.description_i18n?.zh, item.description_i18n?.en),
+    body: lines(item.description_i18n?.zh, item.description_i18n?.en), name: item.profile?.nickname,
   })
   const startedAt = Date.now(), fresh = firstTime<T>(), ends: number[] = []
   let rows: T[] = [], calls = 0, offset = MARKET_ROWS, ended = !terms.length, begun: Promise<void> | null = null

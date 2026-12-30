@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { listed as from, market, until } from './search-fixture.mjs'
+import { listed as from, loadSearchModule, market, until } from './search-fixture.mjs'
 
 /*
  * The market search as the web page does it: useItems as shipped asks search_items_fuzzy_v2 with the terms the page
@@ -86,6 +86,77 @@ test('a guess is asked for only where no listing holds the word, and the page sa
   await both.fetchItems({ search: 'keybord', reset: true })
   both.clearItems()
   assert.deepEqual(both.meant.value, [])
+})
+
+test('a nickname is no slip: the things of the seller come first, after one call', async () => {
+  const by = (nickname, n, title) => item(n, title, { profile: { nickname } })
+  const cards = Array.from({ length: 30 }, (_, i) => item(100 + i, `Gift card ${i}`))
+  for (const [query, calls, wanted, ...rows] of [
+    ['Cooper', 1, ['IKEA table'], item(1, 'Rice cooker'), by('Cooper', 2, 'IKEA table')],
+    ['小雪', 1, ['台灯'], item(1, '小学教材'), by('小雪', 2, '台灯')],
+    ['Carl', 1, ['Desk', 'Lamp'], ...cards, by('Carl', 2, 'Desk'), by('Carl', 3, 'Lamp')],
+    // One word of two is the nickname.
+    ['cooper desk', 1, ['Desk of oak', 'Kettle'], item(1, 'Rice cooker'), by('Cooper', 2, 'Kettle'), item(3, 'Desk of oak')],
+  ]) {
+    const h = market({ answer: from(rows) })
+    await h.fetchItems({ search: query, reset: true })
+    assert.deepEqual([titles(h), h.meant.value, h.calls.length], [wanted, [], calls], query)
+  }
+  // A thing with the word in its title stays before the other things of somebody with that name.
+  const both = market({ answer: from([by('Lamp Lady', 1, 'Chair'), item(2, 'Rug', { description_i18n: { en: 'Goes with the lamp.' } }), item(3, 'Lamp')]) })
+  await both.fetchItems({ search: 'lamp', reset: true })
+  assert.deepEqual(titles(both), ['Lamp', 'Chair', 'Rug'])
+})
+
+// ---- the terms -----------------------------------------------------------------------------------------------------
+const load = loadSearchModule(), { expandSearch, SEARCH_SYNONYMS } = load('utils'), { ALIASES, USUAL, WORDS } = load('search/words')
+/** What all calls of a search ask for together, where nothing is found. */
+async function askedFor(h, search) {
+  h.calls.length = 0
+  await h.fetchItems({ search, reset: true })
+  return new Set(h.calls.flatMap(call => call.args.terms_in))
+}
+
+test('every term the page sent before for a word of the lists is still sent', async () => {
+  const other = new Set(ALIASES.map(([word]) => word)), h = market()
+  const words = [
+    ...SEARCH_SYNONYMS.flatMap(([key, list]) => [key, ...list]), ...USUAL.trim().split(/\s+/),
+    ...WORDS.trim().split('\n').filter(Boolean).flatMap(line => line.split('|').map(word => word.split(':')[0])),
+    // Beside the other name of a taxi a used car is still a car.
+    '二手车 计程车',
+  ]
+  const lost = []
+  for (const word of new Set(words)) {
+    if (other.has(word)) continue
+    const asked = await askedFor(h, word), missing = expandSearch(word).map(term => term.replace(/[%_]/g, '\\$&')).filter(term => !asked.has(term))
+    if (missing.length) lost.push(`${word}: ${missing}`)
+  }
+  assert.deepEqual(lost, [])
+})
+
+test('another name of a thing asks for what its main name asks for, but for the cars its character brings', async () => {
+  const h = market(), characters = SEARCH_SYNONYMS.filter(([key]) => key.length === 1)
+  for (const [word, main] of ALIASES) {
+    const [one, two] = [await askedFor(h, word), await askedFor(h, main)]
+    // The main name keeps what it always brought, cars for a taxi too: nothing the page found before may be lost.
+    const strays = new Set(characters.filter(([key]) => main.includes(key) && !SEARCH_SYNONYMS.some(([whole]) => whole === main)).flatMap(([, list]) => list))
+    const rest = asked => [...asked].filter(term => term !== word && term !== main && !strays.has(term)).sort()
+    assert.deepEqual(rest(one), rest(two), `${word}, ${main}`)
+    for (const term of strays) assert.equal(one.has(term), false, `${word}: ${term}`)
+  }
+  for (const word of ['脚踏车', '单车', '單車', '机车', '计程车', '的士', '公车']) {
+    const asked = await askedFor(h, word)
+    for (const car of ['honda', 'toyota']) assert.equal(asked.has(car), false, `${word}: ${car}`)
+  }
+  assert.ok((await askedFor(h, '單車')).has('bike'))
+})
+
+test('a used car is found by its make alone', async () => {
+  const h = market({ answer: from([item(1, 'Honda Civic 2014'), item(2, 'Toyota Corolla'), item(3, 'Garden chair')]) })
+  for (const query of ['二手车', '想买二手车', '租车']) {
+    await h.fetchItems({ search: query, reset: true })
+    assert.deepEqual(titles(h), ['Honda Civic 2014', 'Toyota Corolla'], query)
+  }
 })
 
 test('every call of a search carries every filter of the page', async () => {

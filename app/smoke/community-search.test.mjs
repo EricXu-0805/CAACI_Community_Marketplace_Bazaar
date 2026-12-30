@@ -240,6 +240,78 @@ test('an answer of the function that is there in time counts for whether somebod
   assert.deepEqual(titles(h), ['Unlibarryish'])
 })
 
+test('where the function answers late with the word as typed, the line does not say that nothing was found for it', async () => {
+  let answer
+  const answering = new Promise(resolve => { answer = resolve })
+  const h = community({ rows: [post(1, 'Unlibarryish'), post(2, 'The library')], answer: async call => { if (call.path !== 'posts') await answering } })
+  const search = h.fetchPosts({ search: 'libarry', reset: true })
+  await until(() => h.calls.length === 4)
+  answer()
+  await search
+  assert.deepEqual(titles(h), ['The library', 'Unlibarryish'])
+  assert.deepEqual(h.meant.value, [])
+})
+
+test('a slip in a word that no list has is found by the word the topics hold', async () => {
+  for (const [query, title, meant] of [
+    ['planatarium', 'Planetarium tickets', 'planetarium'], ['calculas', 'Help with calculus', 'calculus'], ['walmat', 'Walmart on a Sunday', 'walmart'],
+    ['Hackilinois', 'HackIllinois team', 'hackillinois'], ['cozard', 'Cozad competition', 'cozad'], ['gazebso', 'Two gazebos', 'gazebo'],
+  ]) {
+    const h = community({ rows: [post(1, title), post(2, 'Piano to give away'), post(3, 'Plan for calm walks')] })
+    assert.deepEqual(await readAll(h, query), [{ typed: query, meant }], query)
+    assert.deepEqual([titles(h), h.calls.length], [[title], 4], query)
+  }
+  // Beside a word that many topics hold, and in the one read that asks for the guess of another word too.
+  const cars = Array.from({ length: 60 }, (_, i) => post(i, `Used car ${i}`)), agency = post(900, 'Monday', { content: 'Enterprise is closed.' })
+  const h = community({ rows: [...cars, agency] })
+  await h.fetchPosts({ search: 'enterprize car', reset: true })
+  assert.deepEqual(h.meant.value, [{ typed: 'enterprize', meant: 'enterprise' }])
+  assert.ok(titles(h).includes('Monday'))
+  assert.equal(h.calls.length, 7)
+  const both = community({ rows: [agency, post(901, 'The library'), post(902, 'Piano')] })
+  assert.deepEqual(await readAll(both, 'enterprize libarry'), [{ typed: 'enterprize', meant: 'enterprise' }, { typed: 'libarry', meant: 'library' }])
+  assert.deepEqual([new Set(titles(both)), both.calls.length], [new Set(['Monday', 'The library']), 4])
+})
+
+test('the pages of a slip in an unknown word go through all topics with the right one', async () => {
+  const h = community({ rows: Array.from({ length: 130 }, (_, i) => post(i, `Hackathon ${i}`)) })
+  assert.deepEqual(await readAll(h, 'hackathn'), [{ typed: 'hackathn', meant: 'hackathon' }])
+  assert.equal(new Set(titles(h)).size, 130)
+})
+
+test('a word that somebody wrote, or that no word is near, brings nothing else and no line', async () => {
+  const rows = [post(1, 'Planet of the apes'), post(2, 'Trombones to lend'), post(3, 'Piano'), post(4, 'Xiaomeng')]
+  // No word is near, another first letter; a word of a list, pinyin, Chinese.
+  for (const [query, calls] of [['xylophone', 4], ['prombone', 4], ['museum', 3], ['xiaoming', 3], ['注册', 3]]) {
+    const h = community({ rows })
+    assert.deepEqual([await readAll(h, query), titles(h), h.calls.length], [[], [], calls], query)
+  }
+  const written = community({ rows: [...Array.from({ length: 5 }, (_, i) => post(i, `Hackathon ${i}`)), post(90, 'Hackathn, as I typed it')] })
+  assert.deepEqual(await readAll(written, 'hackathn'), [])
+  assert.deepEqual([titles(written), written.calls.length], [['Hackathn, as I typed it'], 3])
+})
+
+test('where the read for a guess fails or hangs, the topics at hand stay, without the guess', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const rows = [...Array.from({ length: 3 }, (_, i) => post(i, `Pool ${i}`)), ...Array.from({ length: 3 }, (_, i) => post(10 + i, `Sublease ${i}`))]
+  for (const query of ['pool sublase', 'pool hackathn']) {
+    for (const hangs of [false, true]) {
+      let reads = 0
+      const h = community({ rows, answer: call => call.path !== 'posts' || ++reads < 3 ? undefined : hangs ? new Promise(() => {}) : { status: 500, code: '57014', message: 'canceling statement due to statement timeout' } })
+      let done = false
+      const search = h.fetchPosts({ search: query, reset: true }).finally(() => { done = true })
+      await until(() => reads === 3)
+      if (hangs) {
+        await new Promise(resolve => setImmediate(resolve))
+        t.mock.timers.tick(3_000)
+        await until(() => done)
+      }
+      await search
+      assert.deepEqual([titles(h), h.meant.value, h.fetchError.value], [['Pool 0', 'Pool 1', 'Pool 2'], [], ''], `${query}, ${hangs}`)
+    }
+  }
+})
+
 test('what was meant is gone with the next search, without words, and with the account', async () => {
   const rows = [post(1, 'The library'), post(2, POOL)]
   for (const leave of [h => h.fetchPosts({ search: 'pool', reset: true }), h => h.fetchPosts({ reset: true }), h => h.fetchPosts({ search: 'libarry', category: 'housing', reset: true }),

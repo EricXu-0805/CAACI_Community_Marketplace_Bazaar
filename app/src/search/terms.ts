@@ -87,6 +87,16 @@ export function anyTerm(query: SearchQuery, terms: string[], columns = columnsFo
   while (most > 1 && !fits(holdsAny(columns, terms.slice(0, most)))) most--
   return holdsAny(columns, terms.slice(0, most))
 }
+/** A word that is one step from `word` with the same first letter, for anyTerm(); empty if that makes the address too long. */
+export function oneStepFrom(query: SearchQuery, word: string): string {
+  const ways = Array.from(word.slice(1), (letter, i) => {
+    const before = word.slice(0, i + 1), behind = word.slice(i + 2)
+    // A letter more, another letter or none, two that changed places.
+    return [`${before}[a-z]${letter}${behind}`, `${before}[a-z]?${behind}`, ...(behind ? [before + behind[0] + letter + behind.slice(1)] : [])]
+  })
+  const expressed = `(^|[^a-z0-9])(${unique([...ways.flat(), `${word}[a-z]`]).join('|')})s?($|[^a-z0-9])`
+  return fits(holdsAny(columnsFor(query), [expressed])) ? expressed : ''
+}
 /** Rows that hold the text as it was typed, so that an old row with exactly these words is among the first. */
 export function typedText(query: SearchQuery): string {
   const condition = query.asked ? holdsAny(columnsFor(query), [expression(query.asked)]) : ''
@@ -114,9 +124,13 @@ const like = (term: string) => fillGaps(term.replace(/[%_\\]/g, '\\$&'), '_')
 /** The market's terms. Its rows hold both languages, so all that was asked for before is asked first. */
 export function marketTerms(query: SearchQuery): string[] {
   const text = underMainName(query), out = strays(query), listed = expandSearch(text)
-  const terms = query.plain && text === query.text && !out.size ? listed
-    : [...(text === query.text ? [] : [query.text]), ...listed, ...turns(query.pieces.map(p => p.own)), ...query.typed, ...others(query)]
+  const terms = [...(text === query.text ? [] : [query.text]), ...listed, ...(query.plain ? [] : [...turns(query.pieces.map(p => p.own)), ...query.typed, ...others(query)])]
   return unique(terms.filter(term => !out.has(term)).map(like)).filter(term => term.trim()).slice(0, MOST_MARKET)
+}
+/** What the list of a main name has and the first call had no room for, as the other name takes a place in it. */
+export function leftOver(query: SearchQuery, terms: string[]): string[] {
+  const text = underMainName(query)
+  return text === query.text ? [] : expandSearch(text).map(like).filter(term => !terms.includes(term))
 }
 /** Terms that hold two pieces, in either order, and the words for them. */
 export function marketPairs({ pieces }: SearchQuery): string[] {

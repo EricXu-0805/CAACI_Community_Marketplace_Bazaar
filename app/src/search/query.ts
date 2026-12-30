@@ -16,7 +16,7 @@ export interface Piece {
   same: string[]
   /** What was probably meant. Nothing asks for it unless no row holds the piece: see adopted(). */
   near: string[]
-  /** Where there is a guess: the piece as it stands in the query. */
+  /** Where there is a guess or may be one: the piece as it stands in the query. */
   typed?: string
   /** Words inside the piece that mean something alone: "老师" in "李老师", "car" in "car insurance". See order.ts. */
   parts?: string[]
@@ -116,11 +116,21 @@ const pinyinOf = (word: string) => (hears ? Array.from(word, soundOf).join('') :
 
 // ---- known words ---------------------------------------------------------------------------------------------------
 // "drivers license", "driver's license", "sim cards": one form for the word in the list and the word as typed.
-// "tips" are advice, a "tip" may be money.
-const stem = (word: string) => word.length < 4 || word === 'tips' || /[._\d]/.test(word) ? word : word.replace(/'s?$/, '').replace(/ies$/, 'y').replace(/(ss|sh|ch|x)es$/, '$1').replace(/([^su'i])s$/, '$1')
+// Without their s these are another word or none: "tips" are advice, a "tip" may be money.
+const KEEPS_S = new Set('news lens gas canvas atlas christmas texas kansas physics mathematics economics series species always perhaps tips'.split(' '))
+// Their singular ends with -ie, that of all others with -y.
+const IES = /^(?:[dlpt]|mov|cook|hood|bean|brown|smooth|self|zomb|calor|rook|vegg|food)ies$/
+export function stem(typed: string): string {
+  if (typed.length < 4 || KEEPS_S.has(typed) || /[._\d]/.test(typed)) return typed
+  const word = typed.replace(/'s?$/, '')
+  if (/ies$/.test(word)) return IES.test(word) ? word.slice(0, -1) : `${word.slice(0, -3)}y`
+  if (/es$/.test(word) && KEEPS_S.has(word.slice(0, -2))) return word.slice(0, -2)
+  // "houses" and "sizes" have the e of their own.
+  return word.replace(/zzes$/, 'z').replace(/([^ao]us|ss|sh|ch|x|[^aeiou]z)es$/, '$1').replace(/([^su'i])s$/, '$1')
+}
 const stems = (phrase: string) => phrase.split(' ').map(stem).join(' ')
-// What to look for: the stem, as long as the typed word begins with it.
-const looked = (word: string) => word.startsWith(stem(word)) ? stem(word) : word
+/** What to look for: the stem, which finds the plural too, or both where the plural does not begin with it ("parties"). */
+export const looked = (word: string) => word.startsWith(stem(word)) ? [stem(word)] : [word, stem(word)]
 
 interface Known {
   /** A word or phrase to what else it is called: the rest of its line in words.ts and its synonyms. */
@@ -133,14 +143,12 @@ interface Known {
   mixed: string[]
   /** Words that are cut whole and mean nothing here. */
   usual: Set<string>
-  /** The words with a line of their own in words.ts. */
-  lined: Set<string>
 }
 let known: Known | null = null
 function knownWords(): Known {
   if (known) return known
   const usual = new Set(fold(USUAL).trim().split(/\s+/))
-  const { other, sounds: heard, latin, mixed, lined } = known = { other: new Map(), sounds: new Map(), latin: new Set(), mixed: [], usual, lined: new Set() } as Known
+  const { other, sounds: heard, latin, mixed } = known = { other: new Map(), sounds: new Map(), latin: new Set(), mixed: [], usual } as Known
   const add = (word: string, line: readonly string[], sound?: string) => {
     const key = HAN.test(word) ? word : stems(word)
     other.set(key, unique([...(other.get(key) ?? []), ...line.filter(w => w !== word)]))
@@ -153,7 +161,7 @@ function knownWords(): Known {
   }
   for (const line of WORDS.trim().split('\n').filter(Boolean)) {
     const members = line.split('|').map(member => member.split(':')), chinese = members.map(([word]) => word).filter(w => HAN.test(w))
-    for (const [word, sound] of members) { add(word, chinese, sound); lined.add(word) }
+    for (const [word, sound] of members) add(word, chinese, sound)
   }
   for (const [word, key] of SAME_LIST) add(word, SEARCH_SYNONYMS.find(([listed]) => listed === key)![1])
   for (const [key, list] of SEARCH_SYNONYMS) {
@@ -172,13 +180,13 @@ const aliases = new Map(ALIASES.map(([word, key]) => [word, key]))
 export const underMainName = ({ text, pieces }: SearchQuery) =>
   pieces.reduce((all, { own: [word] }) => all.replace(word, () => aliases.get(word) ?? word), text)
 /**
- * What the list of the app brings for one character of a longer word: cars for a taxi, as both are written with it.
- * Only for words with a line of their own, or only for the other names.
+ * What the list of the app brings for one character of another name of a thing: cars for 计程车, as both are written with
+ * it. Nobody who types that name means them, unless the character stands in the rest of the query too.
  */
-export function strays({ pieces }: SearchQuery, among: 'lined' | 'aliases' = 'lined'): Set<string> {
-  const words = pieces.map(piece => piece.own[0]).filter(word => word.length > 1 && (among === 'aliases' ? aliases : knownWords().lined).has(word))
+export function strays({ text, pieces }: SearchQuery): Set<string> {
+  const words = pieces.map(piece => piece.own[0]).filter(word => aliases.has(word)), rest = words.reduce((all, word) => all.replace(word, ' '), text)
   const meant = new Set(pieces.flatMap(piece => [...piece.own, ...piece.same]))
-  return new Set(SEARCH_SYNONYMS.filter(([key]) => key.length === 1 && words.some(word => word.includes(key)))
+  return new Set(SEARCH_SYNONYMS.filter(([key]) => key.length === 1 && !rest.includes(key) && words.some(word => (word + aliases.get(word)).includes(key)))
     .flatMap(([, list]) => list).filter(word => !meant.has(word)))
 }
 
@@ -353,13 +361,14 @@ function cutLatin(text: string, all: Known): Piece[] {
     while (length > 0 && !all.other.has(fixed.slice(i, i + length).join(' '))) length--
     const typed = tokens.slice(i, i + length).join(' '), key = fixed.slice(i, i + length).join(' ')
     if (length && stems(typed) === key) {
-      const parts = length > 1 ? tokens.slice(i, i + length).filter(token => token.length > 2 && !small(token)).map(looked) : []
-      pieces.push({ own: length > 1 ? unique([typed, key]) : [looked(typed)], same: all.other.get(key)!, near: [], parts })
+      const parts = length > 1 ? tokens.slice(i, i + length).filter(token => token.length > 2 && !small(token)).flatMap(looked) : []
+      pieces.push({ own: length > 1 ? unique([typed, key]) : looked(typed), same: all.other.get(key)!, near: [], parts })
     }
     else if (length) pieces.push({ own: [typed], same: [], near: [key], typed })
     else if (!small(tokens[i])) {
       const heard = /^[a-z]{4,}$/.test(tokens[i]) && !all.latin.has(fixed[i]) ? wordsInPinyin(tokens[i], all) : []
-      pieces.push(...(heard.length ? heard : [{ own: written(looked(tokens[i]), all.latin.has(fixed[i])), same: [], near: fixed[i] === stem(tokens[i]) ? [] : [fixed[i]], typed: tokens[i] }]))
+      const own = unique(looked(tokens[i]).flatMap(word => written(word, all.latin.has(fixed[i])))), right = fixed[i] === stem(tokens[i])
+      pieces.push(...(heard.length ? heard : [{ own, same: [], near: right ? [] : [fixed[i]], typed: right && all.latin.has(fixed[i]) ? undefined : tokens[i] }]))
     }
     i += length || 1
   }
@@ -431,6 +440,9 @@ export function readQuery(query: string): SearchQuery {
 }
 
 // ---- what was meant -------------------------------------------------------------------------------------------------
+const PINYIN = new RegExp(`^(?:${syllables.map(([syllable]) => syllable).join('|')})+$`)
+/** Whether a piece is an English word that no list has, long enough for the rows to say what was meant by it. */
+export const isUnknown = ({ near, typed = '' }: Piece) => !near.length && /^[a-z]{6,20}$/.test(typed) && !PINYIN.test(typed)
 /** Other words for the guesses of a piece. */
 export const calledBesides = ({ near }: Piece) => unique(near.flatMap(word => knownWords().other.get(word) ?? [])).filter(word => !near.includes(word))
 /** The query with the guesses in the place of `missing`, the pieces that nothing holds. */

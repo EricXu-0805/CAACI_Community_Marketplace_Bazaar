@@ -2,7 +2,7 @@
  * The rows that came back: which pieces of the query none of them holds, and the best first.
  */
 import { expression, nickname } from './terms'
-import { asTyped, calledBesides, fold, tight, type Piece, type SearchQuery } from './query'
+import { asTyped, calledBesides, fold, looked, tight, type Piece, type SearchQuery } from './query'
 
 export interface RowText { title: string; body: string; name?: string; pinned?: boolean }
 type Share = (text: string) => number
@@ -29,24 +29,35 @@ function naming(query: SearchQuery): (name?: string) => boolean {
   return name => !!author && !!name && author.test(read(name))
 }
 
-/** The pieces with a guess that no row holds: not as typed, not by another word for it, and no part of it. */
-export function unheld<T>(rows: T[], query: SearchQuery, textOf: (row: T) => RowText): Piece[] {
-  const unsure = query.pieces.filter(piece => piece.near.length)
+/** All that a row says, and who wrote it. */
+const wholeOf = <T>(rows: T[], textOf: (row: T) => RowText) => rows.map(textOf).map(({ title, body, name = '' }) => read(`${title}\n${body}\n${name}`))
+/** The pieces of `unsure` that no row holds: not as typed, not by another word for it, and no part of it. */
+export function unheld<T>(rows: T[], query: SearchQuery, textOf: (row: T) => RowText, unsure = query.pieces.filter(piece => piece.near.length)): Piece[] {
   if (!unsure.length) return []
-  const texts = rows.map(textOf), named = naming(query)
-  if (texts.some(({ name }) => named(name))) return []
-  const all = texts.map(({ title, body }) => read(`${title}\n${body}`))
-  return unsure.filter(({ own, same, parts = [] }) => {
-    const words = [...own, ...parts.filter(part => part.length > 1)], called = holding(same, true)
+  const all = wholeOf(rows, textOf)
+  return unsure.filter(({ typed = '', own, same, parts = [] }) => {
+    const words = [typed, ...own, ...parts.filter(part => part.length > 1)].filter(Boolean), called = holding(same, true)
     return !all.some(text => words.some(word => text.includes(word)) || called(text))
   })
 }
-/** For each piece that a guess stands for, as typed, the word most of the rows hold: a guess, or else another word for one. */
+/** The words of the rows that match an expression for one word, two at most, those of the most rows first. */
+export function wordsLike<T>(rows: T[], expressed: string, textOf: (row: T) => RowText): string[] {
+  const like = new RegExp(expressed), counts = new Map<string, number>()
+  for (const text of wholeOf(rows, textOf)) {
+    const words = text.split(/[^a-z0-9]+/).filter(word => like.test(word)).map(word => looked(word)[0])
+    for (const word of new Set(words)) counts.set(word, (counts.get(word) ?? 0) + 1)
+  }
+  return [...counts].sort(([, a], [, b]) => b - a).slice(0, 2).map(([word]) => word)
+}
+/**
+ * For each piece that a guess stands for, as typed, the word most of the rows hold: a guess, or else another word for
+ * one. Nothing for a piece that one of the rows holds after all: the function may have brought it later.
+ */
 export function meantBy<T>(rows: T[], query: SearchQuery, missing: Piece[], textOf: (row: T) => RowText): { typed: string; meant: string }[] {
-  const texts = missing.length ? rows.map(textOf).map(({ title, body }) => read(`${title}\n${body}`)) : []
+  const texts = missing.length ? wholeOf(rows, textOf) : []
   const most = (words: string[]) => words.map(word => ({ word, held: texts.filter(holding([word], true)).length }))
     .reduce((best, one) => (one.held > best.held ? one : best), { word: '', held: 0 }).word
-  return missing.map(piece => ({ typed: asTyped(query, piece), meant: most(piece.near) || most(calledBesides(piece)) })).filter(pair => pair.meant)
+  return missing.filter(({ typed }) => !texts.some(text => text.includes(typed!))).map(piece => ({ typed: asTyped(query, piece), meant: most(piece.near) || most(calledBesides(piece)) })).filter(pair => pair.meant)
 }
 
 /**
