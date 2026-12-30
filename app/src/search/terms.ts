@@ -76,7 +76,7 @@ export function forumTerms(query: SearchQuery): string[] {
   // What holds a term that is sent already ("macbook" beside "mac", the text beside its pieces) can bring nothing new.
   const needed = all.filter(({ term, as }, i) => !all.some((o, j) => (j < i || o.term.length < term.length) && o.as !== as && o.found.test(term)))
   // The words inside a piece come last: they bring more rows than the piece, and worse ones.
-  const parts = turns(query.pieces.map(p => p.parts ?? [])).map(asked(false))
+  const parts = [...turns(query.pieces.map(p => p.parts ?? [])).map(asked(false)), ...turns(query.pieces.map(p => p.partsSame ?? [])).map(asked(true))]
   return unique([...needed, ...parts].map(t => t.as)).slice(0, MOST_FORUM)
 }
 /** For the second try: characters and parts of words, wherever they stand. */

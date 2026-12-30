@@ -134,7 +134,7 @@ test('a word that is right is no slip: words of the lists of the app, common wor
     'james', 'olivia', '\u6c7d\u8f66', '\u7535\u8f66', '\u5145\u7535\u5b9d', '\u4efb\u5929\u5802']) assert.deepEqual(near(right), [], right)
   assert.equal(asks('campus shooting', '\u8d2d\u7269\u901b\u8857'), false)
   // What the list of the app gives for the word as it stands counts for it.
-  for (const car of ['\u6c7d\u8f66', '\u7535\u8f66', '\u6821\u8f66']) {
+  for (const car of ['\u6c7d\u8f66', '\u7535\u8f66']) {
     assert.ok(asks(car, 'used car for sale: toyota camry 2015'), car)
     assert.ok(asks(car, 'which car dealer is honest?'), car)
     assert.equal(asks(car, '\u81ea\u884c\u8f66\u51fa\u552e'), false, car)
@@ -207,7 +207,57 @@ test('the longer word is the one that was meant, and a word of two meanings asks
   ]) assert.equal(asks(query, text), found, `${query}: ${text}`)
 })
 
-test('the text as typed is asked for from the first thing in it to the last', () => {
+test('a usual word that holds a little word is one word, and a single character is never cut off', () => {
+  const pieces = query => readQuery(query).pieces.map(piece => piece.run ?? piece.own[0])
+  for (const [query, ...wanted] of [
+    ['护照过期', '护照', '过期'], ['成都小吃', '成都', '小吃'], ['着装要求', '着装', '要求'], ['太阳镜', '太阳镜'], ['归还教材', '归还', '教材'],
+    // The list has none of these: "my cat", a name.
+    ['我的猫', '的猫'], ['都昌', '都昌'],
+    // "Cars and tablets" says nothing of peace.
+    ['车和平板', '车', '平板'],
+    // Beside a number the Chinese is not lost.
+    ['哪吒2', fold('哪吒'), '2'], ['在哪 225', '在哪 225'],
+  ]) assert.deepEqual(pieces(query), wanted, query)
+  assert.equal(readQuery('护照过期怎么办').asked, '护照过期')
+  assert.equal(readQuery('请问签证过期了吗').asked, '签证过期')
+})
+
+test('a right word gives no guess, whatever it sounds like, and a slip still does', () => {
+  const near = query => readQuery(query).pieces.flatMap(piece => piece.near)
+  for (const right of ['注册', '学校注册', '亚裔学生', '感情', '赌博', '影响', '消费', '资源', '春天', '阳光', '限制', '有机', '熟食', '石油工程', '大便',
+    'carter', 'hearing', 'contrast', 'obama', 'xiaoming']) {
+    assert.deepEqual(near(right), [], right)
+    // Nor does the second try go by its sound.
+    assert.equal(secondTry(readQuery(right)), null, right)
+  }
+  for (const [slip, meant] of [['平版', '平板'], ['床电', '床垫'], ['图书管', '图书馆'], ['calender', 'calendar']]) assert.ok(near(slip).includes(meant), slip)
+})
+
+test('a part of a word brings no other words, and the known word in a longer one counts in full where nobody writes that', () => {
+  assert.equal(asks('校车', 'used car for sale'), false)
+  assert.equal(asks('图书管', 'textbook for sale'), false)
+  assert.equal(asks('床电', 'bed frame'), false)
+  assert.deepEqual(rowsFor('图书管', 'Textbook', '图书馆几点关门'), [1])
+  // A phone case nobody has: the phone stands before a row about a red thing.
+  assert.deepEqual(rowsFor('红色 手机壳', { title: '求助', body: '红色' }, '手机'), [1, 0])
+  const pieces = query => readQuery(query).pieces.map(piece => piece.run ?? piece.own[0])
+  assert.deepEqual(pieces('想把手机固定住'), ['手机', '固定住'])
+  assert.deepEqual(pieces('冰箱里'), ['冰箱'])
+  assert.ok(asks('毕业证书', '毕业证丢了'))
+})
+
+test('a word of two meanings brings only the one that was meant', () => {
+  for (const [query, text, found] of [
+    ['tips for finals', '小费给多少', false], ['tips', '小费给多少', false], ['tip', '小费给多少', true], ['office hours', '餐馆营业时间', false], ['office hours', '答疑时间', true],
+    ['hours', '餐馆营业时间', true], ['master bedroom', '硕士申请', false], ['master bedroom', '主卧出租', true], ['research park', '公园野餐', false], ['google drive', '开车去芝加哥', false],
+    ['extension cord', '签证延期', false], ['self defense', '答辩', false], ['新生入学', '小学怎么报名', false], ['入学', '开学第一天', true], ['留学', '交换二手书', false],
+    // The words of Taiwan.
+    ['脚踏車', '自行车出售', true], ['脚踏車', 'used toyota camry', false], ['機車', '摩托车', true], ['機車', 'used toyota camry', false], ['網路', '宽带哪家好', true],
+    ['冷氣', '空调坏了', true], ['超商', '便利店几点关门', true], ['便當', '盒饭团购', true], ['捷運', '地铁怎么坐', true],
+  ]) assert.equal(asks(query, text), found, `${query}: ${text}`)
+})
+
+test('the text as typed is asked for without the question words around it', () => {
   // "Where can one fly a kite", and a name no list has.
   assert.equal(readQuery('\u54ea\u91cc\u53ef\u4ee5\u653e\u98ce\u7b5d').asked, '\u653e\u98ce\u7b5d')
   assert.equal(readQuery('where can I buy a telescope near campus').asked, 'telescope near campus')
@@ -286,7 +336,7 @@ test('what was meant comes behind the word as typed, and Chinese that people do 
 })
 
 test('a row that holds the word as typed stands before a row that only holds a guess', () => {
-  for (const [typed, guess] of [['contrast', 'contract'], ['bumble', 'bubble'], ['cannon', 'canon']]) {
+  for (const [typed, guess] of [['calender', 'calendar'], ['libarry', 'library'], ['resturant', 'restaurant']]) {
     assert.ok(readQuery(typed).pieces[0].near.includes(guess), typed)
     assert.deepEqual(rowsFor(typed, `The ${guess} in the title`, { title: 'A question', body: `Is ${typed} the word?` }), [1, 0], typed)
     assert.deepEqual(rowsFor(typed, `The ${guess} in the title`), [0], typed)

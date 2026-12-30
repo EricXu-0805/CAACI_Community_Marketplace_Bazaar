@@ -4,9 +4,9 @@
  * Several words, a whole question, pinyin, traditional characters or a slip all become a few pieces. terms.ts asks the
  * server for rows that hold any of them, and order.ts puts what comes back in order by how many a row holds and where.
  */
-import { expandSearch, SEARCH_SYNONYMS } from '../utils'
+import { SEARCH_SYNONYMS } from '../utils'
 import { SYLLABLES, TRADITIONAL } from './tables'
-import { WORDS } from './words'
+import { RIGHT, SAME_LIST, USUAL, WORDS } from './words'
 
 /** One thing the query asks for. */
 export interface Piece {
@@ -16,8 +16,10 @@ export interface Piece {
   same: string[]
   /** What was probably meant. Counts less, and for Chinese only when no row holds the piece itself. */
   near: string[]
-  /** Words inside the piece that mean something alone: "老师" in "李老师", "car" in "car insurance". They count less than half. */
+  /** Words inside the piece that mean something alone: "老师" in "李老师", "car" in "car insurance". See order.ts. */
   parts?: string[]
+  /** Other words for them. */
+  partsSame?: string[]
   /** Chinese that no list knows: `own` is every two characters of it, and a row may hold a part. */
   run?: string
   /** Second try: a row has the piece if characters of this sound stand in it side by side. */
@@ -29,7 +31,7 @@ export interface Piece {
 export interface SearchQuery {
   /** The whole query as fold() leaves it. */
   text: string
-  /** The same from the first thing it asks for to the last, without the question words around them. */
+  /** The same without the question words at its two ends. */
   asked: string
   /** Words that `text` spells otherwise (traditional characters, accents), as typed: a few rows are written so too. */
   typed: string[]
@@ -114,7 +116,8 @@ const pinyinOf = (word: string) => (hears ? Array.from(word, soundOf).join('') :
 
 // ---- known words ---------------------------------------------------------------------------------------------------
 // "drivers license", "driver's license", "sim cards": one form for the word in the list and the word as typed.
-const stem = (word: string) => word.length < 4 || /[._\d]/.test(word) ? word : word.replace(/'s?$/, '').replace(/ies$/, 'y').replace(/(ss|sh|ch|x)es$/, '$1').replace(/([^su'i])s$/, '$1')
+// "tips" are advice, a "tip" may be money.
+const stem = (word: string) => word.length < 4 || word === 'tips' || /[._\d]/.test(word) ? word : word.replace(/'s?$/, '').replace(/ies$/, 'y').replace(/(ss|sh|ch|x)es$/, '$1').replace(/([^su'i])s$/, '$1')
 const stems = (phrase: string) => phrase.split(' ').map(stem).join(' ')
 // What to look for: the stem, as long as the typed word begins with it.
 const looked = (word: string) => word.startsWith(stem(word)) ? stem(word) : word
@@ -128,11 +131,16 @@ interface Known {
   latin: Set<string>
   /** The few words written in both scripts ("sim卡"). */
   mixed: string[]
+  /** Words that are cut whole and mean nothing here. */
+  usual: Set<string>
+  /** Words that are no slip of a known one, whatever they sound or look like. */
+  right: Set<string>
 }
 let known: Known | null = null
 function knownWords(): Known {
   if (known) return known
-  const { other, sounds: heard, latin, mixed } = known = { other: new Map(), sounds: new Map(), latin: new Set(), mixed: [] } as Known
+  const usual = new Set(fold(USUAL).trim().split(/\s+/)), right = new Set(RIGHT.trim().split(/\s+/))
+  const { other, sounds: heard, latin, mixed } = known = { other: new Map(), sounds: new Map(), latin: new Set(), mixed: [], usual, right } as Known
   const add = (word: string, line: readonly string[], sound?: string) => {
     const key = HAN.test(word) ? word : stems(word)
     other.set(key, unique([...(other.get(key) ?? []), ...line.filter(w => w !== word)]))
@@ -145,15 +153,20 @@ function knownWords(): Known {
   }
   for (const line of WORDS.trim().split('\n').filter(Boolean)) {
     const members = line.split('|').map(member => member.split(':')), chinese = members.map(([word]) => word).filter(w => HAN.test(w))
-    // The last line only says which words are no slips.
-    for (const [word, sound] of members) chinese.length ? add(word, chinese, sound) : other.has(stem(word)) || other.set(stem(word), [])
+    // A line without Chinese only says which words are no slips.
+    for (const [word, sound] of members) {
+      if (chinese.length) add(word, chinese, sound)
+      else if (!other.has(stem(word))) { other.set(stem(word), []); right.add(stem(word)) }
+    }
   }
+  for (const [word, key] of SAME_LIST) add(word, SEARCH_SYNONYMS.find(([listed]) => listed === key)![1])
   for (const [key, list] of SEARCH_SYNONYMS) {
     add(key.toLowerCase(), list.map(w => w.toLowerCase()))
     list.join(' ').toLowerCase().split(' ').map(stem).forEach(part => /^[a-z]{5,}$/.test(part) && latin.add(part))
     // A Chinese word that stands in a list is a word, whatever else sounds like it.
     for (const word of list) if (/^[\u4e00-\u9fff]{2,}$/.test(word) && !other.has(word)) other.set(word, [])
   }
+  for (const word of usual) if (!other.has(word)) other.set(word, [])
   return known
 }
 
@@ -181,11 +194,14 @@ const meant = (word: string, all: Known) =>
 // ---- cutting -------------------------------------------------------------------------------------------------------
 // What a question is made of besides the thing it asks about. The first two end a word wherever they stand, unless a
 // known word holds them; the verbs only leave the ends of what is left: "想买冬天穿" asks for "冬天穿", but "佳能" is a word.
-const ASKING = '多长时间 什么时候 可不可以 怎么样 怎么办 怎么走 怎么去 能不能 有没有 是不是 要不要 行不行 好不好 为什么 问一下 怎么 怎样 如何 哪里 哪儿 哪家 哪个 哪些 哪天 在哪 去哪 哪 什么 多久 多少 几点 几号 可以 没有 请问 求问 求购 出售 附近 一下 推荐 需要 应该 想要 有人 知道 一个 一台 一辆 一张 便宜 比较 好的 如果 或者 还是'.split(' ')
-const LITTLE = /[的了吗呢吧啊着过还也都就很太和与跟我你谁那这]/
+const ASKING = '多长时间 什么时候 可不可以 怎么样 怎么办 怎么走 怎么去 能不能 有没有 是不是 要不要 行不行 好不好 为什么 问一下 怎么 怎样 如何 哪里 哪儿 哪家 哪个 哪些 哪天 在哪 去哪 什么 多久 多少 几点 几号 可以 没有 请问 求问 求购 出售 附近 一下 推荐 需要 应该 想要 有人 知道 一个 一台 一辆 一张 便宜 比较 好的 如果 或者 还是'.split(' ')
+const LITTLE = /([的了吗呢吧啊着过还也都就很太和与跟我你谁那这哪])/
 const VERBS = '给到在去来找想要求办买卖出收用带能会可有是个台张辆'
-// These mean their line only alone or in a phrase of the lists: "break up", "are you free", "show me".
-const ALONE = new Set(['break', 'free', 'show'])
+// These say where, how or how much. Beside a known word they are no part of it, and alone they ask for nothing.
+const PARTICLES = '把被让从对向里上下内外前后中没不又再最更等为以而及或但并才只别将些们么呀嘛哦啦得地之其此每各某好坏贵多少'
+const ASIDE = VERBS + PARTICLES
+// These mean their line only alone or in a phrase of the lists: "break up", "are you free", "show me", "hard drive".
+const ALONE = new Set(['break', 'free', 'show', 'tip', 'hour', 'master', 'drive', 'extension', 'defense'])
 const SMALL = new Set('a an the to in on at of for and or with from by is are am be do does did can could i my me we you your it how where what when which who why near best good any some get buy sell need want looking please'.split(' '))
 
 const runOf = (run: string, near: string[] = []): Piece => ({ own: pairsOf(run), same: [], near, run: run.length > 2 ? run : undefined })
@@ -207,48 +223,70 @@ function wordsInPinyin(letters: string, all: Known): Piece[] {
   return (best[0]?.words ?? []).map(words => ({ own: [letters], same: [], near: words.slice(0, 2) }))
 }
 
-/** What the app's own list gives for a word as it stands: "校车" brings what "车" brings. */
-const listed = (word: string) => expandSearch(word).filter(other => other !== word)
+/** Where the right words stand in a run. */
+const rightIn = (run: string, all: Known) => Array.from(run).flatMap((_, from) =>
+  [2, 3, 4].map(length => [from, from + length]).filter(([, to]) => to <= run.length && all.right.has(run.slice(from, to))))
 
 function cutChinese(text: string, all: Known): Piece[] {
   const pieces: Piece[] = []
-  // A known word without a line of its own means what the app's list makes of it.
-  const add = (word: string) => pieces.push({ own: [word], same: all.other.get(word)?.length ? all.other.get(word)! : listed(word), near: [] })
+  const add = (word: string) => pieces.push({ own: [word], same: all.other.get(word)!, near: [] })
+  // A little word stays with a single character beside it that is no word: "哪吒", "成都". Else it is cut.
+  const runsOf = (loose: string) => {
+    const parts = loose.split(LITTLE), runs = [''], lone = (run: string) => run.length === 1 && !all.other.has(run) && !ASIDE.includes(run)
+    parts.forEach((part, i) => {
+      const before = i % 2 === 1 && lone(parts[i - 1]), behind = i % 2 === 1 && lone(parts[i + 1])
+      if (i % 2 === 1 && !before) runs.push('')
+      if (i % 2 === 0 || before || behind) runs[runs.length - 1] += part
+      if (before && !behind) runs.push('')
+    })
+    return runs
+  }
   // What stands between two known words or question words.
   const close = (loose: string) => {
-    for (let run of loose.split(LITTLE)) {
+    for (let run of runsOf(loose)) {
       while (run.length > 2 && VERBS.includes(run[0])) run = run.slice(1)
       while (run.length > 2 && VERBS.includes(run.slice(-1))) run = run.slice(0, -1)
-      if (Array.from(run).every(c => VERBS.includes(c))) continue
+      if (Array.from(run).every(c => ASIDE.includes(c))) continue
       // The thing stands at the end: "本田车", "宜家床".
       const thing = run.length !== 2 && all.other.has(run.slice(-1)) ? run.slice(-1) : ''
       if (thing) run = run.slice(0, -1)
-      // A wrong character that sounds alike: the longest stretch of the run that sounds like a known word.
+      // A wrong character that sounds alike: the longest stretch of the run that sounds like a known word. A stretch
+      // that is a right word or cuts through one is no slip.
       let near: string[] = []
+      const right = rightIn(run, all)
       for (let length = Math.min(5, run.length); length > 1 && !near.length; length--) {
-        for (let i = 0; i + length <= run.length && !near.length; i++) near = all.sounds.get(pinyinOf(run.slice(i, i + length))) ?? []
+        for (let i = 0; i + length <= run.length && !near.length; i++) {
+          const holds = (from: number, to: number) => i <= from && to <= i + length && to - from < length
+          if (right.some(([from, to]) => from < i + length && i < to && !holds(from, to))) continue
+          near = all.sounds.get(pinyinOf(run.slice(i, i + length))) ?? []
+        }
       }
-      if (run.length > 1) pieces.push({ ...runOf(run, near.slice(0, 2)), same: listed(run) })
+      if (run.length > 1) pieces.push(runOf(run, near.slice(0, 2)))
       if (thing) add(thing)
     }
   }
   // Known words, longest first, each with what stands loose before and behind it.
   const cuts: { text: string; known?: boolean }[] = [{ text: '' }]
+  const longest = (from: number) => {
+    let length = Math.min(7, text.length - from)
+    while (length > 1 && !all.other.has(text.slice(from, from + length))) length--
+    return length
+  }
   for (let i = 0; i < text.length;) {
-    let length = Math.min(7, text.length - i)
-    while (length > 1 && !all.other.has(text.slice(i, i + length))) length--
+    let length = longest(i)
+    // "和平板" is "和" and "平板", not "和平".
+    if (all.usual.has(text.slice(i, i + length)) && LITTLE.test(text[i]) && longest(i + 1) >= length) length = 1
     const asking = length > 1 ? undefined : ASKING.find(word => text.startsWith(word, i))
     if (length > 1) cuts.push({ text: text.slice(i, i + length), known: true }, { text: '' })
     else if (asking) cuts.push({ text: '' })
     else cuts[cuts.length - 1].text += text[i]
     i += length > 1 ? length : asking?.length ?? 1
   }
-  // One character left over beside a known word belongs to it: "李老师", "手机壳". "张" is a name too, and what
-  // says how a thing is ("酒吧好") is no part of it.
+  // One character left over beside a known word belongs to it: "李老师", "手机壳". "张" is a name too.
   const beside = (loose: string, last: boolean) => {
     const one = loose.slice(...(last ? [-1] : [0, 1])), others = last ? loose.slice(0, -1) : loose.slice(1)
-    const stays = !one || LITTLE.test(one) || '好坏贵多少'.includes(one) || all.other.has(one) || (VERBS.includes(one) && (one !== '张' || !!others))
-    return stays || Array.from(others).some(c => !LITTLE.test(c) && !VERBS.includes(c)) ? '' : one
+    const stays = !one || LITTLE.test(one) || all.other.has(one) || (ASIDE.includes(one) && (one !== '张' || !!others))
+    return stays || Array.from(others).some(c => !LITTLE.test(c) && !ASIDE.includes(c)) ? '' : one
   }
   const whole = cuts.map((cut, i) => {
     if (!cut.known) return ''
@@ -260,7 +298,7 @@ function cutChinese(text: string, all: Known): Piece[] {
   cuts.forEach((cut, i) => {
     if (!cut.known) close(cut.text)
     else if (whole[i] === cut.text) add(cut.text)
-    else pieces.push({ own: [whole[i]], same: [], near: [], parts: [cut.text, ...all.other.get(cut.text)!] })
+    else pieces.push({ own: [whole[i]], same: [], near: [], parts: [cut.text], partsSame: all.other.get(cut.text)! })
   })
   return pieces
 }
@@ -309,6 +347,21 @@ function cutLatin(text: string, all: Known): Piece[] {
   return pieces
 }
 
+/** One question word or sign where a text begins, and where it ends. */
+const ASKED = `[^a-z0-9\\u4e00-\\u9fff]|${ASKING.join('|')}|${LITTLE.source}|[${ASIDE}]`, SMALLS = [...SMALL].join('|')
+const LEADING = new RegExp(`^(?:(?:${SMALLS})(?![a-z0-9'])|${ASKED})`), TRAILING = new RegExp(`(?:[^a-z0-9'](?:${SMALLS})|${ASKED})$`)
+function without(word: RegExp, text: string): string {
+  for (let shorter = text.replace(word, ''); shorter !== text; shorter = text.replace(word, '')) text = shorter
+  return text
+}
+/** The text without the question words around it. What stands outside the pieces and is no question word stays. */
+function askedIn(text: string, pieces: Piece[]): string {
+  const spans = pieces.map(piece => piece.run ?? piece.own[0]).filter(word => text.includes(word)).map(word => [text.indexOf(word), text.lastIndexOf(word) + word.length])
+  if (!spans.length) return text
+  const from = Math.min(...spans.map(([start]) => start)), to = Math.max(...spans.map(([, end]) => end))
+  return without(LEADING, text.slice(0, from)) + text.slice(from, to) + without(TRAILING, text.slice(to))
+}
+
 export function readQuery(query: string): SearchQuery {
   const all = knownWords(), said = bounded(query), text = shortened(fold(said).trim().replace(/\s+/g, ' '))
   // Pinyin with a space between the syllables: read as one word when none of its parts is a word of its own.
@@ -323,16 +376,17 @@ export function readQuery(query: string): SearchQuery {
   rest = rest.replace(/(\d+月\d+)[日号]?/g, (_, day) => { pieces.push({ own: [day], same: [], near: [] }); return ' ' })
   for (const word of all.mixed) if (rest.includes(word)) { rest = rest.replace(word, ' '); pieces.push({ own: [word], same: all.other.get(word)!, near: [] }) }
   for (const part of rest.match(/[\u4e00-\u9fff]+|[^\u4e00-\u9fff]+/g) ?? []) pieces.push(...(HAN.test(part) ? cutChinese(part, all) : cutLatin(part, all)))
+  // Of Chinese and a number only the number is left: it alone says something else.
+  if (HAN.test(text) && pieces.length && pieces.every(piece => /^\d+$/.test(piece.own[0]))) pieces = [{ own: [text], same: [], near: [] }]
   // Nothing but small words ("不在", "how much"): ask for them as they stand.
   if (!pieces.length && text) pieces = [/[^\u4e00-\u9fff]/.test(text) ? { own: [text], same: [], near: [] } : runOf(text)]
   pieces = pieces.filter((p, i) => pieces.findIndex(o => o.own[0] === p.own[0] && o.near[0] === p.near[0]) === i).slice(0, MOST_PIECES)
   if (pieces.length > 1) for (const piece of pieces) if (ALONE.has(piece.own[0])) piece.same = []
   // What the word that was meant is called besides.
   for (const piece of pieces) piece.near = unique([...piece.near, ...piece.near.flatMap(word => all.other.get(word) ?? [])])
-  const typed = said.trim().toLowerCase(), [first] = pieces, stands = (piece: Piece) => piece.run ?? piece.own[0]
-  const from = first ? text.indexOf(stands(first)) : -1, last = first ? stands(pieces[pieces.length - 1]) : '', to = text.lastIndexOf(last)
+  const typed = said.trim().toLowerCase(), [first] = pieces
   return {
-    text, pieces, asked: from >= 0 && to >= from ? text.slice(from, to + last.length) : text, typed: unique(typed.split(/\s+/).filter(word => fold(word) !== word)),
+    text, pieces, asked: askedIn(tight(text), pieces), typed: unique(typed.split(/\s+/).filter(word => fold(word) !== word)),
     plain: !first || (pieces.length < 2 && typed === text && first.own.length < 2 && first.own[0] === text && !first.near.length
       && (HAN.test(text) || !first.same.length || SEARCH_SYNONYMS.some(([key]) => key.toLowerCase() === text))),
   }
@@ -379,8 +433,10 @@ function syllablesIn(letters: string): string[] {
  * and against the word. Null where there is nothing to try.
  */
 export function secondTry(query: SearchQuery): SearchQuery | null {
+  const all = knownWords()
   const pieces = query.pieces.flatMap((piece): Piece[] => {
     const typed = piece.run ?? piece.own[0], blank = { same: [], near: [] }
+    if (all.right.has(typed) || rightIn(typed, all).length) return []
     if (hears && /^[\u4e00-\u9fff]{2,}$/.test(typed)) return [{ own: Array.from(typed), sound: Array.from(typed, soundOf), ...blank }]
     const sound = guesses && LETTERS.test(typed) ? syllablesIn(typed) : []
     const words = turns(sound.slice(1).map((two, i) => wordsOf(sound[i], two)))

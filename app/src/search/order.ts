@@ -32,26 +32,30 @@ function holdingPiece({ own, run, sound, letters }: Piece): Share {
 
 /**
  * The rows come in the order of the server, which stays the order among equals, so the sort the visitor chose still
- * decides there. With `cut`, what holds little of the query is left out.
+ * decides there. With `cut`, what holds little of the query is left out. `guess`: the row holds no word as typed and
+ * no other word for one, only what was probably meant.
  */
-export function orderRows<T>(rows: T[], query: SearchQuery, textOf: (row: T) => RowText, cut: boolean): T[] {
+export function rankRows<T>(rows: T[], query: SearchQuery, textOf: (row: T) => RowText, cut: boolean): { row: T; guess: boolean }[] {
   const read = (text: string) => tight(fold(text)), typed = nickname(query), author = typed && new RegExp(typed)
   const texts = rows.map(row => {
     const { title, body, name, pinned } = textOf(row)
     return { title: read(title), body: read(body), named: !!author && !!name && author.test(read(name)), pinned: !!pinned }
   })
   // Rows that hold a word as typed or another word for it. One that holds only a guess stands behind them all.
-  const sure = rows.map(() => false)
+  const sure = rows.map(() => false), guess = rows.map(() => false)
   const place = (measure: Share) => texts.map(t => Math.max(measure(t.title), 0.5 * measure(t.body)))
   const hits = query.pieces.map(piece => {
     const own = place(holdingPiece(piece)), same = place(holding(piece.same, true))
     // Where somebody wrote the word as typed, perhaps with the same slip, what was meant counts half. Chinese is no
     // slip once people write it: "雨散" means "雨伞" only where nobody writes "雨散".
     const near = place(holding(piece.near, true)), part = !own.some(Boolean) ? 0.8 : HAN.test(piece.own[0]) ? 0 : 0.5
-    const parts = place(holding(piece.parts ?? []))
+    // The word inside a longer one counts less where somebody writes the longer one, else as if it had been typed alone.
+    const inside = own.some(Boolean) || same.some(Boolean) ? 0.4 : 1
+    const parts = place(holding(piece.parts ?? [])), others = place(holding(piece.partsSame ?? [], true))
     return own.map((h, i) => {
-      const held = Math.max(h, 0.9 * same[i], 0.4 * parts[i], texts[i].named ? 0.5 : 0)
+      const held = Math.max(h, 0.9 * same[i], inside * Math.max(parts[i], 0.9 * others[i]), texts[i].named ? 0.5 : 0)
       if (held) sure[i] = true
+      if (near[i]) guess[i] = true
       return Math.max(held, part * near[i])
     })
   })
@@ -60,14 +64,19 @@ export function orderRows<T>(rows: T[], query: SearchQuery, textOf: (row: T) => 
   const total = weights.reduce((a, b) => a + b, 0) || 1
   // Everything as typed in the title, question words too, comes before all else.
   const words = tight(query.text).split(' ')
+  // Then comes what holds all of it side by side anywhere, before what holds parts.
+  const together = query.pieces.length > 1 ? new RegExp(expression(query.asked)) : null
   // A number alone is no answer: "iphone 13" does not ask for everything on the 13th.
   const number = query.pieces.map(piece => /^\d+$/.test(piece.own[0])), numbers = number.every(Boolean)
   const scored = rows.map((row, i) => ({
-    row, i, pinned: texts[i].pinned, sure: sure[i], whole: words.every(word => texts[i].title.includes(word)), counts: numbers || hits.some((h, p) => h[i] && !number[p]),
+    row, i, pinned: texts[i].pinned, sure: sure[i], whole: words.every(word => texts[i].title.includes(word)),
+    together: !!together && (together.test(texts[i].title) || together.test(texts[i].body)), counts: numbers || hits.some((h, p) => h[i] && !number[p]),
     score: Math.round(hits.reduce((sum, h, p) => sum + h[i] * weights[p], 0) / total * 20) / 20,
   }))
   const least = 0.25 * Math.max(0, ...scored.map(r => r.score))
   return scored.filter(r => !cut || (r.counts && r.score > 0 && r.score >= least))
-    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || Number(b.whole) - Number(a.whole) || Number(b.sure) - Number(a.sure) || b.score - a.score || a.i - b.i)
-    .map(r => r.row)
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || Number(b.whole) - Number(a.whole) || Number(b.together) - Number(a.together)
+      || Number(b.sure) - Number(a.sure) || b.score - a.score || a.i - b.i)
+    .map(r => ({ row: r.row, guess: guess[r.i] && !r.sure && !r.whole && !r.together }))
 }
+export const orderRows = <T>(...ranked: Parameters<typeof rankRows<T>>): T[] => rankRows<T>(...ranked).map(r => r.row)
