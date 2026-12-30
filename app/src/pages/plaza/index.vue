@@ -1783,7 +1783,10 @@ async function loadMore(retry = false) {
   if (followingSignedOut.value || loading.value || !hasMore.value || (fetchError.value && retry !== true)) return
   const nextPage = pageIdx.value + 1
   const loaded = await loadFeed(nextPage)
-  if (loaded) pageIdx.value = nextPage
+  if (!loaded) return
+  pageIdx.value = nextPage
+  // A page of people the reader has blocked adds no row, and then no scroll follows: look again.
+  loadAtEnd()
 }
 
 // uni drops a "reached the end" that comes within 200 ms of the last one, and a list that rests at

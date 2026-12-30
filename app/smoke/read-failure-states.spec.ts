@@ -680,6 +680,47 @@ test('control: plaza asks for a next page that failed once, and not again by its
   expect(state.pageRequests[1]).toBe(1)
 })
 
+test('plaza reads on past a page that holds only people the reader has blocked', async ({ page }) => {
+  const blocked = '88888888-8888-4888-8888-000000000001'
+  const state: PagedState = { pageRequests: {}, failPagesFrom: Infinity }
+  await sameScrollTime(page)
+  await seedSession(page)
+  // The second page is written by one person only, whom the reader has blocked.
+  const rows = (count: number, offset: number) => postRows(count, offset).map(row => (
+    offset === PLAZA_PAGE_SIZE ? { ...row, user_id: blocked, profile: { ...PROFILE, id: blocked } } : row))
+  await servePaged(page, '/rest/v1/posts', PLAZA_PAGE_SIZE, endsAfter(rows, 50), state)
+  await page.route('**/rest/v1/blocks?**', route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify([{ blocked_id: blocked }]),
+  }))
+  // The second page stays out until the look that follows the scroll has been made.
+  let askedForSecond!: () => void
+  const secondAsked = new Promise<void>(resolve => { askedForSecond = resolve })
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/rest/v1/posts?**', async route => {
+    if (rowsBefore(new URL(route.request().url()).searchParams) === PLAZA_PAGE_SIZE) {
+      askedForSecond()
+      await held
+    }
+    await route.fallback()
+  })
+  await page.clock.install({ time: new Date('2026-12-30T12:00:00Z') })
+
+  await page.goto('/#/pages/plaza/index?view=all', { waitUntil: 'domcontentloaded' })
+  const cards = page.locator('.posts .post-card')
+  await expect(cards).toHaveCount(PLAZA_PAGE_SIZE)
+  await page.clock.pauseAt(new Date('2026-12-30T12:10:00Z'))
+  // One scroll to the end of the first page, and no other.
+  await scrollFeedToBottom(page, '#plaza-feed-panel')
+  await secondAsked
+  await page.clock.runFor(300)
+  release()
+  await expect.poll(async () => {
+    await page.clock.runFor(300)
+    return cards.count()
+  }, { timeout: 10_000 }).toBe(30)
+})
+
 test('plaza still fills the screen with the failure when the first page fails', async ({ page }) => {
   const state: PagedState = { pageRequests: {}, failPagesFrom: 0 }
   await seedSession(page)
