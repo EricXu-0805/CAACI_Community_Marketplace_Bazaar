@@ -32,7 +32,10 @@ for (const lang of ['zh', 'en'] as const) {
     const f = await seedSearchRequest(page, { lang, signedIn: false })
     await serveSignIn(page, { user: SEARCH_READER })
     await searchForRequest(page)
+    // The block is drawn anew when the read for Wanted answers; a press before that meets the old one.
+    const wantedRead = page.waitForResponse(response => namesWords(response.request(), [SEARCH_WORDS, 'wanted']))
     await page.getByRole('tab', { name: f.copy['home.tabWanted'], exact: true }).click()
+    await wantedRead
     await expect(page.locator('.empty .empty-btn')).toHaveCount(2)
     const notify = page.locator('.empty .empty-btn').first()
     await expect(notify).toHaveAttribute('aria-label', f.copy['home.notifyWhenPosted'])
