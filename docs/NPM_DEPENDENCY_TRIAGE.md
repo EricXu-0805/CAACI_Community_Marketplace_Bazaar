@@ -1,7 +1,19 @@
 # npm audit triage
 
 Refreshed 2026-10-05 UTC using Node 22.23.3 and npm 11.21.0. The current
-status is dated 2026-12-23; the sections after it are earlier records.
+status is dated 2026-12-31; the sections after it are earlier records.
+
+## Status 2026-12-31
+
+GHSA-p9q2-3w37-w9wr (`minimatch` 11, moderate: superlinear compile time) was
+published on December 30 UTC and turns the audit on main red. The override under
+`@sentry/bundler-plugin-core` moves from 11.0.10 to 11.0.25, the first fixed
+release. It asks for `brace-expansion` 5.1.6 or later, so that override moves
+from 5.0.12 to 5.1.6; `minimatch` is its only dependent here. Neither runs in a
+build: the one dependent of `minimatch`, `glob` 14.0.6, carries its own copy in
+the files it loads. H5 and WeChat builds made before and after the change are
+byte-for-byte identical, and the gate's `npm audit` (npm 11) reports 0
+vulnerabilities on December 30 UTC.
 
 ## Status 2026-12-23
 
