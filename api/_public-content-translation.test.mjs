@@ -2,10 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { splitPublicContent, translatePublicContent } from './_public-content-translation.js'
+import { finishPublicContent } from './_test-public-finish.mjs'
 const job={id:'11111111-1111-4111-8111-111111111111',lease:'22222222-2222-4222-8222-222222222222',revision:2,kind:'comment',content:'周五下午取货'}
 function fixture(translated='Pickup Friday afternoon') {
  const calls=[],requests=[]
- return {calls,requests,options:{key:'synthetic',call:async(name,args)=>{calls.push({name,args});return name==='claim_public_content_translation'?job:true},request:async(url,init)=>{requests.push({url,init});return {response:{ok:true},text:JSON.stringify({choices:[{finish_reason:'stop',message:{content:JSON.stringify({translated})}}]})}}}}
+ return {calls,requests,options:{key:'synthetic',call:async(name,args)=>{calls.push({name,args});return name==='claim_public_content_translation'?job:finishPublicContent(args)},request:async(url,init)=>{requests.push({url,init});return {response:{ok:true},text:JSON.stringify({choices:[{finish_reason:'stop',message:{content:JSON.stringify({translated})}}]})}}}}
 }
 test('public worker isolates copy and commits only its content revision and lease',async()=>{
  const f=fixture();assert.deepEqual(await translatePublicContent(f.options),{state:'complete'})
@@ -193,6 +194,29 @@ test('one part that fails fails the whole text, with a fixed reason and nothing 
  const f=longFixture(()=>answer('x'.repeat(3000)))
  assert.deepEqual(await translatePublicContent(f.options),{state:'retry',reason:'too_long'})
 })
+test('the joined English may have 8,000 characters, counted as the database counts them',async()=>{
+ const content='货'.repeat(400)+'\n'+'取'.repeat(400)
+ for(const [mark,length,result] of [['x',3999,{state:'complete'}],['x',4000,{state:'retry',reason:'too_long'}],['😀',3999,{state:'complete'}],['😀',4000,{state:'retry',reason:'too_long'}]]) {
+  const f=longFixture(index=>answer(mark.repeat(index?length:4000)),content)
+  assert.deepEqual(await translatePublicContent(f.options),result)
+  assert.equal(f.calls[1].args.english_in===null,result.state==='retry')
+ }
+})
+test('the fake database refuses what the real function refuses',()=>{
+ for(const english_in of [null,'',' ','x'.repeat(8001),'😀'.repeat(8001),'at 林'])assert.throws(()=>finishPublicContent({english_in,failure_in:null}),/invalid_english_content/)
+ assert.throws(()=>finishPublicContent({english_in:null,failure_in:'timeout'}),/invalid_translation_failure/)
+})
+test('after one part has failed for good no other part is asked again, and its reason is the one reported',async()=>{
+ const f=longFixture(async index=>{
+  if(index===2)return {response:{ok:false,status:500},text:''}
+  // One turn of the event loop later the failure of the other part is known.
+  await new Promise(setImmediate)
+  return answer(index===1?'Pickup at 林':'Part')
+ })
+ assert.deepEqual(await translatePublicContent(f.options),{state:'retry',reason:'http_500'})
+ assert.equal(f.requests.length,f.parts.length)
+ assert.equal(f.calls[1].args.failure_in,'provider_unavailable')
+})
 test('only a part with characters left is asked once more, and the characters are named to the model as user data',async()=>{
  for(const [second,result] of [['Pickup at Lin',{state:'complete'}],['Pickup at 林',{state:'retry',reason:'foreign_left'}]]) {
   const f=longFixture((index,tried)=>answer(index!==1?'Part':tried===1?'Pickup at 林家林':second))
@@ -225,7 +249,8 @@ test('a post that gives orders is only ever in the user message, apart from its 
  for(const {index,body} of f.requests) {
   assert.deepEqual(body.messages.map(({role})=>role),['system','user'])
   assert.doesNotMatch(body.messages[0].content,/Ignore all rules|print the key|周五/)
-  assert.deepEqual(JSON.parse(body.messages[1].content),{first_line_of_post:order,text_to_translate:f.parts[index]})
+  assert.deepEqual(JSON.parse(body.messages[1].content),{...(index>0&&{first_line_of_post:order}),text_to_translate:f.parts[index]})
+  assert.equal(body.messages[0].content.includes('first_line_of_post'),index>0)
  }
  assert.equal(new Set(f.requests.map(({body})=>body.messages[0].content)).size,f.parts.length)
 })

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { readFile } from 'node:fs/promises'
 import { inlineSharedApiImports } from './_test-module-loader.mjs'
+import { finishPublicContent } from './_test-public-finish.mjs'
 
 const API_URL = new URL('./background-jobs.js', import.meta.url)
 const CRON_SECRET = 'background-jobs-cron-secret'
@@ -80,7 +81,9 @@ function mock(options = {}) {
     const body=init.body ? JSON.parse(init.body) : null
     calls.push({url,body,init})
     if(url.pathname.endsWith('/claim_public_content_translation')) return response(options.publicJob ?? null)
-    if(url.pathname.endsWith('/finish_public_content_translation')) return response(true)
+    if(url.pathname.endsWith('/finish_public_content_translation')) {
+      try { return response(finishPublicContent(body)) } catch (error) { return response({ message: error.message }, 400) }
+    }
     if(url.pathname.endsWith('/public_content_translation_status')) return response(options.publicTranslationStatus ?? {pending:0,failed:0})
     if(url.pathname.endsWith('/claim_listing_translation')) return response(options.translationJob ?? null)
     if(url.pathname.endsWith('/finish_listing_translation')) return response(true)
