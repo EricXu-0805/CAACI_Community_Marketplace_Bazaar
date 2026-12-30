@@ -2115,9 +2115,8 @@ read then holds its full filename stem.
 The read-only comparison with production comes after staging has passed step 11 and before
 step 1 on production. On production it reads the ledger by name, as under Before every run, and
 runs each VERIFY of steps 4-11 once: they say nothing of Q and pass without it. Between the two
-databases it compares fingerprints of functions, triggers, policies, indexes, columns and tables;
-the body of `public.process_listing_notification_job(integer)` is the one difference Q makes.
-Any other difference, or any step that fails, is a mismatch: stop and wait for the owner.
+databases it compares fingerprints of functions, triggers, policies, indexes, columns and tables.
+Take the same fingerprints once before step 1 on staging: the two databases differ in a few older places, mostly comments and spacing. What was different then is no mismatch. The body of `public.process_listing_notification_job(integer)` is the one difference Q adds; any other new one, or any step that fails, is a mismatch: stop and wait for the owner.
 
 #### Migration bytes
 
