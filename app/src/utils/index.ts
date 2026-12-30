@@ -566,7 +566,7 @@ export const SEARCH_SYNONYMS: [string, string[]][] = [
   ['公路车', ['road bike']],
   ['电动车', ['electric scooter', 'e-bike', 'ebike', 'scooter']],
   ['滑板', ['skateboard', 'longboard', 'penny']],
-  ['车', ['car', 'vehicle', 'toyota', 'honda', 'civic', 'corolla', 'camry', 'altima']],
+  ...['车', '汽车', '电车'].map((key): [string, string[]] => [key, ['car', 'vehicle', 'toyota', 'honda', 'civic', 'corolla', 'camry', 'altima']]),
   ['轮胎', ['tire', 'tires']],
   ['头盔', ['helmet']],
 
@@ -947,7 +947,7 @@ export const SEARCH_SYNONYMS: [string, string[]][] = [
   ['合租', ['合租', '室友', 'roommate', '转租', 'sublease', 'sublet']],
   ['roommate', ['roommate', '室友', '合租']],
   ['短租', ['短租', '转租', '租房', 'sublease', 'sublet', 'hort term', 'hort-term']],
-  ['房子', ['房子', '租房', '转租', '公寓', 'apartment', 'sublease', 'sublet']],
+  ...['房子', '找房子'].map((key): [string, string[]] => [key, ['房子', '租房', '转租', '公寓', 'apartment', 'sublease', 'sublet']]),
   ...['手机卡', '电话卡', 'sim card', 'simcard', 'sim卡', 'sim 卡'].map((key): [string, string[]] => [key,
     ['手机卡', '电话卡', 'sim c', 'sim卡', 'sim 卡', 'esim', 'one plan', 'simcar', 'sim-c']]),
   ['火锅', ['火锅', 'hot pot', 'hotpot']],

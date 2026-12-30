@@ -9,7 +9,7 @@ import { HOSTILE, loadSearchModule } from './search-fixture.mjs'
  */
 const load = loadSearchModule()
 const { readQuery, secondTry, fold } = load('search/query')
-const { expression, forumTerms, looseForumTerms, looseMarketTerms, anyTerm, twoPieces, marketTerms, marketPairs, nickname } = load('search/terms')
+const { expression, forumTerms, looseForumTerms, looseMarketTerms, anyTerm, twoPieces, typedText, marketTerms, marketPairs, nickname } = load('search/terms')
 const { orderRows } = load('search/order')
 const { expandSearch } = load('utils')
 
@@ -127,6 +127,98 @@ test('a slip is read as the word that was meant, a word that is right is not', (
   for (const right of ['river', 'bridge', 'learning']) assert.deepEqual(near(right), [], right)
 })
 
+test('a word that is right is no slip: words of the lists of the app, common words and first names', () => {
+  const near = query => readQuery(query).pieces.flatMap(piece => piece.near)
+  // \u6c7d\u8f66: car, \u7535\u8f66: electric car or tram, \u5145\u7535\u5b9d: power bank, \u4efb\u5929\u5802: Nintendo.
+  for (const right of ['shooting', 'polite', 'hostel', 'winner', 'airplane', 'champagne', 'pastry', 'mckinney', 'walter', 'heather', 'christina', 'martin', 'marcus',
+    'james', 'olivia', '\u6c7d\u8f66', '\u7535\u8f66', '\u5145\u7535\u5b9d', '\u4efb\u5929\u5802']) assert.deepEqual(near(right), [], right)
+  assert.equal(asks('campus shooting', '\u8d2d\u7269\u901b\u8857'), false)
+  // What the list of the app gives for the word as it stands counts for it.
+  for (const car of ['\u6c7d\u8f66', '\u7535\u8f66', '\u6821\u8f66']) {
+    assert.ok(asks(car, 'used car for sale: toyota camry 2015'), car)
+    assert.ok(asks(car, 'which car dealer is honest?'), car)
+    assert.equal(asks(car, '\u81ea\u884c\u8f66\u51fa\u552e'), false, car)
+  }
+  assert.deepEqual(rowsFor('\u6c7d\u8f66', '\u81ea\u884c\u8f66\u51fa\u552e', 'Used car for sale', '\u9a91\u8f66\u53bb\u54ea\u91cc\u597d'), [1])
+  // \u627e\u623f\u5b50: looking for a place to live.
+  for (const home of ['\u79df\u623f\u907f\u5751\u6307\u5357', '\u516c\u5bd3\u4ec0\u4e48\u65f6\u5019\u5f00\u59cb\u627e', 'best apartment near the quad?', 'subletting for the summer', '\u8f6c\u79df\u9700\u8981\u623f\u4e1c\u540c\u610f\u5417']) {
+    assert.ok(asks('\u627e\u623f\u5b50', home), home)
+  }
+})
+
+test('a space before or behind a word of the lists means that the word begins or ends there', () => {
+  // \u8f6c\u79df: sublease, with " lease" in its list; \u62fc\u8f66: carpool, with "rides ".
+  for (const [query, text, found] of [
+    ['\u8f6c\u79df', 'please help me choose a laptop', false], ['\u8f6c\u79df', 'how do i break my lease early?', true], ['\u8f6c\u79df', 'lease signing', true],
+    ['\u62fc\u8f66', 'bridesmaid dress', false], ['carpool', 'bridesmaid dress', false], ['\u62fc\u8f66', 'rides from campus every sunday', true], ['\u62fc\u8f66', 'need a ride on friday', true],
+  ]) assert.equal(asks(query, text), found, `${query}: ${text}`)
+  assert.deepEqual(rowsFor('\u8f6c\u79df', { title: 'Question', body: 'Please help.' }, { title: 'Summer', body: 'Subletting my room.' }), [1])
+  assert.match('my lease', new RegExp(expression(' lease', true)))
+  assert.doesNotMatch('please', new RegExp(expression(' lease', true)))
+  assert.doesNotMatch('bridesmaid', new RegExp(expression('rides ', true)))
+  assert.match('airport', new RegExp(expression('irport', true)))
+})
+
+test('a phrase of the lists is found with a sign between its words, with none, and with s or \'s on a word', () => {
+  for (const [query, text] of [
+    ['part time job', 'part-time job on campus'], ['driver license', 'driver\'s license test'], ['driver license', 'drivers license test'], ['full time job', 'full-time job offers'],
+    ['on campus job', 'on-campus job openings'], ['check in', 'dorm check-in time'], ['move out', 'move-out cleaning'], ['used car', 'used-car dealer'],
+    ['spring break', 'spring-break plans'], ['hot pot', 'electric hotpot'], ['drop a class', 'dropping a class after week 8'], ['car insurance', 'insurance for my car'],
+  ]) assert.ok(asks(query, text), `${query}: ${text}`)
+  assert.equal(asks('part time job', 'apartment for rent'), false)
+  // The single words count, but less than the phrase.
+  assert.deepEqual(rowsFor('car insurance', 'Insurance for my car', 'Piano', 'Car insurance quotes'), [2, 0])
+  assert.deepEqual(rowsFor('part time job', { title: 'Hours', body: 'What time is it?' }, { title: 'Hiring', body: 'A part-time job.' }), [1, 0])
+})
+
+test('a character beside a known word belongs to it, and the known word alone counts less', () => {
+  const pieces = query => readQuery(query).pieces.map(piece => piece.run ?? piece.own[0])
+  // Teacher Li and Zhang, Professor Wang, a phone case, a letter of recommendation, a bar, an internet cafe, tai chi.
+  for (const word of ['\u674e\u8001\u5e08', '\u5f20\u8001\u5e08', '\u738b\u6559\u6388', '\u624b\u673a\u58f3', '\u63a8\u8350\u4fe1', '\u9152\u5427', '\u7f51\u5427', '\u592a\u6781\u62f3']) {
+    assert.deepEqual(pieces(word), [word])
+    assert.ok(asks(word, `\u6c42\u95ee${word}`), word)
+  }
+  assert.deepEqual(pieces('\u5b66\u6821\u9644\u8fd1\u7684\u9152\u5427'), ['\u5b66\u6821', '\u9152\u5427'])
+  assert.deepEqual(pieces('\u6559\u6388\u63a8\u8350\u4fe1'), ['\u6559\u6388', '\u63a8\u8350\u4fe1'])
+  // A question word is still cut where it is none of these: "which bar is good", "looking for a teacher".
+  assert.deepEqual(pieces('\u54ea\u5bb6\u9152\u5427\u597d\u5427'), ['\u9152\u5427'])
+  assert.deepEqual(pieces('\u627e\u8001\u5e08'), ['\u8001\u5e08'])
+  assert.deepEqual(pieces('\u63a8\u8350\u8001\u5e08'), ['\u8001\u5e08'])
+  assert.ok(asks('\u592a\u6781\u62f3', '\u6709\u4eba\u6253\u592a\u6781\u5417'))
+  // The teacher's name in the text of a topic comes before topics about teachers in general.
+  assert.deepEqual(rowsFor('\u674e\u8001\u5e08', '\u8001\u5e08\u63a8\u8350', { title: '\u6c42\u95ee', body: '\u674e\u8001\u5e08\u8bb2\u5f97\u5f88\u6e05\u695a' }, '\u674e\u8001\u5e08\u7684\u8bfe'), [2, 1, 0])
+  assert.deepEqual(rowsFor('\u624b\u673a\u58f3', 'iPhone 15', '\u624b\u673a\u58f3\u4e00\u4e2a'), [1, 0])
+})
+
+test('the longer word is the one that was meant, and a word of two meanings asks for both', () => {
+  // A parking space to rent, however it is said, is no rented car and no taxi.
+  for (const [query, text, found] of [
+    ['\u79df\u8f66\u4f4d', '\u8f66\u4f4d\u8f6c\u79df', true], ['\u79df\u8f66\u4f4d', '\u79df\u8f66\u53bb\u829d\u52a0\u54e5', false], ['\u51fa\u79df\u8f66\u4f4d', '\u8f66\u4f4d\u51fa\u79df', true],
+    ['\u51fa\u79df\u8f66\u4f4d', '\u51fa\u79df\u8f66\u53bb\u673a\u573a', false], ['\u6c42\u79df\u8f66\u4f4d', '\u505c\u8f66\u95ee\u9898', true],
+    // The words of Taiwan and Hong Kong for a taxi, a bus, a copy, a laptop, renting, health insurance and the underground.
+    ['\u8a08\u7a0b\u8eca', '\u6253\u8f66\u53bb\u673a\u573a', true], ['\u7684\u58eb', '\u51fa\u79df\u8f66\u53bb\u673a\u573a', true], ['\u516c\u8eca', '\u516c\u4ea4\u600e\u4e48\u5750', true],
+    ['\u5f71\u5370', '\u54ea\u91cc\u53ef\u4ee5\u6253\u5370', true], ['\u5217\u5370', '\u54ea\u91cc\u53ef\u4ee5\u6253\u5370', true], ['\u7b46\u96fb', '\u7535\u8111\u63a8\u8350', true],
+    ['\u79df\u5c4b', '\u79df\u623f\u6c42\u52a9', true], ['\u5065\u4fdd', '\u533b\u4fdd\u600e\u4e48\u7528', true], ['subway', '\u5730\u9435\u600e\u4e48\u5750', true],
+    ['where to park', '\u505c\u8f66\u95ee\u9898', true], ['where to park', '\u516c\u56ed\u91ce\u9910', true], ['how cold does it get', '\u51ac\u5929\u591a\u51b7', true], ['i have a cold', '\u611f\u5192\u4e86\u5403\u4ec0\u4e48', true],
+    // Alone or in the phrase of the list these three mean their line; in any other sentence they are words like any.
+    ['break', '\u653e\u5047\u5b89\u6392', true], ['winter break', '\u5bd2\u5047\u5b89\u6392', true], ['break up', '\u653e\u5047\u5b89\u6392', false], ['lunch break', '\u653e\u5047\u5b89\u6392', false],
+    ['free', '\u514d\u8d39\u5bb6\u5177', true], ['free food', '\u514d\u8d39\u98df\u7269', true], ['are you free tonight', '\u514d\u8d39\u5bb6\u5177', false],
+    ['show', '\u8bdd\u5267\u6f14\u51fa', true], ['show me the way', '\u8bdd\u5267\u6f14\u51fa', false],
+  ]) assert.equal(asks(query, text), found, `${query}: ${text}`)
+})
+
+test('the text as typed is asked for from the first thing in it to the last', () => {
+  // "Where can one fly a kite", and a name no list has.
+  assert.equal(readQuery('\u54ea\u91cc\u53ef\u4ee5\u653e\u98ce\u7b5d').asked, '\u653e\u98ce\u7b5d')
+  assert.equal(readQuery('where can I buy a telescope near campus').asked, 'telescope near campus')
+  assert.equal(readQuery('Pool party').asked, 'pool party')
+  const name = '\u5b66\u751f\u4f1a\u62db\u65b0', [, text] = /title\.imatch\."([^"]*)"/.exec(typedText(readQuery(name)))
+  assert.match(`${name}\u901a\u77e5`, new RegExp(text))
+  assert.doesNotMatch('\u5b66\u751f\u7684\u95ee\u9898', new RegExp(text))
+  // Of rows that share two characters with the name, none is an answer beside the row that has it.
+  assert.deepEqual(rowsFor(name, ...Array.from({ length: 50 }, (_, i) => `\u5b66\u751f\u7684\u95ee\u9898 ${i}`), `${name}\u901a\u77e5`), [50])
+})
+
 // ---- bounds --------------------------------------------------------------------------------------------------------
 test('whatever is typed: short addresses, whole expressions, terms the server takes', () => {
   for (const text of HOSTILE) {
@@ -134,7 +226,7 @@ test('whatever is typed: short addresses, whole expressions, terms the server ta
     assert.ok(query.pieces.length <= 12 && query.text.length <= 100, name)
     assert.ok(terms.length <= 8, name)
     const again = secondTry(query)
-    const conditions = [anyTerm(query, terms), anyTerm(query, terms, ['title']), twoPieces(query), ...(again ? [anyTerm(again, looseForumTerms(again))] : [])]
+    const conditions = [anyTerm(query, terms), anyTerm(query, terms, ['title']), twoPieces(query), typedText(query), ...(again ? [anyTerm(again, looseForumTerms(again))] : [])]
     for (const condition of terms.length ? conditions : []) {
       assert.ok(encodeURIComponent(condition).length <= 4000, name)
       // One expression a column and what joins them: nothing typed stands outside the quotes, and no quote inside.
@@ -191,6 +283,14 @@ test('what was meant comes behind the word as typed, and Chinese that people do 
   // \u7531\u6cf3 sounds like \u6e38\u6cf3 (swimming).
   assert.deepEqual(rowsFor('\u7531\u6cf3', '\u6e38\u6cf3', '\u7531\u6cf3'), [1])
   assert.deepEqual(rowsFor('\u7531\u6cf3', '\u6e38\u6cf3'), [0])
+})
+
+test('a row that holds the word as typed stands before a row that only holds a guess', () => {
+  for (const [typed, guess] of [['contrast', 'contract'], ['bumble', 'bubble'], ['cannon', 'canon']]) {
+    assert.ok(readQuery(typed).pieces[0].near.includes(guess), typed)
+    assert.deepEqual(rowsFor(typed, `The ${guess} in the title`, { title: 'A question', body: `Is ${typed} the word?` }), [1, 0], typed)
+    assert.deepEqual(rowsFor(typed, `The ${guess} in the title`), [0], typed)
+  }
 })
 
 test('an author counts by the whole nickname that was typed', () => {

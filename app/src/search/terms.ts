@@ -33,15 +33,20 @@ function expressed(character: string): string {
 }
 const anywhere = (term: string) =>
   Array.from(tight(term).replace(/([\u4e00-\u9fff])(?=[a-z0-9])|([a-z0-9])(?=[\u4e00-\u9fff])/g, `$1$2${SEAM}`), expressed).join('')
+/** English words with a space between them: "part time job" is also written "Part-time job", "driver license" "Driver's license". */
+const PHRASE = /^[a-z]+(?: [a-z]+)+$/
 /**
  * A word as it counts in a text. It has to begin where a word begins, and one of up to three letters has to end there.
- * A word of the lists may stand up to two letters into another: they have "irport" and "one plan" on purpose.
+ * A word of the lists may stand up to two letters into another: they have "irport" and "one plan" on purpose. Where
+ * they have a space before or behind a word (" lease", "rides "), the word begins or ends there.
  */
 export function expression(term: string, listed = false): string {
   const word = term.trim(), short = word.length < 4, last = word.slice(-1)
-  const start = /^[a-z0-9]/.test(word) ? `(^|[^a-z0-9])${listed && !short ? '[a-z0-9]{0,2}' : ''}` : ''
-  const end = !/[a-z0-9]/.test(last) ? '' : short ? `${/^[a-z]{2,3}$/.test(word) ? 's?' : ''}($|[^a-z0-9])` : /\d/.test(last) ? '($|[^0-9])' : ''
-  return start + anywhere(word) + end
+  const begins = !listed || short || term.startsWith(' '), ends = short || (listed && term.endsWith(' '))
+  const start = /^[a-z0-9]/.test(word) ? `(^|[^a-z0-9])${begins ? '' : '[a-z0-9]{0,2}'}` : ''
+  const end = !/[a-z0-9]/.test(last) ? '' : ends ? `${/^[a-z]{2,3}$/.test(word) ? 's?' : ''}($|[^a-z0-9])` : /\d/.test(last) ? '($|[^0-9])' : ''
+  const text = PHRASE.test(word) ? word.split(' ').map(one => `${anywhere(one)}('?s)?`).join('[^a-z0-9]?') : anywhere(word)
+  return start + text + end
 }
 
 /** What a nickname has to match to be the one that was typed: from the start of a word, or anywhere from four letters on. */
@@ -70,7 +75,9 @@ export function forumTerms(query: SearchQuery): string[] {
   const all = [...own.map(asked(false)), ...[...more, ...others(query)].map(asked(true))].filter(t => t.term.trim())
   // What holds a term that is sent already ("macbook" beside "mac", the text beside its pieces) can bring nothing new.
   const needed = all.filter(({ term, as }, i) => !all.some((o, j) => (j < i || o.term.length < term.length) && o.as !== as && o.found.test(term)))
-  return unique(needed.map(t => t.as)).slice(0, MOST_FORUM)
+  // The words inside a piece come last: they bring more rows than the piece, and worse ones.
+  const parts = turns(query.pieces.map(p => p.parts ?? [])).map(asked(false))
+  return unique([...needed, ...parts].map(t => t.as)).slice(0, MOST_FORUM)
 }
 /** For the second try: characters and parts of words, wherever they stand. */
 const loose = ({ pieces }: SearchQuery) => unique(turns(pieces.map(p => p.own))).slice(0, MOST_FORUM)
@@ -87,6 +94,11 @@ export function anyTerm(query: SearchQuery, terms: string[], columns = columnsFo
   let most = terms.length
   while (most > 1 && !fits(holdsAny(columns, terms.slice(0, most)))) most--
   return holdsAny(columns, terms.slice(0, most))
+}
+/** Rows that hold the text as it was typed, so that an old row with exactly these words is among the first. */
+export function typedText(query: SearchQuery): string {
+  const condition = query.asked ? holdsAny(columnsFor(query), [expression(query.asked)]) : ''
+  return fits(condition) ? condition : ''
 }
 /** Rows that hold two pieces of the query, whichever; empty if it has only one. */
 export function twoPieces(query: SearchQuery): string {

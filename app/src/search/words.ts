@@ -14,7 +14,8 @@
  * written behind that word, after a colon.
  *
  * An English word can be typed with a letter or two wrong. So one that is right, but close to a word in the lists, has
- * to be known too, or "password" would be read as "passport": the last line holds such words, which mean nothing here.
+ * to be known too, or "password" would be read as "passport": the last line holds such words, which mean nothing here,
+ * and the usual first names. An English word may stand in two lines ("park", "cold"): the first two meanings are asked for.
  */
 export const WORDS = `
 选课|加课|注册课程|course registration|register for classes|class registration|add class|enroll
@@ -54,6 +55,7 @@ export const WORDS = `
 毕业|graduation|graduate
 学位证|毕业证|文凭|diploma
 成绩单|transcript
+推荐信|recommendation letter|reference letter
 奖学金|助学金|scholarship|fellowship|financial aid
 助教|teaching assistant
 助研|research assistant
@@ -123,15 +125,17 @@ export const WORDS = `
 宽带|网络|上网|无线网|internet|wifi
 洗衣|洗衣房|laundry
 酒店|旅馆|宾馆|hotel|motel
-找房|找房子|看房|house hunting|apartment hunting
+租房|租屋
+找房|看房|house hunting|apartment hunting
 
-公交|大巴|巴士|bus|shuttle|mtd
+公交|公车|大巴|巴士|bus|shuttle|mtd
 火车|train|amtrak
+地铁|subway|metro
 飞机|航班|机票|flight|plane ticket
 行李|箱子|luggage|baggage|suitcase
-打车|出租车|taxi|uber|lyft
+打车|出租车|计程车|的士|taxi|uber|lyft
 拼车|carpool|rideshare
-停车|车位|parking
+停车|车位|租车位|出租车位|求租车位|parking
 罚单|罚款|parking ticket|traffic ticket|citation
 驾照|驾驶证|驾驶执照|driver license|driver's license|driving license|driving test|dmv
 学车|练车|driving lesson|driving school
@@ -154,10 +158,11 @@ export const WORDS = `
 看病|医院|诊所|门诊|doctor|hospital|clinic
 校医院|mckinley|student health center
 急诊|急救|emergency room|urgent care
+冷|cold
 感冒|发烧|咳嗽:kesou|cold|fever|cough
 流感|flu
 疫苗|打针|vaccine|vaccination|immunization|flu shot
-医疗保险|医保|health insurance|medical insurance
+医疗保险|医保|健保|health insurance|medical insurance
 保险|insurance
 买药|药店|药房|pharmacy|medicine|cvs
 看牙|牙医|洗牙|牙科|dentist|dental|teeth cleaning
@@ -177,8 +182,9 @@ export const WORDS = `
 新生|new student|freshman|orientation
 快递|包裹|package|parcel
 邮寄|寄东西|邮局|mail|shipping|post office|usps|fedex
-打印|print|printing
+打印|影印|列印|print|printing
 软件|software|adobe
+电脑|笔电
 律师|lawyer|attorney|legal help
 警察|报警|police
 诈骗|骗子|骗局|scam|fraud
@@ -223,6 +229,7 @@ export const WORDS = `
 跑步|马拉松|running|marathon
 爬山|徒步|远足|hiking
 公园|park
+停车|park
 露营|camping
 看球|球赛|球票|game ticket
 看电影|电影|电影院|movie|movie theater|cinema
@@ -240,6 +247,9 @@ export const WORDS = `
 托福|toefl
 雅思|ielts
 教堂|church
+酒吧|bar
+网吧|internet cafe
+太极拳|太极|tai chi
 聚会|party
 交朋友|找朋友|make friends|meet people
 
@@ -279,5 +289,5 @@ export const WORDS = `
 购物|逛街|shopping
 棒球|baseball
 
-policy|leather|metal|paper|light|height|margin|charge|chance|matter|source|branch|officer|commuter|reader|trailer|painter|painting|eating|baking|packing|giving|coming|checking|choosing|tracking|removing|better|faster|former|recent|urban|internal|interest|import|transport|location|duration|division|concept|economics|electrical|expensive|practical|independent|instruction|registered|gallery|softball|close|closed|grainger|christie|sushi|salmon|dance|string|pilates|powder|headache|goggles|speeding|route|canyon|planet|casino|champion|tutorial|spelling|doctoral|registrar|resident|residency|marker|scanning|denial|protector|christian|keychain|monkey|rocket|statue|promotion|customer|guidance|assistance|alignment|convert|converter|electronic|equation|patent|concern|scenario|include|included|mounting|watching|charter|wright|medicaid|matebook|safari|alabama
+policy|leather|metal|paper|light|height|margin|charge|chance|matter|source|branch|officer|commuter|reader|trailer|painter|painting|eating|baking|packing|giving|coming|checking|choosing|tracking|removing|better|faster|former|recent|urban|internal|interest|import|transport|location|duration|division|concept|economics|electrical|expensive|practical|independent|instruction|registered|gallery|softball|close|closed|grainger|christie|sushi|salmon|dance|string|pilates|powder|headache|goggles|speeding|route|canyon|planet|casino|champion|tutorial|spelling|doctoral|registrar|resident|residency|marker|scanning|denial|protector|christian|keychain|monkey|rocket|statue|promotion|customer|guidance|assistance|alignment|convert|converter|electronic|equation|patent|concern|scenario|include|included|mounting|watching|charter|wright|medicaid|matebook|safari|alabama|shooting|polite|hostel|winner|airplane|champagne|pastry|mckinney|james|john|robert|michael|william|david|richard|joseph|thomas|charles|christopher|daniel|matthew|anthony|mark|donald|steven|paul|andrew|joshua|kenneth|kevin|brian|george|timothy|ronald|edward|jason|jeffrey|ryan|jacob|gary|nicholas|eric|jonathan|stephen|larry|justin|scott|brandon|benjamin|samuel|gregory|alexander|frank|patrick|raymond|jack|dennis|jerry|tyler|aaron|jose|adam|nathan|henry|douglas|zachary|peter|kyle|ethan|walter|noah|jeremy|keith|roger|terry|gerald|harold|sean|austin|carl|arthur|lawrence|dylan|jesse|jordan|bryan|billy|bruce|gabriel|logan|albert|willie|alan|juan|wayne|elijah|randy|vincent|ralph|eugene|russell|bobby|mason|philip|louis|martin|marcus|oliver|lucas|liam|owen|caleb|isaac|connor|evan|luke|victor|mary|patricia|jennifer|linda|elizabeth|barbara|susan|jessica|sarah|karen|lisa|nancy|betty|margaret|sandra|ashley|kimberly|emily|donna|michelle|carol|amanda|dorothy|melissa|deborah|stephanie|rebecca|sharon|laura|cynthia|kathleen|angela|shirley|anna|brenda|pamela|emma|nicole|helen|samantha|katherine|christine|debra|rachel|carolyn|janet|catherine|maria|heather|diane|ruth|julie|olivia|joyce|virginia|victoria|kelly|lauren|christina|joan|evelyn|judith|megan|andrea|cheryl|hannah|jacqueline|martha|gloria|teresa|sara|madison|frances|kathryn|janice|jean|abigail|alice|julia|judy|sophia|grace|denise|amber|doris|marilyn|danielle|beverly|isabella|theresa|diana|natalie|brittany|charlotte|marie|kayla|alexis|lori|chloe|ella|mia|zoe|lily|claire|sophie|leah
 `
