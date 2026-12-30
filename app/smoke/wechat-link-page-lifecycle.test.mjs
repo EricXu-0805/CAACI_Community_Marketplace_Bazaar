@@ -22,10 +22,14 @@ async function fixture(t,platform='H5'){
   const bindings={
     ref:value=>({value}),computed:fn=>({get value(){return fn()}}),onUnmounted:fn=>state.unmount.push(fn),
     onLoad:fn=>state.hooks.load=fn,onShow:fn=>state.hooks.show=fn,onHide:fn=>state.hooks.hide=fn,
-    useI18n:()=>({t:key=>key}),useAuth:()=>({isLoggedIn:loggedIn,requireAuth:()=>{},signOut:async()=>true,
+    useI18n:()=>({t:key=>key}),useAuth:()=>({isLoggedIn:loggedIn,requireAuth:()=>{},signOut:async()=>true,awaitAuthReady:async()=>{},
       signInWithWeChat:async options=>{state.authCalls.push(options);return state.authWait?state.authWait.promise:{error:new Error('test-offline')}}}),
     useSupabase:()=>({supabase:{auth:{getSession:async()=>state.sessionWait?state.sessionWait.promise:({data:{session:{user:{id:state.account},access_token:'access-token'}}})}}}),
-    onAccountTransition:fn=>{state.transition=fn;return()=>{}},getActiveAccountId:()=>state.account,
+    onAccountTransition:fn=>{
+      let previousUserId=state.account
+      state.transition=()=>{const userId=state.account;fn({userId,previousUserId});previousUserId=userId}
+      return()=>{}
+    },getActiveAccountId:()=>state.account,
     captureAccountIdentityGeneration:()=>state.identity,
     readLoginIntentNonce:value=>value || null,
     authorizeLoginReturnIntent:(nonce,owner)=>{state.authorized={nonce,owner};return nonce==='safe-return-intent'},
