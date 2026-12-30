@@ -269,7 +269,12 @@ function resetSavedSearchPrivateState() {
   form.value = emptyForm()
 }
 
-const stopAccountTransitionListener = onAccountTransition(resetSavedSearchPrivateState)
+const stopAccountTransitionListener = onAccountTransition(({ userId, previousUserId }) => {
+  resetSavedSearchPrivateState()
+  // "Nobody is signed in" is announced once at the start even though nobody was before, and drops the
+  // check that sends a signed-out reader to sign in. It is made again from here.
+  if (userId === previousUserId && pageVisible) void loadSavedSearchesForCurrentAccount()
+})
 onUnmounted(() => {
   pageVisible = false
   pageEpoch += 1

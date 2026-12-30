@@ -1637,7 +1637,12 @@ function resetPlazaAccountState() {
   clearHome()
 }
 
-const stopAccountTransitionListener = onAccountTransition(resetPlazaAccountState)
+const stopAccountTransitionListener = onAccountTransition(({ userId, previousUserId }) => {
+  resetPlazaAccountState()
+  // "Nobody is signed in" is announced once at the start even though nobody was before. The watch on
+  // the account sees no change in that, so what the reset has emptied is read again from here.
+  if (userId === previousUserId) void reloadPlazaAndSettle()
+})
 onUnmounted(() => {
   reportLoading.cancel()
   stopAccountTransitionListener()
