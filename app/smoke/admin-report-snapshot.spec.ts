@@ -1,4 +1,9 @@
 import { test, expect, type Page } from '@playwright/test'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import en from '../src/composables/i18n/messages/en'
+import zh from '../src/composables/i18n/messages/zh'
+import { supabaseRefForBuild } from './supabase-ref'
 
 const ID = '71510000-0000-4000-8000-000000000001'
 const OWNER = '71510000-0000-4000-8000-000000000002'
@@ -8,14 +13,25 @@ const snapshot = {
   title_i18n: { zh: '\u4e66\u684c', en: 'Original desk' },
   description_i18n: { zh: '\u6728\u5236', en: 'Original wooden desk' },
 }
+const words: Record<string, Record<string, string>> = { en, zh }
+const PHOTO = (n: number) => `https://${supabaseRefForBuild()}.supabase.co/storage/v1/object/public/post-images/posts/${OWNER}/${n}.png`
+const LAST = 'Here is the closing sentence of the long reported topic.'
+const longTopic = {
+  title: 'A long synthetic topic',
+  content: 'A sentence of the reported topic. '.repeat(16) + LAST,
+  images: [1, 2, 3, 4].map(PHOTO),
+}
 
-async function fixture(page: Page, stored: unknown = snapshot, kind = 'item', lang = 'en') {
+async function fixture(page: Page, stored: unknown = snapshot, kind = 'item', lang = 'en', report: Record<string, unknown> = {}) {
   await page.addInitScript(language => {
     localStorage.setItem('welcomed', '1')
     localStorage.setItem('lang', language)
   }, lang)
   await page.routeWebSocket(/supabase\.co/, socket => socket.close())
   await page.route('**/*.supabase.co/**', route => route.fulfill({ json: [] }))
+  await page.route('**/storage/v1/object/public/post-images/**', route => route.fulfill({
+    contentType: 'image/png', body: readFileSync(resolve('src/static/banner-safety.png')),
+  }))
   await page.route(url => url.pathname.startsWith('/api/'), async route => {
     const resource = new URL(route.request().url()).searchParams.get('resource')
     let data: unknown = []
@@ -38,7 +54,7 @@ async function fixture(page: Page, stored: unknown = snapshot, kind = 'item', la
       id: ID, target_type: kind, target_id: ID, target_user_id: OWNER, target_user_nickname: 'Author',
       target_preview: 'Edited listing title', reporter_nickname: 'Reporter', reporter_email: null,
       reason: 'other', note: null, status: 'pending', created_at: TIME,
-      ...(kind === 'item' ? { target_snapshot: stored } : {}),
+      target_snapshot: stored, ...report,
     }
     if (resource === 'target_reports') data = [{
       id: ID, reporter_nickname: 'Reporter', reason: 'other', note: null,
@@ -124,3 +140,97 @@ for (const kind of ['post', 'comment', 'message', 'user']) {
     await expect(page.locator('[data-snapshot-field]')).toHaveCount(0)
   })
 }
+
+for (const [width, height] of [[390, 844], [1280, 800]]) {
+  for (const lang of ['en', 'zh']) {
+    test(`a long reported topic reads to its end with its photos at ${width}px in ${lang}`, async ({ page }) => {
+      expect(longTopic.content).toHaveLength(600)
+      await page.setViewportSize({ width, height })
+      await fixture(page, longTopic, 'post', lang)
+      const detail = page.locator('.detail-body')
+      await expect(detail.locator('.report-snapshot > .d-key')).toHaveText(words[lang]['admin.reportSnapshot'])
+      await expect(detail.locator('[data-snapshot-field]')).toHaveCount(2)
+      await expect(detail.locator('[data-snapshot-field="title"] .snapshot-original')).toHaveText(longTopic.title)
+      const content = detail.locator('[data-snapshot-field="content"]')
+      await expect(content.locator('.d-key')).toHaveText(words[lang]['admin.snapshotContent'])
+      await expect(content.locator('.snapshot-original')).toHaveText(longTopic.content)
+      const photos = detail.locator('.report-snapshot .d-thumb')
+      await expect(photos).toHaveCount(4)
+      await expect(photos.nth(3)).toHaveAttribute('aria-label', `${words[lang]['a11y.previewImage']} 4/4`)
+
+      const removal = detail.getByRole('button', { name: words[lang]['admin.takedownContent'], exact: true })
+      await removal.scrollIntoViewIfNeeded()
+      await expect(removal).toBeInViewport()
+      await expect(photos.nth(3)).toBeInViewport()
+      // The last characters of the stored text are what a tap there would hit.
+      const lastSeen = await content.locator('.snapshot-original').evaluate(element => {
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+        let node: Node | null
+        let last: Text | null = null
+        while ((node = walker.nextNode())) last = node as Text
+        const range = document.createRange()
+        range.setStart(last!, last!.length - 2)
+        range.setEnd(last!, last!.length)
+        const box = range.getBoundingClientRect()
+        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+        return !!hit && element.contains(hit)
+      })
+      expect(lastSeen).toBe(true)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
+    })
+  }
+}
+
+test('a stored photo opens the viewer with all of them and closing it keeps the console open', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await fixture(page, longTopic, 'post')
+  const photos = page.locator('.report-snapshot .d-thumb')
+  await photos.nth(2).scrollIntoViewIfNeeded()
+  await photos.nth(2).click()
+  const viewer = page.locator('#u-a-p uni-swiper')
+  await expect(viewer).toBeVisible()
+  await expect(viewer.locator('uni-swiper-item')).toHaveCount(4)
+  await expect.poll(() => viewer.locator('uni-swiper-item').evaluateAll(items =>
+    items.findIndex(item => Math.abs(item.getBoundingClientRect().left) < 2))).toBe(2)
+  await viewer.click()
+  await expect(page.locator('#u-a-p uni-swiper')).toHaveCount(0)
+  await expect(page.locator('.detail-sheet')).toBeVisible()
+  await expect(page.locator('.detail-body .d-actions')).toBeVisible()
+})
+
+for (const [kind, stored] of [
+  ['post', { title: null, content: 'An update without a title', images: [] }],
+  ['comment', { content: 'A reported reply' }],
+  ['message', { content: 'A reported message', message_type: 'text' }],
+] as const) {
+  test(`a reported ${kind} shows the text stored with the report`, async ({ page }) => {
+    await fixture(page, stored, kind)
+    await expect(page.locator('[data-snapshot-field]')).toHaveCount(1)
+    await expect(page.locator('[data-snapshot-field="content"] .d-key')).toHaveText(en['admin.snapshotContent'])
+    await expect(page.locator('[data-snapshot-field="content"] .snapshot-original')).toHaveText(stored.content)
+    await expect(page.locator('.report-snapshot .d-thumb')).toHaveCount(0)
+    await expect(page.locator('.detail-body .d-preview')).toContainText('Edited listing title')
+  })
+}
+
+for (const [type, key, lang] of [['image', 'chat.photo', 'en'], ['image', 'chat.photo', 'zh'], ['video', 'chat.video', 'en']]) {
+  test(`a reported ${type} message names its kind and never its stored path in ${lang}`, async ({ page }) => {
+    const path = `${OWNER}/${ID}/clip.${type === 'image' ? 'jpg' : 'mp4'}`
+    await fixture(page, { content: path, message_type: type }, 'message', lang, { target_preview: path })
+    await expect(page.locator('[data-snapshot-field="content"] .snapshot-original')).toHaveText(words[lang][key])
+    await expect(page.locator('.detail-body .d-preview')).toHaveCount(0)
+    await expect(page.locator('.detail-sheet')).not.toContainText(path)
+  })
+}
+
+test('the present photo stands apart only when it is not among the stored ones', async ({ page }) => {
+  await fixture(page, longTopic, 'post', 'en', { target_image: PHOTO(1) })
+  await expect(page.locator('.report-snapshot .d-thumb')).toHaveCount(4)
+  await expect(page.locator('.detail-body .d-thumb')).toHaveCount(4)
+})
+
+test('a present photo that was not stored with the report stays shown', async ({ page }) => {
+  await fixture(page, longTopic, 'post', 'en', { target_image: PHOTO(5) })
+  await expect(page.locator('.report-snapshot .d-thumb')).toHaveCount(4)
+  await expect(page.locator('.detail-body .d-thumb')).toHaveCount(5)
+})
