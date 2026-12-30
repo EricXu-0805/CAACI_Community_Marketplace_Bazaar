@@ -90,7 +90,7 @@
     "@intlify/shared": "11.4.22",
     "@intlify/vue-devtools": "9.14.1",
     "@sentry/bundler-plugin-core": {
-      "glob": "14.0.9",
+      "glob": "15.0.5",
       "minimatch": "11.0.25"
     },
     "brace-expansion": "5.1.6",

@@ -3,6 +3,18 @@
 Refreshed 2026-10-05 UTC using Node 22.23.3 and npm 11.21.0. The current
 status is dated 2026-12-31; the sections after it are earlier records.
 
+## Status 2026-12-31, third change
+
+GHSA-ph72-6qx5-m2gq (`glob` 10.4.0 to 15.0.4, moderate: a directory name with
+pattern characters makes an ignore pattern leak children or hide siblings)
+reached `npm audit` on December 30 UTC and turned the audit on main red. The 14
+line has no fixed release, so the override under `@sentry/bundler-plugin-core`
+moves from 14.0.9 to 15.0.5, the first fixed one. Version 15 needs Node 20 or 22,
+drops the stream functions and with them `minipass`; the plugin calls only
+`glob()`. For the two patterns of the source map upload both versions return the
+same files, and H5 and WeChat builds made before and after the change are
+byte-for-byte identical.
+
 ## Status 2026-12-31, second change
 
 Three advisories were published on December 30 UTC between 21:04 and 21:11:
