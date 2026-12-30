@@ -497,3 +497,74 @@ test.describe('from 768px the pages a shared link leads to leave the language to
     })
   }
 })
+
+// A price for the whole term with its negotiable mark leaves the least room beside the button.
+const TERM_LISTING = {
+  ...LISTING, title: 'Room for the spring term', category: 'housing', price: 850, negotiable: true,
+  listing_details: { kind: 'housing', available_from: '2027-01-15', available_to: '2027-05-15', price_unit: 'total', room_type: 'private' },
+}
+const termListing: LanguagePage = {
+  ...openedLink('a listing'),
+  serve: page => page.route('**/rest/v1/items?**', serveRows(TERM_LISTING, [])),
+  landed: page => expect(page.getByRole('heading', { level: 1, name: TERM_LISTING.title, exact: true })).toBeVisible(),
+  at: '.info-card', beside: [], reads: async () => {},
+}
+/** How many lines the text of an element takes, or the first `part` of that text. */
+const linesOf = (target: Locator, part?: string) => target.evaluate((element, part) => {
+  const tops: number[] = []
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node.textContent || ''
+    const start = part ? text.indexOf(part) : 0
+    if (start < 0 || !text.trim()) continue
+    const range = document.createRange()
+    range.setStart(node, start)
+    range.setEnd(node, part ? start + part.length : text.length)
+    for (const rect of range.getClientRects()) if (rect.width > 0) tops.push(rect.top)
+  }
+  // Glyphs of two scripts on one line can start a pixel or two apart.
+  tops.sort((a, b) => a - b)
+  return tops.filter((top, index) => index === 0 || top - tops[index - 1] > 8).length
+}, part)
+
+test.describe('a price for the whole term keeps its mark and the language button in place', () => {
+  for (const lang of ['zh', 'en'] as const) {
+    for (const width of [320, 375, 390]) {
+      test(`in ${lang} at ${width}px the price row leaves the button where it is`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 844 })
+        await install(page, termListing, lang)
+        await page.goto(`/#${termListing.path}`)
+        await termListing.landed(page, lang)
+        const price = page.locator('.info-card .price')
+        const mark = page.locator('.info-card .obo')
+        const choice = languageChoice(page, termListing)
+        await expect(mark).toHaveText(say(lang, 'publish.obo'))
+        await expect(choice.getByRole('button')).toHaveCSS('height', '44px')
+
+        // The mark is one line high, and may stand on a row of its own.
+        expect(await linesOf(mark)).toBe(1)
+        // The price breaks only where it does not fit beside the button, and never inside the number.
+        const number = /\$[\d,]+/.exec((await price.textContent()) || '')![0]
+        expect(await linesOf(price, number)).toBe(1)
+        if (lang === 'en' || width >= 375) expect(await linesOf(price)).toBe(1)
+
+        // The button stands at the top right of the card's first row.
+        const top = (await page.locator('.info-card .info-top').boundingBox())!
+        const button = (await choice.boundingBox())!
+        expect(Math.abs(button.x + button.width - (top.x + top.width))).toBeLessThanOrEqual(1)
+        expect(Math.abs(button.y - (top.y - 4))).toBeLessThanOrEqual(1)
+
+        // Nothing overlaps, and nothing leaves the window.
+        const parts = ['.info-card .price', '.info-card .obo', '.info-card .posted-at', '.info-card .title-row .title']
+        const boxes = [button, ...await Promise.all(parts.map(async part => (await page.locator(part).boundingBox())!))]
+        const names = ['button', ...parts]
+        boxes.forEach((box, i) => {
+          expect(box.x, names[i]).toBeGreaterThanOrEqual(0)
+          expect(box.x + box.width, names[i]).toBeLessThanOrEqual(width)
+          boxes.slice(i + 1).forEach((other, j) => expect(overlaps(box, other), `${names[i]} / ${names[i + j + 1]}`).toBe(false))
+        })
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+      })
+    }
+  }
+})

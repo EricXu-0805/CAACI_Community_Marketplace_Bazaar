@@ -1592,7 +1592,8 @@ async function contactSeller() {
   .info-card .info-language { display: none; }
 }
 /* #endif */
-.price-row { display: flex; align-items: baseline; gap: 7px; }
+/* Beside the language button the mark may need a row of its own; the price then keeps its line. */
+.price-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 7px; }
 .posted-at { display: block; margin-top: 6px; font-size: 12px; color: var(--text-subtle); }
 /*
  * Price — the star of the detail page.
@@ -1629,6 +1630,7 @@ async function contactSeller() {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   line-height: 1.3;
+  white-space: nowrap;
   background: var(--warning-soft);
 }
 .title-row {
