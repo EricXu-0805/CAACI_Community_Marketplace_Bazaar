@@ -33,9 +33,9 @@ const CAP = 'VERIFY_20261125004742_community_event_sync_cap.sql'
 const VERIFY_D = 'VERIFY_20261207155104_community_campus_manual.sql'
 // What the campus checks release sends, pinned when it was reviewed: [file SHA-256, sent SQL SHA-256].
 const FROZEN = {
-  '20261230202314_everyday_words.sql': ['7d6881115c739ec1d6c1ae0e7494386f44ee7c2443d426f2001235c6dc5598c4', '83e71c924aee8cbd542a3b4823f294c9335d7f66e4c0713d493f912a77162c70'],
-  'PRECHECK_20261230202314_everyday_words.sql': ['51d7bdd280f07020fc1e6f895a7f39b5718a8a0f573be137a153d133b52bc803', '5963831c8a07e213ee1ff210e009c6245b2934275462ca8b5cfb08ef08dc249d'],
-  'VERIFY_20261230202314_everyday_words.sql': ['df8413d1a53dc7914b372d59bb127ff0969f714943a517310aeb7e0e9f743923', 'dfe52532a08600415250eabe28a7d60be8594ddd0fd7db73ccd06791464a4c09'],
+  '20261230202314_everyday_words.sql': ['1decacd6a2d18e208e80dc890c3f8141e0b1a7ae7895399be9537dc508edb5aa', '026fa29d9a36346eeb67a4ddd2191d7a44b3fdfd9a9dd73ae0b14fb5cccf4afb'],
+  'PRECHECK_20261230202314_everyday_words.sql': ['7c58d0eb6adeb10da1d535b95d9fd41496012a9800b8e2837c7627bed91eba47', '7aa743b9c74d002793ec50aef9024b72a0d20e692637208a1de81f0e5decaca3'],
+  'VERIFY_20261230202314_everyday_words.sql': ['97eb517def712196eb2e906de2bef8a24f168e6dac6a2fd4e4906b12f0c860e6', '04ca73c1e99c6a0f5b9814cdcda6ba6a1d1ff5b632c3ac08abc34da13b7cf8f5'],
   '20261127175345_community_campus_checks.sql': ['37ca561a5cc6cb3919e4c11927bd1bfbbfb5005b8fac29b972c0ede7ef7f1eaf', 'dbec0a07fad8488cb3a936167231ec1de6b47ac80b7199e5e4b9cf3f6faa210f'],
   'PRECHECK_20261127175345_community_campus_checks.sql': ['e43023540f17560e8aac8631fcf9fd04c5fa937da61b8e64b62b1e07af088980', '0499e25c2a7acba04fd432eb92cb04c48289641b030a13a76d8bae6d9cfb6807'],
   'VERIFY_20261127175345_community_campus_checks.sql': ['d75d5626aa6e9e99b671eb27ad00563cd2c9a875ae1ffb6090189f5d0637b90a', '3e1b39ff1c5af949536ccad84d8ebe693438b1d2ddd57f2c846a25f1449f5e45'],
@@ -833,7 +833,7 @@ test('the everyday word list has its own release after Q', async () => {
     'Steps 4-' + steps.length + ' or a switch read fail',
   ])
   const precheck = await readFile(new URL('supabase/_ops/PRECHECK_' + migration, root), 'utf8')
-  for (const refusal of ['everyday_words_precheck_missing_or_inactive']) {
+  for (const refusal of ['everyday_words_precheck_missing_or_inactive', 'everyday_words_precheck_existing_phrase']) {
     assert.ok(cells(failures.find(line => line.startsWith('| PRECHECK fails ')))[1].includes('`' + refusal + '`'))
     assert.ok(precheck.includes("RAISE EXCEPTION '" + refusal))
   }

@@ -2095,7 +2095,7 @@ supervision after that merge.
 
 ### Saved search ride route release
 
-after O: Q on staging, then a read-only comparison with production, then production; a mismatch or a stop waits for the owner; then merge, then supervised H5; a page released first would promise what the job does not do yet
+after O: Q on staging, then a read-only comparison with production, then production; a mismatch or a stop waits for the owner; then merge, then supervised H5; a page released first would promise what the job does not do yet; after Q: the word list on staging, then a read-only comparison with production, then production, all before the merge
 
 Run this sequence once for each database, staging first, then production, after the
 Email reminder switch release above has passed step 11 there. One run applies Q
@@ -2245,23 +2245,29 @@ by a fresh ledger read holding its full filename stem.
 Take fingerprints of functions, triggers, policies, indexes, columns and tables before step 1
 on staging. After step 12 on staging and before step 1 on production, compare those fingerprints
 with production, read its ledger by name and run each VERIFY of steps 4-12 once there.
-Older differences recorded before staging are no mismatch. W changes only the thirteen
-lexicon rows named in its UPDATE, from active to inactive. Compare those rows with their
-reviewed before and after values; all other keyword rows and every intent rule stay as before.
+Older differences recorded before staging are no mismatch. W turns off thirteen
+lexicon words and twelve words with ordinary meanings, and adds 54 phrases with the category
+and severity of their original word. The fingerprints leave these rows out, so before step 1
+on staging also save, on both databases, the output of these two read-only queries:
+`SELECT category, keyword, severity, active FROM public.moderation_keywords ORDER BY lower(keyword), category;`
+and `SELECT noun, signals, active FROM public.moderation_intent_rules ORDER BY noun;`.
+After step 12 on staging and before step 1 on production, run both again on both databases.
+On staging only the active flag of those 25 rows and the 54 new rows may differ from its
+saved output; production must equal its saved output.
 Any other new difference or any failed step is a mismatch: stop and wait for the owner.
 
 #### Migration bytes
 
 | Migration file | File SHA-256 | BEGIN line | COMMIT line | Sent SQL SHA-256 |
 |---|---|---:|---:|---|
-| `20261230202314_everyday_words.sql` | `7d6881115c739ec1d6c1ae0e7494386f44ee7c2443d426f2001235c6dc5598c4` | 2 | 27 | `83e71c924aee8cbd542a3b4823f294c9335d7f66e4c0713d493f912a77162c70` |
+| `20261230202314_everyday_words.sql` | `1decacd6a2d18e208e80dc890c3f8141e0b1a7ae7895399be9537dc508edb5aa` | 2 | 130 | `026fa29d9a36346eeb67a4ddd2191d7a44b3fdfd9a9dd73ae0b14fb5cccf4afb` |
 
 #### SQL client directives
 
 | PRECHECK or VERIFY file | Remove line | File SHA-256 | Sent SQL SHA-256 |
 |---|---:|---|---|
-| `PRECHECK_20261230202314_everyday_words.sql` | 2 | `51d7bdd280f07020fc1e6f895a7f39b5718a8a0f573be137a153d133b52bc803` | `5963831c8a07e213ee1ff210e009c6245b2934275462ca8b5cfb08ef08dc249d` |
-| `VERIFY_20261230202314_everyday_words.sql` | 2 | `df8413d1a53dc7914b372d59bb127ff0969f714943a517310aeb7e0e9f743923` | `dfe52532a08600415250eabe28a7d60be8594ddd0fd7db73ccd06791464a4c09` |
+| `PRECHECK_20261230202314_everyday_words.sql` | 2 | `7c58d0eb6adeb10da1d535b95d9fd41496012a9800b8e2837c7627bed91eba47` | `7aa743b9c74d002793ec50aef9024b72a0d20e692637208a1de81f0e5decaca3` |
+| `VERIFY_20261230202314_everyday_words.sql` | 2 | `97eb517def712196eb2e906de2bef8a24f168e6dac6a2fd4e4906b12f0c860e6` | `04ca73c1e99c6a0f5b9814cdcda6ba6a1d1ff5b632c3ac08abc34da13b7cf8f5` |
 | `VERIFY_20261229171725_saved_search_ride_route.sql` | 6 | `4745bf8b8cc8511e86f1fb17a2aa76843acdafee3bd1e68b9b2a4ff637fc7fa7` | `79b963d6b286c2697998d99d4bfcf37eaf0cb04c2b02ec9ad6f3c7b61fd3d33f` |
 | `VERIFY_20261224165903_email_reminder_switch.sql` | 2 | `3532b9828c75a57486d25b28206ee64c00878f38ebbfd68a41827c11baea90c0` | `eb2cb2f7746572b896c21e8cf65bc6075a1747c31b83716a583abe5f23748ac4` |
 | `VERIFY_20261223014707_block_boundary_allows_closing.sql` | 2 | `b0c980fa1e439c6ccb04d090264e55ec45dd06efc193e369f23025446d33cab3` | `9c46d0517f4fc7763b0be3c54c09c2b006b6522441e84b48cc9b68a59806aba5` |
@@ -2303,9 +2309,9 @@ replay prints the switches at their default, enabled=f. The hosted endpoint retu
 so its response is judged by the rule above. The branch merges only after step 12 passes on
 production, then receives its supervised H5 release.
 
-W changes no function, trigger, policy or grant. Its thirteen rows are retained, inactive.
-To restore the prior word list, a new migration turns those rows on with one UPDATE; follow
-Migration roll-forward. The switch sections keep VERIFY of Q. No earlier VERIFY is superseded.
+W changes no function, trigger, policy or grant. Its 25 original rows are retained, inactive.
+To restore the prior word list, a new migration uses one UPDATE to turn those old rows on
+and one UPDATE to turn the new phrases off; follow Migration roll-forward. The switch sections keep VERIFY of Q. No earlier VERIFY is superseded.
 The frozen diagnostic exceptions recorded in Q's section remain unchanged.
 
 #### If a step fails
@@ -2316,7 +2322,7 @@ or repair database objects by hand. Read the ledger by name before sending an AP
 | Failure | State of the database | Next |
 |---|---|---|
 | No answer to a PRECHECK, VERIFY or switch read | Not judged: no response, an unrecognized response body, or a connection, load, timeout or shutdown error (SQLSTATE classes 08, 40, 53, 57 and 58, and 55P03 and XX000). That request changed nothing; the ledger says whether W is applied | Stop. Only with the release owner's approval, start again at the step given by the ledger. |
-| PRECHECK fails | This run changed nothing; `everyday_words_precheck_missing_or_inactive` means a required row is missing or already inactive, including an already applied W | Stop. Fix nothing on the database; the release owner reviews the error. |
+| PRECHECK fails | This run changed nothing; `everyday_words_precheck_missing_or_inactive` means a required row is missing or already inactive, including an already applied W; `everyday_words_precheck_existing_phrase` means a replacement phrase already exists | Stop. Fix nothing on the database; the release owner reviews the error. |
 | APPLY: committed | The ledger holds the stem | Continue at step 3. |
 | APPLY: absent | Repeated reads do not hold the stem | Stop. Only with the release owner's approval, start again at PRECHECK. |
 | APPLY: unknown | No ledger read succeeded | Send nothing until a ledger read by name succeeds. |
