@@ -66,8 +66,9 @@ let latestRequestId = 0
 const DIRECT_SEARCH = true
 // For all calls of one page together, the file of the search included. After that the server's function is asked.
 const DIRECT_SEARCH_TIMEOUT_MS = 10_000
-// The search on the page. `pages` is null as soon as it goes on through the server's function.
-let directSearch: { key: string; pages: Pages<Post> | null; calls: AbortController } | null = null
+// The search on the page. `pages` is null as soon as it goes on through the server's function. `ahead`: how many pages
+// the first one of the list took besides its own, which the list does not know of.
+let directSearch: { key: string; pages: Pages<Post> | null; calls: AbortController; ahead: number } | null = null
 /** What the topics shown were found by in the place of words that nothing holds. */
 const meant = ref<Meant>([])
 function stopDirectSearch() {
@@ -461,7 +462,7 @@ export function usePlaza() {
    */
   async function readSearchPage(text: string, page: number, category: PostCategory | undefined, sort: PlazaSort): Promise<Awaited<ReturnType<Pages<Post>>> | null> {
     const key = JSON.stringify([text, category, sort]), calls = new AbortController()
-    if (page === 0) directSearch = { key, pages: null, calls }
+    if (page === 0) directSearch = { key, pages: null, calls, ahead: 0 }
     const search = directSearch
     if (!search || search.key !== key || (page > 0 && !search.pages)) return null
     search.calls = calls
@@ -493,7 +494,7 @@ export function usePlaza() {
           },
         })
       }
-      return await search.pages!(page, PAGE_SIZE)
+      return await search.pages!(page + search.ahead, PAGE_SIZE)
     } catch (err: any) {
       // What the function refuses reaches the reader as it always did, and the page can be asked for again.
       if (err?.fromFunction) throw err
@@ -507,7 +508,7 @@ export function usePlaza() {
       }
       // The rows shown so far stay. The search has given up its reads: the function goes on from its first row, and
       // a row that is shown does not come again.
-      return await search.pages!(page, PAGE_SIZE)
+      return await search.pages!(page + search.ahead, PAGE_SIZE)
     } finally {
       clearTimeout(timer)
     }
@@ -556,9 +557,10 @@ export function usePlaza() {
       if (requestId !== latestRequestId) return
       if (page === 0) meant.value = found?.meant ?? []
       // Rows of blocked people only: nothing to show while the function is late, so this page waits for it.
-      for (let next = 1; page === 0 && found?.late && found.rows.every(row => moderation.blockedIds.value.has(row.user_id)); next++) {
-        found = await readSearchPage(search!, next, category, sort)
+      while (page === 0 && found?.late && found.rows.every(row => moderation.blockedIds.value.has(row.user_id))) {
+        found = await readSearchPage(search!, 1, category, sort)
         if (requestId !== latestRequestId) return
+        if (directSearch) directSearch.ahead++
       }
       if (found) {
         data = found.rows

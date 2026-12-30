@@ -184,6 +184,24 @@ test('a late first page of blocked people only: the page goes on loading until t
   assert.deepEqual([h.posts.value.map(row => row.title), h.loading.value, h.fetchError.value], [['CS225 notes'], false, ''])
 })
 
+test('after a first page that took a second one into itself, the next page brings new topics at once', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW })
+  globalThis.uni = { showToast() {} }
+  let refusals = 1
+  const rows = [...old(['CS 225 study', { user_id: 'blocked' }]), ...many(45, i => `CS225 notes ${i}`)]
+  const h = community({ rows, blocked: ['blocked'], user: 'reader', answer: call => asksFunction(call) && refusals-- > 0 ? { status: 500, code: '57014', message: 'canceling statement due to statement timeout' } : undefined })
+  await h.fetchPosts({ search: 'cs', reset: true })
+  assert.equal(h.posts.value.length, 20)
+  for (const [page, shown] of [[1, 40], [2, 45]]) {
+    await h.fetchPosts({ search: 'cs', page })
+    assert.equal(h.posts.value.length, shown, `page ${page}`)
+  }
+  // The next search counts from its own first page.
+  await h.fetchPosts({ search: 'cs225', reset: true })
+  await h.fetchPosts({ search: 'cs225', page: 1 })
+  assert.equal(h.posts.value.length, 40)
+})
+
 const LATE = old('CS 225 study group', 'A cs question', 'CS225 exam notes', 'CS225 求助'), READ = ['CS 225 study group', 'A cs question']
 const asksFunction = call => call.path !== 'posts'
 /** The delays the code under test sets a timer for. */
