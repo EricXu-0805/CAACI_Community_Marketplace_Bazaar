@@ -193,4 +193,41 @@ describe('client keyword drift: what contentSafety.ts refuses, the database refu
     assert.deepEqual(published, [],
       `the database publishes these, so contentSafety.ts must not refuse them:\n${published.join('\n')}`)
   })
+
+  it('publishes the thirteen everyday word sentences', () => {
+    const sentences = [
+      '\u51fa\u4e00\u526f BT \u8033\u673a', 'I know some JS', 'Is LY here?',
+      'CS 173 \u7684 gcd \u8bc1\u660e', 'Amateur radio', 'Hardcore gamer keyboard',
+      'Brooks Adrenaline shoes', '\u770b\u7403\u5f88\u6709\u6fc0\u60c5',
+      '\u505c\u8f66\u4f4d\u6691\u5047\u514d\u8d39\u4f7f\u7528',
+      '\u642c\u5bb6\u7eb8\u7bb1\u514d\u8d39\u7d22\u53d6',
+      '\u516c\u5bd3\u7684\u7f51\u7edc\u5de5\u4f5c\u6b63\u5e38\u5417',
+      '988 Suicide & Crisis Lifeline', '\u81ea\u6740\u5e72\u9884\u70ed\u7ebf',
+    ]
+    const refused = psql(`
+      SELECT sentence, public.content_moderation_check(sentence)
+      FROM jsonb_array_elements_text($sentences$${JSON.stringify(sentences)}$sentences$::jsonb) AS cases(sentence)
+      WHERE public.content_moderation_check(sentence) IS NOT NULL;
+    `).trim()
+    assert.equal(refused, '', refused)
+  })
+
+  it('keeps the related phrase controls refused', () => {
+    const sentences = [
+      '\u6fc0\u60c5\u89c6\u9891', 'amateur porn', 'hardcore porn', '\u529e\u8bc1',
+      '\u62db\u8058\u7f51\u7edc\u5de5\u4f5c\u8005\uff0c\u957f\u671f\uff0c\u9760\u8c31',
+      '\u5b8c\u5168\u81ea\u6740\u624b\u518c',
+    ]
+    const published = psql(`
+      SELECT sentence FROM jsonb_array_elements_text($sentences$${JSON.stringify(sentences)}$sentences$::jsonb) AS cases(sentence)
+      WHERE public.content_moderation_check(sentence) IS NULL;
+    `).trim()
+    assert.equal(published, '', published)
+  })
+
+  it('verifies the everyday word release against the replayed lexicon', () => {
+    const verification = readFileSync(path.join(ROOT,
+      'supabase/_ops/VERIFY_20261230202314_everyday_words.sql'), 'utf8')
+    psql(verification)
+  })
 })
