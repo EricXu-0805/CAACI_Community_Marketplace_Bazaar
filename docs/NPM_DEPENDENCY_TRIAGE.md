@@ -3,6 +3,19 @@
 Refreshed 2026-10-05 UTC using Node 22.23.3 and npm 11.21.0. The current
 status is dated 2026-12-31; the sections after it are earlier records.
 
+## Status 2026-12-31, second change
+
+Three advisories were published on December 30 UTC between 21:04 and 21:11:
+GHSA-rx28-c24h-x234 (`ws`, high: memory held back by small messages),
+GHSA-c2rc-mfgr-7g6v and GHSA-hp5p-9wvv-f553 (`glob` 14, moderate: an ignore
+pattern passed over). GitHub lists all three for this lock; `npm audit` did not
+know them yet when this was written, so the gate was still green. `ws` moves
+from 8.23.0 to 8.23.2 and `glob` under `@sentry/bundler-plugin-core` from 14.0.6
+to 14.0.9, the first releases with every fix. The website does not carry `ws`:
+a browser brings its own socket. `glob` runs while the app is being built, and
+only when source maps are uploaded. H5 and WeChat builds made before and after
+the change are byte-for-byte identical.
+
 ## Status 2026-12-31
 
 GHSA-p9q2-3w37-w9wr (`minimatch` 11, moderate: superlinear compile time) was
@@ -10,8 +23,8 @@ published on December 30 UTC and turns the audit on main red. The override under
 `@sentry/bundler-plugin-core` moves from 11.0.10 to 11.0.25, the first fixed
 release. It asks for `brace-expansion` 5.1.6 or later, so that override moves
 from 5.0.12 to 5.1.6; `minimatch` is its only dependent here. Neither runs in a
-build: the one dependent of `minimatch`, `glob` 14.0.6, carries its own copy in
-the files it loads. H5 and WeChat builds made before and after the change are
+build: the one dependent of `minimatch`, `glob` 14.0.6, carries its own, older
+copy in the files it loads. H5 and WeChat builds made before and after the change are
 byte-for-byte identical, and the gate's `npm audit` (npm 11) reports 0
 vulnerabilities on December 30 UTC.
 
