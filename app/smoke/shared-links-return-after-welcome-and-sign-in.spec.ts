@@ -568,3 +568,30 @@ test.describe('a price for the whole term keeps its mark and the language button
     }
   }
 })
+
+test.describe('the language button of the event page stays where it is while the event loads', () => {
+  test.use({ locale: 'en-US' })
+  test('at 390px the button stands in the same place before and after the event has come', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    const shown = LANGUAGE_PAGES.find(entry => entry.name === 'an event')!
+    await install(page, shown, null)
+    let release!: () => void
+    const held = new Promise<void>(resolve => { release = resolve })
+    await page.route('**/rest/v1/rpc/list_community_events', async route => { await held; await route.fallback() })
+    const asked = page.waitForRequest('**/rest/v1/rpc/list_community_events')
+    await page.goto(`/#${shown.path}`)
+    await asked
+    const button = languageChoice(page, shown).getByRole('button', { name: say('en', 'a11y.langToggle'), exact: true })
+    await expect(button).toBeVisible()
+    await expect(page.locator('.ed-state[aria-busy="true"]')).toBeVisible()
+    const before = (await button.boundingBox())!
+
+    release()
+    await shown.landed(page, 'en')
+    await expect(page.locator('.header .ed-more')).toBeVisible()
+    expect((await button.boundingBox())!).toEqual(before)
+    // A tap where the button stood is a tap on the button, not on the menu.
+    await page.mouse.click(before.x + before.width / 2, before.y + before.height / 2)
+    await shown.reads(page, 'zh')
+  })
+})

@@ -22,6 +22,10 @@
       <LanguageToggle v-if="authState === 'anonymous'" class="header-language" />
       <!-- #endif -->
       <EventMenu v-if="event && !loading" :event="event" @cancelled="onCancelled" />
+      <!-- #ifdef H5 -->
+      <!-- The menu's place while the event loads: the language button does not move under a tap. -->
+      <view v-if="loading" class="header-menu-slot" aria-hidden="true" />
+      <!-- #endif -->
     </view>
 
     <view v-if="loading" class="ed-state" aria-busy="true">
@@ -269,8 +273,9 @@ function onCancelled(result: { readonly id: string; readonly cancelled_at: strin
 .header-title { flex: 1; font-size: 17px; font-weight: 600; color: var(--ink); }
 /* #ifdef H5 */
 .header .header-language { padding: 0; margin: -6px 0; }
+.header .header-menu-slot { width: 44px; height: 44px; flex: none; }
 @media (min-width: 768px) {
-  .header .header-language { display: none; }
+  .header .header-language, .header .header-menu-slot { display: none; }
 }
 /* #endif */
 .ed { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-5) var(--space-4) var(--space-8); background: var(--surface); }
