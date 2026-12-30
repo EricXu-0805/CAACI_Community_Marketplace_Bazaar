@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { community, HOSTILE, until } from './search-fixture.mjs'
+import { community, HOSTILE, loadSearchModule, until } from './search-fixture.mjs'
 
 /*
  * The community search as the web page does it: usePlaza as shipped reads `posts` itself, through the real
@@ -156,6 +156,22 @@ test('a pinned topic that only the function finds stands behind the pinned ones 
   await h.fetchPosts({ search: 'cs', reset: true })
   assert.deepEqual(titles(h).slice(0, 3), [known.title, pinned.title, 'A cs question 0'])
   assert.equal(new Set(h.posts.value.map(row => row.id)).size, 14)
+  // The same on a page that is full without the function, where its answer is there before the reads are.
+  const search = loadSearchModule()('search')
+  let answered
+  const answer = new Promise(resolve => { answered = resolve })
+  const full = community({ rows: [...Array.from({ length: 45 }, (_, i) => post(i, `A cs question ${i}`)), pinned, known], file: async () => ({
+    ...search,
+    searchCommunity: (text, reads) => search.searchCommunity(text, {
+      ...reads,
+      read: async (...args) => { await answer; return reads.read(...args) },
+      today: async (...args) => { const rows = await reads.today(...args); answered(); return rows },
+    }),
+  }) })
+  await full.fetchPosts({ search: 'cs', reset: true })
+  assert.deepEqual(titles(full).slice(0, 3), [known.title, pinned.title, 'A cs question 0'])
+  for (let page = 1; full.hasMore.value && page < 9; page++) await full.fetchPosts({ search: 'cs', page })
+  assert.equal(full.posts.value.length, 47)
 })
 
 test('a topic that holds only a guess comes after every topic with the word as typed, on whatever page', async () => {
