@@ -3,15 +3,18 @@
  * nobody else pays for the lists in it; the mini-program does not have it.
  */
 import { captureException, recordSearch } from '../utils/sentry'
-import { orderRows, rankRows, type RowText } from './order'
-import { readQuery, secondTry, unique } from './query'
-import { anyTerm, forumTerms, looseForumTerms, looseMarketTerms, marketPairs, marketTerms, nickname, twoPieces, typedText } from './terms'
+import { meantBy, orderRows, unheld, type RowText } from './order'
+import { adopted, readQuery, strays, unique, type Piece } from './query'
+import { anyTerm, forumTerms, marketPairs, marketTerms, nickname, twoPieces, typedText } from './terms'
 
+/** What was typed, where nothing holds it, and the word the rows were found by. */
+export type Meant = { typed: string; meant: string }[]
 /**
  * The pages of a search by their number, 0 first. After a page with `more` another one may follow, however short it is.
  * `late`: the page is short because the search function has not answered; the next page waits for it.
+ * `meant`: on the first page, the words that stand for what was typed.
  */
-export type Pages<T> = (page: number, size: number) => Promise<{ rows: T[]; more: boolean; late?: boolean }>
+export type Pages<T> = (page: number, size: number) => Promise<{ rows: T[]; more: boolean; late?: boolean; meant?: Meant }>
 type Row = { id: string }
 
 const lines = (...texts: unknown[]) => texts.filter(Boolean).join('\n')
@@ -70,8 +73,8 @@ export interface CommunityReads<T> {
   read(condition: string, limit: number, offset: number): Promise<T[]>
   /** The same for posts by authors whose nickname matches an expression. */
   by(expression: string, limit: number): Promise<T[]>
-  /** search_community_posts under the same filters, with the terms the page has always sent. */
-  today(limit: number, offset: number): Promise<T[]>
+  /** search_community_posts under the same filters, with the terms the page has always sent but for these. */
+  today(limit: number, offset: number, without: Set<string>): Promise<T[]>
 }
 /** Whole posts come back, so a call takes only so many. */
 const FORUM_ROWS = 50
@@ -79,94 +82,84 @@ const FORUM_ROWS = 50
 const FORUM_ROWS_LATER = 100
 
 export function searchCommunity<T extends Row>(text: string, reads: CommunityReads<T>): Pages<T> {
-  const query = readQuery(text), terms = forumTerms(query), any = terms.length ? anyTerm(query, terms) : '', author = nickname(query)
-  // The same without what was probably meant: the words as typed and other words for them.
-  const guessing = !!any && query.pieces.some(piece => piece.near.length)
-  const typed = guessing ? anyTerm(query, forumTerms({ ...query, pieces: query.pieces.map(piece => ({ ...piece, near: [] })) })) : any
-  const english = /[a-z]{2}/.test(query.text)
+  const typed = readQuery(text), author = nickname(typed), english = /[a-z]{2}/.test(typed.text), without = strays(typed, 'aliases')
   const textOf = (post: any): RowText => ({
     title: post.title ?? '', body: lines(post.content, english && post.content_i18n?.en), name: post.profile?.nickname, pinned: post.is_pinned,
   })
   const startedAt = Date.now(), fresh = firstTime<T>(), ends: number[] = []
-  // Rows that hold only a guess wait in `guessed` until the reads of what was typed and the function are over.
-  let rows: T[] = [], guessed: T[] = [], calls = 0, late = false, begun: Promise<void> | null = null
-  const older = { condition: typed, offset: FORUM_ROWS, over: !any }, olderGuesses = { condition: any, offset: FORUM_ROWS, over: true }
+  let query = typed, missing: Piece[] = [], rows: T[] = [], calls = 0, late = false, begun: Promise<void> | null = null
+  let older = { condition: '', offset: FORUM_ROWS, over: true }
   const read = (condition: string, from = 0) => { calls++; return reads.read(condition, FORUM_ROWS, from) }
   const by = (expression: string) => { calls++; return reads.by(expression, FORUM_ROWS) }
-  const rest = today<T>((limit, from) => { calls++; return reads.today(limit, from) }, FORUM_ROWS_LATER, 'plaza.search_more', FORUM_ROWS)
+  const rest = today<T>((limit, from) => { calls++; return reads.today(limit, from, without) }, FORUM_ROWS_LATER, 'plaza.search_more', FORUM_ROWS)
   // A row that is left out here has not come: the function may still give it.
-  const ordered = (found: T[]) => {
-    const ranked = rankRows(firstTime<T>()(found), query, textOf, true)
-    guessed.push(...ranked.filter(r => r.guess).map(r => r.row))
-    return fresh(ranked.filter(r => !r.guess).map(r => r.row))
-  }
-  /** Rows of the function, in its order. */
-  const given = (found: T[]) => {
-    if (!guessing) return fresh(found)
-    const guesses = new Set(rankRows(found, query, textOf, false).filter(r => r.guess).map(r => r.row))
-    guessed.push(...guesses)
-    return fresh(found.filter(row => !guesses.has(row)))
-  }
+  const ordered = (found: T[]) => fresh(orderRows(firstTime<T>()(found), query, textOf, true))
   /** Pinned rows of the function, behind the pinned ones that were read. */
   const lift = (found: T[]) => {
-    const pinned = given(found.filter(row => textOf(row).pinned)), at = rows.findIndex(row => !textOf(row).pinned)
+    const pinned = fresh(found.filter(row => textOf(row).pinned)), at = rows.findIndex(row => !textOf(row).pinned)
     rows.splice(at < 0 ? rows.length : at, 0, ...pinned)
   }
-  const readOlder = async (reading: typeof older, wanted: number, into: (found: T[]) => T[]) => {
-    for (let tries = 0; rows.length < wanted && !reading.over; tries++) {
-      // After a read that failed the function goes on alone.
-      const more = await read(reading.condition, reading.offset).catch((error) => { older.over = olderGuesses.over = true; throw error })
-      reading.offset += FORUM_ROWS
-      reading.over = more.length < FORUM_ROWS || tries === 2
-      rows.push(...into(more))
-    }
-  }
 
-  /** Rows up to `wanted`: the older ones of one word, then what the function gives besides, then the guesses. */
-  const fill = async (wanted: number, first: boolean) => {
-    await readOlder(older, wanted, ordered)
+  /** Rows up to `wanted`: the older ones of one word, then what the function gives besides. */
+  const fill = async (start: number, size: number, first: boolean) => {
+    const wanted = start + size, from = first ? startedAt : Date.now()
+    for (let tries = 0; rows.length < wanted && !older.over; tries++) {
+      // After a read that failed the function goes on alone.
+      const more = await read(older.condition, older.offset).catch((error) => { older.over = true; throw error })
+      older.offset += FORUM_ROWS
+      older.over = more.length < FORUM_ROWS || tries === 2
+      rows.push(...ordered(more))
+    }
     late = false
     while (rows.length < wanted && !rest.over) {
-      const more = await rest.next(first && rows.length + guessed.length ? startedAt + MORE_TIMEOUT_MS - Date.now() : undefined)
+      // Rows at hand do not wait long for the others.
+      const more = await rest.next(rows.length > start ? from + MORE_TIMEOUT_MS - Date.now() : undefined)
       if (!more) { late = true; break }
       if (first) lift(more)
-      rows.push(...given(more))
+      rows.push(...fresh(more))
     }
     // A first page that is full without the function does not wait for its pinned rows: they may come later.
     if (first) lift(rest.waiting)
-    if (rows.length >= wanted) return
-    rows.push(...fresh(guessed))
-    guessed = []
-    if (!late) await readOlder(olderGuesses, wanted, found => fresh(orderRows(found, query, textOf, true)))
   }
   const begin = async (size: number) => {
+    const terms = forumTerms(query), any = terms.length ? anyTerm(query, terms) : ''
     const first = any ? Promise.all([read(any), author ? by(author) : []]) : null
     void rest.begin().catch(() => { /* asked again when its rows are needed, and reported there */ })
     if (first) {
       const [found, named] = await first
       // A full answer has room for the newest rows only: ask for the ones that hold two pieces, for titles, for the
-      // text as it was typed, and for one word without the guesses.
+      // text as it was typed. Beside other words the ones that may be slips go before the titles: whether somebody
+      // wrote them decides about the guess.
       const full = found.length === FORUM_ROWS, single = query.pieces.length < 2
-      const further = full ? unique([twoPieces(query), anyTerm(query, terms, ['title']), typedText(query), single ? typed : '']).filter(condition => condition && condition !== any) : []
-      const answers = await Promise.all(further.map(condition => read(condition)))
-      rows = ordered([...found, ...answers.flat(), ...named])
+      const unsure = { ...query, pieces: query.pieces.filter(piece => piece.near.length) }
+      const third = single || !unsure.pieces.length ? anyTerm(query, terms, ['title']) : anyTerm(unsure, forumTerms(unsure))
+      const further = full ? unique([twoPieces(query), third, typedText(query)]).filter(condition => condition && condition !== any) : []
+      const all = [...found, ...(await Promise.all(further.map(condition => read(condition)))).flat(), ...named]
       // One word goes on through the older rows. Of several, the best have come.
-      older.over = !full || !single || (answers[further.indexOf(typed)] ?? found).length < FORUM_ROWS
-      olderGuesses.over = !full || !single || !guessing
+      older = { ...older, condition: any, over: !full || !single }
+      missing = unheld([...all, ...rest.waiting], query, textOf)
+      if (missing.length) {
+        const kept = query.pieces
+        query = adopted(query, missing)
+        // The rows with the other words are here: this read is for the guesses alone.
+        const guessed = { ...query, pieces: query.pieces.filter(piece => !kept.includes(piece)) }
+        const condition = anyTerm(guessed, forumTerms(guessed)), more = await read(condition)
+        all.push(...more)
+        older = { ...older, condition, over: more.length < FORUM_ROWS || !single }
+      }
+      rows = ordered(all)
     }
-    await fill(size, true)
-    const again = rows.length ? null : secondTry(query)
-    if (again) rows = fresh(orderRows(await read(anyTerm(again, looseForumTerms(again))), again, textOf, true))
+    await fill(0, size, true)
     recordSearch('community', startedAt, rows.length, calls)
   }
   return async (page, size) => {
     await (begun ??= begin(size))
     const start = page ? ends[page - 1] ?? page * size : 0
-    if (page) await fill(start + size, false)
+    if (page) await fill(start, size, false)
     const shown = rows.slice(start, start + size)
     ends[page] = start + shown.length
-    const more = !older.over || !rest.over || !olderGuesses.over || guessed.length > 0 || rows.length > ends[page]
-    return { rows: shown, more, late: late && shown.length < size }
+    const more = !older.over || !rest.over || rows.length > ends[page]
+    return { rows: shown, more, late: late && shown.length < size, ...(page ? {} : { meant: meantBy(shown, typed, missing, textOf) }) }
   }
 }
 
@@ -178,7 +171,9 @@ const MARKET_ROWS = 100
 
 /** `sent`: the terms the page has always sent for this text. */
 export function searchListings<T extends Row>(text: string, askMarket: AskMarket<T>, sent: string[]): Pages<T> {
-  const query = readQuery(text), terms = marketTerms(query)
+  const query = readQuery(text), out = strays(query)
+  sent = sent.filter(term => !out.has(term))
+  let terms = marketTerms(query), missing: Piece[] = []
   // The function gives both languages of the description, not the plain one.
   const textOf = (item: any): RowText => ({
     title: lines(item.title, item.title_i18n?.zh, item.title_i18n?.en, item.listing_details?.origin, item.listing_details?.destination),
@@ -187,10 +182,10 @@ export function searchListings<T extends Row>(text: string, askMarket: AskMarket
   const startedAt = Date.now(), fresh = firstTime<T>(), ends: number[] = []
   let rows: T[] = [], calls = 0, offset = MARKET_ROWS, ended = !terms.length, begun: Promise<void> | null = null
   const ask = (asked: string[], limit = MARKET_ROWS, from = 0) => { calls++; return askMarket(asked, limit, from) }
-  const more = (asked: string[]) => added(ask(asked), 'items.search_more')
   const rest = today<T>((limit, from) => ask(sent, limit, from), MARKET_ROWS, 'items.search_more')
   // Where the terms here hold every term of before, the pages of these terms are all the function has.
-  rest.over = sent.every(term => terms.includes(term))
+  const holdsSent = () => sent.every(term => terms.includes(term))
+  rest.over = holdsSent()
 
   const fill = async (wanted: number, size: number, first: boolean) => {
     while (rows.length < wanted && !ended) {
@@ -211,11 +206,23 @@ export function searchListings<T extends Row>(text: string, askMarket: AskMarket
       ended = found.length < MARKET_ROWS
       // A full answer has room for the best single words only: ask for rows with two of them.
       const pairs = ended ? [] : marketPairs(query)
-      rows = orderRows(fresh([...found, ...(pairs.length ? await more(pairs) ?? [] : [])]), query, textOf, false)
+      if (pairs.length) found.push(...await added(ask(pairs), 'items.search_more') ?? [])
+      missing = unheld(found, query, textOf)
+      if (missing.length) {
+        const meant = adopted(query, missing), wanted = marketTerms(meant)
+        const more = await (found.length ? added(ask(wanted), 'items.search_more') : ask(wanted))
+        if (more) {
+          rows = orderRows(fresh(more), meant, textOf, false)
+          terms = wanted
+          // The first terms have more only where their answer was full, and then the ones of before go on.
+          rest.over = (ended && rest.over) || holdsSent()
+          ended = more.length < MARKET_ROWS
+        }
+        else missing = []
+      }
+      rows.push(...orderRows(fresh(found), query, textOf, false))
     }
     await fill(size, size, true)
-    const again = rows.length ? null : secondTry(query)
-    if (again) rows = fresh(orderRows(await more(looseMarketTerms(again)) ?? [], again, textOf, true))
     recordSearch('market', startedAt, rows.length, calls)
   }
   return async (page, size) => {
@@ -224,6 +231,6 @@ export function searchListings<T extends Row>(text: string, askMarket: AskMarket
     if (page) await fill(start + size, size, false)
     const given = rows.slice(start, start + size)
     ends[page] = start + given.length
-    return { rows: given, more: !ended || !rest.over || rows.length > ends[page] }
+    return { rows: given, more: !ended || !rest.over || rows.length > ends[page], ...(page ? {} : { meant: meantBy(given, query, missing, textOf) }) }
   }
 }

@@ -8,7 +8,7 @@
  * The market calls search_items_fuzzy_v2, which takes twelve terms ready for LIKE.
  */
 import { expandSearch } from '../utils'
-import { fillGaps, GAP, HAN, simplified, tight, turns, unique, type SearchQuery } from './query'
+import { fillGaps, GAP, HAN, simplified, strays, tight, turns, underMainName, unique, type SearchQuery } from './query'
 
 /** An address of 8,000 characters is refused somewhere on the way. What stands beside the condition takes 1,000. */
 const LONGEST_CONDITION = 4000, LONGEST_TERM = 40, LONGEST_NICKNAME = 40
@@ -54,12 +54,8 @@ export const nickname = ({ text }: SearchQuery) =>
   text.length > 1 && text.length <= LONGEST_NICKNAME ? (/^[a-z0-9]{2,3}$/.test(text) ? '(^|[^a-z0-9])' : '') + anywhere(text) : ''
 
 // ---- terms ---------------------------------------------------------------------------------------------------------
-/** What the lists of the app would make of the query, spelt as they spell it. */
-const listed = ({ pieces, text }: SearchQuery) =>
-  expandSearch(pieces.some(p => p.near.length) ? pieces.map(p => p.near[0] ?? p.run ?? fillGaps(p.own[0], ' ')).join(' ') : text)
-/** What was meant, and two Chinese words for the same: the English ones are in the lists of the app. */
-const others = ({ pieces }: SearchQuery) =>
-  turns(pieces.map(({ near: [meant, ...near], same }) => [meant ?? '', ...[...near, ...same].filter(w => HAN.test(w))].filter(Boolean).slice(0, 2)))
+/** Two Chinese words for the same: the English ones are in the lists of the app. */
+const others = ({ pieces }: SearchQuery) => turns(pieces.map(({ same }) => same.filter(word => HAN.test(word)).slice(0, 2)))
 
 /** The community's terms, the most telling first. */
 export function forumTerms(query: SearchQuery): string[] {
@@ -71,7 +67,7 @@ export function forumTerms(query: SearchQuery): string[] {
   const own = [...turns(query.pieces.map(p => p.own)), ...query.typed.filter(word => !HAN.test(word))]
   // The lists of the app also go by a part of what was typed: "phone plan" brings "iphone". What no row gets a place by
   // (order.ts) would only take the room of the rows that do.
-  const counted = new Set(query.pieces.flatMap(p => [...p.near, ...p.same])), more = listed(query).filter(word => counted.has(word))
+  const counted = new Set(query.pieces.flatMap(p => p.same)), more = expandSearch(underMainName(query)).filter(word => counted.has(word))
   const all = [...own.map(asked(false)), ...[...more, ...others(query)].map(asked(true))].filter(t => t.term.trim())
   // What holds a term that is sent already ("macbook" beside "mac", the text beside its pieces) can bring nothing new.
   const needed = all.filter(({ term, as }, i) => !all.some((o, j) => (j < i || o.term.length < term.length) && o.as !== as && o.found.test(term)))
@@ -79,10 +75,6 @@ export function forumTerms(query: SearchQuery): string[] {
   const parts = [...turns(query.pieces.map(p => p.parts ?? [])).map(asked(false)), ...turns(query.pieces.map(p => p.partsSame ?? [])).map(asked(true))]
   return unique([...needed, ...parts].map(t => t.as)).slice(0, MOST_FORUM)
 }
-/** For the second try: characters and parts of words, wherever they stand. */
-const loose = ({ pieces }: SearchQuery) => unique(turns(pieces.map(p => p.own))).slice(0, MOST_FORUM)
-export const looseForumTerms = (query: SearchQuery) => loose(query).map(anywhere)
-
 // ---- conditions for or=() ------------------------------------------------------------------------------------------
 const holdsAny = (columns: string[], terms: string[]) => columns.map(column => `${column}.imatch."${terms.join('|')}"`).join(',')
 const fits = (condition: string) => new URLSearchParams({ or: `(${condition})` }).toString().length <= LONGEST_CONDITION
@@ -103,7 +95,7 @@ export function typedText(query: SearchQuery): string {
 /** Rows that hold two pieces of the query, whichever; empty if it has only one. */
 export function twoPieces(query: SearchQuery): string {
   const columns = columnsFor(query)
-  const ways = query.pieces.slice(0, 4).map(p => [...p.own.map(t => [t, false] as const), ...[...p.near, ...p.same].map(t => [t, true] as const)]
+  const ways = query.pieces.slice(0, 4).map(p => [...p.own.map(t => [t, false] as const), ...p.same.map(t => [t, true] as const)]
     .slice(0, 4).map(([t, of]) => expression(t.slice(0, LONGEST_TERM), of)))
   for (let pieces = ways.length; pieces > 1; pieces--) {
     for (let terms = pieces === ways.length ? 4 : 1; terms; terms--) {
@@ -121,13 +113,14 @@ const like = (term: string) => fillGaps(term.replace(/[%_\\]/g, '\\$&'), '_')
 
 /** The market's terms. Its rows hold both languages, so all that was asked for before is asked first. */
 export function marketTerms(query: SearchQuery): string[] {
-  const terms = query.plain ? expandSearch(query.text) : [...listed(query), ...turns(query.pieces.map(p => p.own)), ...query.typed, ...others(query)]
-  return unique(terms.map(like)).filter(term => term.trim()).slice(0, MOST_MARKET)
+  const text = underMainName(query), out = strays(query), listed = expandSearch(text)
+  const terms = query.plain && text === query.text && !out.size ? listed
+    : [...(text === query.text ? [] : [query.text]), ...listed, ...turns(query.pieces.map(p => p.own)), ...query.typed, ...others(query)]
+  return unique(terms.filter(term => !out.has(term)).map(like)).filter(term => term.trim()).slice(0, MOST_MARKET)
 }
-export const looseMarketTerms = (query: SearchQuery) => loose(query).map(like)
 /** Terms that hold two pieces, in either order, and the words for them. */
 export function marketPairs({ pieces }: SearchQuery): string[] {
-  const words = pieces.slice(0, 3).map(p => [...p.own, ...p.near, ...p.same].map(t => like(t.slice(0, LONGEST_TERM))))
+  const words = pieces.slice(0, 3).map(p => [...p.own, ...p.same].map(t => like(t.slice(0, LONGEST_TERM))))
   const pairs = words.flatMap((some, i) => words.slice(i + 1).map(others =>
     some.flatMap((a, x) => others.map((b, y) => ({ a, b, late: x + y }))).sort((p, q) => p.late - q.late)))
   return turns(pairs.map(pair => pair.flatMap(({ a, b }) => [`${a}%${b}`, `${b}%${a}`]))).slice(0, MOST_MARKET)

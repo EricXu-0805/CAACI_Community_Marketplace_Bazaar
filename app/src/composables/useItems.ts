@@ -24,7 +24,7 @@ import { assertWritesAllowed } from './useRestriction'
 import { captureException } from '../utils/sentry'
 // #ifdef H5
 import { loadSearch } from '../search/load'
-import type { Pages } from '../search'
+import type { Meant, Pages } from '../search'
 // #endif
 import {
   assertI18nWrite,
@@ -57,6 +57,12 @@ let latestRequestId = 0
 // #ifdef H5
 // The search on the page. `pages` is null where the server's order stands, as it does in the mini-program.
 let listingSearch: { key: string; pages: Pages<Item> | null } | null = null
+/** What the listings shown were found by in the place of words that nothing holds. */
+const meant = ref<Meant>([])
+function stopListingSearch() {
+  listingSearch = null
+  meant.value = []
+}
 /** The terms fetchItems sends where the function answers alone. */
 const sentTerms = (search: string) => expandSearch(search)
   .map(t => t.replace(/[%_]/g, '\\$&').slice(0, 100))
@@ -273,7 +279,7 @@ function resetItemState() {
   // with A's filtered snapshot or release B's loading/error state.
   latestRequestId += 1
   // #ifdef H5
-  listingSearch = null
+  stopListingSearch()
   // #endif
   latestFeedKey = ''
   latestFeedToday = ''
@@ -295,7 +301,7 @@ export function useItems() {
 
   // #ifdef H5
   /** One page of a search in the order of the page; null where the server's order stands. */
-  async function readSearchPage(options: Parameters<typeof fetchItems>[0] & object, key: string): Promise<{ rows: Item[]; more: boolean } | null> {
+  async function readSearchPage(options: Parameters<typeof fetchItems>[0] & object, key: string): Promise<Awaited<ReturnType<Pages<Item>>> | null> {
     const { search = '', page = 0, priceMin, priceMax } = options
     if (page === 0) {
       const run = listingSearch = { key, pages: null as Pages<Item> | null }
@@ -350,7 +356,7 @@ export function useItems() {
       discoveryPreferences = null
       discoveryPending = null
       // #ifdef H5
-      listingSearch = null
+      stopListingSearch()
       // #endif
       latestFeedCursors.clear()
       latestFeedKey = feedKey
@@ -386,6 +392,7 @@ export function useItems() {
       if (found) {
         data = found.rows
         searchHasMore = found.more
+        if (page === 0) meant.value = found.meant ?? []
       } else
       // #endif
       if (search && search.trim()) {
@@ -1638,5 +1645,8 @@ export function useItems() {
     deleteItem,
     removeOwnedItemImages,
     clearItems,
+    // #ifdef H5
+    meant,
+    // #endif
   }
 }

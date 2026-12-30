@@ -132,23 +132,56 @@ test('a read that fails on the third page: the topics shown stay, and the functi
   assert.equal(h.reports[0][1].tags.source, 'plaza.search_direct')
 })
 
-test('where the function is refused on a later page, the reader sees it and the same page brings the rest', async t => {
+test('where the function is refused on a later page, the rows at hand come with the line, and the next page brings the rest', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW })
-  const rows = [...many(30, i => `Pool ${i}`), ...old(['Sunday', { profile: { nickname: 'Pool shark' } }])]
+  const rows = [...many(30, i => `Pool ${i}`), ...old(['Sunday', { profile: { nickname: 'Pool shark' } }], 'Whirlpool')]
   let refuse = true
   globalThis.uni = { showToast() {} }
   const h = community({ rows, answer: call => refuse && call.path !== 'posts' ? { status: 500, code: '57014', message: 'canceling statement due to statement timeout' } : undefined })
   // The first page is full without it.
   await h.fetchPosts({ search: 'pool', reset: true })
   assert.equal(h.fetchError.value, '')
-  await h.fetchPosts({ search: 'pool', page: 1 })
+  assert.equal(await h.fetchPosts({ search: 'pool', page: 1 }), true)
   assert.ok(h.fetchError.value)
-  assert.equal(h.posts.value.length, 20)
+  assert.equal(h.posts.value.length, 31)
+  // Without a single row more the page fails, and is asked for again.
+  assert.notEqual(await h.fetchPosts({ search: 'pool', page: 2 }), true)
+  assert.ok(h.fetchError.value)
+  assert.equal(h.posts.value.length, 31)
   refuse = false
-  await h.fetchPosts({ search: 'pool', page: 1 })
+  await h.fetchPosts({ search: 'pool', page: 2 })
   assert.equal(h.fetchError.value, '')
-  assert.equal(new Set(h.posts.value.map(row => row.id)).size, 31)
+  assert.equal(new Set(h.posts.value.map(row => row.id)).size, 32)
   assert.equal(h.hasMore.value, false)
+})
+
+test('39 topics that were read and a function that always fails: the second page brings the other 19 and the line, without a toast', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW })
+  const toasts = []
+  globalThis.uni = { showToast: toast => toasts.push(toast) }
+  const h = community({ rows: many(39, i => `Sublease ${i}`), answer: call => call.path !== 'posts' ? { status: 500, code: '57014', message: 'canceling statement due to statement timeout' } : undefined })
+  await h.fetchPosts({ search: 'sublease', reset: true })
+  assert.deepEqual([h.posts.value.length, h.fetchError.value], [20, ''])
+  await h.fetchPosts({ search: 'sublease', page: 1 })
+  assert.equal(new Set(h.posts.value.map(row => row.id)).size, 39)
+  assert.ok(h.fetchError.value && h.hasMore.value)
+  assert.deepEqual(toasts, [])
+})
+
+test('a late first page of blocked people only: the page goes on loading until the function has answered', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: NOW })
+  const waits = delays(t)
+  let answer
+  const answering = new Promise(resolve => { answer = resolve })
+  const rows = old(['CS 225 study', { user_id: 'blocked' }], 'CS225 notes'), h = community({ rows, blocked: ['blocked'], user: 'reader', answer: async call => { if (asksFunction(call)) await answering } })
+  const first = h.fetchPosts({ search: 'cs', reset: true })
+  await until(() => waits.includes(3_000))
+  t.mock.timers.tick(3_000)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual([h.loading.value, h.fetchError.value], [true, ''])
+  answer()
+  await first
+  assert.deepEqual([h.posts.value.map(row => row.title), h.loading.value, h.fetchError.value], [['CS225 notes'], false, ''])
 })
 
 const LATE = old('CS 225 study group', 'A cs question', 'CS225 exam notes', 'CS225 求助'), READ = ['CS 225 study group', 'A cs question']
@@ -210,16 +243,16 @@ test('a function that is refused on a short first page: the same line, no toast,
   assert.deepEqual([h.fetchError.value, h.hasMore.value, toasts], ['', false, []])
 })
 
-test('where the reads find nothing the function is asked before anything is guessed, and its refusal is the error of before', async t => {
+test('where the reads find nothing the function is asked before a guess is, and its refusal is the error of before', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW })
   const h = community({ rows: old('The library closes early') })
   await h.fetchPosts({ search: 'lib', reset: true })
   assert.deepEqual(h.calls.map(call => call.path), ['posts', 'posts', 'rpc/search_community_posts'])
-  // Neither finds a word that nobody wrote: only then come the parts of it.
-  const slip = community({ rows: old('Telescope night') })
-  await slip.fetchPosts({ search: 'telescpoe', reset: true })
+  // Neither finds a word that nobody wrote: only then comes the read for what was meant.
+  const slip = community({ rows: old('The library closes early') })
+  await slip.fetchPosts({ search: 'libarry', reset: true })
   assert.deepEqual(slip.calls.map(call => call.path), ['posts', 'posts', 'rpc/search_community_posts', 'posts'])
-  assert.deepEqual(slip.posts.value.map(row => row.title), ['Telescope night'])
+  assert.deepEqual(slip.posts.value.map(row => row.title), ['The library closes early'])
   globalThis.uni = { showToast() {} }
   const refused = community({ rows: old('The library closes early'), answer: call => call.path === 'posts' ? undefined : { status: 500, code: '57014', message: 'canceling statement due to statement timeout' } })
   await refused.fetchPosts({ search: 'lib', reset: true })

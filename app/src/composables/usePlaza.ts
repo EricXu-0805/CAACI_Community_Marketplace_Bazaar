@@ -14,7 +14,7 @@ import { mpTextGate } from './useWechatSecCheck'
 import { addBreadcrumb, captureException } from '../utils/sentry'
 // #ifdef H5
 import { loadSearch } from '../search/load'
-import type { Pages } from '../search'
+import type { Meant, Pages } from '../search'
 // #endif
 import {
   assertI18nWrite,
@@ -68,9 +68,12 @@ const DIRECT_SEARCH = true
 const DIRECT_SEARCH_TIMEOUT_MS = 10_000
 // The search on the page. `pages` is null as soon as it goes on through the server's function.
 let directSearch: { key: string; pages: Pages<Post> | null; calls: AbortController } | null = null
+/** What the topics shown were found by in the place of words that nothing holds. */
+const meant = ref<Meant>([])
 function stopDirectSearch() {
   directSearch?.calls.abort()
   directSearch = null
+  meant.value = []
 }
 // #endif
 
@@ -477,10 +480,10 @@ export function usePlaza() {
         search.pages = file.searchCommunity<Post>(text, {
           read: (condition, limit, offset) => run(searchQuery(POST_SELECT, category, sort, q => q.or(condition)).range(offset, offset + limit - 1)),
           by: (expression, limit) => run(searchQuery(POST_SELECT_BY_AUTHOR, category, sort, q => q.filter('profile.nickname', 'imatch', expression)).limit(limit)),
-          today: async (limit, offset) => {
+          today: async (limit, offset, without) => {
             if (directSearch !== search) throw new Error('search_replaced')
             // The words as fetchPosts sends them where the function answers alone.
-            const terms = expandSearch(text).map(t => t.replace(/[%_]/g, '\\$&').slice(0, 100)).filter(Boolean)
+            const terms = expandSearch(text).filter(t => !without.has(t)).map(t => t.replace(/[%_]/g, '\\$&').slice(0, 100)).filter(Boolean)
             if (terms.length === 0) return []
             const { data, error } = await supabase.rpc('search_community_posts', {
               category_in: category ?? null, region_in: ACTIVE_REGION, terms_in: terms, sort_in: sort, limit_in: limit, offset_in: offset,
@@ -549,8 +552,14 @@ export function usePlaza() {
         return true
       }
       // #ifdef H5
-      const found = searching && DIRECT_SEARCH ? await readSearchPage(search!, page, category, sort) : null
+      let found = searching && DIRECT_SEARCH ? await readSearchPage(search!, page, category, sort) : null
       if (requestId !== latestRequestId) return
+      if (page === 0) meant.value = found?.meant ?? []
+      // Rows of blocked people only: nothing to show while the function is late, so this page waits for it.
+      for (let next = 1; page === 0 && found?.late && found.rows.every(row => moderation.blockedIds.value.has(row.user_id)); next++) {
+        found = await readSearchPage(search!, next, category, sort)
+        if (requestId !== latestRequestId) return
+      }
       if (found) {
         data = found.rows
       } else
@@ -1499,5 +1508,8 @@ export function usePlaza() {
     fetchMyActiveItems,
     fetchUserPosts,
     clearPosts,
+    // #ifdef H5
+    meant,
+    // #endif
   }
 }

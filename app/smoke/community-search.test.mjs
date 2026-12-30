@@ -29,12 +29,11 @@ test('a topic is found with a slip, a part, another language, the sound or the o
   // \u4f53\u80b2\u9986: sports hall, \u6e38\u6cf3: swimming.
   const hall = '\u4f53\u80b2\u9986\u5468\u672b\u51e0\u70b9\u5173\u95e8', swim = '\u54ea\u91cc\u53ef\u4ee5\u6e38\u6cf3'
   const translated = post(3, '\u6e7f\u6ed1\u7684\u8def', { content_i18n: { en: 'Slippery sidewalks after the storm' } })
-  const rows = [post(1, POOL), post(2, hall), translated, post(4, swim), post(5, 'Piano to give away'), post(6, 'Telescope night')]
+  const rows = [post(1, POOL), post(2, hall), translated, post(4, swim), post(5, 'Piano to give away'), post(6, 'Krannert Center tickets')]
   for (const [query, wanted] of [
     ['swiming pool', POOL], ['when does the pool open on weekends', POOL], ['pool sunday', POOL],
     ['\u9ad4\u80b2\u9928', hall], ['\u4f53\u80b2\u9986 \u5173\u95e8', hall], ['youyong', swim], ['slippery', translated.title],
-    // No list has the word: a second try finds it by its parts.
-    ['telescpoe', 'Telescope night'],
+    ['Krannart', 'Krannert Center tickets'],
   ]) {
     const h = community({ rows })
     await h.fetchPosts({ search: query, reset: true })
@@ -174,20 +173,85 @@ test('a pinned topic that only the function finds stands behind the pinned ones 
   assert.equal(full.posts.value.length, 47)
 })
 
-test('a topic that holds only a guess comes after every topic with the word as typed, on whatever page', async () => {
-  const rows = [...Array.from({ length: 40 }, (_, i) => post(i, `The library ${i}`)), ...Array.from({ length: 90 }, (_, i) => post(100 + i, `Libarry ${i}`)), post(800, 'Unlibarryish')]
+/** Reads a search to its last page and gives what the first one said was meant. */
+async function readAll(h, search) {
+  await h.fetchPosts({ search, reset: true })
+  const meant = h.meant.value
+  for (let page = 1; h.hasMore.value && page < 20; page++) await h.fetchPosts({ search, page })
+  assert.deepEqual(h.meant.value, meant, 'a later page changed what was meant')
+  return meant
+}
+
+test('a word that somebody wrote never brings a topic that only holds a guess', async () => {
+  // A right word that is a step from another one, a slip, pinyin that is a name, a word in another language, a part.
+  for (const [query, held, guess] of [
+    ['contrast', 'Contrast agent for the MRI', 'Contract with a landlord'], ['libarry', 'Libarry Lane', 'The library'], ['朝市', '周末朝市', '附近超市哪家好'],
+    ['youyong', 'Youyong Club', '哪里可以游泳'], ['消费', '香槟消费高吗', '小费给多少'],
+  ]) {
+    const h = community({ rows: [...Array.from({ length: 60 }, (_, i) => post(i, `${guess} ${i}`)), post(900, held)] })
+    assert.deepEqual(await readAll(h, query), [], query)
+    assert.deepEqual(titles(h), [held], query)
+  }
+})
+
+test('where nobody wrote a word, one more read asks for the guess, and the page says what was meant', async () => {
+  const h = community({ rows: Array.from({ length: 170 }, (_, i) => post(i, `The library ${i}`)) })
+  await h.fetchPosts({ search: 'Libarry', reset: true })
+  assert.deepEqual(h.meant.value, [{ typed: 'Libarry', meant: 'library' }])
+  assert.deepEqual(paths(h), ['posts', 'posts', 'rpc/search_community_posts', 'posts'])
+  assert.equal(h.posts.value.length, 20)
+  await readAll(h, 'Libarry')
+  assert.equal(new Set(h.posts.value.map(row => row.id)).size, 170)
+  // Both guesses in the one read.
+  const two = community({ rows: [post(1, 'Library hours'), post(2, 'Academic calendar'), post(3, 'Piano')] })
+  assert.deepEqual(await readAll(two, 'libarry calender'), [{ typed: 'libarry', meant: 'library' }, { typed: 'calender', meant: 'calendar' }])
+  assert.equal(two.calls.length, 4)
+  assert.deepEqual(new Set(titles(two)), new Set(['Library hours', 'Academic calendar']))
+  // Nothing is said where nothing is shown, and where the word is right.
+  for (const [query, rows] of [['libarry', [post(1, 'Piano')]], ['library', [post(1, 'The library')]]]) assert.deepEqual(await readAll(community({ rows }), query), [], query)
+})
+
+test('beside a word that many topics hold, an old topic with the other word as typed is found before anything is guessed', async () => {
+  const rows = [...Array.from({ length: 60 }, (_, i) => post(i, `Bike ${i}`)), post(800, 'Library tour'), post(900, 'Monday', { content: 'The libarry sign.' })]
   const h = community({ rows })
-  await h.fetchPosts({ search: 'libarry', reset: true })
-  for (let page = 1; h.hasMore.value && page < 20; page++) await h.fetchPosts({ search: 'libarry', page })
-  assert.equal(h.posts.value.length, 131)
-  assert.ok(titles(h).slice(0, 91).every(title => /libarry/i.test(title)), titles(h).join(' | '))
-  assert.ok(titles(h).slice(91).every(title => title.startsWith('The library')))
-  // Where nobody wrote it, the guesses go on to the last one.
-  const slip = community({ rows: Array.from({ length: 170 }, (_, i) => post(i, `The library ${i}`)) })
-  await slip.fetchPosts({ search: 'libarry', reset: true })
-  assert.equal(slip.posts.value.length, 20)
-  for (let page = 1; slip.hasMore.value && page < 20; page++) await slip.fetchPosts({ search: 'libarry', page })
-  assert.equal(new Set(slip.posts.value.map(row => row.id)).size, 170)
+  assert.deepEqual(await readAll(h, 'bike libarry'), [])
+  assert.ok(titles(h).includes('Monday') && !titles(h).includes('Library tour'))
+  // Where nobody wrote it, the read for the guess brings its topic however many hold the other word.
+  const slip = community({ rows: rows.slice(0, -1) })
+  await slip.fetchPosts({ search: 'bike libarry', reset: true })
+  assert.deepEqual(slip.meant.value, [{ typed: 'libarry', meant: 'library' }])
+  assert.ok(titles(slip).includes('Library tour'))
+})
+
+test('an answer of the function that is there in time counts for whether somebody wrote the word', async () => {
+  const search = loadSearchModule()('search')
+  let answered
+  const answer = new Promise(resolve => { answered = resolve })
+  // Only the function looks inside words.
+  const h = community({ rows: [post(1, 'Unlibarryish'), post(2, 'The library')], file: async () => ({
+    ...search,
+    searchCommunity: (text, reads) => search.searchCommunity(text, {
+      ...reads,
+      read: async (...args) => { await answer; return reads.read(...args) },
+      today: async (...args) => { const rows = await reads.today(...args); answered(); return rows },
+    }),
+  }) })
+  assert.deepEqual(await readAll(h, 'libarry'), [])
+  assert.deepEqual(titles(h), ['Unlibarryish'])
+})
+
+test('what was meant is gone with the next search, without words, and with the account', async () => {
+  const rows = [post(1, 'The library'), post(2, POOL)]
+  for (const leave of [h => h.fetchPosts({ search: 'pool', reset: true }), h => h.fetchPosts({ reset: true }), h => h.fetchPosts({ search: 'libarry', category: 'housing', reset: true }),
+    h => h.invalidatePosts(), h => h.signOut()]) {
+    const h = community({ rows, user: 'reader' })
+    await h.fetchPosts({ search: 'libarry', reset: true })
+    assert.equal(h.meant.value.length, 1)
+    const leaving = leave(h)
+    assert.deepEqual(h.meant.value, [], 'it stays until the answer comes')
+    await leaving
+    assert.deepEqual(h.meant.value, [])
+  }
 })
 
 test('an old topic with the whole text comes before newer ones with a part of it', async () => {
@@ -199,14 +263,14 @@ test('an old topic with the whole text comes before newer ones with a part of it
   }
 })
 
-test('the rows come in this order: pinned, the whole text in the title, anywhere, typed words and words for them, guesses', async () => {
+test('the rows come in this order: pinned, the whole text in the title, anywhere, typed words and words for them', async () => {
   const rows = [
     post(1, 'Library tour'), post(2, 'A bike for sale'), post(3, 'Monday', { content: 'The bike libarry opens.' }), post(4, 'New bike libarry'),
     post(5, 'Bike rules', { is_pinned: true }), post(6, '\u81ea\u884c\u8f66'),
   ]
   const h = community({ rows })
   await h.fetchPosts({ search: 'bike libarry', reset: true })
-  assert.deepEqual(titles(h), ['Bike rules', 'New bike libarry', 'Monday', 'A bike for sale', '\u81ea\u884c\u8f66', 'Library tour'])
+  assert.deepEqual(titles(h), ['Bike rules', 'New bike libarry', 'Monday', 'A bike for sale', '\u81ea\u884c\u8f66'])
 })
 
 test('a nickname finds the topics of its author', async () => {
@@ -233,7 +297,7 @@ test('time, rows and calls of a search are measured, never its words', async () 
   const [room, startedAt, ...numbers] = h.measured[0]
   assert.equal(room, 'community')
   assert.ok(Math.abs(Date.now() - startedAt) < 60_000)
-  assert.deepEqual(numbers, [1, 3])
+  assert.deepEqual(numbers, [1, 4])
 })
 
 test('whatever is typed, the addresses stay short and the reader sees no error', async t => {

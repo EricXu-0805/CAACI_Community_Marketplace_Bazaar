@@ -8,15 +8,20 @@ import { HOSTILE, loadSearchModule } from './search-fixture.mjs'
  * alike was tried on version 17 (they use nothing but classes, bounds, | and groups).
  */
 const load = loadSearchModule()
-const { readQuery, secondTry, fold } = load('search/query')
-const { expression, forumTerms, looseForumTerms, looseMarketTerms, anyTerm, twoPieces, typedText, marketTerms, marketPairs, nickname } = load('search/terms')
-const { orderRows } = load('search/order')
+const { adopted, readQuery, fold } = load('search/query')
+const { expression, forumTerms, anyTerm, twoPieces, typedText, marketTerms, marketPairs, nickname } = load('search/terms')
+const { meantBy, orderRows, unheld } = load('search/order')
 const { expandSearch } = load('utils')
 
 /** Whether the server would give a text for a query, letters of either size alike. */
 const asks = (query, text) => forumTerms(readQuery(query)).some(term => new RegExp(term, 'i').test(text))
 const rowsFor = (query, ...rows) => orderRows(rows.map((row, i) => ({ i, ...(typeof row === 'string' ? { title: row } : row) })), readQuery(query),
   row => ({ title: row.title ?? '', body: row.body ?? '', name: row.name, pinned: row.pinned }), true).map(row => row.i)
+
+const near = query => readQuery(query).pieces.flatMap(piece => piece.near)
+const textOf = title => ({ title, body: '' })
+/** The query as a search goes on with it after these titles were read. */
+const after = (query, ...titles) => { const read = readQuery(query); return adopted(read, unheld(titles, read, textOf)) }
 
 // ---- pieces --------------------------------------------------------------------------------------------------------
 test('a question is cut into the things it asks for', () => {
@@ -111,39 +116,42 @@ test('traditional characters, accents and full-width letters are one with the pl
   assert.ok(marketTerms(readQuery('\u9ad4\u80b2\u9928')).includes('\u9ad4\u80b2\u9928'))
 })
 
-test('a slip is read as the word that was meant, a word that is right is not', () => {
-  const near = query => readQuery(query).pieces.flatMap(piece => piece.near)
-  assert.ok(near('libarry').includes('library'))
-  assert.ok(near('swiming').includes('swimming'))
-  assert.ok(near('aprking').includes('parking'))
-  // \u6e38\u6cf3: swimming, \u7531\u6cf3 sounds the same; \u535a\u7269\u9986: museum.
-  assert.ok(near('youyong').includes('\u6e38\u6cf3'))
-  assert.ok(near('\u7531\u6cf3').includes('\u6e38\u6cf3'))
-  assert.ok(near('bo wu guan').includes('\u535a\u7269\u9986'))
-  for (const right of ['password', 'policy', 'shopping', 'leather', 'eating', 'paper', 'please', 'closed', 'route', 'dance', 'sushi', 'headache']) {
+test('an English word is read as another one that is a step away, or two from eight letters on', () => {
+  for (const [slip, meant] of [
+    ['krannart', 'krannert'], ['calender', 'calendar'], ['appartment', 'apartment'], ['sublase', 'sublease'], ['libarry', 'library'], ['swiming', 'swimming'],
+    ['resturant', 'restaurant'], ['hangar', 'hanger'], ['chang', 'change'],
+  ]) assert.deepEqual(near(slip), [meant], slip)
+  // The same ending says nothing, the first letter is right, and a word that goes on for two letters is another one.
+  for (const right of ['parenting', 'vomiting', 'hiding', 'scamming', 'coursera', 'aprking', 'river', 'bridge', 'learning', 'password', 'shopping', 'james', 'olivia']) {
     assert.deepEqual(near(right), [], right)
   }
-  // Right words that no list has: "driver", "fridge" and "cleaning" begin with another letter.
-  for (const right of ['river', 'bridge', 'learning']) assert.deepEqual(near(right), [], right)
 })
 
-test('a word that is right is no slip: words of the lists of the app, common words and first names', () => {
-  const near = query => readQuery(query).pieces.flatMap(piece => piece.near)
-  // \u6c7d\u8f66: car, \u7535\u8f66: electric car or tram, \u5145\u7535\u5b9d: power bank, \u4efb\u5929\u5802: Nintendo.
-  for (const right of ['shooting', 'polite', 'hostel', 'winner', 'airplane', 'champagne', 'pastry', 'mckinney', 'walter', 'heather', 'christina', 'martin', 'marcus',
-    'james', 'olivia', '\u6c7d\u8f66', '\u7535\u8f66', '\u5145\u7535\u5b9d', '\u4efb\u5929\u5802']) assert.deepEqual(near(right), [], right)
-  assert.equal(asks('campus shooting', '\u8d2d\u7269\u901b\u8857'), false)
-  // What the list of the app gives for the word as it stands counts for it.
-  for (const car of ['\u6c7d\u8f66', '\u7535\u8f66']) {
+test('a Chinese word is read as another one that sounds alike, shares a character in its place and leaves nothing over', () => {
+  for (const [slip, meant] of [
+    ['食糖几点开', '食堂'], ['行礼箱', '行李箱'], ['床电', '床垫'], ['图书管', '图书馆'], ['役苗', '疫苗'], ['打役苗', '疫苗'], ['朝市', '超市'], ['手技', '手机'], ['截至', '截止'],
+    ['由泳', '游泳'],
+  ]) assert.deepEqual(near(slip), [meant], slip)
+  for (const right of ['蟑螂', '西雅图', '波士顿', '大一', '大一新生', '不喜欢', '不吸烟', '没手技', '学习压力大', '注册', '亚裔', '音响', '汽车', '电车', '充电宝', '任天堂', '报道']) {
+    assert.deepEqual(near(right), [], right)
+  }
+})
+
+test('pinyin is read where all of it is words', () => {
+  for (const [typed, ...meant] of [['youyong', '游泳'], ['bo wu guan', '博物馆'], ['zufangyajin', '租房', '押金']]) for (const word of meant) assert.ok(near(typed).includes(word), typed)
+  for (const other of ['headache', 'obama', 'xiaoming']) assert.deepEqual(near(other), [], other)
+})
+
+test('what the list of the app gives for a word as it stands counts for it', () => {
+  assert.equal(asks('campus shooting', '购物逛街'), false)
+  for (const car of ['汽车', '电车']) {
     assert.ok(asks(car, 'used car for sale: toyota camry 2015'), car)
     assert.ok(asks(car, 'which car dealer is honest?'), car)
-    assert.equal(asks(car, '\u81ea\u884c\u8f66\u51fa\u552e'), false, car)
+    assert.equal(asks(car, '自行车出售'), false, car)
   }
-  assert.deepEqual(rowsFor('\u6c7d\u8f66', '\u81ea\u884c\u8f66\u51fa\u552e', 'Used car for sale', '\u9a91\u8f66\u53bb\u54ea\u91cc\u597d'), [1])
-  // \u627e\u623f\u5b50: looking for a place to live.
-  for (const home of ['\u79df\u623f\u907f\u5751\u6307\u5357', '\u516c\u5bd3\u4ec0\u4e48\u65f6\u5019\u5f00\u59cb\u627e', 'best apartment near the quad?', 'subletting for the summer', '\u8f6c\u79df\u9700\u8981\u623f\u4e1c\u540c\u610f\u5417']) {
-    assert.ok(asks('\u627e\u623f\u5b50', home), home)
-  }
+  assert.deepEqual(rowsFor('汽车', '自行车出售', 'Used car for sale', '骑车去哪里好'), [1])
+  // Looking for a place to live.
+  for (const home of ['租房避坑指南', '公寓什么时候开始找', 'best apartment near the quad?', 'subletting for the summer', '转租需要房东同意吗']) assert.ok(asks('找房子', home), home)
 })
 
 test('a space before or behind a word of the lists means that the word begins or ends there', () => {
@@ -216,21 +224,37 @@ test('a usual word that holds a little word is one word, and a single character 
     // "Cars and tablets" says nothing of peace.
     ['车和平板', '车', '平板'],
     // Beside a number the Chinese is not lost.
-    ['哪吒2', fold('哪吒'), '2'], ['在哪 225', '在哪 225'],
+    ['在哪 225', '在哪 225'],
   ]) assert.deepEqual(pieces(query), wanted, query)
   assert.equal(readQuery('护照过期怎么办').asked, '护照过期')
   assert.equal(readQuery('请问签证过期了吗').asked, '签证过期')
 })
 
-test('a right word gives no guess, whatever it sounds like, and a slip still does', () => {
-  const near = query => readQuery(query).pieces.flatMap(piece => piece.near)
-  for (const right of ['注册', '学校注册', '亚裔学生', '感情', '赌博', '影响', '消费', '资源', '春天', '阳光', '限制', '有机', '熟食', '石油工程', '大便',
-    'carter', 'hearing', 'contrast', 'obama', 'xiaoming']) {
-    assert.deepEqual(near(right), [], right)
-    // Nor does the second try go by its sound.
-    assert.equal(secondTry(readQuery(right)), null, right)
+test('three digits or more are asked for by themselves, one or two belong to the word beside them', () => {
+  const pieces = query => readQuery(query).pieces.map(piece => piece.own[0])
+  for (const [query, ...wanted] of [['8843表', '8843', '表'], ['225', '225'], ['哪吒2', fold('哪吒2')], ['沙发2个', '沙发2'], ['2个沙发', '沙发'], ['3室2厅', '3室2厅']]) assert.deepEqual(pieces(query), wanted, query)
+  assert.ok(asks('I-20', 'i-20 travel signature'))
+  assert.deepEqual(rowsFor('8843表', 'Form 8843, who has to file it?', '课表', 'Piano'), [0, 1])
+  assert.deepEqual(rowsFor('哪吒2', 'Room 2', '哪吒', '哪吒 2 有人看吗'), [2, 1])
+  // Where nobody writes the number, the word counts as if it had been typed alone.
+  assert.deepEqual(rowsFor('沙发2', 'Sofa', 'Desk 2'), [0])
+})
+
+test('words of Taiwan and Hong Kong and other names bring what the word they stand for brings', () => {
+  const { ALIASES } = load('search/words')
+  const brings = word => new Set([word, ...readQuery(word).pieces[0].same])
+  // An English word is in no list of other names, it only brings them.
+  for (const [word, main] of ALIASES) assert.deepEqual(brings(word), new Set([...brings(main), word]), word)
+  for (const [one, other] of [['报到', '报道'], ['夜宵', '宵夜'], ['宵夜', '消夜'], ['音箱', '音响'], ['家具', '家居'], ['租房', '住房']]) assert.ok(brings(one).has(other) && brings(other).has(one), one)
+  assert.ok(asks('speaker', '二手音响') && asks('音响', 'Speaker for sale') && asks('stationary', 'Stationery and pens') && asks('家居', 'Used furniture'))
+  const cars = expandSearch('车').slice(1), bikes = new Set(marketTerms(readQuery('自行车')))
+  for (const bike of ['脚踏车', '腳踏車']) for (const term of marketTerms(readQuery('自行车')).slice(0, 8)) assert.ok(marketTerms(readQuery(bike)).includes(term), `${bike}: ${term}`)
+  assert.ok(bikes.has('bike') && bikes.has('bicycle'))
+  for (const word of ['脚踏车', '腳踏車', '机车', '機車', '摩托车', '计程车', '計程車', '出租车']) {
+    for (const car of cars) assert.equal(marketTerms(readQuery(word)).includes(car), false, `${word}: ${car}`)
   }
-  for (const [slip, meant] of [['平版', '平板'], ['床电', '床垫'], ['图书管', '图书馆'], ['calender', 'calendar']]) assert.ok(near(slip).includes(meant), slip)
+  // Typed by itself the character does mean a car.
+  assert.ok(marketTerms(readQuery('机车 车')).includes('car'))
 })
 
 test('a part of a word brings no other words, and the known word in a longer one counts in full where nobody writes that', () => {
@@ -275,8 +299,8 @@ test('whatever is typed: short addresses, whole expressions, terms the server ta
     const name = JSON.stringify(text.slice(0, 30)), query = readQuery(text), terms = forumTerms(query)
     assert.ok(query.pieces.length <= 12 && query.text.length <= 100, name)
     assert.ok(terms.length <= 8, name)
-    const again = secondTry(query)
-    const conditions = [anyTerm(query, terms), anyTerm(query, terms, ['title']), twoPieces(query), typedText(query), ...(again ? [anyTerm(again, looseForumTerms(again))] : [])]
+    const again = adopted(query, query.pieces.filter(piece => piece.near.length))
+    const conditions = [anyTerm(query, terms), anyTerm(query, terms, ['title']), twoPieces(query), typedText(query), anyTerm(again, forumTerms(again))]
     for (const condition of terms.length ? conditions : []) {
       assert.ok(encodeURIComponent(condition).length <= 4000, name)
       // One expression a column and what joins them: nothing typed stands outside the quotes, and no quote inside.
@@ -288,7 +312,7 @@ test('whatever is typed: short addresses, whole expressions, terms the server ta
       }
     }
     if (nickname(query)) assert.ok(encodeURIComponent(nickname(query)).length < 1500 && new RegExp(nickname(query)), name)
-    for (const list of [marketTerms(query), marketPairs(query), ...(again ? [looseMarketTerms(again)] : [])]) {
+    for (const list of [marketTerms(query), marketPairs(query), marketTerms(again)]) {
       assert.ok(list.length <= 12, name)
       for (const term of list) assert.ok(term.trim() && term.length <= 200 && !/(^|[^\\])(\\\\)*\\$/.test(term), `${name}: ${term}`)
     }
@@ -307,7 +331,7 @@ test('a pool of long topics is put in order at once, whatever was typed', () => 
   const rows = Array.from({ length: 150 }, (_, i) => ({ title: `Topic ${i}`, body, name: 'Reader' }))
   for (const text of HOSTILE) {
     const query = readQuery(text), at = performance.now()
-    orderRows(rows, secondTry(query) ?? query, row => row, true)
+    orderRows(rows, query, row => row, true)
     assert.ok(performance.now() - at < 3000, JSON.stringify(text.slice(0, 30)))
   }
 })
@@ -327,35 +351,42 @@ test('the rows come by how much of the question they hold, and where', () => {
   assert.deepEqual(rowsFor('hammock'), [])
 })
 
-test('what was meant comes behind the word as typed, and Chinese that people do write is no slip', () => {
-  assert.deepEqual(rowsFor('libarry', 'The library is open', { title: 'Opening hours', body: 'Of the library.' }, 'Libarry Lane', 'Piano'), [2, 0, 1])
-  assert.deepEqual(rowsFor('libarry', 'The library is open'), [0])
-  // \u7531\u6cf3 sounds like \u6e38\u6cf3 (swimming).
-  assert.deepEqual(rowsFor('\u7531\u6cf3', '\u6e38\u6cf3', '\u7531\u6cf3'), [1])
-  assert.deepEqual(rowsFor('\u7531\u6cf3', '\u6e38\u6cf3'), [0])
+test('a guess stands for a piece that nothing holds, and for no other', () => {
+  const own = (query, ...titles) => after(query, ...titles).pieces.map(piece => piece.own[0])
+  assert.deepEqual(own('libarry'), ['library'])
+  assert.deepEqual(own('libarry', 'Piano', 'The library is open'), ['library'])
+  // The word as typed, also inside another one, another word for it, or a part of it.
+  assert.deepEqual(own('libarry', 'Libarry Lane'), ['libarry'])
+  assert.deepEqual(own('由泳', '自由泳'), ['由泳'])
+  assert.deepEqual(own('行礼箱', '开学典礼要行礼吗'), ['行礼'])
+  // Each piece for itself, in the text too, so the whole question in a title still comes first.
+  const both = after('bike libarry calender', 'Bike rules', 'My calender')
+  assert.deepEqual(both.pieces.map(piece => piece.own[0]), ['bike', 'library', 'calender'])
+  assert.equal(both.text, 'bike library calender')
+  assert.deepEqual(orderRows(['Library tour', 'The library bike'], after('bike libarry'), textOf, true), ['The library bike', 'Library tour'])
+  assert.equal(after('zufangyajin').text, '租房押金')
 })
 
-test('a row that holds the word as typed stands before a row that only holds a guess', () => {
-  for (const [typed, guess] of [['calender', 'calendar'], ['libarry', 'library'], ['resturant', 'restaurant']]) {
-    assert.ok(readQuery(typed).pieces[0].near.includes(guess), typed)
-    assert.deepEqual(rowsFor(typed, `The ${guess} in the title`, { title: 'A question', body: `Is ${typed} the word?` }), [1, 0], typed)
-    assert.deepEqual(rowsFor(typed, `The ${guess} in the title`), [0], typed)
-  }
+test('the word that stands for what was typed is the one most rows hold, as the reader typed it', () => {
+  const meant = (query, ...titles) => { const read = readQuery(query); return meantBy(titles, read, read.pieces.filter(piece => piece.near.length), textOf) }
+  assert.deepEqual(meant('Where is the Libarry', 'The library', 'Library hours'), [{ typed: 'Libarry', meant: 'library' }])
+  assert.deepEqual(meant('zufang', '住房申请', '住房问题', '租房'), [{ typed: 'zufang', meant: '住房' }])
+  assert.deepEqual(meant('libarry calender', 'Calendar', 'The library'), [{ typed: 'libarry', meant: 'library' }, { typed: 'calender', meant: 'calendar' }])
+  // Another word for the guess where no row holds the guess itself, and nothing where no row holds either.
+  assert.deepEqual(meant('libarry', '图书馆几点关门'), [{ typed: 'libarry', meant: '图书馆' }])
+  assert.deepEqual(meant('libarry', 'Piano'), [])
+  assert.deepEqual(meant('library', 'The library'), [])
+})
+
+test('a text of single letters is held against a long row of them at once', () => {
+  const query = readQuery(`${'s '.repeat(28)}cat`), at = performance.now()
+  orderRows([`${'s'.repeat(56)} cab`], query, textOf, true)
+  assert.ok(performance.now() - at < 50)
+  // Signs and spaces between the words do not count.
+  assert.deepEqual(rowsFor('red-hot chili', { title: 'Red', body: 'Chili that is hot' }, { title: 'Food', body: 'Red hot-chili!' }), [1, 0])
 })
 
 test('an author counts by the whole nickname that was typed', () => {
   const by = (query, name) => rowsFor(query, { title: 'Piano', name }).length === 1
   for (const [query, name, found] of [['mango tea', 'Mango Tea', true], ['ann', 'Anna', true], ['ann', 'Joanna', false], ['mango', 'BigMango7', true], ['m', 'M', false]]) assert.equal(by(query, name), found, `${query}: ${name}`)
-})
-
-test('the second try looks for the sound and for parts of a word', () => {
-  // \u98ce\u4e89 sounds like \u98ce\u7b5d (kite), which no list knows.
-  const again = secondTry(readQuery('\u98ce\u4e89')), text = row => ({ title: row, body: '' })
-  assert.deepEqual(orderRows(['\u653e\u4e00\u53ea\u98ce\u7b5d', '\u4e89\u7b2c\u4e00'], again, text, true), ['\u653e\u4e00\u53ea\u98ce\u7b5d'])
-  for (const typed of ['telescpoe', 'delescope']) {
-    const slip = secondTry(readQuery(typed))
-    assert.ok(looseForumTerms(slip).some(part => 'telescope'.includes(part.replace(/\[e\u00e9\]/g, 'e'))), typed)
-    assert.deepEqual(orderRows(['Telescope to lend', 'Teleprompter'], slip, text, true), ['Telescope to lend'], typed)
-  }
-  assert.equal(secondTry(readQuery('24/7')), null)
 })

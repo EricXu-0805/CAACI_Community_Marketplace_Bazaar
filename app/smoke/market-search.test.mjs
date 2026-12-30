@@ -13,8 +13,8 @@ const titles = h => h.items.value.map(row => row.title)
 
 test('a listing is found with a slip, the sound or a part of what was typed', async () => {
   // \u6e38\u6cf3\u955c: swimming goggles.
-  const rows = [item(1, 'Folding umbrella, black'), item(2, '\u6e38\u6cf3\u955c'), item(3, 'Telescope with tripod'), item(4, 'Garden chair')]
-  for (const [query, wanted] of [['umbrela', 'Folding umbrella, black'], ['youyong', '\u6e38\u6cf3\u955c'], ['is there a telescope for sale', 'Telescope with tripod']]) {
+  const rows = [item(1, 'Keyboard, black'), item(2, '\u6e38\u6cf3\u955c'), item(3, 'Telescope with tripod'), item(4, 'Garden chair')]
+  for (const [query, wanted] of [['keybord', 'Keyboard, black'], ['youyong', '\u6e38\u6cf3\u955c'], ['is there a telescope for sale', 'Telescope with tripod']]) {
     const h = market({ answer: from(rows) })
     await h.fetchItems({ search: query, reset: true })
     assert.equal(titles(h)[0], wanted, query)
@@ -60,6 +60,32 @@ test('of more rows than one answer holds, those with two of the words come first
     assert.equal(h.items.value.length, Math.min(rows.length, 20 * (page + 1)))
   }
   assert.equal(h.hasMore.value, false)
+})
+
+test('a guess is asked for only where no listing holds the word, and the page says what was meant', async () => {
+  // Two people wrote the word with the slip: more rows with the right one stay away.
+  const typed = market({ answer: from([...Array.from({ length: 90 }, (_, i) => item(i, `Mattress ${i}`)), item(500, 'Matress, queen'), item(501, 'Old matress')]) })
+  await typed.fetchItems({ search: 'matress', reset: true })
+  assert.deepEqual([titles(typed), typed.meant.value, typed.calls.length], [['Matress, queen', 'Old matress'], [], 1])
+
+  const rows = [...Array.from({ length: 150 }, (_, i) => item(i, `Keyboard ${i}`)), item(900, 'Green chair')]
+  const h = market({ answer: from(rows) })
+  await h.fetchItems({ search: 'Keybord', reset: true })
+  assert.equal(h.calls.length, 2)
+  assert.deepEqual(h.meant.value, [{ typed: 'Keybord', meant: 'keyboard' }])
+  for (let page = 1; h.hasMore.value && page < 20; page++) await h.fetchItems({ search: 'Keybord', page })
+  assert.equal(new Set(h.items.value.map(row => row.id)).size, 150)
+  assert.equal(h.items.value.length, 150)
+
+  // What the function finds by likeness stays, behind the rows of the guess, and comes once.
+  const alike = item(700, 'Key board stand'), both = market({ answer: args => args.terms_in.includes('keyboard') ? [item(1, 'Keyboard'), alike] : [alike, item(701, 'Keychain')] })
+  await both.fetchItems({ search: 'keybord', reset: true })
+  assert.deepEqual(titles(both), ['Keyboard', 'Key board stand', 'Keychain'])
+  await both.fetchItems({ search: 'desk', reset: true })
+  assert.deepEqual(both.meant.value, [])
+  await both.fetchItems({ search: 'keybord', reset: true })
+  both.clearItems()
+  assert.deepEqual(both.meant.value, [])
 })
 
 test('every call of a search carries every filter of the page', async () => {
@@ -122,12 +148,14 @@ test('where only a further call of a search fails or hangs, the reader gets what
     assert.equal(h.calls.length, 2, name)
     assert.deepEqual(h.reports.map(([error, context]) => [error.code, context]), reports, name)
   }
-  // The second try, after a call that brought nothing.
-  const none = market({ answer: args => none.calls.length > 1 ? refused : [] })
-  await none.fetchItems({ search: 'telescpoe', reset: true })
-  assert.equal(none.calls.length, 2)
-  assert.equal(none.fetchError.value, '')
-  assert.equal(none.hasMore.value, false)
+  // The call for a guess: beside rows it can only add, and alone it is the search.
+  for (const [found, failed] of [[[item(1, 'Green chair')], false], [[], true]]) {
+    const h = market({ answer: args => h.calls.length > 1 ? refused : found })
+    await h.fetchItems({ search: 'green keybord', reset: true })
+    assert.equal(h.calls.length, 2)
+    assert.equal(!!h.fetchError.value, failed)
+    assert.deepEqual([h.items.value.length, h.meant.value], [found.length, []])
+  }
 })
 
 test('a page that failed is asked for again without a row lost', async () => {
