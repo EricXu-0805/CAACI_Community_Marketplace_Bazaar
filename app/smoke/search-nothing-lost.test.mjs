@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { community, listed, loadSearchModule, market } from './search-fixture.mjs'
+import { community, listed, loadSearchModule, market, until } from './search-fixture.mjs'
 import { searchPosts } from './posts-table.mjs'
 
 /*
@@ -75,9 +75,13 @@ const COMMUNITY = [
   // What stands beside a known word, with many rows that hold the known word alone.
   ...['李老师', '王教授', '手机壳'].map(name => [name, [...many(60, i => `${name.slice(-2)}推荐 ${i}`), ...many(60, i => `${name.slice(0, 2)} ${i}`).map((row, i) => ({ ...row, id: `other-${i}` })),
     ...old(`${name}的课怎么样`, ['求问', { content: `${name}讲得很清楚` }])]]),
+  // A word that holds a little word, with many rows that hold only the other half.
+  ...[['护照过期', '护照'], ['签证过期', '签证'], ['成都小吃', '小吃'], ['太阳镜', '太阳'], ['著名教授', '教授'], ['着装要求', '要求']].map(([text, part]) => [text, [
+    ...many(60, i => `${part} ${i}`), ...old(`${text}怎么办`, ['求问', { content: `关于${text}` }])]]),
+  ['哪吒2', [...many(60, i => `Room 2, ${i}`), ...old('哪吒2 有人一起看吗')]],
   ['学校附近的酒吧', old('学校附近的酒吧推荐', '周末去哪家酒吧')],
   // A guess beside the word as typed.
-  ...[['contrast', 'contract'], ['bumble', 'bubble'], ['cannon', 'canon']].map(([typed, guess]) => [typed, [
+  ...[['calender', 'calendar'], ['libarry', 'library'], ['resturant', 'restaurant']].map(([typed, guess]) => [typed, [
     ...many(55, i => `About the ${guess} ${i}`), ...old(['A question', { content: `Is ${typed} the word?` }])]]),
   // Phrases of the lists, as people write them.
   ['part time job', old('Part time job on campus', 'part time jobs for students')],
@@ -131,11 +135,12 @@ test('a read that fails on the third page: the topics shown stay, and the functi
 test('where the function is refused on a later page, the reader sees it and the same page brings the rest', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW })
   const rows = [...many(30, i => `Pool ${i}`), ...old(['Sunday', { profile: { nickname: 'Pool shark' } }])]
-  let refuse = false
+  let refuse = true
   globalThis.uni = { showToast() {} }
   const h = community({ rows, answer: call => refuse && call.path !== 'posts' ? { status: 500, code: '57014', message: 'canceling statement due to statement timeout' } : undefined })
+  // The first page is full without it.
   await h.fetchPosts({ search: 'pool', reset: true })
-  refuse = true
+  assert.equal(h.fetchError.value, '')
   await h.fetchPosts({ search: 'pool', page: 1 })
   assert.ok(h.fetchError.value)
   assert.equal(h.posts.value.length, 20)
@@ -146,25 +151,63 @@ test('where the function is refused on a later page, the reader sees it and the 
   assert.equal(h.hasMore.value, false)
 })
 
-test('a function that takes its time does not hold a first page that has rows, and the next page asks it again', async t => {
+const LATE = old('CS 225 study group', 'A cs question', 'CS225 exam notes', 'CS225 求助'), READ = ['CS 225 study group', 'A cs question']
+const asksFunction = call => call.path !== 'posts'
+/** The delays the code under test sets a timer for. */
+function delays(t) {
+  const set = globalThis.setTimeout, seen = []
+  globalThis.setTimeout = (run, delay, ...rest) => { seen.push(delay); return set(run, delay, ...rest) }
+  t.after(() => { globalThis.setTimeout = set })
+  return seen
+}
+
+test('a function that takes more than three seconds: the topics that were read are shown with the line that asks for more, and it brings the others once', async t => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: NOW })
-  const rows = [...many(5, i => `Pool ${i}`), ...old(['Sunday', { profile: { nickname: 'Pool shark' } }], ['Swim', { content: 'whirlpool' }])]
-  let hang = true
-  const h = community({ rows, answer: call => hang && call.path !== 'posts' ? new Promise(() => {}) : undefined })
-  const first = h.fetchPosts({ search: 'pool', reset: true })
-  for (let turn = 0; turn < 200 && !h.calls.some(call => call.path !== 'posts'); turn++) await new Promise(resolve => setImmediate(resolve))
-  t.mock.timers.tick(2_999)
+  const waits = delays(t), toasts = []
+  globalThis.uni = { showToast: toast => toasts.push(toast) }
+  let read, answer
+  const reading = new Promise(resolve => { read = resolve }), answering = new Promise(resolve => { answer = resolve })
+  const h = community({ rows: LATE, answer: async call => { await (asksFunction(call) ? answering : reading) } })
+  const first = h.fetchPosts({ search: 'cs', reset: true })
+  await until(() => h.calls.length === 3)
+  // The reads take two of the three seconds.
+  t.mock.timers.tick(2_000)
+  read()
+  await until(() => waits.includes(1_000))
+  t.mock.timers.tick(999)
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(h.loading.value, true)
   t.mock.timers.tick(1)
   await first
-  assert.equal(h.posts.value.length, 6)
+  assert.deepEqual(h.posts.value.map(row => row.title), READ)
+  assert.ok(h.fetchError.value)
   assert.equal(h.hasMore.value, true)
-  hang = false
-  await h.fetchPosts({ search: 'pool', page: 1 })
-  assert.deepEqual(h.posts.value.map(row => row.title).slice(6), ['Swim'])
-  assert.equal(h.hasMore.value, false)
-  assert.deepEqual(h.calls.filter(call => call.path !== 'posts').map(call => call.body.offset_in), [0, 0])
+  // The next page waits for the call that is on its way, however long.
+  const more = h.fetchPosts({ search: 'cs', page: 1 })
+  t.mock.timers.tick(5_000)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(h.loading.value, true)
+  answer()
+  await more
+  assert.deepEqual(h.posts.value.map(row => row.title), LATE.map(row => row.title))
+  assert.deepEqual([h.fetchError.value, h.hasMore.value, toasts], ['', false, []])
+  assert.equal(h.calls.filter(asksFunction).length, 1)
+})
+
+test('a function that is refused on a short first page: the same line, no toast, and the next page asks it again', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW })
+  const toasts = []
+  globalThis.uni = { showToast: toast => toasts.push(toast) }
+  let refuse = true
+  const h = community({ rows: LATE, answer: call => refuse && asksFunction(call) ? { status: 500, code: '57014', message: 'canceling statement due to statement timeout' } : undefined })
+  await h.fetchPosts({ search: 'cs', reset: true })
+  assert.deepEqual(h.posts.value.map(row => row.title), READ)
+  assert.ok(h.fetchError.value)
+  assert.equal(h.hasMore.value, true)
+  refuse = false
+  await h.fetchPosts({ search: 'cs', page: 1 })
+  assert.deepEqual(h.posts.value.map(row => row.title), LATE.map(row => row.title))
+  assert.deepEqual([h.fetchError.value, h.hasMore.value, toasts], ['', false, []])
 })
 
 test('where the reads find nothing the function is asked before anything is guessed, and its refusal is the error of before', async t => {

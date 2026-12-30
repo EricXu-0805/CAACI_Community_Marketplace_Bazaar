@@ -3,12 +3,15 @@
  * nobody else pays for the lists in it; the mini-program does not have it.
  */
 import { captureException, recordSearch } from '../utils/sentry'
-import { orderRows, type RowText } from './order'
+import { orderRows, rankRows, type RowText } from './order'
 import { readQuery, secondTry, unique } from './query'
 import { anyTerm, forumTerms, looseForumTerms, looseMarketTerms, marketPairs, marketTerms, nickname, twoPieces, typedText } from './terms'
 
-/** The pages of a search by their number, 0 first. After a page with `more` another one may follow, however short it is. */
-export type Pages<T> = (page: number, size: number) => Promise<{ rows: T[]; more: boolean }>
+/**
+ * The pages of a search by their number, 0 first. After a page with `more` another one may follow, however short it is.
+ * `late`: the page is short because the search function has not answered; the next page waits for it.
+ */
+export type Pages<T> = (page: number, size: number) => Promise<{ rows: T[]; more: boolean; late?: boolean }>
 type Row = { id: string }
 
 const lines = (...texts: unknown[]) => texts.filter(Boolean).join('\n')
@@ -20,9 +23,9 @@ function firstTime<T extends Row>() {
 /** How long a call may take that can only add to what has come. */
 const MORE_TIMEOUT_MS = 3000
 /** A call that can only add. Null where it fails or takes its time: the reader gets what came without it. */
-function added<T>(call: Promise<T[]>, source: string): Promise<T[] | null> {
+function added<T>(call: Promise<T[]>, source: string, patience = MORE_TIMEOUT_MS): Promise<T[] | null> {
   let timer: ReturnType<typeof setTimeout>
-  const enough = new Promise<null>((resolve) => { timer = setTimeout(resolve, MORE_TIMEOUT_MS, null) })
+  const enough = new Promise<null>((resolve) => { timer = setTimeout(resolve, Math.max(0, patience), null) })
   return Promise.race([call, enough]).catch((error) => {
     // A refusal has a code, a connection that is down has none.
     if (error?.code) captureException(error, { tags: { source }, level: 'warning' })
@@ -31,20 +34,31 @@ function added<T>(call: Promise<T[]>, source: string): Promise<T[] | null> {
 }
 /**
  * What the search function gives for the query as the page sent it before there was this file, from its first row on.
- * It follows the rows found here, so that nothing it finds is ever missing; a row that has come is not given again.
- * Only a short answer of it ends a search.
+ * It follows the rows found here, so that nothing it finds is ever missing. Only a short answer of it ends a search.
  */
-function today<T extends Row>(ask: (limit: number, offset: number) => Promise<T[]>, limit: number, fresh: (rows: T[]) => T[], source: string) {
-  let offset = 0
+function today<T extends Row>(ask: (limit: number, offset: number) => Promise<T[]>, limit: number, source: string, first = limit) {
+  let offset = 0, size = first, call: Promise<T[]> | null = null
   const rest = {
     over: false,
-    /** The next rows. With `patient` they can only add, and null says that they have not come. */
-    async next(patient: boolean): Promise<T[] | null> {
-      const call = ask(limit, offset), rows = await (patient ? added(call, source) : call)
+    /** An answer that has come and that next() has not given yet. */
+    waiting: [] as T[],
+    /** Asks for the next rows, unless that call is on its way. One that fails is made again when its rows are needed. */
+    begin(): Promise<T[]> {
+      if (call) return call
+      const asked = call = ask(size, offset)
+      asked.then((rows) => { if (call === asked) rest.waiting = rows }, () => { if (call === asked) call = null })
+      return asked
+    },
+    /** The next rows. With `patience` they can only add, and null says that they have not come. */
+    async next(patience?: number): Promise<T[] | null> {
+      const asked = rest.begin(), rows = await (patience === undefined ? asked : added(asked, source, patience))
       if (!rows) return null
-      offset += limit
-      rest.over = rows.length < limit
-      return fresh(rows)
+      offset += size
+      rest.over = rows.length < size
+      size = limit
+      call = null
+      rest.waiting = []
+      return rows
     },
   }
   return rest
@@ -61,46 +75,84 @@ export interface CommunityReads<T> {
 }
 /** Whole posts come back, so a call takes only so many. */
 const FORUM_ROWS = 50
+/** The most the function gives at once. What it repeats of the rows shown is gone through in half the calls. */
+const FORUM_ROWS_LATER = 100
 
 export function searchCommunity<T extends Row>(text: string, reads: CommunityReads<T>): Pages<T> {
   const query = readQuery(text), terms = forumTerms(query), any = terms.length ? anyTerm(query, terms) : '', author = nickname(query)
+  // The same without what was probably meant: the words as typed and other words for them.
+  const guessing = !!any && query.pieces.some(piece => piece.near.length)
+  const typed = guessing ? anyTerm(query, forumTerms({ ...query, pieces: query.pieces.map(piece => ({ ...piece, near: [] })) })) : any
   const english = /[a-z]{2}/.test(query.text)
   const textOf = (post: any): RowText => ({
     title: post.title ?? '', body: lines(post.content, english && post.content_i18n?.en), name: post.profile?.nickname, pinned: post.is_pinned,
   })
   const startedAt = Date.now(), fresh = firstTime<T>(), ends: number[] = []
-  let rows: T[] = [], calls = 0, offset = FORUM_ROWS, ended = !any, begun: Promise<void> | null = null
+  // Rows that hold only a guess wait in `guessed` until the reads of what was typed and the function are over.
+  let rows: T[] = [], guessed: T[] = [], calls = 0, late = false, begun: Promise<void> | null = null
+  const older = { condition: typed, offset: FORUM_ROWS, over: !any }, olderGuesses = { condition: any, offset: FORUM_ROWS, over: true }
   const read = (condition: string, from = 0) => { calls++; return reads.read(condition, FORUM_ROWS, from) }
   const by = (expression: string) => { calls++; return reads.by(expression, FORUM_ROWS) }
-  const rest = today<T>((limit, from) => { calls++; return reads.today(limit, from) }, FORUM_ROWS, fresh, 'plaza.search_more')
+  const rest = today<T>((limit, from) => { calls++; return reads.today(limit, from) }, FORUM_ROWS_LATER, 'plaza.search_more', FORUM_ROWS)
   // A row that is left out here has not come: the function may still give it.
-  const ordered = (found: T[]) => fresh(orderRows(firstTime<T>()(found), query, textOf, true))
-
-  /** Rows up to `wanted`: the older ones of one word, then what the function gives besides. */
-  const fill = async (wanted: number, first: boolean) => {
-    for (let tries = 0; rows.length < wanted && !ended; tries++) {
+  const ordered = (found: T[]) => {
+    const ranked = rankRows(firstTime<T>()(found), query, textOf, true)
+    guessed.push(...ranked.filter(r => r.guess).map(r => r.row))
+    return fresh(ranked.filter(r => !r.guess).map(r => r.row))
+  }
+  /** Rows of the function, in its order. */
+  const given = (found: T[]) => {
+    if (!guessing) return fresh(found)
+    const guesses = new Set(rankRows(found, query, textOf, false).filter(r => r.guess).map(r => r.row))
+    guessed.push(...guesses)
+    return fresh(found.filter(row => !guesses.has(row)))
+  }
+  /** Pinned rows of the function, behind the pinned ones that were read. */
+  const lift = (found: T[]) => {
+    const pinned = given(found.filter(row => textOf(row).pinned)), at = rows.findIndex(row => !textOf(row).pinned)
+    rows.splice(at < 0 ? rows.length : at, 0, ...pinned)
+  }
+  const readOlder = async (reading: typeof older, wanted: number, into: (found: T[]) => T[]) => {
+    for (let tries = 0; rows.length < wanted && !reading.over; tries++) {
       // After a read that failed the function goes on alone.
-      const more = await read(any, offset).catch((error) => { ended = true; throw error })
-      offset += FORUM_ROWS
-      ended = more.length < FORUM_ROWS || tries === 2
-      rows.push(...ordered(more))
-    }
-    while (rows.length < wanted && !rest.over) {
-      const more = await rest.next(first && rows.length > 0)
-      if (!more) break
-      rows.push(...more)
+      const more = await read(reading.condition, reading.offset).catch((error) => { older.over = olderGuesses.over = true; throw error })
+      reading.offset += FORUM_ROWS
+      reading.over = more.length < FORUM_ROWS || tries === 2
+      rows.push(...into(more))
     }
   }
+
+  /** Rows up to `wanted`: the older ones of one word, then what the function gives besides, then the guesses. */
+  const fill = async (wanted: number, first: boolean) => {
+    await readOlder(older, wanted, ordered)
+    late = false
+    while (rows.length < wanted && !rest.over) {
+      const more = await rest.next(first && rows.length + guessed.length ? startedAt + MORE_TIMEOUT_MS - Date.now() : undefined)
+      if (!more) { late = true; break }
+      if (first) lift(more)
+      rows.push(...given(more))
+    }
+    // A first page that is full without the function does not wait for its pinned rows: they may come later.
+    if (first) lift(rest.waiting)
+    if (rows.length >= wanted) return
+    rows.push(...fresh(guessed))
+    guessed = []
+    if (!late) await readOlder(olderGuesses, wanted, found => fresh(orderRows(found, query, textOf, true)))
+  }
   const begin = async (size: number) => {
-    if (any) {
-      const [found, named] = await Promise.all([read(any), author ? by(author) : []])
-      // A full answer has room for the newest rows only: ask for the ones that hold two pieces, for titles, and for
-      // the text as it was typed.
-      const full = found.length === FORUM_ROWS
-      const further = full ? unique([twoPieces(query), anyTerm(query, terms, ['title']), typedText(query)]).filter(condition => condition && condition !== any) : []
-      rows = ordered([...found, ...(await Promise.all(further.map(condition => read(condition)))).flat(), ...named])
+    const first = any ? Promise.all([read(any), author ? by(author) : []]) : null
+    void rest.begin().catch(() => { /* asked again when its rows are needed, and reported there */ })
+    if (first) {
+      const [found, named] = await first
+      // A full answer has room for the newest rows only: ask for the ones that hold two pieces, for titles, for the
+      // text as it was typed, and for one word without the guesses.
+      const full = found.length === FORUM_ROWS, single = query.pieces.length < 2
+      const further = full ? unique([twoPieces(query), anyTerm(query, terms, ['title']), typedText(query), single ? typed : '']).filter(condition => condition && condition !== any) : []
+      const answers = await Promise.all(further.map(condition => read(condition)))
+      rows = ordered([...found, ...answers.flat(), ...named])
       // One word goes on through the older rows. Of several, the best have come.
-      ended = !full || query.pieces.length > 1
+      older.over = !full || !single || (answers[further.indexOf(typed)] ?? found).length < FORUM_ROWS
+      olderGuesses.over = !full || !single || !guessing
     }
     await fill(size, true)
     const again = rows.length ? null : secondTry(query)
@@ -111,9 +163,10 @@ export function searchCommunity<T extends Row>(text: string, reads: CommunityRea
     await (begun ??= begin(size))
     const start = page ? ends[page - 1] ?? page * size : 0
     if (page) await fill(start + size, false)
-    const given = rows.slice(start, start + size)
-    ends[page] = start + given.length
-    return { rows: given, more: !ended || !rest.over || rows.length > ends[page] }
+    const shown = rows.slice(start, start + size)
+    ends[page] = start + shown.length
+    const more = !older.over || !rest.over || !olderGuesses.over || guessed.length > 0 || rows.length > ends[page]
+    return { rows: shown, more, late: late && shown.length < size }
   }
 }
 
@@ -135,7 +188,7 @@ export function searchListings<T extends Row>(text: string, askMarket: AskMarket
   let rows: T[] = [], calls = 0, offset = MARKET_ROWS, ended = !terms.length, begun: Promise<void> | null = null
   const ask = (asked: string[], limit = MARKET_ROWS, from = 0) => { calls++; return askMarket(asked, limit, from) }
   const more = (asked: string[]) => added(ask(asked), 'items.search_more')
-  const rest = today<T>((limit, from) => ask(sent, limit, from), MARKET_ROWS, fresh, 'items.search_more')
+  const rest = today<T>((limit, from) => ask(sent, limit, from), MARKET_ROWS, 'items.search_more')
   // Where the terms here hold every term of before, the pages of these terms are all the function has.
   rest.over = sent.every(term => terms.includes(term))
 
@@ -147,9 +200,9 @@ export function searchListings<T extends Row>(text: string, askMarket: AskMarket
       rows.push(...fresh(found))
     }
     while (rows.length < wanted && !rest.over) {
-      const found = await rest.next(first && rows.length > 0)
+      const found = await rest.next(first && rows.length ? MORE_TIMEOUT_MS : undefined)
       if (!found) break
-      rows.push(...found)
+      rows.push(...fresh(found))
     }
   }
   const begin = async (size: number) => {

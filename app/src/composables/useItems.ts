@@ -57,6 +57,10 @@ let latestRequestId = 0
 // #ifdef H5
 // The search on the page. `pages` is null where the server's order stands, as it does in the mini-program.
 let listingSearch: { key: string; pages: Pages<Item> | null } | null = null
+/** The terms fetchItems sends where the function answers alone. */
+const sentTerms = (search: string) => expandSearch(search)
+  .map(t => t.replace(/[%_]/g, '\\$&').slice(0, 100))
+  .filter(Boolean)
 // #endif
 // Advance past the last raw row so inserts/deletions above a chronological
 // page cannot shift an offset and duplicate or skip the next listing.
@@ -258,10 +262,6 @@ function invalidateMyItems() {
   myItemsCache = null
 }
 
-const sentTerms = (search: string) => expandSearch(search)
-  .map(t => t.replace(/[%_]/g, '\\$&').slice(0, 100))
-  .filter(Boolean)
-
 function resetItemState() {
   discoveryPool = null
   discoveryOffset = 0
@@ -404,7 +404,9 @@ export function useItems() {
         // The words reach the RPC as a parameter, never inside a filter string,
         // so they keep their punctuation ("3.5mm jack"); only the LIKE wildcards
         // are escaped.
-        const sanitized = sentTerms(search)
+        const sanitized = expandSearch(search)
+          .map(t => t.replace(/[%_]/g, '\\$&').slice(0, 100))
+          .filter(Boolean)
         if (sanitized.length === 0) {
           hasMore.value = false
           loading.value = false

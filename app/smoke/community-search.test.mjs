@@ -120,9 +120,9 @@ test('of many topics the ones with two of the words come, however old, and the p
   while (h.hasMore.value && page < 20) await h.fetchPosts({ search: 'pool towel', page: ++page })
   assert.equal(h.hasMore.value, false)
   assert.equal(new Set(h.posts.value.map(row => row.id)).size, h.posts.value.length)
-  // Of several words the best have come with the first page; nobody goes through all that hold one of them. At the
-  // end the function says once that it has nothing besides.
-  assert.deepEqual(paths(h), [...Array(5).fill('posts'), 'rpc/search_community_posts'])
+  // Of several words the best have come with the first page; nobody goes through all that hold one of them. The
+  // function, asked at the start, had nothing besides.
+  assert.deepEqual(paths(h), ['posts', 'posts', 'rpc/search_community_posts', 'posts', 'posts', 'posts'])
 })
 
 test('the calls of a search go out together where one does not need the other', async () => {
@@ -134,9 +134,63 @@ test('the calls of a search go out together where one does not need the other', 
     open--
   } })
   await h.fetchPosts({ search: 'pool towel', reset: true })
-  // The words and the nickname, then two of the words, the titles and the text as typed.
-  assert.equal(h.calls.length, 5)
-  assert.equal(most, 3)
+  // The words, the nickname and the function, then two of the words, the titles and the text as typed.
+  assert.equal(h.calls.length, 6)
+  assert.ok(most >= 3)
+})
+
+test('the function is asked for fifty rows with the first reads, and for a hundred at a time after that', async () => {
+  const rows = Array.from({ length: 170 }, (_, i) => post(i, `Pool ${i}`)), h = community({ rows })
+  const asked = () => h.calls.filter(call => call.path !== 'posts').map(call => [call.body.offset_in, call.body.limit_in])
+  await h.fetchPosts({ search: 'pool', reset: true })
+  assert.deepEqual(paths(h).slice(0, 3), ['posts', 'posts', 'rpc/search_community_posts'])
+  assert.deepEqual(asked(), [[0, 50]])
+  for (let page = 1; h.hasMore.value && page < 20; page++) await h.fetchPosts({ search: 'pool', page })
+  assert.equal(h.posts.value.length, 170)
+  assert.deepEqual(asked(), [[0, 50], [50, 100], [150, 100]])
+})
+
+test('a pinned topic that only the function finds stands behind the pinned ones that were read, before all others', async () => {
+  const pinned = post(700, 'CS225 official', { is_pinned: true }), known = post(701, 'Rules for every cs topic', { is_pinned: true })
+  const h = community({ rows: [...Array.from({ length: 12 }, (_, i) => post(i, `A cs question ${i}`)), pinned, known] })
+  await h.fetchPosts({ search: 'cs', reset: true })
+  assert.deepEqual(titles(h).slice(0, 3), [known.title, pinned.title, 'A cs question 0'])
+  assert.equal(new Set(h.posts.value.map(row => row.id)).size, 14)
+})
+
+test('a topic that holds only a guess comes after every topic with the word as typed, on whatever page', async () => {
+  const rows = [...Array.from({ length: 40 }, (_, i) => post(i, `The library ${i}`)), ...Array.from({ length: 90 }, (_, i) => post(100 + i, `Libarry ${i}`)), post(800, 'Unlibarryish')]
+  const h = community({ rows })
+  await h.fetchPosts({ search: 'libarry', reset: true })
+  for (let page = 1; h.hasMore.value && page < 20; page++) await h.fetchPosts({ search: 'libarry', page })
+  assert.equal(h.posts.value.length, 131)
+  assert.ok(titles(h).slice(0, 91).every(title => /libarry/i.test(title)), titles(h).join(' | '))
+  assert.ok(titles(h).slice(91).every(title => title.startsWith('The library')))
+  // Where nobody wrote it, the guesses go on to the last one.
+  const slip = community({ rows: Array.from({ length: 170 }, (_, i) => post(i, `The library ${i}`)) })
+  await slip.fetchPosts({ search: 'libarry', reset: true })
+  assert.equal(slip.posts.value.length, 20)
+  for (let page = 1; slip.hasMore.value && page < 20; page++) await slip.fetchPosts({ search: 'libarry', page })
+  assert.equal(new Set(slip.posts.value.map(row => row.id)).size, 170)
+})
+
+test('an old topic with the whole text comes before newer ones with a part of it', async () => {
+  // An expired passport or visa, food of Chengdu, Ne Zha 2, sunglasses, a famous professor, a dress code.
+  for (const [query, part] of [['护照过期', '护照'], ['签证过期', '签证'], ['成都小吃', '小吃'], ['哪吒2', 'Room 2,'], ['太阳镜', '太阳'], ['著名教授', '教授'], ['着装要求', '要求']]) {
+    const h = community({ rows: [...Array.from({ length: 60 }, (_, i) => post(i, `${part} no. ${i}`)), post(900, 'A question', { content: `${query}?` })] })
+    await h.fetchPosts({ search: query, reset: true })
+    assert.equal(titles(h)[0], 'A question', query)
+  }
+})
+
+test('the rows come in this order: pinned, the whole text in the title, anywhere, typed words and words for them, guesses', async () => {
+  const rows = [
+    post(1, 'Library tour'), post(2, 'A bike for sale'), post(3, 'Monday', { content: 'The bike libarry opens.' }), post(4, 'New bike libarry'),
+    post(5, 'Bike rules', { is_pinned: true }), post(6, '\u81ea\u884c\u8f66'),
+  ]
+  const h = community({ rows })
+  await h.fetchPosts({ search: 'bike libarry', reset: true })
+  assert.deepEqual(titles(h), ['Bike rules', 'New bike libarry', 'Monday', 'A bike for sale', '\u81ea\u884c\u8f66', 'Library tour'])
 })
 
 test('a nickname finds the topics of its author', async () => {
@@ -254,9 +308,9 @@ test('a read that hangs is given up after ten seconds and the function answers',
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const h = community({ found, answer: call => call.path === 'posts' ? new Promise(() => {}) : undefined })
   const search = h.fetchPosts({ ...asked, reset: true })
-  await until(() => h.calls.length === 2)
+  await until(() => h.calls.length === 3)
   t.mock.timers.tick(9_999)
-  assert.ok(h.calls.every(call => !call.signal.aborted))
+  assert.ok(h.calls.slice(0, 2).every(call => !call.signal.aborted))
   t.mock.timers.tick(1)
   await search
   assert.ok(h.calls.slice(0, 2).every(call => call.signal.aborted))
@@ -274,7 +328,7 @@ test('a newer search stops the older one, whose answer changes nothing any more'
   const slow = gate(call => decodeURIComponent(call.address).includes('pian'))
   const h = community({ rows: [post(1, POOL), post(2, 'Piano lessons')], answer: slow.answer })
   const older = h.fetchPosts({ search: 'piano', reset: true })
-  await until(() => h.calls.length === 2)
+  await until(() => h.calls.length === 3)
   const newer = h.fetchPosts({ search: 'pool', reset: true })
   assert.ok(h.calls.slice(0, 2).every(call => call.signal.aborted), 'the older search goes on')
   await newer
@@ -283,7 +337,7 @@ test('a newer search stops the older one, whose answer changes nothing any more'
   await older
   assert.deepEqual(titles(h), [POOL])
   assert.equal(h.loading.value, false)
-  assert.deepEqual(h.calls.filter(call => call.path !== 'posts').map(call => call.body.terms_in), [['pool']], 'the stopped search asked the function')
+  assert.deepEqual(h.calls.filter(call => call.path !== 'posts').map(call => call.body.terms_in[0]), ['piano', 'pool'], 'the stopped search asked again')
   assert.deepEqual(h.reports, [])
 })
 
@@ -305,13 +359,13 @@ test('another account never sees what a search of the one before it brings', asy
   const slow = gate(call => call.path === 'posts')
   const h = community({ rows: [post(1, POOL)], user: 'reader', answer: slow.answer })
   const search = h.fetchPosts({ search: 'pool', reset: true })
-  await until(() => h.calls.length === 2)
+  await until(() => h.calls.length === 3)
   h.signOut()
-  assert.ok(h.calls.every(call => call.signal.aborted))
+  assert.ok(h.calls.slice(0, 2).every(call => call.signal.aborted))
   slow.go()
   await search
   assert.deepEqual(h.posts.value, [])
   assert.equal(h.loading.value, false)
   assert.equal(h.fetchError.value, '')
-  assert.equal(h.calls.length, 2)
+  assert.equal(h.calls.length, 3)
 })
