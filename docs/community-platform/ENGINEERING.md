@@ -38,6 +38,7 @@
 | DNS | Cloudflare（illinimarket.com，2026-06-25 注册） | | |
 | 邮件发送 | Resend，发件域 `send.illinimarket.com`；Auth 邮件模板以 Supabase 后台为准，`supabase/email-templates/` 只是仓库副本 | | |
 | 订阅的搜索 | `saved_searches`；新商品由 `public.process_listing_notification_job(integer)` 逐条对照 | 关键词里的每个词都要出现在标题、描述、它们的译文或拼车的起点、终点里；拼车、顺风车、ride、rides、rideshare、carpool 六个词还对得上「拼车」类别的每一条（迁移 Q，D-73 第 11 项，修改 D-70 第 2 项 b） | 不改次数上限、拉黑、游标和等译文的规则 |
+| 新举报的邮件 | Vercel 环境变量 `REPORT_ALERT_TO`，一个或几个地址，用逗号分开，只在 Production 设 | `api/background-jobs.js` 每分钟的任务发（D-73 第 6 项）；没设就不读、不发；一个对象一封，靠 `Idempotency-Key` 不重发；用 RESEND_API_KEY 和 DIGEST_FROM | 地址不进仓库、日志和 Sentry；邮件里没有举报的内容 |
 | 邮件提醒开关 | `profiles.email_digest_opt_out` | 本人在设置里经 `public.set_my_email_reminders(p_on boolean)` 开关（迁移 O，D-72 第 14 项：SECURITY DEFINER，只授权 authenticated；未登录 42501，NULL 22023；只写本人这一行）；退订链接（`api/unsubscribe.js`）写 true；每日邮件（`api/notification-digest.js`）和约见邮件（`api/meetup-notify.js`）发送前都读它 | 不影响站内通知、验证码和改密码邮件 |
 
 ---
