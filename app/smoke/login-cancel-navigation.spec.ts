@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs'
 import { test, expect, type Page } from '@playwright/test'
 import en from '../src/composables/i18n/messages/en'
 import zh from '../src/composables/i18n/messages/zh'
-import { SIGN_IN_EMAIL } from './sign-in-fixture'
+import { serveSignIn, sessionFor, SIGN_IN_EMAIL } from './sign-in-fixture'
+import { BUYER, ITEM, listingFixture } from './listing-trust-fixture'
 
 test.use({ browserName: process.env.UI_AUDIT_BROWSER === 'chromium' ? 'chromium' : 'webkit' })
 const home = /#\/(pages\/index\/index)?$/
@@ -56,6 +57,99 @@ test('cancel login from a public account tab preserves that tab',async({page})=>
   await page.getByRole('button',{name:'Go back',exact:true}).click()
   await expect(page).toHaveURL(/pages\/profile\/index$/)
   await expect(page.getByRole('button',{name:'Sign In',exact:true})).toBeVisible()
+})
+
+test.describe('password reset return', () => {
+  const emailBox = (page: Page, lang: Lang) => page.getByRole('textbox', { name: say(lang, 'login.email'), exact: true })
+  const passwordBox = (page: Page, lang: Lang) => page.getByRole('textbox', { name: say(lang, 'login.password'), exact: true })
+  const resetEmail = (page: Page, lang: Lang) => page.getByRole('textbox', { name: say(lang, 'resetPw.email'), exact: true })
+  const PASSWORD = 'Synthetic-pass-2'
+
+  async function recovery(page: Page, address = SIGN_IN_EMAIL) {
+    const session = sessionFor(BUYER)
+    session.user.email = address
+    session.expires_at = Math.floor(Date.now() / 1000) + 365 * 86_400
+    session.access_token = [{ alg: 'HS256', typ: 'JWT' }, { sub: BUYER, exp: session.expires_at }, 'synthetic']
+      .map(part => Buffer.from(JSON.stringify(part)).toString('base64url')).join('.')
+    await page.route('**/auth/v1/recover**', route => route.fulfill({ contentType: 'application/json', body: '{}' }))
+    await page.route('**/auth/v1/verify**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify(session) }))
+    await page.route('**/auth/v1/user**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify(session.user) }))
+    await page.route('**/auth/v1/token?grant_type=refresh_token', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify(session) }))
+  }
+
+  async function fromListing(page: Page, lang: Lang) {
+    await listingFixture(page, { anonymous: true, lang })
+    await serveSignIn(page, { user: BUYER })
+    await recovery(page)
+    await page.goto(`/#/pages/detail/index?id=${ITEM}`, { waitUntil: 'networkidle' })
+    await page.getByRole('button', { name: say(lang, 'detail.chat'), exact: true }).click()
+    const login = page.url()
+    await emailBox(page, lang).fill(SIGN_IN_EMAIL)
+    await passwordBox(page, lang).fill('Synthetic-pass-1')
+    await page.route('**/auth/v1/token?grant_type=password', route => route.fulfill({
+      status: 400, contentType: 'application/json',
+      body: JSON.stringify({ code: 400, error_code: 'invalid_credentials', msg: 'Invalid login credentials' }),
+    }))
+    await page.locator('.submit-btn').click()
+    await expect(page.locator('#login-password-error')).toBeVisible()
+    await page.unroute('**/auth/v1/token?grant_type=password')
+    await page.locator('.forgot-link').click()
+    await expect(page).toHaveURL(/pages\/reset-password\/index\?email=/)
+    return login
+  }
+
+  async function returnToLogin(page: Page, lang: Lang, way: 'save' | 'back') {
+    if (way === 'back') {
+      await page.locator('.back-link').click()
+      return
+    }
+    await page.clock.install({ time: new Date(await page.evaluate(() => Date.now())) })
+    await page.getByRole('spinbutton', { name: say(lang, 'resetPw.code'), exact: true }).fill('123456')
+    for (const key of ['resetPw.newPassword', 'resetPw.confirm']) {
+      await page.getByRole('textbox', { name: say(lang, key), exact: true }).fill(PASSWORD)
+    }
+    await page.locator('.submit-btn').click()
+    await expect(page.locator('uni-toast')).toContainText(say(lang, 'resetPw.success'))
+    await page.clock.runFor(1_600)
+  }
+
+  for (const lang of ['zh', 'en'] as const) for (const way of ['save', 'back'] as const) {
+    test(`${lang}: ${way} keeps the sign-in address and listing return`, async ({ page }) => {
+      const login = await fromListing(page, lang)
+      // Equivalent address spelling keeps the same return.
+      await resetEmail(page, lang).fill(` ${SIGN_IN_EMAIL.toUpperCase()} `)
+      await returnToLogin(page, lang, way)
+      await expect(emailBox(page, lang)).toHaveValue(SIGN_IN_EMAIL)
+      await expect(passwordBox(page, lang)).toHaveValue('')
+      await expect(page.locator('.field-error, .form-error')).toHaveCount(0)
+      await expect(page).toHaveURL(login)
+      await passwordBox(page, lang).fill(PASSWORD)
+      await page.locator('.submit-btn').click()
+      await expect(page).toHaveURL(new RegExp(`pages/detail/index\\?id=${ITEM}$`))
+      await expect(page.locator('.info-card .title')).toBeVisible()
+    })
+
+    for (const entry of ['direct', 'corrected', 'reloaded'] as const) {
+      test(`${lang}: control ${entry} reset ${way} opens an empty sign-in form`, async ({ page }) => {
+        if (entry === 'direct') {
+          await anonymous(page, lang)
+          await recovery(page)
+          await page.goto(`/#/pages/reset-password/index?email=${encodeURIComponent(SIGN_IN_EMAIL)}`)
+        } else {
+          await fromListing(page, lang)
+          if (entry === 'corrected') {
+            const address = 'corrected@example.test'
+            await recovery(page, address)
+            await resetEmail(page, lang).fill(address)
+          } else await page.reload({ waitUntil: 'networkidle' })
+        }
+        await returnToLogin(page, lang, way)
+        await expect(page).toHaveURL(/pages\/login\/index$/)
+        await expect(emailBox(page, lang)).toHaveValue('')
+        await expect(passwordBox(page, lang)).toHaveValue('')
+      })
+    }
+  }
 })
 
 /*

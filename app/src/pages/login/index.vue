@@ -734,7 +734,11 @@ async function onForgotPassword() {
   try {
     const { error } = await supabase.auth.resetPasswordForEmail(trimmedEmail)
     if (error) throw error
-    if (mounted) uni.navigateTo({ url: `/pages/reset-password/index?email=${encodeURIComponent(trimmedEmail)}` })
+    if (mounted) {
+      password.value = ''
+      clearFormErrors()
+      uni.navigateTo({ url: `/pages/reset-password/index?email=${encodeURIComponent(trimmedEmail)}` })
+    }
   } catch (error) {
     captureAuthFailure(error, 'login-reset-request')
     if (mounted) {
