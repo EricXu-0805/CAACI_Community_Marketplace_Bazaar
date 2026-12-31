@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { installTopicFixture, text, TOPIC } from './community-topic-fixture'
+import { searchesPosts } from './posts-table.mjs'
 import { serveSignIn, signInWithPassword } from './sign-in-fixture'
 
 /*
@@ -51,7 +52,7 @@ test('from a board, the editor opens after signing in with that board chosen', a
 test('from a search that found nothing, the editor opens after signing in with the search as its title', async ({ page }) => {
   await openSignedOut(page, '/pages/plaza/index?view=all')
   // The search answers with no topic at all.
-  await page.route('**/rest/v1/rpc/search_community_posts', route => route.fulfill({
+  await page.route(url => searchesPosts(url.href), route => route.fulfill({
     status: 200, contentType: 'application/json', body: '[]',
   }))
   const search = page.locator('.sb-input input')

@@ -63,6 +63,8 @@ async function fixture({ writeError, readError, commitBeforeError = false, local
       isLocalDuplicate=()=>globalThis.__postIdempotency.localDuplicate,remoteModerate=async()=>({flagged:false,categories:[]})`,
     './useWechatSecCheck': 'export const mpTextGate=async()=>{}',
     '../utils/sentry': 'export const addBreadcrumb=()=>{},captureException=()=>{}',
+    // D-74: the file of the search, which the web page loads with the first one. Nothing here depends on it.
+    '../search/load': 'export const loadSearch = async () => null',
     '../utils/publicResource': 'export const assertI18nWrite=()=>{},assertPublicMediaWrite=()=>{},sanitizeItemResources=x=>x,sanitizePostResources=x=>x',
   }
   let input = source('composables/usePlaza.ts')

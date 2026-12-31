@@ -49,7 +49,7 @@ export function scrubTraceValue(value: unknown, depth = 0): unknown {
     for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
       if (/password|secret|cookie|authorization|access.?token|refresh.?token|api.?key/i.test(key)) {
         clean[key] = REDACTED
-      } else if (/^(?:url\.)?(?:query|search|fragment|hash)(?:\.|$)|query_string/i.test(key)) {
+      } else if (/^(?:url\.|http\.)?(?:query|search|fragment|hash)(?:\.|$)|query_string/i.test(key)) {
         clean[key] = REDACTED
       } else {
         clean[key] = scrubTraceValue(entry, depth + 1)
@@ -71,11 +71,23 @@ export function scrubTelemetryRequest<T extends Record<string, unknown>>(request
   return request
 }
 
+/**
+ * Sentry names a slow tap or paint after its element, with what these attributes say: a word that was searched for, the
+ * title of a topic. A value may hold quotes and brackets, so it ends only where another attribute, another element or
+ * nothing follows.
+ */
+const ELEMENT_WORDS = /\[(aria-label|title|alt|name)="[\s\S]*?(?:"\](?=$|\[(?:aria-label|type|name|title|alt)="| > [\w-]+(?:[#.][^\s"[\]#.]*)*(?:$|\[| > ))|$)/g
+const withoutElementWords = (name: string) => name.replace(ELEMENT_WORDS, '[$1]')
+
 export function scrubTelemetrySpan<T extends {
   description?: string
   data?: Record<string, unknown>
 }>(span: T): T {
-  if (span.description) span.description = scrubTraceText(span.description)
-  if (span.data) span.data = scrubTraceValue(span.data) as Record<string, unknown>
+  if (span.description) span.description = scrubTraceText(withoutElementWords(span.description))
+  if (span.data) {
+    const data: Record<string, unknown> = {}
+    for (const [key, value] of Object.entries(span.data)) data[key] = typeof value === 'string' ? withoutElementWords(value) : value
+    span.data = scrubTraceValue(data) as Record<string, unknown>
+  }
   return span
 }
