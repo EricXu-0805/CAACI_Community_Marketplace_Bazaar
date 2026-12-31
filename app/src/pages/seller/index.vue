@@ -20,7 +20,7 @@
       <view class="blocked-icon"></view>
       <text class="blocked-title">{{ t('seller.blockedTitle') }}</text>
       <text class="blocked-sub">{{ t('seller.blockedHere') }}</text>
-      <view class="blocked-unblock" role="button" tabindex="0" :aria-disabled="unblocking ? 'true' : 'false'"
+      <view class="blocked-unblock" :class="{ disabled: unblocking }" role="button" tabindex="0" :aria-disabled="unblocking ? 'true' : 'false'"
         @click="onUnblock" @keydown.enter.prevent="onUnblock" @keydown.space.prevent="onUnblock">
         <text class="le-retry-label">{{ t('plaza.unblock') }}</text>
       </view>
@@ -909,6 +909,7 @@ function goDetail(id: string) { uni.navigateTo({ url: `/pages/detail/index?id=${
   transition: transform 0.12s;
   &:active { transform: scale(0.96); }
 }
+.blocked-unblock.disabled { opacity: .5; pointer-events: none; }
 /* --ink-inverse flips with the theme; a hardcoded #fff was 2.88:1 on the
    dark-mode coral. Same pairing as plaza's .cta-btn, which passes both. */
 .le-retry-label { font-size: 13px; font-weight: 600; color: var(--ink-inverse); }

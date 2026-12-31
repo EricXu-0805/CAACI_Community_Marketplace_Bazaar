@@ -311,6 +311,7 @@ test.describe('profile moderation', () => {
     await unblock.click()
     await requested
     await expect(unblock).toHaveAttribute('aria-disabled', 'true')
+    await expect(unblock).toHaveCSS('opacity', '0.5')
     await unblock.dispatchEvent('click')
     release()
     await expect(page.locator('.seller-section .nickname')).toBeVisible()
