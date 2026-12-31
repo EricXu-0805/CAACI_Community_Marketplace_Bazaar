@@ -33,6 +33,10 @@ const CAP = 'VERIFY_20261125004742_community_event_sync_cap.sql'
 const VERIFY_D = 'VERIFY_20261207155104_community_campus_manual.sql'
 // What the campus checks release sends, pinned when it was reviewed: [file SHA-256, sent SQL SHA-256].
 const FROZEN = {
+  '20270101010000_undo_sale_and_unarchive.sql': ['fee3978aa1a8653340bc59e1e3646e915052772b6da42da80e3f019f33c0611f', '82ec2b841c7e8ce53997cf43786e0b9eb4ea8a58a857dcaad285d7aa47abf01c'],
+  'PRECHECK_20270101010000_undo_sale_and_unarchive.sql': ['73245657ae8727d12706619b086ecabf615a17dae32e28cd1fa2f018fe124661', '935c9463cda41defcb25aee4936e83bcabfe0510ead1183720a7ca5a05b79468'],
+  'VERIFY_20270101010000_undo_sale_and_unarchive.sql': ['ad7641d5d9048dd0166848c04ac1ff1a895c28bd7568919100ff3995eeabd919', 'bdef40d17ea31f46429beb472d67e7ca88f88adb804c1e1ef13500ed336e34e0'],
+  'REGRESSION_20270101010000_undo_sale_and_unarchive.sql': ['cb8979580760d176b4db5571e617a3ad1cbb5ef37d7a0f725a5a45557bae09b3', '683875f8c97dcab69dfe1348dda19ac886931e1a717a3b8014265ee5060c9418'],
   '20261230202314_everyday_words.sql': ['1decacd6a2d18e208e80dc890c3f8141e0b1a7ae7895399be9537dc508edb5aa', '026fa29d9a36346eeb67a4ddd2191d7a44b3fdfd9a9dd73ae0b14fb5cccf4afb'],
   'PRECHECK_20261230202314_everyday_words.sql': ['7c58d0eb6adeb10da1d535b95d9fd41496012a9800b8e2837c7627bed91eba47', '7aa743b9c74d002793ec50aef9024b72a0d20e692637208a1de81f0e5decaca3'],
   'VERIFY_20261230202314_everyday_words.sql': ['97eb517def712196eb2e906de2bef8a24f168e6dac6a2fd4e4906b12f0c860e6', '04ca73c1e99c6a0f5b9814cdcda6ba6a1d1ff5b632c3ac08abc34da13b7cf8f5'],
@@ -845,6 +849,48 @@ test('the everyday word list has its own release after Q', async () => {
   assert.ok(section.includes('SET TRANSACTION READ ONLY'))
 })
 
+test('undoing a sale and taking a conversation out of the archive have their own release after W', async () => {
+  const migration = '20270101010000_undo_sale_and_unarchive.sql'
+  const verifyQ = 'VERIFY_20261229171725_saved_search_ride_route.sql'
+  const regressionName = 'REGRESSION_' + migration
+  const regression = await readFile(new URL('supabase/_ops/' + regressionName, root), 'utf8')
+  assert.deepEqual([sha256(regression), sha256(regression.split('\n').filter(line => line !== '\\set ON_ERROR_STOP on').join('\n'))],
+    FROZEN[regressionName], 'Y: regression bytes')
+  const source = await readFile(new URL('RUNBOOK.md', root), 'utf8')
+  const { section, tables, steps } = await checkRelease(source, {
+    heading: '### Undo sale and unarchive release', files: [migration],
+    rechecks: ['VERIFY_20261230202314_everyday_words.sql', verifyQ, 'VERIFY_20261224165903_email_reminder_switch.sql',
+      'VERIFY_20261223014707_block_boundary_allows_closing.sql',
+      'VERIFY_20261222182610_listing_sold_without_buyer.sql',
+      'VERIFY_20261222180810_community_reply_survives_parent.sql', VERIFY_D, CAP, REPLY],
+    suffix: ' (Y).', hashed: true, firstErrors: [],
+    switches: { [verifyQ]: 't', [REPLY]: 't' },
+  })
+  const failures = tables[3].split('\n')
+  assert.deepEqual(cells(failures[0]), ['Failure', 'State of the database', 'Next'])
+  assert.deepEqual(failures.slice(2).map(line => cells(line)[0]), [
+    'No answer to a PRECHECK, VERIFY or switch read', 'PRECHECK fails', 'APPLY: committed',
+    'APPLY: absent', 'APPLY: unknown', 'VERIFY of Y fails',
+    'Steps 4-' + steps.length + ' or a switch read fail',
+  ])
+  const precheck = await readFile(new URL('supabase/_ops/PRECHECK_' + migration, root), 'utf8')
+  for (const refusal of ['undo_sale_and_unarchive_precheck_already_applied', 'undo_sale_and_unarchive_precheck_drift']) {
+    assert.ok(cells(failures.find(line => line.startsWith('| PRECHECK fails ')))[1].includes('`' + refusal + '`'))
+    assert.ok(precheck.includes("RAISE EXCEPTION '" + refusal))
+  }
+  const stem = migration.replace(/\.sql$/, '')
+  assert.deepEqual(tables[4].split('\n').slice(2).map(cells), [['`' + stem + '` absent', '1'], [stem, '3']])
+  const created = [...(await readFile(new URL('supabase/migrations/' + migration, root), 'utf8'))
+    .matchAll(/^CREATE (?:OR REPLACE )?FUNCTION (public\.\w+)\(/gm)].map(match => match[1])
+  assert.deepEqual(created, ['public.undoable_item_sale', 'public.undo_item_sale', 'public.unarchive_conversation'])
+  for (const name of created) assert.ok(section.includes('`' + name + '('), 'the section names ' + name)
+  const prose = section.replace(/\s+/g, ' ')
+  assert.ok(prose.includes('this change merges only after step ' + steps.length + ' has passed on staging and on production'))
+  for (const heading of ['## Reply notice switch', '## Member events switch']) {
+    assert.ok(!sectionOf(source, heading)?.includes(migration), heading + ' keeps its existing verification')
+  }
+})
+
 test('neither switch turns on before the campus checks release has passed step 9 on both databases', async () => {
   const source = await readFile(new URL('RUNBOOK.md', root), 'utf8')
   for (const heading of ['## Reply notice switch', '## Member events switch']) {
@@ -862,7 +908,7 @@ test('neither switch turns on before the campus checks release has passed step 9
 })
 
 test('no migration after the released sections is waiting without a release section', async () => {
-  assert.deepEqual((await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH), ['20261222180810_community_reply_survives_parent.sql', '20261222182610_listing_sold_without_buyer.sql', '20261223014705_moderation_latin_word_start.sql', '20261223014707_block_boundary_allows_closing.sql', '20261223073549_write_retries_and_meetup_followups.sql', '20261223172050_post_translation_server_owned.sql', '20261223172052_write_limits_and_moderation.sql', '20261224165903_email_reminder_switch.sql', '20261229171725_saved_search_ride_route.sql', '20261230202314_everyday_words.sql'],
+  assert.deepEqual((await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH), ['20261222180810_community_reply_survives_parent.sql', '20261222182610_listing_sold_without_buyer.sql', '20261223014705_moderation_latin_word_start.sql', '20261223014707_block_boundary_allows_closing.sql', '20261223073549_write_retries_and_meetup_followups.sql', '20261223172050_post_translation_server_owned.sql', '20261223172052_write_limits_and_moderation.sql', '20261224165903_email_reminder_switch.sql', '20261229171725_saved_search_ride_route.sql', '20261230202314_everyday_words.sql', '20270101010000_undo_sale_and_unarchive.sql'],
     'a migration after F needs its own release section in RUNBOOK.md and in this test')
 })
 
