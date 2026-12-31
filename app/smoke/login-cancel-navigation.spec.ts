@@ -138,7 +138,7 @@ test.describe('password reset return', () => {
         } else {
           await fromListing(page, lang)
           if (entry === 'corrected') {
-            const address = 'corrected@example.test'
+            const address = SIGN_IN_EMAIL.replace(/^[^@]+/, 'corrected')
             await recovery(page, address)
             await resetEmail(page, lang).fill(address)
           } else await page.reload({ waitUntil: 'networkidle' })
