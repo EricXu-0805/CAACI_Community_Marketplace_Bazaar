@@ -12,6 +12,10 @@ import { expandSearch, friendlyErrorMessage } from '../utils'
 import { checkContent, clearLocalDuplicate, isLocalDuplicate, remoteModerate } from '../utils/contentSafety'
 import { mpTextGate } from './useWechatSecCheck'
 import { addBreadcrumb, captureException } from '../utils/sentry'
+// #ifdef H5
+import { loadSearch } from '../search/load'
+import type { Meant, Pages } from '../search'
+// #endif
 import {
   assertI18nWrite,
   assertPublicMediaWrite,
@@ -56,6 +60,23 @@ const likeInFlight = new Map<string, AccountRequestToken>()
 // so every consumer of usePlaza() shares one race surface. Mirrors the same
 // pattern applied to useItems.ts in commit 66466d3.
 let latestRequestId = 0
+
+// #ifdef H5
+/** False: a search asks search_community_posts, as the mini-program does. */
+const DIRECT_SEARCH = true
+// For all calls of one page together, the file of the search included. After that the server's function is asked.
+const DIRECT_SEARCH_TIMEOUT_MS = 10_000
+// The search on the page. `pages` is null as soon as it goes on through the server's function. `ahead`: how many pages
+// the first one of the list took besides its own, which the list does not know of.
+let directSearch: { key: string; pages: Pages<Post> | null; calls: AbortController; ahead: number } | null = null
+/** What the topics shown were found by in the place of words that nothing holds. */
+const meant = ref<Meant>([])
+function stopDirectSearch() {
+  directSearch?.calls.abort()
+  directSearch = null
+  meant.value = []
+}
+// #endif
 
 /**
  * The feed is process-wide, but liked_by_me is account-private.  Invalidate
@@ -130,6 +151,9 @@ export type RetryAttachResult = {
 
 function resetPlazaState() {
   latestRequestId += 1
+  // #ifdef H5
+  stopDirectSearch()
+  // #endif
   posts.value = []
   loading.value = false
   hasMore.value = true
@@ -161,6 +185,10 @@ const POST_SELECT = `${POST_COLUMNS},
     display_order,
     item:items(${ATTACHED_ITEM_FIELDS})
   )`
+// #ifdef H5
+// The same, for a condition on the author: a post whose author does not meet it stays away.
+const POST_SELECT_BY_AUTHOR = POST_SELECT.replace('posts_user_id_fkey(', 'posts_user_id_fkey!inner(')
+// #endif
 
 // An attached item that was soft-deleted (e.g. via account deletion,
 // migration 058) comes back as a post_items row whose embedded `item` is
@@ -398,11 +426,97 @@ export function usePlaza() {
   // Fence the previous feed immediately, without dropping pending attachments.
   function invalidatePosts() {
     latestRequestId += 1
+    // #ifdef H5
+    stopDirectSearch()
+    // #endif
     posts.value = []
     loading.value = false
     hasMore.value = true
     fetchError.value = ''
   }
+
+  // #ifdef H5
+  /**
+   * The posts of a board under a tab, in its order, narrowed to what a search asks for. Which posts these are is said
+   * in fetchPosts too, for the feed; smoke/community-search.test.mjs holds the two against each other.
+   */
+  function searchQuery(select: string, category: PostCategory | undefined, sort: PlazaSort, narrow: (q: any) => any) {
+    let q: any = supabase.from('posts').select(select).eq('status', 'active').eq('region', ACTIVE_REGION)
+    if (category) q = q.eq('category', category)
+    if (sort === 'unanswered') {
+      q = q.not('title', 'is', null).is('answered_at', null)
+        .gte('created_at', new Date(Date.now() - UNANSWERED_WINDOW_MS).toISOString())
+    }
+    if (sort === 'hot') q = q.gte('created_at', new Date(Date.now() - HOT_WINDOW_MS).toISOString())
+    q = narrow(q).order('is_pinned', { ascending: false })
+    if (sort === 'hot') q = q.order('like_count', { ascending: false }).order('comment_count', { ascending: false })
+    return q
+      .order(sort === 'active' ? 'last_activity_at' : 'created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .order('display_order', { foreignTable: 'post_items', ascending: true })
+  }
+
+  /**
+   * One page of a search, read from `posts` as the feed reads them and put in order here. Null: the server's function
+   * has to answer, for this page and for those after it.
+   */
+  async function readSearchPage(text: string, page: number, category: PostCategory | undefined, sort: PlazaSort): Promise<Awaited<ReturnType<Pages<Post>>> | null> {
+    const key = JSON.stringify([text, category, sort]), calls = new AbortController()
+    if (page === 0) directSearch = { key, pages: null, calls, ahead: 0 }
+    const search = directSearch
+    if (!search || search.key !== key || (page > 0 && !search.pages)) return null
+    search.calls = calls
+    let late = false
+    const timer = setTimeout(() => { late = true; calls.abort() }, DIRECT_SEARCH_TIMEOUT_MS)
+    try {
+      if (page === 0) {
+        const file = await loadSearch()
+        if (!file || calls.signal.aborted) return null
+        // The library would send a failed read three more times before it says so.
+        const run = async (q: any) => {
+          const { data, error } = await q.retry(false).abortSignal(search.calls.signal)
+          if (error) throw error
+          return data as Post[]
+        }
+        search.pages = file.searchCommunity<Post>(text, {
+          read: (condition, limit, offset) => run(searchQuery(POST_SELECT, category, sort, q => q.or(condition)).range(offset, offset + limit - 1)),
+          by: (expression, limit) => run(searchQuery(POST_SELECT_BY_AUTHOR, category, sort, q => q.filter('profile.nickname', 'imatch', expression)).limit(limit)),
+          today: async (limit, offset, without) => {
+            if (directSearch !== search) throw new Error('search_replaced')
+            // The words as fetchPosts sends them where the function answers alone.
+            const terms = expandSearch(text).filter(t => !without.has(t)).map(t => t.replace(/[%_]/g, '\\$&').slice(0, 100)).filter(Boolean)
+            if (terms.length === 0) return []
+            const { data, error } = await supabase.rpc('search_community_posts', {
+              category_in: category ?? null, region_in: ACTIVE_REGION, terms_in: terms, sort_in: sort, limit_in: limit, offset_in: offset,
+            })
+            if (error) throw Object.assign(error, { fromFunction: true })
+            return (data ?? []) as Post[]
+          },
+        })
+      }
+      return await search.pages!(page + search.ahead, PAGE_SIZE)
+    } catch (err: any) {
+      // What the function refuses reaches the reader as it always did, and the page can be asked for again.
+      if (err?.fromFunction) throw err
+      // A refusal has a code. A connection that is down comes as a plain object without one, and says so again when the
+      // server's function is asked. An Error is a fault of the code here, which the reader does not see. Only its name
+      // is told: its message may hold what was typed.
+      const fault = err instanceof Error && !(err as any).code, stopped = err?.name === 'AbortError' || err?.message === 'search_replaced'
+      if (late || (!stopped && (fault || (err?.code && !calls.signal.aborted)))) {
+        captureException(late ? { name: 'SearchTimeout' } : fault ? { name: err.name } : err, { tags: { source: 'plaza.search_direct' }, level: 'warning' })
+      }
+      if (page === 0 || directSearch !== search) {
+        search.pages = null
+        return null
+      }
+      // The rows shown so far stay. The search has given up its reads: the function goes on from its first row, and
+      // a row that is shown does not come again.
+      return await search.pages!(page + search.ahead, PAGE_SIZE)
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  // #endif
 
   /*
    * `authors` narrows the list to posts those people wrote: the 关注的人 tab
@@ -422,6 +536,10 @@ export function usePlaza() {
     }
     loading.value = true
     fetchError.value = ''
+    // #ifdef H5
+    // Nobody waits for the answers of an older search any more.
+    if (page === 0) stopDirectSearch()
+    // #endif
     try {
       const moderation = useModeration()
       if (currentUser.value) {
@@ -437,6 +555,20 @@ export function usePlaza() {
         hasMore.value = false
         return true
       }
+      // #ifdef H5
+      let found = searching && DIRECT_SEARCH ? await readSearchPage(search!, page, category, sort) : null
+      if (requestId !== latestRequestId) return
+      const choose = found?.meant
+      // Rows of blocked people only: nothing to show while the function is late, so this page waits for it.
+      while (page === 0 && found?.late && found.rows.every(row => moderation.blockedIds.value.has(row.user_id))) {
+        found = await readSearchPage(search!, 1, category, sort)
+        if (requestId !== latestRequestId) return
+        if (directSearch) directSearch.ahead++
+      }
+      if (found) {
+        data = found.rows
+      } else
+      // #endif
       if (search && search.trim()) {
         // Community search includes titles and applies the board before paging.
         // The legacy search_posts_fuzzy RPC remains for older clients. Match content OR
@@ -520,6 +652,18 @@ export function usePlaza() {
       if (moderation.blockedIds.value.size > 0) {
         result = result.filter(p => !moderation.blockedIds.value.has(p.user_id))
       }
+      // #ifdef H5
+      // The words of the line above the rows are chosen from what is left: none that only blocked people wrote.
+      if (page === 0) {
+        try {
+          meant.value = choose?.(result) ?? []
+        } catch (err: any) {
+          // The topics are here and stay; only the line is missing.
+          meant.value = []
+          captureException({ name: err.name }, { tags: { source: 'plaza.search_direct' }, level: 'warning' })
+        }
+      }
+      // #endif
 
       if (currentUser.value && result.length > 0) {
         const postIds = result.map(p => p.id)
@@ -543,6 +687,13 @@ export function usePlaza() {
         posts.value.push(...result.filter(post => !seen.has(post.id) && !!seen.add(post.id)))
       }
       hasMore.value = (data || []).length === PAGE_SIZE
+      // #ifdef H5
+      if (found) {
+        hasMore.value = found.more
+        // The line under the rows says that more are to come and asks for them; nothing here went wrong for a toast.
+        if (found.late) fetchError.value = t('error.loadFailed')
+      }
+      // #endif
       return true
     } catch (err: any) {
       if (requestId !== latestRequestId) return
@@ -1374,5 +1525,8 @@ export function usePlaza() {
     fetchMyActiveItems,
     fetchUserPosts,
     clearPosts,
+    // #ifdef H5
+    meant,
+    // #endif
   }
 }

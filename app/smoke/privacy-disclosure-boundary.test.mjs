@@ -27,6 +27,9 @@ test('versioned privacy copy discloses active data paths and retention limits in
   }
   assert.match(en, /First-party campaign measurement[\s\S]*Global Privacy Control[\s\S]*bounded hourly maintenance/)
   assert.match(zh, /站内渠道统计[\s\S]*不复制消息正文[\s\S]*每小时维护任务/)
+  // The community search reads posts itself, with its words in the address (DIRECT_SEARCH in usePlaza.ts).
+  assert.match(en, /search for in the web community[\s\S]{0,120}request log for about seven days/)
+  assert.match(zh, /\u793e\u533a\u91cc\u641c\u7d22\u7684\u8bcd[\s\S]{0,60}\u4fdd\u7559\u7ea6 7 \u5929/)
   assert.doesNotMatch(en, /session cookies to keep you signed in/i)
   assert.doesNotMatch(zh, /会话 Cookie 保持登录状态/)
   assert.doesNotMatch(en, /AWS us-east-1|Data is processed in the United States/)

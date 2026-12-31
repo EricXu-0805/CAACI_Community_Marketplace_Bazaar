@@ -21,6 +21,7 @@ async function loadPrivacyHelpers() {
 async function loadSentryHarness() {
   const captures = []
   const breadcrumbs = []
+  const spans = []
   let options
 
   globalThis.__SENTRY_TEST_ENV__ = {
@@ -33,6 +34,7 @@ async function loadSentryHarness() {
     browserTracingIntegration(value) { return { name: 'BrowserTracing', value } },
     captureException(error, context) { captures.push({ error, context }) },
     addBreadcrumb(crumb) { breadcrumbs.push(crumb) },
+    startInactiveSpan(span) { return { end() { spans.push(span) } } },
   }
 
   const privacySource = source('src/utils/telemetryPrivacy.ts')
@@ -57,6 +59,7 @@ async function loadSentryHarness() {
     mod,
     captures,
     breadcrumbs,
+    spans,
     getOptions: () => options,
     cleanup() {
       delete globalThis.__SENTRY_TEST_ENV__
@@ -121,6 +124,22 @@ test('transaction and span sanitizers remove recovery tokens and location querie
   assert.equal(span.data['http.url'], 'https://illinimarket.com/api/geocode')
   assert.equal(span.data['url.query'], '[redacted]')
   assert.equal(span.data.authorization, '[redacted]')
+})
+
+test('the name of an element in a span holds none of its words', async () => {
+  const { scrubTelemetrySpan } = await loadPrivacyHelpers()
+  const named = description => scrubTelemetrySpan({ description }).description
+  // As Sentry names what was tapped: a chip of the recent searches, the row of a topic.
+  for (const label of ['tutor cheap', 'say "hi"] [now', 'a/b?c#d > e', 'two\nlines']) {
+    assert.equal(named(`uni-view.chip[aria-label="${label}"] > uni-text.chip-text > span`), 'uni-view.chip[aria-label] > uni-text.chip-text > span')
+  }
+  assert.equal(named('uni-view.list > uni-view.topic-row.u-rise[aria-label="Lost my "red" umbrella [help] · 2 replies"] > uni-view.tr-text'), 'uni-view.list > uni-view.topic-row.u-rise[aria-label] > uni-view.tr-text')
+  assert.equal(named('form#f > input.field[aria-label="Red"][type="text"][name="q"][title="a "b"]"] > img[alt="Desk"]'), 'form#f > input.field[aria-label][type="text"][name][title] > img[alt]')
+  // A name that was cut off in the middle of a value.
+  assert.equal(named('uni-view.chip[aria-label="tutor ch'), 'uni-view.chip[aria-label]')
+  // The same name stands in the data of some spans.
+  const { data } = scrubTelemetrySpan({ data: { 'lcp.element': 'uni-view.topic-row[aria-label="Lost umbrella"]', 'lcp.size': 12 } })
+  assert.deepEqual(data, { 'lcp.element': 'uni-view.topic-row[aria-label]', 'lcp.size': 12 })
 })
 
 test('Sentry hooks discard UGC and keep only bounded diagnostic fields', async (t) => {
@@ -360,6 +379,63 @@ test('captureException never forwards provider messages or arbitrary context', a
   for (const secret of [marker, jwt, '40.1106', '-88.2073']) {
     assert.equal(serialized.includes(secret), false, `capture path leaked ${secret}`)
   }
+})
+
+/*
+ * D-74: the community search of the web page reads `posts` with the typed words in the address. These are the shapes in
+ * which the Sentry SDK hands an address on: a span of a request (http.query and http.fragment beside the address), a
+ * breadcrumb, and an error that names it.
+ */
+test('the words of a search stand in the address of its requests and in no report', async (t) => {
+  const harness = await loadSentryHarness()
+  t.after(() => harness.cleanup())
+  const options = harness.getOptions()
+  const query = '?select=id%2Ctitle&or=%28title.imatch.%22hammockword%7C%5B%E5%9B%BE%E5%9C%96%5D%22%29&profile.nickname=imatch.hammockword'
+  const address = `https://api.example.com/rest/v1/posts${query}`
+  const request = {
+    description: `GET ${address}`, op: 'http.client',
+    data: { url: address, type: 'fetch', 'http.method': 'GET', 'http.url': address, 'server.address': 'api.example.com', 'http.query': query, 'http.fragment': '#hammockword', 'http.response.status_code': 200 },
+  }
+  const crumb = () => ({ category: 'fetch', type: 'http', data: { method: 'GET', status_code: 400, url: address } })
+  const reports = {
+    span: options.beforeSendSpan(structuredClone(request)),
+    transaction: options.beforeSendTransaction({
+      type: 'transaction', transaction: 'plaza', spans: [structuredClone(request)], breadcrumbs: [crumb()], request: { url: address, query_string: query },
+      contexts: { trace: { op: 'http.client', data: structuredClone(request.data) } },
+    }),
+    breadcrumb: options.beforeBreadcrumb(crumb()),
+    error: options.beforeSend({
+      message: address, request: { url: address, query_string: query }, breadcrumbs: [crumb()], extra: { address },
+      exception: { values: [{ type: 'TypeError', value: `Failed to fetch (${address})` }] }, contexts: { trace: { data: structuredClone(request.data) } },
+    }, {}),
+  }
+  harness.mod.captureException({ code: '2201B', message: `invalid regular expression: ${address}`, details: 'hammockword', hint: 'hammockword' }, { tags: { source: 'plaza.search_direct' }, level: 'warning' })
+  harness.mod.captureException({ name: 'SearchTimeout' }, { tags: { source: 'plaza.search_direct' }, level: 'warning' })
+  reports.captured = harness.captures.map(({ error, context }) => [error.name, error.message, error.stack, context])
+  for (const [name, report] of Object.entries(reports)) assert.doesNotMatch(JSON.stringify(report), /hammock|imatch|%E5/i, name)
+
+  // What is left says which request it was, and how it ended.
+  assert.equal(reports.span.data['http.url'], 'https://api.example.com/rest/v1/posts')
+  assert.equal(reports.span.data['http.response.status_code'], 200)
+  assert.deepEqual(harness.captures.map(({ context }) => context.tags), [
+    { source: 'plaza.search_direct', error_name: 'ProviderError', error_code: '2201B' },
+    { source: 'plaza.search_direct', error_name: 'SearchTimeout' },
+  ])
+})
+
+test('the time, the rows and the calls of a search are one transaction with nothing else in it', async (t) => {
+  const harness = await loadSentryHarness()
+  t.after(() => harness.cleanup())
+  harness.mod.recordSearch('community', 1_798_000_000_000, 12, 3)
+  assert.deepEqual(harness.spans, [
+    { name: 'search community', op: 'search', startTime: 1_798_000_000_000, forceTransaction: true, attributes: { rows: 12, calls: 3 } },
+  ])
+  // The hook that every transaction passes leaves the numbers in.
+  const sent = harness.getOptions().beforeSendTransaction({ transaction: 'search community', contexts: { trace: { op: 'search', data: { rows: 12, calls: 3 } } } })
+  assert.deepEqual(sent.contexts.trace.data, { rows: 12, calls: 3 })
+  // Measuring never stops a search.
+  globalThis.__SENTRY_STUB__.startInactiveSpan = () => { throw new Error('not started') }
+  assert.doesNotThrow(() => harness.mod.recordSearch('market', 1, 0, 1))
 })
 
 test('empty provider codes retain a safe HTTP status without revealing the provider body', async () => {

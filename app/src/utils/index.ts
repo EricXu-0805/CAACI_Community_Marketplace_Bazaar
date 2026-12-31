@@ -532,7 +532,7 @@ export function debounce<T extends (...args: any[]) => any>(
  * in " lease" keeps "please" out, and "a ride" is not in "bridesmaid". A request takes twelve terms, and
  * the community reads the first eight.
  */
-const SEARCH_SYNONYMS: [string, string[]][] = [
+export const SEARCH_SYNONYMS: [string, string[]][] = [
   ['电脑', ['laptop', 'computer', 'macbook', 'pc', 'dell', 'thinkpad', 'lenovo', 'asus', 'hp', 'acer', 'surface', 'razer', 'alienware']],
   ['笔记本', ['电脑', 'laptop', 'notebook', 'macbook', 'thinkpad', 'surface']],
   // Else the two rows above share the places, and HP and Acer get none.

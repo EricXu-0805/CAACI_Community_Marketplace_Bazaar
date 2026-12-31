@@ -1046,6 +1046,10 @@ const zh: Record<string, string> = {
   'plaza.emptyFollowing': '你关注的人还没有发帖',
   'plaza.signInFollowing': '登录后能看到你关注的人发的内容',
   'plaza.searchEmpty': '没找到和「{q}」有关的话题',
+  // #ifdef H5
+  'search.meant': '没有找到“{typed}”，下面是“{meant}”的结果',
+  'search.meantAnd': '、',
+  // #endif
   'plaza.hidden': '这条内容已被隐藏',
   'plaza.hiddenOwner': '这条话题因违反社区守则被隐藏',
   'plaza.hiddenContact': '如有异议，请联系站务',
