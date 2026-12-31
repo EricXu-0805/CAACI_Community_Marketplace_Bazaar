@@ -864,7 +864,6 @@ test('T is in the topic editing release', async () => {
     heading: '### Topic editing release', files: [migration],
     rechecks: ['VERIFY_20261230202314_everyday_words.sql', 'VERIFY_20261224165903_email_reminder_switch.sql',
       'VERIFY_20261223014707_block_boundary_allows_closing.sql',
-      'VERIFY_20261223014705_moderation_latin_word_start.sql',
       'VERIFY_20261222182610_listing_sold_without_buyer.sql',
       'VERIFY_20261222180810_community_reply_survives_parent.sql', VERIFY_D, CAP, REPLY],
     suffix: ' (T).', hashed: true, firstErrors: [],

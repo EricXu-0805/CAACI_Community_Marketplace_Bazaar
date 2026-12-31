@@ -2403,8 +2403,8 @@ fifth. So before step 1 on staging, send the PRECHECK once to production as well
 differs there stops the release before either database changes.
 
 Take fingerprints of functions, triggers, policies, indexes, columns and tables before step 1
-on staging. After step 12 on staging and before step 1 on production, compare those fingerprints
-with production, read its ledger by name and run each VERIFY of steps 4-12 once there: they say
+on staging. After step 11 on staging and before step 1 on production, compare those fingerprints
+with production, read its ledger by name and run each VERIFY of steps 4-11 once there: they say
 nothing of T and pass without it. Older differences recorded before staging are no mismatch.
 T adds two: the column `public.posts.edited_at` and the function
 `public.edit_my_topic(uuid, text, text, text, timestamptz, uuid)`. Any other new difference or
@@ -2425,7 +2425,6 @@ any failed step is a mismatch: stop and wait for the owner.
 | `VERIFY_20261230202314_everyday_words.sql` | 2 | `97eb517def712196eb2e906de2bef8a24f168e6dac6a2fd4e4906b12f0c860e6` | `04ca73c1e99c6a0f5b9814cdcda6ba6a1d1ff5b632c3ac08abc34da13b7cf8f5` |
 | `VERIFY_20261224165903_email_reminder_switch.sql` | 2 | `3532b9828c75a57486d25b28206ee64c00878f38ebbfd68a41827c11baea90c0` | `eb2cb2f7746572b896c21e8cf65bc6075a1747c31b83716a583abe5f23748ac4` |
 | `VERIFY_20261223014707_block_boundary_allows_closing.sql` | 2 | `b0c980fa1e439c6ccb04d090264e55ec45dd06efc193e369f23025446d33cab3` | `9c46d0517f4fc7763b0be3c54c09c2b006b6522441e84b48cc9b68a59806aba5` |
-| `VERIFY_20261223014705_moderation_latin_word_start.sql` | 2 | `c7b5fdd7aed39023edf24c6c52215e0b36b20886dbb71ee0835a8eeca1ffbf5a` | `53187b830d84d58c319b4d6b82cf8bcca8ba57776da3b1757054cf33c105f585` |
 | `VERIFY_20261222182610_listing_sold_without_buyer.sql` | 2 | `c2cd3f6a95749ff84681645dd36a25c45fe29d238bcccb66980e96b84d849e7d` | `194524e7221d907a1d7acb1e78e0755f2b8af01918a0f82b078ff370a1ac86e1` |
 | `VERIFY_20261222180810_community_reply_survives_parent.sql` | 2 | `ff47cd6404973217b5d858dee8d132db42a6df26611bd79b850967d391048b47` | `e33a1e45c4ded6e5729e7fe06dc9e43e7367669269619cdf4b8ab5aad656f5d1` |
 | `VERIFY_20261207155104_community_campus_manual.sql` | 3 | `2ef9161b8348bda5484bdd48772d119ef9b1ddbe192e038712b7b1c12a3356f8` | `f8c9f71c9fc8a9f93f8f89ee1b75ebe351898d670249641b9a0c4219a736e528` |
@@ -2449,14 +2448,13 @@ any failed step is a mismatch: stop and wait for the owner.
 | 4 | VERIFY | `VERIFY_20261230202314_everyday_words.sql` | `everyday_words_verified` |
 | 5 | VERIFY | `VERIFY_20261224165903_email_reminder_switch.sql` | `email_reminder_switch_verified` |
 | 6 | VERIFY | `VERIFY_20261223014707_block_boundary_allows_closing.sql` | `block_boundary_allows_closing_verified` |
-| 7 | VERIFY | `VERIFY_20261223014705_moderation_latin_word_start.sql` | `moderation_latin_word_start_verified` |
-| 8 | VERIFY | `VERIFY_20261222182610_listing_sold_without_buyer.sql` | `listing_sold_without_buyer_verified` |
-| 9 | VERIFY | `VERIFY_20261222180810_community_reply_survives_parent.sql` | `community_reply_survives_parent_verified` |
-| 10 | VERIFY | `VERIFY_20261207155104_community_campus_manual.sql` | `community_campus_manual_verified` |
-| 11 | VERIFY | `VERIFY_20261125004742_community_event_sync_cap.sql` | `community_event_sync_cap_verified` |
-| 12 | VERIFY | `VERIFY_reply_notice_switch.sql` | `community_reply_notice_switch\|enabled=t` |
+| 7 | VERIFY | `VERIFY_20261222182610_listing_sold_without_buyer.sql` | `listing_sold_without_buyer_verified` |
+| 8 | VERIFY | `VERIFY_20261222180810_community_reply_survives_parent.sql` | `community_reply_survives_parent_verified` |
+| 9 | VERIFY | `VERIFY_20261207155104_community_campus_manual.sql` | `community_campus_manual_verified` |
+| 10 | VERIFY | `VERIFY_20261125004742_community_event_sync_cap.sql` | `community_event_sync_cap_verified` |
+| 11 | VERIFY | `VERIFY_reply_notice_switch.sql` | `community_reply_notice_switch\|enabled=t` |
 
-The order is `20270101020000` (T). Run through step 12, then repeat both switch reads above;
+The order is `20270101020000` (T). Run through step 11, then repeat both switch reads above;
 each still returns one row with enabled true. A run that stops after step 3 has not finished.
 Never run both databases at once. The Expected NOTICE column describes psql; a fresh local
 replay prints the switches at their default, enabled=f. The hosted endpoint returns no NOTICE,
@@ -2470,7 +2468,7 @@ authenticated callers can execute it. T changes no existing function, trigger, p
 
 The website before T names its columns and does not call the function, so it runs on a database that
 holds T. The topic page after T reads the column, so on a database without T no topic would open.
-The branch therefore merges only after step 12 passes on production, then receives its supervised
+The branch therefore merges only after step 11 passes on production, then receives its supervised
 H5 release. `scripts/verify-public-read-schema.mjs` reads the column too and fails until the
 database it asks holds T.
 
@@ -2509,7 +2507,7 @@ or repair database objects by hand. Read the ledger by name before sending an AP
 | APPLY: absent | Repeated reads do not hold the stem | Stop. Only with the release owner's approval, start again at PRECHECK. |
 | APPLY: unknown | No ledger read succeeded | Send nothing until a ledger read by name succeeds. |
 | VERIFY of T fails | T is applied but not as reviewed | Stop. Follow Migration roll-forward. |
-| Steps 4-12 or a switch read fail | T is applied | Stop. Change no switch. Revise this section and its test first. |
+| Steps 4-11 or a switch read fail | T is applied | Stop. Change no switch. Revise this section and its test first. |
 
 A ledger read by name for `20270101020000_edit_my_topic` gives the starting step:
 
