@@ -718,6 +718,9 @@ const keptReplyId = () => `reply:${postId.value}`
 watch([commentText, () => replyTo.value?.id || returnedReplyToId.value], ([typed, replyToId]) => {
   // The text of a send that is out is not kept again: the topic opened meanwhile has an empty box.
   if (submitting.value && typed === sendingText) return
+  // Locked, or a restricted account: the lookup of the reply answered is given up, and what is kept
+  // for later stays as it is.
+  if (replyRestricted.value || post.value?.locked_at) return
   writeKept(keepToken, keptReplyId(), typed ? { text: typed, replyToId: replyToId || null } : null)
 })
 let postLoadEpoch = 0

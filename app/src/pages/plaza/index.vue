@@ -2403,7 +2403,9 @@ const replyTargetPending = computed(() => !!commentingPost.value
 let keepToken: AccountRequestToken | null = null
 watch([commentText, () => replyTo.value?.id || returnedReplyTo.value?.id || null], ([typed, replyToId]) => {
   const post = commentingPost.value
-  if (post) writeKept(keepToken, `reply:${post.id}`, typed ? { text: typed, replyToId } : null)
+  // Locked, or a restricted account: the lookup of the reply answered is given up, and what is kept
+  // for later stays as it is.
+  if (post && !post.locked_at && !replyRestricted.value) writeKept(keepToken, `reply:${post.id}`, typed ? { text: typed, replyToId } : null)
 })
 
 // `draft` is text to open the box with: a reply that came back with a sign-in (D-70 V4). It is

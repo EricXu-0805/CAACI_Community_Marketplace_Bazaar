@@ -581,6 +581,29 @@ test.describe('a reply a signed-in reader did not send', () => {
     await expect(page.locator('.reply-bar')).toContainText('Nested Author')
   })
 
+  test('a kept answer to a reply keeps its target through a visit while the topic is locked', async ({ page }) => {
+    const fixture = await installTopicFixture(page)
+    const replies = await serveReplies(page)
+    await page.goto(topicUrl(), { waitUntil: 'networkidle' })
+    await expect(page.locator('.cs-item-child')).toContainText(replies.nested.content)
+    await page.locator('.cs-item-child .cs-reply-btn').click()
+    await box(page).fill(KEPT)
+    await expect.poll(() => keptInStorage(page)).toContain(replies.nested.id)
+    await leaveTopic(page)
+    fixture.topic.locked_at = '2026-11-03T00:00:00Z'
+    await openTopicAgain(page)
+    await expect(page.locator('[data-test="reply-locked"]')).toBeVisible()
+    await expect(page.locator('.cs-item-child')).toContainText(replies.nested.content)
+    await leaveTopic(page)
+    fixture.topic.locked_at = null
+    await openTopicAgain(page)
+    // A fresh load: the page reads what is kept from storage.
+    await page.reload({ waitUntil: 'networkidle' })
+    await expect(page.locator('.cs-item-child')).toContainText(replies.nested.content)
+    await expect(box(page)).toHaveValue(KEPT)
+    await expect(page.locator('.reply-bar')).toContainText('Nested Author')
+  })
+
   test.describe('in the reply sheet of an update', () => {
     async function openSheetSignedIn(page: Page) {
       await installTopicFixture(page)
@@ -664,5 +687,29 @@ test.describe('a reply a signed-in reader did not send', () => {
       await expect(sheet.locator('.ci-reply-bar')).toContainText('Nested Author')
     })
 
+    test('a kept answer to a reply keeps its target through an opening of the sheet while the update is locked', async ({ page }) => {
+      const { replies, sheet, open, close } = await openSheetSignedIn(page)
+      let lockedAt: string | null = null
+      await page.route('**/rest/v1/posts?**', route => route.fulfill({
+        status: 200, contentType: 'application/json', headers: { 'content-range': '0-0/1' },
+        body: JSON.stringify([{ ...UPDATE, locked_at: lockedAt }]),
+      }))
+      await sheet.locator('.cs-item-child .cs-reply-btn').click()
+      await sheet.locator('textarea').fill(KEPT)
+      await expect.poll(() => keptInStorage(page)).toContain(replies.nested.id)
+      await close()
+      lockedAt = '2026-11-03T00:00:00Z'
+      await page.reload({ waitUntil: 'networkidle' })
+      await open()
+      await expect(sheet.locator('[data-test="reply-locked"]')).toBeVisible()
+      await expect(sheet.locator('.cs-item-child')).toContainText(replies.nested.content)
+      await close()
+      lockedAt = null
+      await page.reload({ waitUntil: 'networkidle' })
+      await open()
+      await expect(sheet.locator('.cs-item-child')).toContainText(replies.nested.content)
+      await expect(sheet.locator('textarea')).toHaveValue(KEPT)
+      await expect(sheet.locator('.ci-reply-bar')).toContainText('Nested Author')
+    })
   })
 })
