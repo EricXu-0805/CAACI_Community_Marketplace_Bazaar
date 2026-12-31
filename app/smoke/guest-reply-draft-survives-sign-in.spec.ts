@@ -68,7 +68,7 @@ const SIGN_INS: Record<string, (page: Page, signIn: SignInFixture) => Promise<vo
   },
 }
 
-const box = (page: Page) => page.locator('.input-wrapper input')
+const box = (page: Page) => page.locator('.input-wrapper textarea')
 const TOPIC_PAGE = new RegExp(`pages/post/index\\?id=${TOPIC.id}$`)
 
 async function openTopicSignedOut(page: Page) {

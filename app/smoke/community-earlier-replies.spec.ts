@@ -291,7 +291,7 @@ test('a reply written to the fifth of 250 replies before signing in still answer
   await expect(page.locator('.comments-section .cs-item')).toHaveCount(200)
   await earlier.getByRole('button').click()
   await expect(page.locator('.comments-section .cs-item')).toHaveCount(250)
-  const box = page.locator('.input-wrapper input')
+  const box = page.locator('.input-wrapper textarea')
   const send = page.locator('.send-btn')
   await box.fill(TYPED)
   await page.locator(`[id="reply-${replyId(5)}"] .cs-reply-btn`).click()
@@ -341,7 +341,7 @@ for (const removed of [false, true]) {
       await earlier.getByRole('button').click()
       await expect(page.locator('.comments-section .cs-item')).toHaveCount(count)
     }
-    const input = page.locator('.input-wrapper input')
+    const input = page.locator('.input-wrapper textarea')
     const typed = 'A reply kept while its author was blocked'
     await input.fill(typed)
     await page.locator(`[id="reply-${replyId(5)}"] .cs-reply-btn`).click()
@@ -447,7 +447,7 @@ for (const inSheet of [false, true]) {
         await serveSignIn(page)
         const list = inSheet ? '.comment-sheet' : '.comments-section'
         const earlier = page.locator(`${list} [data-test=earlier-replies]`)
-        const input = page.locator(inSheet ? '.comment-sheet textarea' : '.input-wrapper input')
+        const input = page.locator(inSheet ? '.comment-sheet textarea' : '.input-wrapper textarea')
         const send = page.locator(inSheet ? '.comment-sheet .ci-send' : '.send-btn')
         const target = page.locator(`${list} .cs-item[aria-label="Reply number 5"]`)
         for (const count of [200, 250]) {

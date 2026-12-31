@@ -363,15 +363,18 @@
         <text>{{ t('plaza.locked') }}</text>
       </view>
       <view v-else :class="['input-bar', { 'has-note': replyFailed }]">
-        <input
+        <textarea
           v-model="commentText"
           :placeholder="replyTo ? t('plaza.replyHint') : t('plaza.commentHint')"
           :aria-label="replyTo ? t('plaza.replyHint') : t('plaza.commentHint')"
           class="input"
-          confirm-type="send"
+          :confirm-type="commentConfirmType"
+          :show-confirm-bar="false"
+          auto-height
           :adjust-position="false"
           :cursor-spacing="8"
           @confirm="onSubmitComment()"
+          ref="commentInputEl"
           maxlength="1000"
         />
         <view
@@ -439,6 +442,7 @@ import { useTopicLists, type TopicListRow, type TopicMark } from '../../composab
 import { useCommunityEvents } from '../../composables/useCommunityEvents'
 import { hasVisibleText, type CommunityEvent } from '../../utils/communityEvents'
 import { dimsToAspectStyle, readNaturalDims } from '../../utils/imgStyle'
+import { resolveHtmlElement } from '../../utils/domElement'
 import type { ImageDim, Post, PostComment } from '../../types'
 import { BASE_URL } from '../../config/runtime'
 import EventCard from '../../components/EventCard.vue'
@@ -1221,6 +1225,31 @@ const moreGlyphStyle = `--cs-more-glyph:url("data:image/svg+xml,${encodeURICompo
 const postCardEl = ref<unknown>(null)
 useDomKeydown(postCardEl, onPostKeyboardMenu)
 
+// The reply box takes several lines. In the mini-program its key says Send and sends; on the web
+// Enter sends and Shift, Ctrl or Cmd with Enter starts a new line, as in the reply sheet.
+const commentInputEl = ref<unknown>(null)
+let commentConfirmType = 'send'
+// #ifdef H5
+commentConfirmType = 'return'
+// uni writes the confirm type into enterkeyhint, and no browser knows `return`: the phone's key
+// would not say Send.
+watch(commentInputEl, reference => {
+  resolveHtmlElement(reference)?.querySelector<HTMLTextAreaElement>('textarea')?.setAttribute('enterkeyhint', 'send')
+}, { flush: 'post' })
+// #endif
+useDomKeydown(commentInputEl, onCommentKeydown)
+
+function onCommentKeydown(e: KeyboardEvent) {
+  // An Enter that confirms an IME candidate is not a send (as ChatThread.onComposerKeydown).
+  if (e.isComposing || e.keyCode === 229) return
+  if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.metaKey) return
+  e.preventDefault()
+  // The box hands its text on at most every 100ms: send what it holds now.
+  const native = resolveHtmlElement(commentInputEl.value)?.querySelector<HTMLTextAreaElement>('textarea')
+  if (native) commentText.value = native.value
+  onSubmitComment()
+}
+
 function onPostKeyboardMenu(event: KeyboardEvent) {
   if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
   event.preventDefault()
@@ -1754,7 +1783,8 @@ async function retryReply() {
   &::after { transform: rotate(-45deg); }
 }
 .input-bar {
-  display: flex; gap: 8px; padding: 9px 12px;
+  /* flex-end: Send stays on the bottom row while the box grows. */
+  display: flex; gap: 8px; align-items: flex-end; padding: 9px 12px;
   padding-bottom: calc(9px + env(safe-area-inset-bottom));
 }
 /* The line under the box takes over the bottom inset while it is shown. */
@@ -1766,8 +1796,13 @@ async function retryReply() {
   font-size: 14px; line-height: 20px; color: var(--ink-soft);
 }
 .input {
-  flex: 1; height: 40px; background: var(--bg-subtle); border-radius: 20px;
-  padding: 0 14px; font-size: 14px; color: var(--text-primary);
+  flex: 1; min-height: 40px;
+  /* Grows up to 4 lines (20px x 4 + 20px padding), then scrolls inside, as the reply sheet's box.
+     word-break: uni ships `uni-textarea { word-break: break-all }`, which splits English words. */
+  max-height: 100px; overflow-y: auto;
+  background: var(--bg-subtle); border-radius: 20px; box-sizing: border-box;
+  padding: 10px 14px; line-height: 20px; font-size: 14px; color: var(--text-primary);
+  word-break: normal; overflow-wrap: break-word;
 }
 .send-btn {
   padding: 0 18px; height: 40px; border-radius: 20px;

@@ -157,7 +157,7 @@ for (const size of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { 
     await page.route('**/rest/v1/posts?**', route => route.fulfill({ contentType: 'application/json',
       body: JSON.stringify(route.request().headers().accept?.includes('vnd.pgrst.object') ? post : [post]) }))
     await page.goto(`/#/pages/post/index?id=${post.id}`)
-    await page.locator('.input-wrapper input').fill('Is this still available?')
+    await page.locator('.input-wrapper textarea').fill('Is this still available?')
     await resizeVisualViewport()
     await inVisibleArea('.input-wrapper')
     await page.goto('/#/pages/plaza/index?view=all')
