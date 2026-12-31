@@ -33,6 +33,8 @@ for (const lang of ['zh', 'en'] as const) {
     await serveSignIn(page, { user: SEARCH_READER })
     await searchForRequest(page)
     await page.getByRole('tab', { name: f.copy['home.tabWanted'], exact: true }).click()
+    // 50 ms after a tab is chosen the page goes back to its top. A tap that is on its way then lands beside the button.
+    await page.evaluate(() => new Promise(done => setTimeout(done, 60)))
     await expect(page.locator('.empty .empty-btn')).toHaveCount(2)
     const notify = page.locator('.empty .empty-btn').first()
     await expect(notify).toHaveAttribute('aria-label', f.copy['home.notifyWhenPosted'])
