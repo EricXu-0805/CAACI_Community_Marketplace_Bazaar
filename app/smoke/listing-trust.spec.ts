@@ -82,6 +82,9 @@ for (const lang of ['zh', 'en'] as const) {
     await page.goto(`/#/pages/detail/index?id=${ITEM}`)
     await page.getByRole('button', { name: copy['detail.haveThis'], exact: true }).click()
     await expect(page.locator('.msg-input textarea')).toHaveValue(copy['chat.prefillHave'].replace('{title}', 'Study desk'))
+    await expect(page.locator('.qr-chip')).toHaveText([
+      copy['chat.qrWhenMeet'], copy['chat.qrMoreDetails'],
+    ], { timeout: 2000 })
   })
 
   test(`control seller month ${lang} keeps the profile format`, async ({ page }) => {
