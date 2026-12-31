@@ -174,7 +174,7 @@ async function sell(page: Page, which: 'detail' | 'profile', lang: Lang) {
   const dialog = page.getByRole('dialog', { name: copy['profile.markSoldTitle'], exact: true })
   await button(dialog, copy['profile.markSoldConfirm']).click()
   await expect(toast(page)).toHaveText(copy['profile.markedSold'])
-  // uni never closes a dialog that opened while this one was fading out and is answered at once.
+  // uni can leave a dialog on the screen for good that opens while this one fades out and is answered at once.
   await expect(dialog).toBeHidden()
 }
 
