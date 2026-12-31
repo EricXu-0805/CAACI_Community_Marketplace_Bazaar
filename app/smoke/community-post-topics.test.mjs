@@ -431,3 +431,112 @@ test('an event shows the edited text of its discussion, also when an older readi
   await settled()
   assert.equal(page.summary.value, 'Meet at the Union')
 })
+
+test('an edit left unsent does not come back to an account that has been restricted since', () => {
+  const left = new Map(), currentUser = Vue.ref({ id: 'user-a', restricted: false })
+  const page = runPage('pages/post/index.vue', {
+    useAuth: () => ({ currentUser }), stopIfRestricted: () => false, isSuspensionActive: account => !!account.restricted,
+    resolveHtmlElement: () => null,
+    leaveForm: (_, id, form) => left.set(id, form),
+    takeLeftForm: (_, id) => { const form = left.get(id); left.delete(id); return form },
+  }, 'post, edit, openEditor, typeText, keepEditor, dropEditor, reopenEditor')
+  const leaveOne = () => {
+    page.post.value = { ...OWN }
+    page.openEditor()
+    page.typeText('Not sent yet')
+    page.keepEditor()
+    page.dropEditor()
+  }
+  leaveOne()
+  page.reopenEditor({ ...OWN })
+  assert.equal(page.edit.value?.text, 'Not sent yet')
+
+  page.dropEditor()
+  leaveOne()
+  currentUser.value = { id: 'user-a', restricted: true }
+  page.reopenEditor({ ...OWN })
+  assert.equal(page.edit.value, null)
+  // It is dropped, not put off.
+  currentUser.value = { id: 'user-a', restricted: false }
+  page.reopenEditor({ ...OWN })
+  assert.equal(page.edit.value, null)
+})
+
+// The page of a topic, read for its author. `told` is what the page passes on: to the browsing history, and to the
+// events the board of a topic can make it part of.
+async function topicPage(given) {
+  const { applyTopicEdit, storesTopicEdit } = await loadPlaza()
+  const told = []
+  const page = runPage('pages/post/index.vue', {
+    useAuth: () => ({ currentUser: Vue.ref({ id: 'user-a' }), awaitAuthReady: async () => {} }),
+    captureAccountRequest: userId => ({ userId }), isAccountRequestCurrent: () => true, isSuspensionActive: () => false,
+    stopIfRestricted: () => false, takeLeftForm: () => undefined, readKept: () => undefined, resolveHtmlElement: () => null,
+    hasVisibleText: text => !!text.trim(), friendlyErrorMessage: error => error.message, applyTopicEdit, storesTopicEdit,
+    useHistory: () => ({ addPostToHistory: topic => { told.push(topic.content) } }),
+    useCommunityEvents: () => ({ findTopicEvent: async id => { told.push(`event of ${id}`); return null } }),
+    useI18n: () => ({ t: key => key, tc: key => key, lang: Vue.ref('en'), localize: (_, text) => text }),
+    ...given,
+    usePlaza: () => ({ posts: Vue.ref([]), fetchPost: async () => ({ ...OWN }), fetchComments: async () => [], ...given.plaza }),
+  }, 'post, postId, edit, editError, attachPendingIds, loadPostForCurrentAccount, openEditor, typeText, chooseBoard, saveEdit, onRetryAttach')
+  page.postId.value = OWN.id
+  await page.loadPostForCurrentAccount()
+  return { ...page, told }
+}
+
+test('a save reaches the browsing history, and a topic that moves is looked for among the events', async () => {
+  for (const [category, told] of [['campus-life', ['Meet at the Union']], ['events-social', ['Meet at the Union', 'event of post-1']]]) {
+    const page = await topicPage({ plaza: { editTopic: async () => ({ ...SAVED, category }) } })
+    assert.deepEqual(page.told, [OWN.content])
+    page.openEditor()
+    page.typeText('Meet at the Union')
+    if (category !== OWN.category) page.chooseBoard(category)
+    await page.saveEdit()
+    assert.equal(page.edit.value, null)
+    assert.deepEqual(page.told.slice(1), told)
+  }
+})
+
+test('after a refused edit the editor says what the author can do next', async () => {
+  const conflict = Object.assign(new Error('topic_edit_conflict'), { code: 'P0001' })
+  const fixed = Object.assign(new Error('topic_board_fixed'), { code: '23514' })
+  const failed = new Error('Failed to fetch')
+  for (const [refusal, read, said, shown] of [
+    [conflict, { ...SAVED, title: OWN.title, category: OWN.category }, 'topic_edit_conflict', 'Meet at the Union'],
+    // The next press would be refused like this one: there is nothing newer to put the text on.
+    [conflict, failed, 'Failed to fetch', OWN.content],
+    [conflict, null, 'topic_not_editable', OWN.content],
+    [fixed, null, 'topic_not_editable', OWN.content],
+    // The board shown is the stored one as far as this page knows, and the text can be saved.
+    [fixed, failed, 'topic_board_fixed', OWN.content],
+  ]) {
+    let reads = 0
+    const page = await topicPage({ plaza: {
+      editTopic: async () => { throw refusal },
+      fetchPost: async () => { reads += 1; if (reads === 1) return { ...OWN }; if (read === failed) throw failed; return read },
+    } })
+    page.openEditor()
+    page.typeText('My version')
+    page.chooseBoard('living-rides')
+    await page.saveEdit()
+    assert.equal(page.editError.value, said)
+    assert.equal(page.edit.value.text, 'My version')
+    assert.equal(page.edit.value.category, refusal === fixed ? OWN.category : 'living-rides')
+    assert.equal(page.post.value.content, shown)
+  }
+})
+
+test('linking listings again while a topic is edited takes no newer text past the editor', async () => {
+  let reads = 0
+  const newer = { ...OWN, content: 'From another tab', edited_at: EDITED_AT, post_items: [{ item: { id: 'item-1' } }] }
+  const page = await topicPage({ plaza: {
+    fetchPost: async () => { reads += 1; return reads === 1 ? { ...OWN } : { ...newer } },
+    retryAttachPostItems: async () => ({ linked: ['item-1'], pending: [], unavailable: [], capped: [] }),
+  } })
+  page.openEditor()
+  page.typeText('My version')
+  page.attachPendingIds.value = ['item-1']
+  await page.onRetryAttach()
+  assert.deepEqual(page.post.value.post_items, newer.post_items)
+  // A save still says which text it was written over, so the other edit is not replaced without a word.
+  assert.deepEqual([page.post.value.content, page.post.value.edited_at], [OWN.content, OWN.edited_at])
+})

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { AUTHOR, READER, TOPIC, announced, text } from './community-topic-fixture'
+import { AUTHOR, READER, TOPIC, announced, storeTopicEdit, text } from './community-topic-fixture'
 import { CONVERSATION_ID, EVENT_ID, failMemberDraftStorage, fillMemberForm, installMemberEvents, openFresh } from './community-member-event-fixture'
 
 const CREATE = 'pages/event/create/index'
@@ -398,6 +398,41 @@ test.describe('member event description', () => {
       release()
     }
     await expect(description).toHaveText(TOPIC.content)
+  })
+
+  test('an answer asked for before its organizer changed the text does not bring the old one back', async ({ page }) => {
+    const fixture = await installMemberEvents(page, { reader: 'owner' })
+    fixture.rows = [fixture.member]
+    const topic = { ...TOPIC, user_id: READER, category: 'events-social' }
+    let release = () => {}
+    const first = { sent: false, held: new Promise<void>(resolve => { release = resolve }) }
+    await page.route(isTopicRead, async route => {
+      const row = { ...topic }
+      if (!first.sent) { first.sent = true; await first.held }
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify([row]) })
+    })
+    await page.route('**/rest/v1/community_events?**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify(fixture.rows) }))
+    await page.route('**/rest/v1/rpc/edit_my_topic', route => {
+      const { status, body } = storeTopicEdit(topic, route.request().postDataJSON())
+      return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
+    })
+    const asked = page.waitForRequest(request => isTopicRead(new URL(request.url())))
+    await page.goto(`/#/${DETAIL}`, { waitUntil: 'domcontentloaded' })
+    await asked
+    await page.locator('[data-action="discuss"]').click()
+    await page.locator('.header .more-btn').click()
+    await page.locator('.uni-actionsheet__cell').getByText('Edit', { exact: true }).click()
+    await page.locator('.topic-editor textarea').fill('Bring a racket and water.')
+    await page.locator('.topic-editor').getByRole('button', { name: 'Save Changes', exact: true }).click()
+    await expect(page.locator('.content-wrap .content')).toHaveText('Bring a racket and water.')
+    await page.goBack()
+    const description = page.locator('.ed-summary')
+    await expect(description).toHaveText('Bring a racket and water.')
+    const answered = page.waitForResponse(response => isTopicRead(new URL(response.url())))
+    release()
+    await (await answered).finished()
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(null)))))
+    await expect(description).toHaveText('Bring a racket and water.')
   })
 
   // The discussion of another source's event is opened by the site with a stock sentence, not by its organizer.

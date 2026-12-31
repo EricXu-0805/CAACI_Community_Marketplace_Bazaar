@@ -1,9 +1,11 @@
 import { test, expect, type Page } from '@playwright/test'
+import { existsSync } from 'node:fs'
 import { supabaseRefForBuild } from './supabase-ref'
 import { CURRENT_CONSENT_VERSION } from '../src/legal'
 import en from '../src/composables/i18n/messages/en'
 import zh from '../src/composables/i18n/messages/zh'
 import { readPosts, searchesPosts, withSearch } from './posts-table.mjs'
+import { AUTHOR, TOPIC as OWN, announced, installTopicFixture, nextEditedAt, storeTopicEdit, topicUrl } from './community-topic-fixture'
 
 // Mocked HTTP sessions must never reach the hosted Realtime service.
 test.beforeEach(async ({ page }) => {
@@ -64,15 +66,22 @@ const LEGACY = { id: '22222222-2222-4222-8222-222222222222', user_id: UID, conte
 const TOPIC = { ...LEGACY, id: '33333333-3333-4333-8333-333333333333', title: 'Quantum study group', category: 'campus-life', content: 'Meet at the library' }
 
 // A second tab of the same account passes the first tab's writes and posts, so both see one table.
-async function fixture(page: Page, lang: 'en' | 'zh' = 'en', shared = { writes: [] as Record<string, unknown>[], posts: [TOPIC, LEGACY] }) {
+async function fixture(page: Page, lang: 'en' | 'zh' = 'en', shared = { writes: [] as Record<string, unknown>[], posts: [{ ...TOPIC }, { ...LEGACY }] }) {
   const { writes, posts } = shared
   const searches: URL[] = []
-  const behavior = { failPublish: false, failRecovery: false, persistOnFailure: true, holdPublish: null as Promise<void> | null, suspectedAd: false }
+  const behavior = { failPublish: false, failRecovery: false, persistOnFailure: true, holdPublish: null as Promise<void> | null, suspectedAd: false, loseEdit: false, holdEdit: null as Promise<void> | null, holdTopic: null as Promise<void> | null }
   await openPlazaComposer(page, async () => {
     await page.route(/\/api\/(moderate|translate)(?:\?|$)/, route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ flagged: false, categories: behavior.suspectedAd ? ['spam_ad'] : [] }) }))
+    await page.route('**/rest/v1/rpc/edit_my_topic', async route => {
+      const sent = route.request().postDataJSON()
+      const { status, body } = storeTopicEdit(posts.find(post => post.id === sent.post_id_in)!, sent)
+      await behavior.holdEdit
+      return behavior.loseEdit ? route.abort('connectionreset') : route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
+    })
     await page.route('**/rest/v1/posts?**', async route => {
       const request = route.request(), url = new URL(request.url())
       let body: unknown
+      if (behavior.holdTopic && url.searchParams.has('id')) await behavior.holdTopic
       if (request.method() === 'POST') {
         const payload = request.postDataJSON(); writes.push(payload)
         if (posts.some(post => post.id === payload.id)) {
@@ -644,4 +653,580 @@ test('a kept draft comes back after a reload and keeps later edits', async ({ pa
   await page.locator('.comp-textarea textarea').fill('Written in the second tab, then changed')
   await page.reload()
   await expectDraftRestored(page, KEPT_TITLE, 'Written in the second tab, then changed')
+})
+
+/*
+ * The author changes the text and the board on the topic's own page (more button, Edit). What the server does with an
+ * edit is storeTopicEdit in the shared fixture.
+ */
+const WORDS = { en, zh }
+const editor = (page: Page) => page.locator('.topic-editor').filter({ visible: true })
+const editBox = (page: Page) => editor(page).locator('textarea')
+const editBoard = (page: Page, category: string, lang: 'en' | 'zh' = 'en') => editor(page)
+  .getByRole('button', { name: (WORDS[lang] as Record<string, string>)[`plaza.category.${category}`], exact: true })
+const pressInEditor = (page: Page, key: 'publish.update' | 'plaza.cancel', lang: 'en' | 'zh' = 'en') => editor(page)
+  .getByRole('button', { name: WORDS[lang][key], exact: true }).click()
+const moreButton = (page: Page) => page.locator('.header .more-btn').filter({ visible: true })
+const topicMenu = (page: Page) => page.locator('.uni-actionsheet_toggle .uni-actionsheet__cell')
+const question = (page: Page) => page.locator('uni-modal')
+const answerQuestion = (page: Page, name: string) => question(page).locator('.uni-modal__btn').getByText(name, { exact: true }).click()
+const topicText = (page: Page) => page.locator('.content-wrap .content').filter({ visible: true })
+const topicTime = (page: Page) => page.locator('.head-time').filter({ visible: true })
+async function openEditor(page: Page, lang: 'en' | 'zh' = 'en') {
+  await moreButton(page).click()
+  await topicMenu(page).getByText(WORDS[lang]['profile.edit'], { exact: true }).click()
+  await expect(editBox(page)).toBeFocused()
+}
+// The community's list of all topics, and the topic opened from it.
+async function openTopicFromList(page: Page, title: string) {
+  await page.goto('/#/pages/plaza/index?view=all')
+  await page.getByRole('heading', { name: title }).click()
+  await expect(topicText(page)).toBeVisible()
+}
+const AXE = [process.env.AXE_CORE_PATH, '/dev-env/tools/node_modules/axe-core/axe.min.js'].find(path => path && existsSync(path))
+
+for (const [lang, width, theme] of [['zh', 320, 'light'], ['en', 320, 'dark'], ['en', 1280, 'light'], ['zh', 1280, 'dark']] as const) {
+  test(`the author changes the text and the board of a topic in ${lang} at ${width}px, ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 })
+    const f = await installTopicFixture(page, { user: AUTHOR, lang, theme })
+    await page.goto(topicUrl())
+    await expect(topicTime(page)).toBeVisible()
+    await expect(topicTime(page)).not.toContainText(WORDS[lang]['plaza.edited'])
+    await openEditor(page, lang)
+    await expect(editBox(page)).toHaveValue(OWN.content)
+    await expect(editBoard(page, OWN.category, lang)).toHaveAttribute('aria-pressed', 'true')
+    // It takes the place of the board link and the text, and no reply is written meanwhile.
+    await expect(page.locator('.post-board, .content-wrap, .input-wrapper')).toHaveCount(0)
+
+    const targets = await editor(page).locator('[role="button"], textarea').evaluateAll(nodes => nodes.map(node => {
+      const { left, right, top, height } = node.getBoundingClientRect()
+      return { left, right, top, height }
+    }))
+    expect(targets).toHaveLength(8)
+    expect(targets.filter(target => target.height < 44 || target.left < 0 || target.right > width)).toEqual([])
+    expect(new Set(targets.slice(0, 5).map(target => target.top)).size > 1).toBe(width === 320)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    // axe-core is not a dependency of the app: this part runs where a copy is at hand (community-topic-row.spec.ts).
+    if (AXE) {
+      await page.addScriptTag({ path: AXE })
+      expect(await page.evaluate(async () => (await (window as any).axe.run('.topic-editor')).violations
+        .map((found: any) => `${found.id}: ${found.nodes.map((node: any) => node.html).join(' ')}`))).toEqual([])
+    }
+
+    await editBoard(page, 'local-deals', lang).click()
+    await expect(editBoard(page, 'local-deals', lang)).toHaveAttribute('aria-pressed', 'true')
+    await expect(editBoard(page, OWN.category, lang)).toHaveAttribute('aria-pressed', 'false')
+    await editBox(page).fill(' Found one, thank you ')
+    await expect(page.locator('.editor-count')).toHaveText(`${2000 - 22} ${lang === 'zh' ? '字剩余' : 'chars left'}`)
+    await page.screenshot({ path: `test-results/visual/topic-edit/editor-${width}-${theme}-${lang}.png`, animations: 'disabled' })
+    await pressInEditor(page, 'publish.update', lang)
+
+    await expect(topicText(page)).toHaveText('Found one, thank you')
+    await expect(page.locator('.post-board')).toHaveText(WORDS[lang]['plaza.category.local-deals'])
+    await expect(topicTime(page)).toHaveText(new RegExp(` · ${WORDS[lang]['plaza.edited']}$`))
+    await expect(page.locator('.input-wrapper')).toBeVisible()
+    await expect(moreButton(page)).toBeFocused()
+    await expect.poll(() => announced(page)).toContain(WORDS[lang]['publish.updated'])
+    await page.screenshot({ path: `test-results/visual/topic-edit/saved-${width}-${theme}-${lang}.png`, animations: 'disabled' })
+    expect(f.edits).toEqual([{
+      post_id_in: OWN.id, content_in: 'Found one, thank you', category_in: 'local-deals', source_lang_in: 'en',
+      edited_at_in: null, expected_user_id_in: AUTHOR,
+    }])
+  })
+}
+
+test('every reader sees that a topic was edited', async ({ page }) => {
+  const f = await installTopicFixture(page, { user: null })
+  f.topic.edited_at = nextEditedAt()
+  await page.goto(topicUrl())
+  await expect(topicTime(page)).toHaveText(/ · Edited$/)
+})
+
+test('Cancel and the back button ask once something in the editor has changed', async ({ page }) => {
+  const f = await installTopicFixture(page, { user: AUTHOR })
+  await openTopicFromList(page, OWN.title)
+  await page.locator('.input-wrapper textarea').fill('A reply I have not sent')
+  await openEditor(page)
+  await editBox(page).fill(`${OWN.content}\n`)
+  // A line at the end is no change: it would not be stored.
+  await pressInEditor(page, 'plaza.cancel')
+  await expect(editor(page)).toHaveCount(0)
+  await expect(question(page)).toBeHidden()
+  await expect(moreButton(page)).toBeFocused()
+  await expect(page.locator('.input-wrapper textarea')).toHaveValue('A reply I have not sent')
+
+  for (const change of ['text', 'board']) {
+    await openEditor(page)
+    if (change === 'text') await editBox(page).fill('Something else')
+    else await editBoard(page, 'local-deals').click()
+    for (const leave of [() => pressInEditor(page, 'plaza.cancel'), () => page.locator('.header .back-btn').filter({ visible: true }).click()]) {
+      await leave()
+      await expect(question(page)).toContainText(en['edit.leaveTitle'])
+      await answerQuestion(page, en['plaza.cancel'])
+      await expect(question(page)).toBeHidden()
+      await expect(editor(page)).toBeVisible()
+    }
+    if (change === 'text') await expect(editBox(page)).toHaveValue('Something else')
+    else await expect(editBoard(page, 'local-deals')).toHaveAttribute('aria-pressed', 'true')
+    await pressInEditor(page, 'plaza.cancel')
+    await answerQuestion(page, en['edit.leave'])
+    await expect(topicText(page)).toHaveText(OWN.content)
+    await expect(moreButton(page)).toBeFocused()
+  }
+
+  await openEditor(page)
+  await editBox(page).fill('Something else')
+  await page.locator('.header .back-btn').filter({ visible: true }).click()
+  await answerQuestion(page, en['edit.leave'])
+  await expect(page).toHaveURL(/pages\/plaza\/index/)
+  // It was given up: opening the topic again brings nothing back.
+  await page.getByRole('heading', { name: OWN.title }).click()
+  await expect(page.locator('.cs-empty')).toBeVisible()
+  await expect(topicText(page)).toHaveText(OWN.content)
+  expect(f.edits).toEqual([])
+})
+
+for (const [meanwhile, change, comesBack] of [
+  ['the topic is as it was', () => {}, true],
+  ['the topic was edited elsewhere', (f: any) => { Object.assign(f.topic, { content: 'From my phone', edited_at: nextEditedAt() }) }, false],
+  ['a moderator moved the topic', (f: any) => { f.topic.category = 'campus-life' }, false],
+  ['the topic was closed', (f: any) => { f.topic.locked_at = '2026-12-01T00:00:00Z' }, false],
+] as const) {
+  test(`an edit left with the browser's back ${comesBack ? 'is there again' : 'is dropped'} when ${meanwhile}`, async ({ page }) => {
+    const f = await installTopicFixture(page, { user: AUTHOR })
+    await openTopicFromList(page, OWN.title)
+    await openEditor(page)
+    await editBoard(page, 'local-deals').click()
+    await editBox(page).fill('Found one, thank you')
+    // At once: the box hands on what was typed a moment later.
+    await page.goBack()
+    await expect(page).toHaveURL(/pages\/plaza\/index/)
+    change(f)
+    await page.getByRole('heading', { name: OWN.title }).click()
+    await expect(page.locator('.cs-empty')).toBeVisible()
+    if (comesBack) {
+      await expect(editBox(page)).toHaveValue('Found one, thank you')
+      await expect(editBoard(page, 'local-deals')).toHaveAttribute('aria-pressed', 'true')
+      await expect.poll(() => announced(page)).toContain(en['publish.draftRestored'])
+      await pressInEditor(page, 'publish.update')
+      await expect(topicText(page)).toHaveText('Found one, thank you')
+      expect(f.edits).toHaveLength(1)
+    } else {
+      await expect(topicText(page)).toHaveText(f.topic.content)
+      await expect(editor(page)).toHaveCount(0)
+      expect(await announced(page)).not.toContain(en['publish.draftRestored'])
+    }
+  })
+}
+
+for (const [lang, said] of [
+  ['en', 'This topic was just changed elsewhere. Save again to replace it with this version.'],
+  ['zh', '这条话题刚在别处改过。再点一次保存，会换成这里的内容'],
+] as const) {
+  test(`an edit made elsewhere is reported, and the next press replaces it, in ${lang}`, async ({ page }) => {
+    const f = await installTopicFixture(page, { user: AUTHOR, lang })
+    await page.goto(topicUrl())
+    await openEditor(page, lang)
+    await editBox(page).fill('My version')
+    const elsewhere = nextEditedAt()
+    Object.assign(f.topic, { content: 'Another version', edited_at: elsewhere })
+    await pressInEditor(page, 'publish.update', lang)
+    await expect(editor(page).getByRole('alert')).toHaveText(said)
+    await expect(editBox(page)).toHaveValue('My version')
+    expect(f.topic.content).toBe('Another version')
+    await pressInEditor(page, 'publish.update', lang)
+    await expect(topicText(page)).toHaveText('My version')
+    expect(f.edits.map(sent => [sent.content_in, sent.category_in, sent.edited_at_in])).toEqual([['My version', null, null], ['My version', null, elsewhere]])
+  })
+}
+
+test('what the author did not touch follows an edit made elsewhere', async ({ page }) => {
+  const f = await installTopicFixture(page, { user: AUTHOR })
+  await page.goto(topicUrl())
+  // Here the board, in the other tab the text.
+  await openEditor(page)
+  await editBoard(page, 'local-deals').click()
+  Object.assign(f.topic, { content: 'Text of the other tab', edited_at: nextEditedAt() })
+  await pressInEditor(page, 'publish.update')
+  await expect(editor(page).getByRole('alert')).toBeVisible()
+  await expect(editBox(page)).toHaveValue('Text of the other tab')
+  await expect(editBoard(page, 'local-deals')).toHaveAttribute('aria-pressed', 'true')
+  await pressInEditor(page, 'publish.update')
+  await expect(topicText(page)).toHaveText('Text of the other tab')
+  expect([f.topic.content, f.topic.category]).toEqual(['Text of the other tab', 'local-deals'])
+  // And the other way round.
+  await openEditor(page)
+  await editBox(page).fill('Text of this tab')
+  Object.assign(f.topic, { category: 'campus-life', edited_at: nextEditedAt() })
+  await pressInEditor(page, 'publish.update')
+  await expect(editor(page).getByRole('alert')).toBeVisible()
+  await expect(editBoard(page, 'campus-life')).toHaveAttribute('aria-pressed', 'true')
+  await pressInEditor(page, 'publish.update')
+  await expect(topicText(page)).toHaveText('Text of this tab')
+  expect([f.topic.content, f.topic.category]).toEqual(['Text of this tab', 'campus-life'])
+  expect(f.edits.at(-1)!.category_in).toBeNull()
+})
+
+for (const [lang, said] of [
+  ['en', "This topic's board can't be changed. You can still edit the text."],
+  ['zh', '这条话题的板块不能改，正文可以改'],
+] as const) {
+  test(`a board that a moderator chose stays, and the text is saved with the next press, in ${lang}`, async ({ page }) => {
+    const f = await installTopicFixture(page, { user: AUTHOR, lang })
+    await page.goto(topicUrl())
+    await openEditor(page, lang)
+    await editBoard(page, 'local-deals', lang).click()
+    await editBox(page).fill('My version')
+    // The move happened while the editor was open.
+    f.boardFixed = true
+    f.topic.category = 'campus-life'
+    await pressInEditor(page, 'publish.update', lang)
+    await expect(editor(page).getByRole('alert')).toHaveText(said)
+    await expect(editBoard(page, 'campus-life', lang)).toHaveAttribute('aria-pressed', 'true')
+    await expect(editBox(page)).toHaveValue('My version')
+    await pressInEditor(page, 'publish.update', lang)
+    await expect(topicText(page)).toHaveText('My version')
+    await expect(page.locator('.post-board')).toHaveText(WORDS[lang]['plaza.category.campus-life'])
+    expect(f.edits.map(sent => sent.category_in)).toEqual(['local-deals', null])
+  })
+}
+
+test('after an edit whose answer is lost, Cancel shows what is stored', async ({ page }) => {
+  const f = await installTopicFixture(page, { user: AUTHOR })
+  await page.goto(topicUrl())
+  await openEditor(page)
+  await editBox(page).fill('Found one, thank you')
+  f.loseEdits = 1
+  await pressInEditor(page, 'publish.update')
+  await expect(editor(page).getByRole('alert')).toBeVisible()
+  await expect(editBox(page)).toHaveValue('Found one, thank you')
+  await pressInEditor(page, 'plaza.cancel')
+  await answerQuestion(page, en['edit.leave'])
+  await expect(topicText(page)).toHaveText('Found one, thank you')
+  await expect(topicTime(page)).toContainText(en['plaza.edited'])
+  await expect.poll(() => announced(page)).toContain(en['publish.updated'])
+  expect(f.edits).toHaveLength(1)
+})
+
+test('the first text typed again after a lost answer is stored', async ({ page }) => {
+  const f = await installTopicFixture(page, { user: AUTHOR })
+  await page.goto(topicUrl())
+  await openEditor(page)
+  await editBox(page).fill('Found one, thank you')
+  f.loseEdits = 1
+  await pressInEditor(page, 'publish.update')
+  await expect(editor(page).getByRole('alert')).toBeVisible()
+  expect(f.topic.content).toBe('Found one, thank you')
+  await editBox(page).fill(OWN.content)
+  await pressInEditor(page, 'publish.update')
+  await expect(topicText(page)).toHaveText(OWN.content)
+  expect(f.topic.content).toBe(OWN.content)
+})
+
+test('the editor is on screen when it is opened from the end of a long topic', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  const f = await installTopicFixture(page, { user: AUTHOR })
+  f.topic.content = Array.from({ length: 80 }, (_, line) => `Line ${line + 1} of a long topic`).join('\n')
+  await page.goto(topicUrl())
+  await page.locator('.comments-section').scrollIntoViewIfNeeded()
+  await expect(page.locator('.post-topic-title')).not.toBeInViewport()
+  await openEditor(page)
+  await expect(editBox(page)).toBeInViewport()
+  // Its height is the whole text's, so nothing has to be scrolled inside it.
+  expect(await editBox(page).evaluate((box: HTMLTextAreaElement) => box.scrollHeight - box.clientHeight)).toBeLessThanOrEqual(1)
+})
+
+for (const [lang, said] of [['en', 'Add some details'], ['zh', '请填写正文']] as const) {
+  test(`a topic cannot be left without a text, in ${lang}`, async ({ page }) => {
+    const f = await installTopicFixture(page, { user: AUTHOR, lang })
+    await page.goto(topicUrl())
+    await openEditor(page, lang)
+    await editBox(page).fill(' \n ')
+    await pressInEditor(page, 'publish.update', lang)
+    await expect(editor(page).getByRole('alert')).toHaveText(said)
+    await editBox(page).fill('Found one')
+    await expect(editor(page).getByRole('alert')).toHaveCount(0)
+    expect(f.edits).toEqual([])
+  })
+}
+
+test('a new text that reads as an advertisement is saved only once the author has said it is none', async ({ page }) => {
+  const h = await fixture(page)
+  await page.locator('.comp-cancel').click()
+  await page.locator('.topic-row').filter({ hasText: TOPIC.title }).click()
+  await openEditor(page)
+  await editBox(page).fill('Buy ten, get one')
+  h.behavior.suspectedAd = true
+  await pressInEditor(page, 'publish.update')
+  await expect(question(page)).toContainText(en['moderation.adBody'])
+  await answerQuestion(page, en['moderation.adCancel'])
+  await expect(question(page)).toBeHidden()
+  await expect(editBox(page)).toBeEditable()
+  await expect(editBox(page)).toHaveValue('Buy ten, get one')
+  await expect(editor(page).getByRole('alert')).toHaveCount(0)
+  expect(h.posts[0].content).toBe(TOPIC.content)
+  await pressInEditor(page, 'publish.update')
+  await answerQuestion(page, en['moderation.adConfirm'])
+  await expect(topicText(page)).toHaveText('Buy ten, get one')
+  expect(h.posts[0].content).toBe('Buy ten, get one')
+})
+
+test('while a topic is edited, More asks about deleting it, and does not answer during a save', async ({ page }) => {
+  const f = await installTopicFixture(page, { user: AUTHOR })
+  await openTopicFromList(page, OWN.title)
+  await openEditor(page)
+  await editBox(page).fill('Found one, thank you')
+  await moreButton(page).click()
+  await expect(question(page)).toContainText(en['plaza.deleteConfirm'])
+  await expect(topicMenu(page)).toHaveCount(0)
+  await page.locator('.uni-modal__btn_default').click()
+  await expect(question(page)).toBeHidden()
+  await expect(editBox(page)).toHaveValue('Found one, thank you')
+
+  let answer!: () => void
+  const held = new Promise<void>(resolve => { answer = resolve })
+  await page.route('**/rest/v1/rpc/edit_my_topic', async route => { await held; return route.fallback() })
+  await pressInEditor(page, 'publish.update')
+  await expect(moreButton(page)).toHaveAttribute('aria-disabled', 'true')
+  await expect(editBox(page)).not.toBeEditable()
+  // One save at a time, and nothing else answers while it is out.
+  for (const button of [moreButton(page), page.locator('.header .back-btn').filter({ visible: true }), ...await editor(page).locator('[role="button"]').all()]) await button.dispatchEvent('click')
+  await page.waitForTimeout(500)
+  await expect(question(page)).toBeHidden()
+  await expect(topicMenu(page)).toHaveCount(0)
+  await expect(editBoard(page, OWN.category)).toHaveAttribute('aria-pressed', 'true')
+  answer()
+  await expect(topicText(page)).toHaveText('Found one, thank you')
+  expect(f.edits).toHaveLength(1)
+  expect(f.edits[0].category_in).toBeNull()
+
+  // A deleted topic has nothing to save: the page leaves without a question.
+  await openEditor(page)
+  await editBox(page).fill('Never mind')
+  await moreButton(page).click()
+  await page.locator('.uni-modal__btn_primary').click()
+  await expect(page).toHaveURL(/pages\/plaza\/index/)
+  await expect(question(page)).toBeHidden()
+})
+
+// The author's page, opened from the topic, and the same topic opened from there.
+async function openTopicAbove(page: Page) {
+  await page.route('**/rest/v1/profiles?**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify(OWN.profile) }))
+  await page.locator('.head-name').filter({ visible: true }).click()
+  await expect(page).toHaveURL(/pages\/seller\/index/)
+  await page.locator('[role="tab"]').filter({ visible: true, hasText: en['seller.tabPosts'] }).click()
+  await page.locator('.sp-card').click()
+  await expect(topicText(page)).toBeVisible()
+}
+
+test('a topic open below another page of itself shows what was saved there', async ({ page }) => {
+  await installTopicFixture(page, { user: AUTHOR })
+  await page.goto(topicUrl())
+  await openTopicAbove(page)
+  await openEditor(page)
+  await editBox(page).fill('Found one, thank you')
+  await editBoard(page, 'local-deals').click()
+  await pressInEditor(page, 'publish.update')
+  await expect(topicText(page)).toHaveText('Found one, thank you')
+  await page.goBack()
+  await expect(page.locator('.sp-card')).toContainText(OWN.title)
+  await page.goBack()
+  await expect(page).toHaveURL(/pages\/post\/index/)
+  await expect(topicText(page)).toHaveText('Found one, thank you')
+  await expect(page.locator('.post-board').filter({ visible: true })).toHaveText(en['plaza.category.local-deals'])
+  await expect(topicTime(page)).toContainText(en['plaza.edited'])
+})
+
+for (const [way, close, shown] of [
+  ['Cancel', (page: Page) => pressInEditor(page, 'plaza.cancel'), 'Found one, thank you'],
+  ['a save without a change', (page: Page) => pressInEditor(page, 'publish.update'), 'Found one, thank you'],
+  ['Cancel, after the page has read a newer text itself,', async (page: Page, f: any) => {
+    await editBox(page).fill('My version')
+    Object.assign(f.topic, { content: 'From my phone', edited_at: nextEditedAt() })
+    await pressInEditor(page, 'publish.update')
+    await expect(editor(page).getByRole('alert')).toBeVisible()
+    await pressInEditor(page, 'plaza.cancel')
+    await answerQuestion(page, en['edit.leave'])
+  }, 'From my phone'],
+] as const) {
+  test(`an open editor is left alone by a save made on the page above, and ${way} shows what is stored`, async ({ page }) => {
+    const f = await installTopicFixture(page, { user: AUTHOR })
+    await page.goto(topicUrl())
+    await openEditor(page)
+    await openTopicAbove(page)
+    await openEditor(page)
+    await editBox(page).fill('Found one, thank you')
+    await pressInEditor(page, 'publish.update')
+    await expect(topicText(page)).toHaveText('Found one, thank you')
+    await page.goBack()
+    await expect(page).toHaveURL(/pages\/seller\/index/)
+    await page.goBack()
+    await expect(page).toHaveURL(/pages\/post\/index/)
+    await expect(editBox(page)).toHaveValue(OWN.content)
+    await close(page, f)
+    await expect(topicText(page)).toHaveText(shown)
+    await expect(topicTime(page)).toContainText(en['plaza.edited'])
+    expect(f.edits).toHaveLength(shown === 'From my phone' ? 2 : 1)
+  })
+}
+
+const eventOf = (topic: { id: string }, source_type: string) => ({
+  id: '70000000-0000-4000-8000-000000000001', source_type, region: 'cu', title: 'Badminton', title_en: null,
+  starts_at: new Date(Date.now() + 86_400_000).toISOString(), ends_at: null, all_day: false, location: 'ARC', availability: 'visible',
+  cancelled_at: null, previous_starts_at: null, schedule_changed_at: null, revision: 1, discussion_post_id: topic.id, partner: null,
+})
+for (const [lang, said] of [
+  ['en', "Member events can't include links. Use the discussion or messages instead."],
+  ['zh', '网友发起的活动不能放链接，报名请用讨论区或私信'],
+] as const) {
+  test(`the text of a member's event can change without its board, and takes no link, in ${lang}`, async ({ page }) => {
+    const f = await installTopicFixture(page, { user: AUTHOR, lang })
+    f.topic.category = 'events-social'
+    await page.route('**/rest/v1/community_events?**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify([eventOf(f.topic, 'member')]) }))
+    await page.route('**/rest/v1/rpc/edit_my_topic', route => String(route.request().postDataJSON().content_in).includes('badminton.org')
+      ? route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ code: '23514', message: 'member_event_link_not_allowed' }) })
+      : route.fallback())
+    await page.goto(topicUrl())
+    await expect(page.locator('[data-test="topic-event"]')).toBeVisible()
+    await openEditor(page, lang)
+    await expect(page.locator('.editor-boards')).toHaveCount(0)
+    await editBox(page).fill('Sign up at badminton.org')
+    await pressInEditor(page, 'publish.update', lang)
+    await expect(editor(page).getByRole('alert')).toHaveText(said)
+    await editBox(page).fill('Bring a racket')
+    await expect(editor(page).getByRole('alert')).toHaveCount(0)
+    await pressInEditor(page, 'publish.update', lang)
+    await expect(topicText(page)).toHaveText('Bring a racket')
+    expect(f.edits.map(sent => [sent.content_in, sent.category_in])).toEqual([['Bring a racket', null]])
+  })
+}
+
+for (const [lang, said] of [['en', "This topic can't be edited now."], ['zh', '这条话题现在不能编辑']] as const) {
+  test(`an event the page could not read leaves the decision to the server, in ${lang}`, async ({ page }) => {
+    const f = await installTopicFixture(page, { user: AUTHOR, lang })
+    f.topic.category = 'events-social'
+    await page.route('**/rest/v1/community_events?**', route => route.fulfill({ status: 503, contentType: 'application/json', body: '{"message":"offline"}' }))
+    await page.route('**/rest/v1/rpc/edit_my_topic', route => route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: '42501', message: 'topic_not_editable' }) }))
+    await page.goto(topicUrl())
+    await openEditor(page, lang)
+    await editBox(page).fill('A new time')
+    await pressInEditor(page, 'publish.update', lang)
+    await expect(editor(page).getByRole('alert')).toHaveText(said)
+    await expect(editBox(page)).toHaveValue('A new time')
+  })
+}
+
+test('an account change closes the editor and drops its text', async ({ page }) => {
+  const f = await installTopicFixture(page, { user: AUTHOR })
+  await page.goto(topicUrl())
+  await openEditor(page)
+  await editBox(page).fill('Something private')
+  await page.evaluate(ref => {
+    const channel = new BroadcastChannel(`sb-${ref}-auth-token`)
+    channel.postMessage({ event: 'SIGNED_OUT', session: null })
+    channel.close()
+  }, REF)
+  await expect(topicText(page)).toHaveText(OWN.content)
+  await expect(page.getByText('Something private')).toHaveCount(0)
+  expect(f.edits).toEqual([])
+})
+
+test('a restricted author is told so instead of getting an editor', async ({ page }) => {
+  await installTopicFixture(page, { user: AUTHOR, level: 2 })
+  await page.goto(topicUrl())
+  await moreButton(page).click()
+  await topicMenu(page).getByText(en['profile.edit'], { exact: true }).click()
+  await expect(page.locator('uni-toast')).toContainText(en['suspended.badge'])
+  await expect(editor(page)).toHaveCount(0)
+  await expect(topicText(page)).toHaveText(OWN.content)
+})
+
+test('the keys of the topic\'s menu reach the text box while it is edited', async ({ page }) => {
+  await installTopicFixture(page, { user: AUTHOR })
+  await page.goto(topicUrl())
+  await openEditor(page)
+  const answeredHere = (selector: string) => page.locator(selector).evaluate(target => {
+    const event = new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true })
+    target.dispatchEvent(event)
+    return event.defaultPrevented
+  })
+  expect(await answeredHere('.topic-editor textarea')).toBe(false)
+  expect(await answeredHere('.post-card')).toBe(true)
+})
+
+test('a second press at once does not send the text that has just been replaced', async ({ page }) => {
+  const f = await installTopicFixture(page, { user: AUTHOR })
+  await page.goto(topicUrl())
+  await openEditor(page)
+  await editBoard(page, 'local-deals').click()
+  Object.assign(f.topic, { content: 'Text of the other tab', edited_at: nextEditedAt() })
+  await page.evaluate(() => {
+    const save = document.querySelector<HTMLElement>('.topic-editor .editor-btn.primary')!
+    new MutationObserver((_, observer) => {
+      if (!document.querySelector('.editor-error') || save.getAttribute('aria-disabled') === 'true') return
+      observer.disconnect()
+      save.click()
+    }).observe(document.body, { subtree: true, childList: true, attributes: true })
+    save.click()
+  })
+  await expect(topicText(page)).toHaveText('Text of the other tab')
+  expect([f.topic.content, f.topic.category]).toEqual(['Text of the other tab', 'local-deals'])
+  expect(f.edits).toHaveLength(2)
+})
+
+for (const [list, way] of [
+  ['its old board', 'the button of the page'],
+  ['all topics', "the browser's back"],
+  ['all topics', "the browser's back while it is still out"],
+] as const) {
+  test(`an edit without an answer, left with ${way}, reaches the list of ${list} once it is looked up`, async ({ page }) => {
+    const h = await fixture(page)
+    await page.locator('.comp-cancel').click()
+    if (list === 'its old board') await page.locator('.board-filters').getByRole('button', { name: en['plaza.category.campus-life'], exact: true }).click()
+    const row = page.locator('.topic-row').filter({ hasText: TOPIC.title })
+    await row.click()
+    await openEditor(page)
+    await editBoard(page, 'alumni-career').click()
+    await editBox(page).fill('Meet at the Union')
+    let answer!: () => void, arrive!: () => void
+    h.behavior.loseEdit = true
+    if (way.endsWith('still out')) h.behavior.holdEdit = new Promise<void>(resolve => { answer = resolve })
+    await pressInEditor(page, 'publish.update')
+    if (h.behavior.holdEdit) await expect(editBox(page)).not.toBeEditable()
+    else await expect(editor(page).getByRole('alert')).toBeVisible()
+    h.behavior.holdTopic = new Promise<void>(resolve => { arrive = resolve })
+    if (way === 'the button of the page') {
+      await page.locator('.header .back-btn').filter({ visible: true }).click()
+      await answerQuestion(page, en['edit.leave'])
+    } else await page.goBack()
+    await expect(page).toHaveURL(/pages\/plaza\/index/)
+    await expect(row).toContainText('Meet at the library')
+    if (h.behavior.holdEdit) answer()
+    arrive()
+    if (list === 'its old board') await expect(row).toHaveCount(0)
+    else await expect(row).toContainText('Meet at the Union')
+  })
+}
+
+test('the home is read once more when an edit that was given up turns out to be stored', async ({ page }) => {
+  const h = await fixture(page)
+  await page.goto('about:blank')
+  await page.goto('/#/pages/plaza/index')
+  const inCard = (category: string) => page.locator(`[data-board="${category}"] [data-post-id="${TOPIC.id}"]`)
+  await inCard('campus-life').click()
+  await openEditor(page)
+  await editBoard(page, 'alumni-career').click()
+  await editBox(page).fill('Meet at the Union')
+  h.behavior.loseEdit = true
+  await pressInEditor(page, 'publish.update')
+  await expect(editor(page).getByRole('alert')).toBeVisible()
+  let arrive!: () => void
+  h.behavior.holdTopic = new Promise<void>(resolve => { arrive = resolve })
+  await page.locator('.header .back-btn').filter({ visible: true }).click()
+  await answerQuestion(page, en['edit.leave'])
+  await expect(page).toHaveURL(/pages\/plaza\/index/)
+  await expect(inCard('campus-life')).toBeVisible()
+  arrive()
+  await expect(inCard('alumni-career')).toBeVisible()
+  await expect(inCard('campus-life')).toHaveCount(0)
 })

@@ -299,7 +299,7 @@ function topicPage(server) {
     goneState: Vue.ref(null), ownHidden: Vue.ref(null), postLoadEpoch: 0, commentsLoadEpoch: 0, pageMounted: true,
     anchorQuery: { at: '', id: '' }, anchorId: Vue.ref(''), anchorTarget: Vue.ref(''), returnedReplyToId: Vue.ref(''),
     fetchGoneTopic: async () => ({ state: 'missing', own: null }),
-    loadAttachPending: async () => {}, loadMarks: async () => {}, loadTopicEvent() {},
+    loadAttachPending: async () => {}, loadMarks: async () => {}, loadTopicEvent() {}, reopenEditor() {}, dropEditor() {},
     translated: Vue.ref(false), originalShown: Vue.ref(false), translationEpoch: 0, translatedContent: Vue.ref(''),
     marks: Vue.ref({ watch: false, save: false }),
     unblocking: Vue.ref(false),
