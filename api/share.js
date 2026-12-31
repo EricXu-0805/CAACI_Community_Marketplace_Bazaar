@@ -98,7 +98,7 @@ function safeImageUrl(value, fallback, siteOrigin) {
 }
 
 // The rows of one public read, or null when the read itself failed: an answer with no rows and
-// no usable answer are different things to the card and to the caches in front of it.
+// no usable answer are different things to the caches in front of it.
 async function readPublicRows(path) {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 5000)

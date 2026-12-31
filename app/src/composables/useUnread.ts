@@ -16,9 +16,10 @@ import { readAllAscendingKeyset } from '../api/paginatedRead'
 import { currentPageAllowsIncomingPrompts, currentPageShowsChat } from '../utils/incomingPrompts'
 
 /*
- * The conversation currently on screen, reported by ChatThread — which renders
- * on the phone chat page and inside the desktop two-pane messages layout, so
- * one signal covers both.
+ * The conversation whose ChatThread is mounted, reported by ChatThread, which
+ * renders on the phone chat page and inside the desktop two-pane messages
+ * layout, so one signal covers both. It counts as being read only while the
+ * chat or messages page is in front: a chat left under another page is not.
  *
  * subscribeToUserInbox filters on sender_id=neq.<me> and nothing else, so the
  * handler below fires for every incoming message in every conversation,
