@@ -2652,6 +2652,7 @@ function scrollToBottom() {
 }
 .quick-replies {
   white-space: nowrap; padding: 8px 12px 4px;
+  box-sizing: border-box;
 }
 .qr-chip {
   display: inline-block; padding: 7px 14px; margin-right: 8px;

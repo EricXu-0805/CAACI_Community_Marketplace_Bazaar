@@ -87,6 +87,28 @@ for (const lang of ['zh', 'en'] as const) {
     ], { timeout: 2000 })
   })
 
+  test(`quick replies ${lang} end inside the window`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await listingFixture(page, { lang })
+    await page.goto(`/#/pages/detail/index?id=${ITEM}`)
+    await page.getByRole('button', { name: copy['detail.chat'], exact: true }).click()
+    const chips = page.locator('.qr-chip')
+    await expect(chips).toHaveCount(3, { timeout: 2000 })
+    const edges = await page.locator('.quick-replies').evaluate((box) => ({
+      right: box.getBoundingClientRect().right,
+      parentRight: box.parentElement!.getBoundingClientRect().right,
+    }))
+    expect(edges.right).toBeLessThanOrEqual(edges.parentRight)
+    await page.locator('.quick-replies').evaluate((box) => {
+      for (const scroller of box.querySelectorAll<HTMLElement>('.uni-scroll-view')) scroller.scrollLeft = scroller.scrollWidth
+    })
+    const last = chips.last()
+    await expect(last).toBeInViewport({ ratio: 1 })
+    const chip = (await last.boundingBox())!
+    expect(chip.x).toBeGreaterThanOrEqual(0)
+    expect(chip.x + chip.width).toBeLessThanOrEqual(390)
+  })
+
   test(`control seller month ${lang} keeps the profile format`, async ({ page }) => {
     await listingFixture(page, { lang })
     await page.goto(`/#/pages/seller/index?id=${SELLER}`)
