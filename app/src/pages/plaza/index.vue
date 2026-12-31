@@ -729,29 +729,31 @@
         <view class="as-close" role="button" tabindex="0" :aria-label="t('a11y.close')" @click="showAttachSheet = false"><view class="cs-x"></view></view>
       </view>
       <scroll-view class="as-list" scroll-y>
-        <view v-if="availableActiveItems.length === 0" class="as-empty">
-          <text>{{ t('plaza.noMyItems') }}</text>
-        </view>
-        <view
-          v-for="it in availableActiveItems"
-          :key="it.id"
-          class="as-item"
-          role="button"
-          :aria-label="localize(it.title_i18n, it.title)"
-          @click="onPickAttachedItem(it)"
-        >
-          <image
-            v-if="thumbUrl(it.images?.[0], 'list')"
-            :src="thumbUrl(it.images?.[0], 'list')"
-            :alt="localize(it.title_i18n, it.title)"
-            class="as-img"
-            mode="aspectFill"
-            lazy-load
-          />
-          <view v-else class="as-img u-thumb-ph u-thumb-ph--fill"><text class="u-thumb-ph-seal sm">玉</text></view>
-          <view class="as-body">
-            <text class="as-title-text">{{ localize(it.title_i18n, it.title) }}</text>
-            <text class="as-price">{{ listingPriceLabel(it, t) }}</text>
+        <view class="as-list-body">
+          <view v-if="availableActiveItems.length === 0" class="as-empty">
+            <text>{{ t('plaza.noMyItems') }}</text>
+          </view>
+          <view
+            v-for="it in availableActiveItems"
+            :key="it.id"
+            class="as-item"
+            role="button"
+            :aria-label="localize(it.title_i18n, it.title)"
+            @click="onPickAttachedItem(it)"
+          >
+            <image
+              v-if="thumbUrl(it.images?.[0], 'list')"
+              :src="thumbUrl(it.images?.[0], 'list')"
+              :alt="localize(it.title_i18n, it.title)"
+              class="as-img"
+              mode="aspectFill"
+              lazy-load
+            />
+            <view v-else class="as-img u-thumb-ph u-thumb-ph--fill"><text class="u-thumb-ph-seal sm">玉</text></view>
+            <view class="as-body">
+              <text class="as-title-text">{{ localize(it.title_i18n, it.title) }}</text>
+              <text class="as-price">{{ listingPriceLabel(it, t) }}</text>
+            </view>
           </view>
         </view>
       </scroll-view>
@@ -3524,7 +3526,15 @@ function promptReport(targetType: 'post' | 'user' | 'item' | 'comment', targetId
   width: 28px; height: 28px; border-radius: 50%; background: var(--ink-soft);
   display: flex; align-items: center; justify-content: center;
 }
-.as-list { flex: 1; padding: 8px 16px 16px; }
+/* uni-scroll-view is width: 100%; its side padding must stay inside that width. The sheet grows with
+   its rows; at its upper limit (the sheet's, less the 56.5px title bar and the safe area) the list
+   scrolls: uni's inner scroller inherits this max-height. The space above and below the rows is on
+   .as-list-body, so that scroller does not reach past the list. */
+.as-list {
+  flex: 1; padding: 0 16px; box-sizing: border-box;
+  max-height: calc(min(70vh, max(0px, calc(var(--sheet-visible-height, 100vh) - 16px))) - 56.5px - env(safe-area-inset-bottom));
+}
+.as-list-body { padding: 8px 0 16px; }
 .as-empty { text-align: center; color: var(--text-muted); padding: 32px 0; font-size: 13px; }
 .as-item {
   display: flex; align-items: center; gap: 12px;
