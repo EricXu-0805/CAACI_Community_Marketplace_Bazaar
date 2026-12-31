@@ -223,6 +223,24 @@ for (const [type, key, lang] of [['image', 'chat.photo', 'en'], ['image', 'chat.
   })
 }
 
+// A report from before the content was stored has only the preview, the first 120 characters of the message.
+// The path of a .webp or .webm file has one more.
+const MEDIA = `items/${OWNER}/${ID}/71510000-0000-4000-8000-000000000003`
+for (const ending of ['jpg', 'mp4', 'webp', 'webm']) {
+  test(`an old report about a .${ending} message does not print the path of its file`, async ({ page }) => {
+    const preview = `${MEDIA}.${ending}`.slice(0, 120)
+    await fixture(page, null, 'message', 'en', { target_preview: preview })
+    await expect(page.locator('.detail-body .d-preview')).toHaveCount(0)
+    await expect(page.locator('.detail-sheet')).not.toContainText(preview)
+  })
+}
+
+test('an old report about a message with more than a path in it keeps its preview', async ({ page }) => {
+  const words = `Is ${MEDIA}.jpg yours?`.slice(0, 120)
+  await fixture(page, null, 'message', 'en', { target_preview: words })
+  await expect(page.locator('.detail-body .d-preview')).toContainText(words)
+})
+
 test('the present photo stands apart only when it is not among the stored ones', async ({ page }) => {
   await fixture(page, longTopic, 'post', 'en', { target_image: PHOTO(1) })
   await expect(page.locator('.report-snapshot .d-thumb')).toHaveCount(4)
