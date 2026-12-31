@@ -319,7 +319,7 @@ function focusField(id: 'login-email-error' | 'login-password-error' | 'login-ni
   if (typeof document === 'undefined') return
   nextTick(() => {
     const described = document.querySelector<HTMLElement>(`[aria-describedby="${id}"]`)
-    described?.focus?.()
+    ;(described?.querySelector<HTMLElement>('input') ?? described)?.focus()
   })
   // #endif
 }
