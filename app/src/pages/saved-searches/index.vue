@@ -451,7 +451,7 @@ function goBack() { navigateBackOr(() => uni.switchTab({ url: '/pages/profile/in
   padding: 10px 16px; font-size: 12px; color: var(--text-secondary, var(--ink-quiet));
   background: var(--bg-elev-2); border-bottom: 0.5px solid var(--line-hair);
 }
-.list { padding: 8px 12px 100px; }
+.list { padding: 8px 12px 100px; box-sizing: border-box; }
 .empty {
   display: flex; flex-direction: column; align-items: center;
   padding: 80px 40px; gap: 12px; text-align: center;

@@ -72,3 +72,19 @@ test('a saved search shows its price range whenever either end was filled in, ze
     else await expect(price, row.keyword).toHaveText(range)
   }
 })
+
+test('the list of saved searches ends inside the window', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await fixture(page)
+  await page.goto('/#/pages/saved-searches/index')
+  await expect(page.locator('.ss-card').first()).toBeVisible()
+  const edges = await page.locator('.list').evaluate(list => {
+    const own = list.getBoundingClientRect()
+    const parent = list.parentElement!.getBoundingClientRect()
+    const card = list.querySelector('.ss-card')!.getBoundingClientRect()
+    return { right: own.right, parentRight: parent.right, before: card.left - parent.left, after: parent.right - card.right, cardRight: card.right }
+  })
+  expect(edges.right).toBeLessThanOrEqual(edges.parentRight)
+  expect(edges.cardRight).toBeLessThanOrEqual(390)
+  expect(Math.abs(edges.before - edges.after)).toBeLessThanOrEqual(1)
+})
