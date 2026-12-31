@@ -19,8 +19,8 @@
     <!-- Left column: filters + conversation list. Becomes a fixed-width
          rail in the desktop two-pane; full width on phones. -->
     <view class="msg-left">
-    <!-- Filter chips (v5 kit: 全部 / 未读 / 商品) — client-side filter. -->
-    <view v-if="isLoggedIn && conversations.length > 0" class="msg-filters" role="tablist" :aria-label="t('nav.messages')">
+    <!-- Filter chips (v5 kit: 全部 / 未读 / 商品 / 已归档) — client-side filter. -->
+    <view v-if="isLoggedIn && hasConversations" class="msg-filters" role="tablist" :aria-label="t('nav.messages')">
       <view
         v-for="f in msgFilters"
         :key="f.key"
@@ -64,7 +64,7 @@
       >{{ t('profile.signIn') }}</view>
     </view>
 
-    <view v-else-if="authState === 'initializing' || (loading && conversations.length === 0)" class="conv-list">
+    <view v-else-if="authState === 'initializing' || (loading && !hasConversations)" class="conv-list">
       <view v-for="n in 7" :key="'cs' + n" class="conv-skel">
         <view class="cs-avatar u-sk"></view>
         <view class="cs-info">
@@ -87,7 +87,7 @@
       >{{ t('home.retry') }}</view>
     </view>
 
-    <view v-else-if="conversations.length === 0 && !loading" class="empty">
+    <view v-else-if="!hasConversations && !loading" class="empty">
       <UEmptyArt name="messages" />
       <text class="empty-title">{{ t('msg.empty') }}</text>
       <text class="empty-sub">{{ t('msg.emptySub') }}</text>
@@ -166,8 +166,22 @@
         <!-- Swipe-left reveals all actions on the right, in a single
              consistent direction. Pin sits first so it stays reachable
              even at a partial swipe; archive is farthest from the thumb
-             so it is harder to trigger by accident. -->
-        <view class="swipe-actions right">
+             so it is harder to trigger by accident. An archived row has
+             the one action that brings it back. -->
+        <view v-if="msgFilter === 'archived'" class="swipe-actions right">
+          <view
+            class="swipe-act act-read"
+            role="button"
+            tabindex="0"
+            :aria-label="t('msg.unarchive')"
+            @focus="openSwipeForKeyboard(conv.id)"
+            @click="onUnarchive(conv)"
+            @keydown="onSwipeActionKeydown($event, conv, 'unarchive')"
+          >
+            <text class="swipe-act-label">{{ t('msg.unarchive') }}</text>
+          </view>
+        </view>
+        <view v-else class="swipe-actions right">
           <view
             class="swipe-act act-pin"
             role="button"
@@ -205,7 +219,7 @@
       </view>
     </view>
 
-    <view v-if="loading && conversations.length > 0" class="loading-tip">
+    <view v-if="loading && hasConversations" class="loading-tip">
       <view class="loading-dot"></view>
       <text>{{ t('msg.loading') }}</text>
     </view>
@@ -278,10 +292,12 @@ function retrySession() {
 }
 const {
   conversations,
+  archivedConversations,
   loading,
   conversationsError,
   fetchConversations,
   archiveConversation,
+  unarchiveConversation,
   setConversationPinned,
   setConversationMuted,
   markAsRead,
@@ -307,19 +323,23 @@ const defaultAvatar = computed(() =>
   isDark.value ? '/static/default-avatar-dark.svg' : '/static/default-avatar.svg'
 )
 
-// Filter chips (v5 kit): 全部 / 未读 / 商品 — client-side over the loaded list.
-type MsgFilterKey = 'all' | 'unread' | 'items'
+// Filter chips (v5 kit): 全部 / 未读 / 商品 / 已归档 — client-side over the loaded lists.
+type MsgFilterKey = 'all' | 'unread' | 'items' | 'archived'
 const msgFilter = ref<MsgFilterKey>('all')
 const msgFilters = computed<{ key: MsgFilterKey; label: string }[]>(() => [
   { key: 'all', label: t('msg.filterAll') },
   { key: 'unread', label: t('msg.filterUnread') },
   { key: 'items', label: t('msg.filterItems') },
+  { key: 'archived', label: t('msg.archived') },
 ])
+// With everything archived the chips are the only way to it.
+const hasConversations = computed(() => conversations.value.length > 0 || archivedConversations.value.length > 0)
 const visibleConversations = computed(() => {
   if (msgFilter.value === 'unread') {
     return conversations.value.filter(c => unreadConvIds.value.has(c.id) && !isMuted(c))
   }
   if (msgFilter.value === 'items') return conversations.value.filter(c => !!c.item)
+  if (msgFilter.value === 'archived') return archivedConversations.value
   return conversations.value
 })
 
@@ -400,13 +420,18 @@ watch(isWide, (wide) => {
 })
 
 const SWIPE_OPEN = 210
+// The strip of an archived row holds one action instead of three.
+const swipeOpen = computed(() => msgFilter.value === 'archived' ? SWIPE_OPEN / 3 : SWIPE_OPEN)
 const swipeOffsets = reactive<Record<string, number>>({})
 const touchState = reactive({ startX: 0, startY: 0, id: '' as string, locked: false, dir: '' as 'x' | 'y' | '' })
 
 function openSwipeForKeyboard(id: string) {
   closeAllSwipes(id)
-  swipeOffsets[id] = -SWIPE_OPEN
+  swipeOffsets[id] = -swipeOpen.value
 }
+
+// A strip left open would have the width of the other list's rows.
+watch(msgFilter, () => closeAllSwipes())
 
 function keyboardActivation(event: KeyboardEvent): boolean {
   if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'Spacebar') return false
@@ -444,11 +469,12 @@ function onConversationKeydown(event: KeyboardEvent, conv: Conversation) {
 function onSwipeActionKeydown(
   event: KeyboardEvent,
   conv: Conversation,
-  action: 'pin' | 'read' | 'archive',
+  action: 'pin' | 'read' | 'archive' | 'unarchive',
 ) {
   if (!keyboardActivation(event)) return
   if (action === 'pin') void togglePin(conv)
   else if (action === 'read') void toggleRead(conv)
+  else if (action === 'unarchive') void onUnarchive(conv)
   else onArchive(conv)
 }
 
@@ -473,6 +499,7 @@ onShow(async () => {
 watch(() => currentUser.value?.id ?? null, (userId, previousUserId) => {
   if (userId === previousUserId) return
   selectedConvId.value = ''
+  msgFilter.value = 'all'
   closeAllSwipes()
   if (userId) {
     fetchConversations(userId)
@@ -611,7 +638,7 @@ function onTouchMove(e: any, id: string) {
   }
 
   if (touchState.dir === 'x') {
-    const clamped = Math.max(-SWIPE_OPEN, Math.min(0, dx))
+    const clamped = Math.max(-swipeOpen.value, Math.min(0, dx))
     swipeOffsets[id] = clamped
   }
 }
@@ -619,7 +646,7 @@ function onTouchMove(e: any, id: string) {
 function onTouchEnd(id: string) {
   if (touchState.id !== id) return
   const offset = swipeOffsets[id] || 0
-  swipeOffsets[id] = offset < -SWIPE_OPEN / 3 ? -SWIPE_OPEN : 0
+  swipeOffsets[id] = offset < -swipeOpen.value / 3 ? -swipeOpen.value : 0
   touchState.id = ''
 }
 
@@ -737,9 +764,45 @@ function onArchive(
   })
 }
 
+// Nothing is lost by it and archiving undoes it, so it asks nothing first. Nobody is told, so an account that may not
+// post can do it too.
+async function onUnarchive(
+  conv: Conversation,
+  accountToken = conversationActionToken(conv),
+) {
+  if (!accountToken || !isAccountRequestCurrent(accountToken) || conversationActionBusy.has(conv.id)) return
+  closeSwipe(conv.id)
+  conversationActionBusy.add(conv.id)
+  try {
+    await unarchiveConversation(conv.id)
+    if (!isAccountRequestCurrent(accountToken)) return
+    await refreshUnreadCount()
+    if (!isAccountRequestCurrent(accountToken)) return
+    uni.showToast({ title: t('msg.unarchived'), icon: 'success' })
+  } catch (err: any) {
+    if (!isAccountRequestCurrent(accountToken)) return
+    uni.showToast({
+      title: friendlyErrorMessage(err, lang.value as 'en' | 'zh') || t('msg.unarchiveFailed'),
+      icon: 'none',
+      duration: 2500,
+    })
+  } finally {
+    if (isAccountRequestCurrent(accountToken)) conversationActionBusy.delete(conv.id)
+  }
+}
+
 function onMoreMenu(conv: Conversation) {
   const accountToken = conversationActionToken(conv)
   if (!accountToken) return
+  if (msgFilter.value === 'archived') {
+    uni.showActionSheet({
+      itemList: [t('msg.unarchive')],
+      success: () => {
+        if (isAccountRequestCurrent(accountToken)) void onUnarchive(conv, accountToken)
+      },
+    })
+    return
+  }
   const items = [
     isPinned(conv) ? t('msg.unpin') : t('msg.pin'),
     isMuted(conv) ? t('msg.unmute') : t('msg.mute'),
@@ -781,7 +844,7 @@ function goLogin() {
   font-size: 17px; font-weight: 700; color: var(--text-primary);
 }
 
-/* ===== Filter chips (v5): 全部 / 未读 / 商品 ===== */
+/* ===== Filter chips (v5): 全部 / 未读 / 商品 / 已归档 ===== */
 .msg-filters {
   display: flex; gap: 8px;
   padding: 10px 16px;
@@ -802,6 +865,8 @@ function goLogin() {
     .mf-chip-label { color: var(--ink-inverse); font-weight: 600; }
   }
 }
+/* All four stand on one line at 320 px, in English too. */
+@media (max-width: 374px) { .mf-chip { padding: 0 11px; } }
 .filtered-empty {
   padding: 48px 16px; text-align: center;
   .filtered-empty-label { font-size: 13px; color: var(--text-muted); }
@@ -980,7 +1045,8 @@ function goLogin() {
 .swipe-actions.left { left: 0; }
 .swipe-act {
   display: flex; align-items: center; justify-content: center;
-  width: 70px; padding: 0 10px; cursor: pointer;
+  /* Four Chinese characters need 53 px and stand on one line. */
+  width: 70px; padding: 0 8px; cursor: pointer;
   /* White is right for the two theme-independent fills below (--accent-ink
      14.3:1, --warning-surface 5.9:1). Only .act-read follows the theme. */
   .swipe-act-label { font-size: 13px; color: #fff; font-weight: 600; text-align: center; }
