@@ -163,14 +163,15 @@ test('an empty search goes on in all boards and the latest activity of the commu
 
 test('control: a search with results offers no community line', async ({ page }) => {
   await seedSearchRequest(page)
-  await page.route(/\/rpc\/search_items_fuzzy/, route => route.fulfill({
+  // Whatever the market's search is called, the read that names the words gets one listing.
+  await page.route('**/*.supabase.co/**', route => namesWords(route.request(), ['desk', 'lamp']) ? route.fulfill({
     contentType: 'application/json', headers: { 'content-range': '0-0/1' },
     body: JSON.stringify([{
       id: 'lamp-1', user_id: 'seller', title: 'Desk lamp', description: '', price: 12, category: 'furniture',
       condition: 'good', status: 'active', listing_type: 'sell', location: 'Champaign', location_verified: false,
       images: [], view_count: 0, created_at: '2026-11-20T00:00:00Z', updated_at: '2026-11-20T00:00:00Z',
     }]),
-  }))
+  }) : route.fallback())
   await page.goto('/#/pages/search/index')
   const input = page.locator('.sf-input input')
   await input.fill('desk lamp')
