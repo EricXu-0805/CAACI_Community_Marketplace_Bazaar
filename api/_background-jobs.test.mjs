@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { readFile } from 'node:fs/promises'
 import { inlineSharedApiImports } from './_test-module-loader.mjs'
+import { finishPublicContent } from './_test-public-finish.mjs'
 
 const API_URL = new URL('./background-jobs.js', import.meta.url)
 const CRON_SECRET = 'background-jobs-cron-secret'
@@ -18,6 +19,8 @@ const ENV_KEYS = [
 const originalEnv = new Map(ENV_KEYS.map(key => [key, process.env[key]]))
 const originalFetch = globalThis.fetch
 const originalConsoleError = console.error
+const originalConsoleWarn = console.warn
+const originalSetTimeout = globalThis.setTimeout
 const originalNow = Date.now
 let importNonce = 0
 
@@ -30,6 +33,8 @@ afterEach(() => {
   }
   globalThis.fetch = originalFetch
   console.error = originalConsoleError
+  console.warn = originalConsoleWarn
+  globalThis.setTimeout = originalSetTimeout
   Date.now = originalNow
 })
 
@@ -93,11 +98,15 @@ function mock(options = {}) {
     const url=new URL(String(input))
     const body=init.body ? JSON.parse(init.body) : null
     calls.push({url,body,init})
-    if(url.pathname.endsWith('/claim_public_content_translation')) return response(null)
+    if(url.pathname.endsWith('/claim_public_content_translation')) return response(options.publicJob ?? null)
+    if(url.pathname.endsWith('/finish_public_content_translation')) {
+      try { return response(finishPublicContent(body)) } catch (error) { return response({ message: error.message }, 400) }
+    }
     if(url.pathname.endsWith('/public_content_translation_status')) return response(options.publicTranslationStatus ?? {pending:0,failed:0})
     if(url.pathname.endsWith('/claim_listing_translation')) return response(options.translationJob ?? null)
     if(url.pathname.endsWith('/finish_listing_translation')) return response(true)
     if(url.pathname.endsWith('/listing_translation_status')) return response(options.translationStatus ?? {pending:0,failed:0})
+    if(url.hostname==='api.openai.com' && options.publicAnswer && body.response_format.json_schema?.name==='public_content_english') return options.publicAnswer(init)
     if(url.hostname==='api.openai.com') return response({choices:[{finish_reason:'stop',message:{content:JSON.stringify({title:'Desk',description:'Good condition'})}}]})
     if(url.pathname.endsWith('/claim_chat_media_orphan')) return response(orphans.shift() ?? null)
     if(url.pathname.endsWith('/finish_chat_media_orphan')) return response(options.orphanFinish ?? true)
@@ -505,4 +514,62 @@ test('a provider answer of 409 raises no alert', async () => {
   assert.equal(status, 200)
   assert.deepEqual(events, [])
   assert.deepEqual(logs, [])
+})
+
+const PUBLIC_JOB = { id: ID, lease: TOKEN, revision: 1, kind: 'post', content: ('\u8d27'.repeat(250) + '\n').repeat(7) }
+const LISTING_JOB = { id: ID, lease: TOKEN, revision: 2, title: '\u4e66\u684c', description: '\u72b6\u51b5\u5f88\u597d', title_needed: true, description_needed: true }
+const TRANSLATION_ENV = { OPENAI_API_KEY: 'synthetic-private-key', LISTING_ENGLISH_AUTOTRANSLATE: '1' }
+const untilAborted = ({ signal }) => new Promise((_, reject) => {
+  signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+})
+
+test('a failed public try logs and counts only its fixed reason, and a timeout differs from an HTTP answer', async () => {
+  for (const [publicAnswer, reason, failure] of [
+    [untilAborted, 'timeout', 'provider_unavailable'],
+    [() => response('private provider detail', 429), 'http_429', 'provider_unavailable'],
+    [() => response('private provider detail'), 'malformed', 'invalid_translation'],
+  ]) {
+    const warnings = []
+    console.warn = (...args) => warnings.push(args)
+    // Let the limit of the translation run out at once instead of waiting.
+    globalThis.setTimeout = (run, ms, ...args) => originalSetTimeout(run, ms > 5_000 ? 0 : ms, ...args)
+    const calls = mock({ publicJob: PUBLIC_JOB, publicAnswer })
+    const result = await (await loadHandler(TRANSLATION_ENV))(request())
+    const body = await result.json()
+    assert.equal(result.status, 200)
+    assert.equal(body.public_translation_state, 'retry')
+    assert.equal(body.public_translation_reason, reason)
+    assert.deepEqual(warnings, [['[background-jobs] translation try failed', { queue: 'public', reason }]])
+    const finish = calls.find(c => c.url.pathname.endsWith('/finish_public_content_translation')).body
+    assert.equal(finish.failure_in, failure)
+    assert.equal(finish.english_in, null)
+  }
+})
+
+test('a public text gets ten seconds, a listing eight, and slow calls never carry a run past 25 seconds', async () => {
+  console.error = () => {}
+  console.warn = () => {}
+  for (const minute of [2, 3]) for (let delay = 0; delay <= 5_000; delay += 250) {
+    const startedAt = minute * 60_000
+    let now = startedAt, armed
+    Date.now = () => now
+    globalThis.setTimeout = (run, ms, ...args) => { armed = ms; return originalSetTimeout(run, ms, ...args) }
+    mock({ publicJob: PUBLIC_JOB, translationJob: LISTING_JOB, publicAnswer: () => response('late', 503) })
+    const baseFetch = globalThis.fetch
+    const limits = { public: [], listing: [] }
+    globalThis.fetch = async (input, init) => {
+      const provider = String(input).includes('api.openai.com')
+      if (provider) limits[String(init.body).includes('public_content_english') ? 'public' : 'listing'].push(armed)
+      // A provider uses its whole limit; requests sent together end together.
+      const endsAt = now + (provider ? armed : Math.min(delay, armed))
+      const value = await baseFetch(input, init)
+      now = Math.max(now, endsAt)
+      return value
+    }
+    await (await loadHandler(TRANSLATION_ENV))(request())
+    assert.ok(now - startedAt <= 25_000, `${now - startedAt} ms with calls of ${delay} ms`)
+    assert.ok(limits.listing.every(ms => ms <= 8_000))
+    if (delay === 0 && minute === 3) assert.deepEqual([limits.public, limits.listing], [Array(limits.public.length).fill(10_000), [8_000]])
+    if (delay === 0) assert.ok(limits.public.length > 1)
+  }
 })
