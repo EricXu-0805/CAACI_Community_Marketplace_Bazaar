@@ -470,6 +470,7 @@ import {
   onAccountTransition,
   type AccountRequestToken,
 } from '../../composables/accountScope'
+import { readKept, writeKept } from '../../composables/keptInput'
 
 const { t, tc, lang, localize } = useI18n()
 const { isDark } = useTheme()
@@ -708,6 +709,13 @@ const alreadyRated = ref(false)
 const ratingTargetId = ref('')
 const ratingTargetName = ref('')
 let ratingReturnFocus: HTMLElement | null = null
+// D-75 item 27: a rating half written stays in this browser for the account, by listing, until it
+// is stored. Closing the sheet keeps it as it is.
+let ratingKeepToken: AccountRequestToken | null = null
+watch([ratingStars, ratingComment], ([stars, text]) => {
+  if (!showRating.value || !item.value) return
+  writeKept(ratingKeepToken, `rating:${item.value.id}`, stars || text ? { text, stars } : null)
+})
 // The server returns a counterparty only to the two parties in the exact deal
 // selected by the item owner. Merely having another conversation is not enough.
 const canRate = ref(false)
@@ -792,8 +800,10 @@ async function openRating() {
     ratingReturnFocus = document.activeElement
   }
   showRating.value = true
-  ratingStars.value = 0
-  ratingComment.value = ''
+  ratingKeepToken = captureAccountRequest(currentUser.value.id)
+  const kept = readKept(ratingKeepToken, `rating:${item.value.id}`)
+  ratingStars.value = kept?.stars ?? 0
+  ratingComment.value = kept?.text ?? ''
   nextTick(() => {
     if (typeof document === 'undefined') return
     document.querySelector<HTMLElement>('.rating-sheet .rs-close')?.focus()
@@ -865,7 +875,10 @@ async function onSubmitRating() {
       comment: ratingComment.value,
       accountToken,
     })
-    if (actionEpoch !== detailLoadEpoch || !isAccountRequestCurrent(accountToken) || item.value?.id !== itemId) return
+    if (!isAccountRequestCurrent(accountToken)) return
+    // Stored: nothing is kept for that listing any more, also when the page shows something else by now.
+    writeKept(accountToken, `rating:${itemId}`, null)
+    if (actionEpoch !== detailLoadEpoch || item.value?.id !== itemId) return
     alreadyRated.value = true
     closeRating()
     uni.showToast({ title: t('rating.submitted'), icon: 'success' })

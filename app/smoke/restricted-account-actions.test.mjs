@@ -909,6 +909,7 @@ const entries = [
     extra: () => ({
       item: Vue.ref({ id: 'item-1' }), canRate: Vue.ref(true), ratingTargetId: Vue.ref('seller-1'),
       showRating: Vue.ref(false), ratingStars: Vue.ref(0), ratingComment: Vue.ref(''),
+      ratingKeepToken: null, readKept: () => null,
     }),
     opened: s => s.showRating.value === true,
   },
