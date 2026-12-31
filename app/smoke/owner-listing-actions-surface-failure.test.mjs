@@ -68,6 +68,13 @@ test('all three entry points to marking sold report the failure', async () => {
   }
 })
 
+test('both entry points to taking a sale back report the failure', async () => {
+  for (const [which, source] of [['detail', 'detail.undo_item_sale'], ['profile', 'profile.undo_item_sale']]) {
+    const text = await read(which)
+    assert.ok(text.includes(source), `${which} does not report a failed undo under '${source}'`)
+  }
+})
+
 /*
  * Stated as a property rather than as a shape, so extracting a helper stays
  * legal: the fixed sentence may be a fallback, never the whole answer.

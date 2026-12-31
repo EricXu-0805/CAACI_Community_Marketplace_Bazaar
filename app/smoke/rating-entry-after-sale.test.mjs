@@ -16,6 +16,10 @@ import ts from 'typescript'
  * never works out a counterparty for itself, and a read that fails leaves the
  * plain sold state. It is never told to the seller as a sale that failed.
  *
+ * A sale can also be taken back for a while. The entry to do that stands in the
+ * same bar, and an answer about the sale that is gone must not bring its buyer
+ * back, however late it arrives.
+ *
  * The page's own handler and its own template run here, against a transport
  * that answers what each case says.
  */
@@ -86,6 +90,20 @@ function ownerBarEntry(state) {
   }
   return null
 }
+/* Whether the owner's bar offers to take the sale back, as the template states it. */
+function undoEntryShown(state) {
+  const control = (function find(node) {
+    for (const child of node.children || []) {
+      if ((child.props || []).some(prop => prop.name === 'on' && prop.exp?.content === 'onUndoSold')) return child
+      const deeper = find(child)
+      if (deeper) return deeper
+    }
+    return null
+  })(descriptor.template.ast)
+  assert.ok(control, 'the owner action bar no longer holds the control that takes a sale back')
+  const branch = control.props.find(prop => prop.type === 7 && prop.name === 'if')
+  return !!new Function(...Object.keys(state), `return (${branch.exp.content})`)(...Object.values(state))
+}
 function classOf(element) {
   return element.props?.find(prop => prop.type === 6 && prop.name === 'class')?.value?.content || ''
 }
@@ -98,6 +116,10 @@ const CANDIDATE = {
   counterparty_name: 'Buyer', agreed_price: 15, accepted_at: '2026-12-22T18:00:00Z',
 }
 const NOT_ELIGIBLE = { eligible: false, ratee_id: null, ratee_nickname: null, already_rated: false }
+const SECOND_BUYER = 'buyer-2'
+const canRateSecondBuyer = { eligible: true, ratee_id: SECOND_BUYER, ratee_nickname: 'Second buyer', already_rated: false }
+const canRateBuyer = { eligible: true, ratee_id: BUYER, ratee_nickname: 'Buyer', already_rated: false }
+const SALE = '2026-12-31T08:00:00.123456+00:00'
 const ref = value => ({ value })
 
 function deferred() {
@@ -107,8 +129,8 @@ function deferred() {
 }
 
 /* The listing page as its owner sees it before the sale: for sale, nobody to rate. */
-function listingPage({ candidates = [CANDIDATE], eligibility, reread = 'active' } = {}) {
-  const toasts = [], reports = [], modals = [], writes = [], eligibilityReads = []
+function listingPage({ candidates = [CANDIDATE], eligibility, reread = 'active', undoable = async () => '', undo } = {}) {
+  const toasts = [], reports = [], modals = [], writes = [], eligibilityReads = [], undos = []
   const row = { id: 'item-1', user_id: SELLER, status: 'active' }
   const scope = {
     item: ref({ ...row }),
@@ -119,6 +141,17 @@ function listingPage({ candidates = [CANDIDATE], eligibility, reread = 'active' 
     canRate: ref(false),
     ratingTargetId: ref(''),
     ratingTargetName: ref(''),
+    saleEpoch: 1,
+    undoableSale: ref(''),
+    undoableItemSale: undoable,
+    undoItemSale: async (id, confirmedAt) => {
+      undos.push(confirmedAt)
+      if (undo) await undo()
+      return { ...row, status: 'active' }
+    },
+    awaitAuthReady: async () => {},
+    stopIfRestricted: () => false,
+    writeKept: () => {},
     t: key => key,
     formatPrice: value => String(value),
     friendlyErrorMessage: () => '',
@@ -141,7 +174,20 @@ function listingPage({ candidates = [CANDIDATE], eligibility, reread = 'active' 
   }
   const onMarkSold = pageFunction('onMarkSold', scope)
   return {
-    scope, toasts, reports, writes, eligibilityReads,
+    scope, toasts, reports, writes, eligibilityReads, undos,
+    undoShown: () => undoEntryShown({
+      item: scope.item.value,
+      undoableSale: scope.undoableSale.value,
+      alreadyRated: scope.alreadyRated.value,
+    }),
+    /* The last dialog the page opened, confirmed. */
+    async confirm(open) {
+      const before = modals.length
+      await open()
+      assert.equal(modals.length, before + 1, 'nothing was put to the seller')
+      await modals.at(-1).success({ confirm: true })
+    },
+    undo() { return this.confirm(pageFunction('onUndoSold', scope)) },
     shown: () => ownerBarEntry({
       item: scope.item.value,
       canRate: scope.canRate.value,
@@ -154,6 +200,52 @@ function listingPage({ candidates = [CANDIDATE], eligibility, reread = 'active' 
       await modals[0].success({ confirm: true })
     },
     markSold: () => onMarkSold(),
+  }
+}
+
+/* What a whole load of the page needs besides, with the seller's reviews as the last thing to arrive. */
+function loadScope(fetchForUser) {
+  const query = {
+    select() { return this },
+    eq() { return this },
+    neq() { return this },
+    or() { return this },
+    order() { return this },
+    limit() { return this },
+    single() { return this },
+    then(resolve, reject) {
+      return Promise.resolve({ data: null, count: 0, error: null }).then(resolve, reject)
+    },
+  }
+  return {
+    alive: true,
+    detailItemId: ref('item-1'),
+    notFound: ref(false),
+    loadError: ref(false),
+    blockedIds: ref(new Set()),
+    isFav: ref(false),
+    favCount: ref(0),
+    sellerReviews: ref([]),
+    reviewsExpanded: ref(false),
+    reviewsLoading: ref(false),
+    reviewsError: ref(false),
+    reviewsHasMore: ref(false),
+    soldCount: ref(0),
+    sellerResponse: ref(null),
+    sellerOtherItems: ref([]),
+    similarItems: ref([]),
+    REVIEW_FETCH: 50,
+    notOverConditions: () => ['', ''],
+    campusDateStringNoIntl: () => '',
+    listingPastNote: () => '',
+    awaitAuthReady: async () => {},
+    loadMyFavorites: async () => {},
+    ensureBlockedLoaded: async () => ({ ok: true }),
+    nextTick: () => {},
+    addToHistory: () => {},
+    checkFavorited: () => false,
+    supabase: { from: () => query },
+    fetchForUser,
   }
 }
 
@@ -298,51 +390,10 @@ test('late seller details do not remove the rating entry after a sale', { timeou
   const page = listingPage({
     eligibility: async () => ({ eligible: true, ratee_id: BUYER, ratee_nickname: 'Buyer', already_rated: false }),
   })
-  const query = {
-    select() { return this },
-    eq() { return this },
-    neq() { return this },
-    or() { return this },
-    order() { return this },
-    limit() { return this },
-    single() { return this },
-    then(resolve, reject) {
-      return Promise.resolve({ data: null, count: 0, error: null }).then(resolve, reject)
-    },
-  }
-  Object.assign(page.scope, {
-    alive: true,
-    detailItemId: ref('item-1'),
-    notFound: ref(false),
-    loadError: ref(false),
-    blockedIds: ref(new Set()),
-    isFav: ref(false),
-    favCount: ref(0),
-    sellerReviews: ref([]),
-    reviewsExpanded: ref(false),
-    reviewsLoading: ref(false),
-    reviewsError: ref(false),
-    reviewsHasMore: ref(false),
-    soldCount: ref(0),
-    sellerResponse: ref(null),
-    sellerOtherItems: ref([]),
-    similarItems: ref([]),
-    REVIEW_FETCH: 50,
-    notOverConditions: () => ['', ''],
-    campusDateStringNoIntl: () => '',
-    listingPastNote: () => '',
-    awaitAuthReady: async () => {},
-    loadMyFavorites: async () => {},
-    ensureBlockedLoaded: async () => ({ ok: true }),
-    nextTick: () => {},
-    addToHistory: () => {},
-    checkFavorited: () => false,
-    supabase: { from: () => query },
-    fetchForUser: () => {
-      reviewsStarted.resolve()
-      return reviews.promise
-    },
-  })
+  Object.assign(page.scope, loadScope(() => {
+    reviewsStarted.resolve()
+    return reviews.promise
+  }))
   const apply = pageFunction('applyRatingEligibility', page.scope)
   page.scope.applyRatingEligibility = eligibility => {
     apply(eligibility)
@@ -363,4 +414,158 @@ test('late seller details do not remove the rating entry after a sale', { timeou
   assert.equal(page.scope.loadError.value, false)
   assert.equal(page.shown().click, 'openRating')
   assert.equal(page.scope.ratingTargetId.value, BUYER)
+})
+
+test('late seller details do not remove the rating entry after a reread that found the sale', { timeout: 3000 }, async () => {
+  const reviewsStarted = deferred(), reviews = deferred()
+  const page = listingPage({ candidates: [], eligibility: async () => canRateBuyer })
+  Object.assign(page.scope, loadScope(() => {
+    reviewsStarted.resolve()
+    return reviews.promise
+  }))
+  const loading = pageFunction('loadDetailForCurrentAccount', page.scope)()
+  await reviewsStarted.promise
+  // The sale went through in another tab since the page was read.
+  page.scope.fetchItem = async () => ({ id: 'item-1', user_id: SELLER, status: 'sold' })
+  await page.markSold()
+  await settled()
+  assert.equal(page.scope.ratingTargetId.value, BUYER)
+  reviews.resolve([])
+  await loading
+  assert.equal(page.scope.loadError.value, false)
+  assert.equal(page.shown().click, 'openRating')
+  assert.equal(page.scope.ratingTargetId.value, BUYER)
+})
+
+test('the bar offers to take a sale back while the server says so, and not once it is rated', async () => {
+  const page = listingPage({ eligibility: async () => canRateBuyer, undoable: async () => SALE })
+  assert.equal(page.undoShown(), false, 'nothing is sold yet')
+  await page.confirmSale()
+  await settled()
+  assert.equal(page.scope.undoableSale.value, SALE, 'the server\'s own string, unchanged')
+  assert.equal(page.undoShown(), true)
+  page.scope.alreadyRated.value = true
+  assert.equal(page.undoShown(), false)
+
+  const refused = listingPage({ eligibility: async () => canRateBuyer })
+  await refused.confirmSale()
+  await settled()
+  assert.equal(refused.undoShown(), false)
+
+  // A read that fails is not told to anybody: the sale itself went through.
+  const failed = listingPage({ eligibility: async () => canRateBuyer, undoable: () => Promise.reject(new Error('network down')) })
+  await failed.confirmSale()
+  await settled()
+  assert.equal(failed.undoShown(), false)
+  assert.deepEqual(failed.toasts.map(toast => toast.icon), ['success'])
+  assert.deepEqual(failed.reports, [])
+})
+
+test('the owner who opens a sold listing is offered the undo, and a new load starts without it', { timeout: 3000 }, async () => {
+  const page = listingPage({ eligibility: async () => canRateBuyer, undoable: async () => SALE })
+  Object.assign(page.scope, loadScope(async () => []))
+  const load = pageFunction('loadDetailForCurrentAccount', page.scope)
+  page.scope.fetchItem = async () => ({ id: 'item-1', user_id: SELLER, status: 'sold' })
+  await load()
+  await settled()
+  assert.equal(page.undoShown(), true)
+  assert.equal(page.scope.ratingTargetId.value, BUYER)
+
+  // The next load reads a listing that belongs to somebody else: the entry goes at its start and is not asked for.
+  const reading = deferred()
+  page.scope.fetchItem = () => reading.promise
+  page.scope.undoableItemSale = () => assert.fail('only the owner is asked about')
+  const next = load()
+  assert.equal(page.scope.undoableSale.value, '')
+  reading.resolve({ id: 'item-1', user_id: 'someone-else', status: 'sold' })
+  await next
+  await settled()
+  assert.equal(page.scope.undoableSale.value, '')
+})
+
+test('a sale taken back is not brought back by the answer about whom to rate', { timeout: 3000 }, async () => {
+  const answer = deferred()
+  const page = listingPage({ eligibility: () => answer.promise, undoable: async () => SALE })
+  await page.confirmSale()
+  await settled()
+  await page.undo()
+  assert.deepEqual(page.undos, [SALE])
+  assert.equal(page.scope.item.value.status, 'active')
+  answer.resolve(canRateBuyer)
+  await settled()
+  assert.equal(page.scope.canRate.value, false)
+  assert.equal(page.scope.ratingTargetId.value, '')
+  assert.equal(page.undoShown(), false)
+  assert.deepEqual(page.shown(), { classes: 'chat-btn chat-btn-confirm', click: 'onMarkSold' })
+})
+
+test('a page still loading over an undo and a new sale keeps the new buyer', { timeout: 3000 }, async () => {
+  const asked = deferred(), first = deferred()
+  const answers = [() => { asked.resolve(); return first.promise }, async () => canRateSecondBuyer]
+  const page = listingPage({ eligibility: () => answers.shift()(), undoable: async () => SALE })
+  Object.assign(page.scope, loadScope(async () => []))
+  page.scope.fetchItem = async () => ({ id: 'item-1', user_id: SELLER, status: 'sold' })
+  const loading = pageFunction('loadDetailForCurrentAccount', page.scope)()
+  await asked.promise
+  await settled()
+  await page.undo()
+  await page.confirm(() => page.markSold())
+  await settled()
+  assert.equal(page.scope.item.value.status, 'sold')
+  assert.equal(page.scope.ratingTargetId.value, SECOND_BUYER)
+  // Sold before and sold after: only now does the load hear about the first buyer.
+  first.resolve(canRateBuyer)
+  await loading
+  assert.equal(page.scope.loadError.value, false)
+  assert.equal(page.scope.ratingTargetId.value, SECOND_BUYER)
+  assert.equal(page.scope.ratingTargetName.value, 'Second buyer')
+})
+
+test('when the listing was sold again elsewhere the page forgets the old sale and asks about the new one', { timeout: 3000 }, async () => {
+  const changed = () => Promise.reject(Object.assign(new Error('sale_undo_changed'), { code: 'P0001' }))
+  const LATER_SALE = '2026-12-31T09:30:00.654321+00:00'
+  for (const [second, expected] of [
+    [async () => canRateSecondBuyer, SECOND_BUYER],
+    // The question about the new sale fails: then there is nobody to rate, not the first buyer.
+    [() => Promise.reject(new Error('network down')), ''],
+  ]) {
+    const late = deferred()
+    const answers = [async () => canRateBuyer, () => late.promise, second]
+    const sales = [SALE, LATER_SALE]
+    const page = listingPage({ eligibility: () => answers.shift()(), undoable: async () => sales.shift(), undo: changed })
+    await page.confirmSale()
+    await settled()
+    assert.equal(page.scope.ratingTargetId.value, BUYER)
+    // One more read about the old sale is still out when the undo is refused.
+    void pageFunction('loadRatingEntry', page.scope)('item-1', TOKEN, () => true)
+    await page.undo()
+    await settled()
+    assert.equal(page.scope.item.value.status, 'sold')
+    assert.equal(page.scope.undoableSale.value, LATER_SALE)
+    assert.equal(page.scope.ratingTargetId.value, expected)
+    late.resolve(canRateBuyer)
+    await settled()
+    assert.equal(page.scope.ratingTargetId.value, expected, 'the first buyer is back')
+    assert.equal(page.scope.canRate.value, expected !== '')
+    assert.deepEqual(page.toasts.map(toast => toast.icon), ['success', 'none'])
+  }
+})
+
+test('a rating half written opens only for the person it was written for', async () => {
+  const opened = async kept => {
+    const scope = {
+      item: ref({ id: 'item-1' }), currentUser: ref({ id: SELLER }), canRate: ref(true), ratingTargetId: ref(SECOND_BUYER),
+      showRating: ref(false), ratingStars: ref(0), ratingComment: ref(''), ratingKeepToken: null, ratingReturnFocus: null,
+      awaitAuthReady: async () => {}, requireAuth: () => true, stopIfRestricted: () => false,
+      captureAccountRequest: () => TOKEN, readKept: () => kept, nextTick: () => {},
+    }
+    await pageFunction('openRating', scope)()
+    assert.equal(scope.showRating.value, true)
+    return [scope.ratingStars.value, scope.ratingComment.value]
+  }
+  const words = { text: 'Kind and on time', stars: 4 }
+  assert.deepEqual(await opened({ ...words, rateeId: SECOND_BUYER }), [4, 'Kind and on time'])
+  assert.deepEqual(await opened({ ...words, rateeId: BUYER }), [0, ''], 'written for the buyer of a sale taken back')
+  assert.deepEqual(await opened(words), [0, ''], 'kept before the person was recorded')
+  assert.deepEqual(await opened(null), [0, ''])
 })

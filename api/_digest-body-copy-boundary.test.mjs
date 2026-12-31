@@ -230,6 +230,7 @@ test('the wording matches what the notification list says', async () => {
     new_listing_from_followee: 'notif.followeeListing',
     transaction_rating_received: 'notif.ratingReceived',
     deal_marked_sold: 'notif.dealMarkedSold',
+    deal_sale_undone: 'notif.saleUndone',
     new_follower: 'notif.newFollower',
     post_comment: 'notif.postComment',
     post_like: 'notif.postLike',
@@ -385,6 +386,7 @@ function linkedRows({ BILINGUAL_TITLES }) {
       { type: 'system', title: LISTING_TITLE, body: 'new_listing_from_followee', item_id: ITEM_ID }, listing, 'body'],
     ['a rating', { type: 'rating', title: title('New rating'), body: 'transaction_rating_received', item_id: ITEM_ID }, listing, 'body'],
     ['a purchase marked sold', { type: 'sold', title: title('Marked sold'), body: 'deal_marked_sold', item_id: ITEM_ID }, listing, 'body'],
+    ['a sale taken back', { type: 'system', title: title('Sale taken back'), body: 'deal_sale_undone', item_id: ITEM_ID }, listing, 'body'],
   ].map(([label, row, path, says]) => [label, { created_at: WRITTEN_AT, ...row }, path, says])
 }
 
