@@ -75,12 +75,10 @@ function pendingReports(url, rows) {
   const bound = query.get('created_at') || ''
   const [op, at] = [bound.slice(0, bound.indexOf('.')), Date.parse(bound.slice(bound.indexOf('.') + 1))]
   if (!['gte', 'lt'].includes(op) || Number.isNaN(at)) throw new Error('unexpected reports time bound')
-  const targets = [...(query.get('or') || '').matchAll(/and\(target_type\.eq\.(\w+),target_id\.in\.\(([^)]*)\)\)/g)]
-    .flatMap(([, type, ids]) => ids.split(',').map(id => `${type}/${id}`))
   const columns = query.get('select').split(',')
   return rows
     .filter(row => op === 'gte' ? Date.parse(row.created_at) >= at : Date.parse(row.created_at) < at)
-    .filter(row => !query.has('or') || targets.includes(`${row.target_type}/${row.target_id}`))
+    .filter(row => ['target_type', 'target_id'].every(column => !query.has(column) || query.get(column) === `eq.${row[column]}`))
     .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id))
     .slice(0, Number(query.get('limit') || rows.length))
     .map(row => Object.fromEntries(columns.map(column => [column, row[column]])))
@@ -491,6 +489,14 @@ test('a target already waiting before the last quarter hour gets no mail for one
   const { status, mails, events } = await alertRun([report(1, 1, 40), report(2, 1, 1)])
   assert.equal(status, 200)
   assert.equal(mails.length, 0)
+  assert.deepEqual(events, [])
+})
+
+test('every target with an older pending report gets no mail, however many older reports another target has', async () => {
+  const older = Array.from({ length: 500 }, (_, i) => report(100 + i, 1, 20 + i / 100))
+  const { status, mails, events } = await alertRun([...older, report(1, 2, 60), report(2, 1, 1), report(3, 2, 2)])
+  assert.equal(status, 200)
+  assert.deepEqual(mails, [])
   assert.deepEqual(events, [])
 })
 

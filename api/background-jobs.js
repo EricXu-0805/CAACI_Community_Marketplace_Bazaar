@@ -214,7 +214,7 @@ async function sendReportAlerts(origin, deadline, alerts) {
   }
   const readPending = async (params, withId) => {
     const url = new URL('/rest/v1/reports', origin)
-    url.search = new URLSearchParams({ ...params, status: 'eq.pending', limit: '500' }).toString()
+    url.search = new URLSearchParams({ ...params, status: 'eq.pending' }).toString()
     const { response, text } = await serviceCall(url, {
       method: 'GET', headers: serviceHeaders({ Accept: 'application/json' }),
     }, timeLeft())
@@ -226,7 +226,7 @@ async function sendReportAlerts(origin, deadline, alerts) {
   }
   const since = new Date(Date.now() - REPORT_ALERT_WINDOW_MS).toISOString()
   const recent = await readPending({
-    select: 'id,target_type,target_id,created_at', created_at: `gte.${since}`, order: 'created_at.desc,id.desc',
+    select: 'id,target_type,target_id,created_at', created_at: `gte.${since}`, order: 'created_at.desc,id.desc', limit: '500',
   }, true)
   // Newest first: the 20 targets with the newest reports, each with its oldest report here.
   const targets = new Map()
@@ -237,13 +237,11 @@ async function sendReportAlerts(origin, deadline, alerts) {
     else if (targets.size < 20) targets.set(key, { kind: row.target_type, id: row.target_id, oldest: row.id })
   }
   if (!targets.size) return
-  const idsByKind = new Map()
-  for (const { kind, id } of targets.values()) idsByKind.set(kind, [...(idsByKind.get(kind) || []), id])
-  const waiting = await readPending({
-    select: 'target_type,target_id', created_at: `lt.${since}`,
-    or: `(${[...idsByKind].map(([kind, ids]) => `and(target_type.eq.${kind},target_id.in.(${ids.join(',')}))`).join(',')})`,
-  }, false)
-  for (const row of waiting) targets.delete(`${row.target_type}/${row.target_id}`)
+  // One question per target, so that the older reports of one cannot hide another's.
+  const waiting = await Promise.all([...targets.values()].map(({ kind, id }) => readPending({
+    select: 'target_type,target_id', created_at: `lt.${since}`, target_type: `eq.${kind}`, target_id: `eq.${id}`, limit: '1',
+  }, false)))
+  for (const row of waiting.flat()) targets.delete(`${row.target_type}/${row.target_id}`)
   const fresh = [...targets.values()]
   if (!fresh.length) return
   const quarterHour = new Date(Math.floor(Date.now() / 900_000) * 900_000).toISOString().slice(0, 16)
