@@ -154,6 +154,8 @@ export const editedTopic = shallowRef<(Pick<Post, 'id'> & TopicEdit) | null>(nul
 // Moves when a save of a topic is sent and when it is known to be stored: a reading asked for before that may be older.
 const topicSaves = new Map<string, number>()
 const countTopicSave = (id: string) => topicSaves.set(id, (topicSaves.get(id) ?? 0) + 1)
+// The last edit known to be stored of each topic. A reading compares it with what it was when the reading began.
+const storedEdits = new Map<string, TopicEdit>()
 
 /** Puts an edit on a row that is shown. A translation of the text before it goes with that text. */
 export function applyTopicEdit(row: Post, edit: TopicEdit) {
@@ -174,15 +176,17 @@ function showTopicEdit(id: string, { content, category, source_lang, edited_at }
   const listed = posts.value.find(row => row.id === id)
   if (listed) applyTopicEdit(listed, edit)
   editedTopic.value = { id, ...edit }
+  storedEdits.set(id, edit)
   countTopicSave(id)
   return edit
 }
 
-/** A topic saved while these rows were on their way may be among them as it was before. */
-function catchUpWithEdit(rows: Post[], editedBefore: typeof editedTopic.value) {
-  const edited = editedTopic.value
-  const older = edited !== editedBefore && rows.find(row => row.id === edited?.id)
-  if (edited && older) applyTopicEdit(older, edited)
+/** Topics saved while these rows were on their way may be among them as they were before. */
+function catchUpWithEdits(rows: Post[], editsBefore: typeof storedEdits) {
+  for (const row of rows) {
+    const edit = storedEdits.get(row.id)
+    if (edit && edit !== editsBefore.get(row.id)) applyTopicEdit(row, edit)
+  }
 }
 
 export type RetryAttachResult = {
@@ -570,7 +574,7 @@ export function usePlaza() {
   async function fetchPosts(options: { page?: number; reset?: boolean; search?: string; category?: PostCategory; sort?: PlazaSort; authors?: string[] } = {}) {
     const { page = 0, reset = false, search, category, sort = 'recent', authors } = options
     const requestId = ++latestRequestId
-    const editedBefore = editedTopic.value
+    const editsBefore = new Map(storedEdits)
     const searching = !!(search && search.trim())
     const keysetColumn = searching || sort === 'hot' ? null : sort === 'active' ? 'last_activity_at' : 'created_at'
     const cursor = page > 0 ? feedCursor : null
@@ -726,7 +730,7 @@ export function usePlaza() {
         result.forEach(p => { p.liked_by_me = likeSet.has(p.id) })
       }
 
-      catchUpWithEdit(result, editedBefore)
+      catchUpWithEdits(result, editsBefore)
       if (reset) posts.value = result
       else {
         const seen = new Set(posts.value.map(post => post.id))
@@ -754,7 +758,7 @@ export function usePlaza() {
   }
 
   async function fetchPost(id: string): Promise<Post | null> {
-    const editedBefore = editedTopic.value
+    const editsBefore = new Map(storedEdits)
     const { data, error } = await supabase
       .from('posts')
       .select(`${POST_SELECT}, edited_at`)
@@ -774,7 +778,7 @@ export function usePlaza() {
         .maybeSingle()
       post.liked_by_me = !!myLike
     }
-    catchUpWithEdit([post], editedBefore)
+    catchUpWithEdits([post], editsBefore)
     return post
   }
 

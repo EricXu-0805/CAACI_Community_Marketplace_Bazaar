@@ -414,12 +414,24 @@ test('the reading of an edit given up is dropped when a later save was sent, or 
 })
 
 test('a topic that was asked for before an edit was stored is shown as it was saved', async () => {
-  const h = await editing()
-  let answer
-  h.state.holdRead = new Promise(resolve => { answer = resolve })
-  const reading = h.plaza.fetchPost(POST)
-  await h.save('Text B')
-  answer()
-  const { content, content_i18n, edited_at } = await reading
-  assert.deepEqual([content, content_i18n, edited_at], ['Text B', null, 'edit-1'])
+  for (const [name, since] of [
+    ['nothing else was saved', async () => {}],
+    ['another topic was saved after it', async h => {
+      const other = { ...STORED, id: '44444444-4444-4444-8444-444444444444' }
+      h.rows.set(other.id, other)
+      await h.plaza.editTopic({ ...other }, { content: 'Another text', category: null }, {
+        source_lang: 'en', unanswered: [], accountToken: h.scope.captureActiveAccountRequest(), confirmSuspectedAd: async () => true,
+      })
+    }],
+  ]) {
+    const h = await editing()
+    let answer
+    h.state.holdRead = new Promise(resolve => { answer = resolve })
+    const reading = h.plaza.fetchPost(POST)
+    await h.save('Text B', 'living-rides')
+    await since(h)
+    answer()
+    const { content, category, content_i18n, edited_at } = await reading
+    assert.deepEqual([content, category, content_i18n, edited_at], ['Text B', 'living-rides', null, 'edit-1'], name)
+  }
 })

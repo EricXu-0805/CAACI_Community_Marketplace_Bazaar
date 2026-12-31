@@ -300,6 +300,25 @@ test('a list that was asked for before an edit shows the topic as it was saved',
   assert.deepEqual(h.plaza.posts.value.map(row => row.content), ['From another tab'])
 })
 
+test('two topics saved while one list is on its way are both in it as they were saved', async () => {
+  const h = await loadPlaza()
+  const other = { ...OWN, id: 'post-2', title: 'Rides', content: 'To Chicago on Friday', content_i18n: { zh: 'On Friday' } }
+  const save = (topic, content, category) => h.plaza.editTopic(topic, { content, category }, {
+    source_lang: 'en', unanswered: [], accountToken: h.scope.captureActiveAccountRequest(), confirmSuspectedAd: async () => true,
+  })
+  let answer
+  h.stub.list = new Promise(resolve => { answer = resolve })
+  const reading = h.plaza.fetchPosts({ reset: true })
+  await save(OWN, 'Meet at the Union', 'living-rides')
+  await save(other, 'To Chicago on Saturday', null)
+  answer({ data: [{ ...OWN }, { ...other }], error: null })
+  await reading
+  assert.deepEqual(h.plaza.posts.value.map(row => [row.content, row.category, row.content_i18n, row.edited_at]), [
+    ['Meet at the Union', 'living-rides', null, EDITED_AT],
+    ['To Chicago on Saturday', 'campus-life', null, EDITED_AT],
+  ])
+})
+
 // A page's own script as it ships. What it imports is handed in; whatever a test does not name answers
 // anything and does nothing.
 const nothing = new Proxy(function () {}, {
