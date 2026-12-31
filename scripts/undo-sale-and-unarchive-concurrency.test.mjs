@@ -17,6 +17,7 @@ import { bin, functionSql, id, readMigration, readOps, SKIP } from './fixtures/c
  */
 
 const exec = promisify(execFile)
+const MIGRATION = '20270101010000_undo_sale_and_unarchive.sql'
 const FUNCTIONS = [
   ['20260717141822_enforce_symmetric_chat_block_boundary.sql', 'private.current_user_can_access_pair'],
   ['20260717141822_enforce_symmetric_chat_block_boundary.sql', 'private.current_user_can_access_conversation'],
@@ -192,7 +193,7 @@ function startDatabase() {
     sql(TABLES)
     for (const [migration, name] of FUNCTIONS) sql(functionSql(readMigration(migration), name))
     sql(TRIGGERS)
-    sql(readMigration('20270101010000_undo_sale_and_unarchive.sql'))
+    sql(readMigration(MIGRATION))
     sql(HARNESS)
     sql(`INSERT INTO auth.users(id) VALUES ${people}; INSERT INTO public.profiles(id) VALUES ${people};`)
   } catch (error) {
@@ -368,15 +369,15 @@ test('what others do during an undo or an unarchive is served in turn', { skip: 
 })
 
 // The read-only files of the release compare every trigger of the listings with a list of their own. The triggers are
-// made here with the latest statement of each in the migrations; the functions they call are empty.
+// made here with the latest statement of each in the migrations up to this one; the functions they call are empty.
 test('PRECHECK and VERIFY refuse a trigger of the listings that is not the reviewed one', { skip: SKIP, timeout: 60_000 }, async () => {
   const checks = [['PRECHECK', '  -- 5. Every trigger', 'END\n$precheck$'], ['VERIFY', '  -- Every trigger', '  -- What each function answers']].map(([kind, from, to]) => {
-    const file = readOps(`${kind}_20270101010000_undo_sale_and_unarchive.sql`), start = file.indexOf(from), end = file.indexOf(to, start)
+    const file = readOps(`${kind}_${MIGRATION}`), start = file.indexOf(from), end = file.indexOf(to, start)
     assert.ok(start > 0 && end > start, `${kind} looks at the triggers`)
     return `DO $check$ DECLARE listed text; BEGIN\n${file.slice(start, end)}END $check$`
   })
   const triggers = new Map()
-  for (const name of readdirSync(new URL('../supabase/migrations/', import.meta.url)).filter(name => name.endsWith('.sql')).sort()) {
+  for (const name of readdirSync(new URL('../supabase/migrations/', import.meta.url)).filter(name => name.endsWith('.sql') && name <= MIGRATION).sort()) {
     for (const [statement, verb, trigger] of readMigration(name).matchAll(/^(CREATE|DROP) TRIGGER (?:IF EXISTS )?(\w+)\s[^;]*?\bON (?:public\.)?items\b[^;]*;/gim)) {
       if (verb.toUpperCase() === 'CREATE') triggers.set(trigger, statement)
       else triggers.delete(trigger)
