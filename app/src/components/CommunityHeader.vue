@@ -256,6 +256,7 @@ function goTab(url: string) { uni.switchTab({ url }) }
 }
 .cx-ava { flex: none; width: 32px; height: 32px; border-radius: 50%; overflow: hidden; background: var(--surface-alt); cursor: pointer; }
 .cx-lang { flex: none; padding: 0; }
+.cx-lang :deep(.u-btn) { height: 36px; min-height: 36px; }
 .cx-login, .cx-join { flex: none; font-size: 14px; line-height: var(--space-7); white-space: nowrap; cursor: pointer; }
 .cx-login { color: var(--ink-soft); }
 .cx-join { padding: 0 var(--space-3); border-radius: var(--radius-sm); color: var(--ink); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-bold); }

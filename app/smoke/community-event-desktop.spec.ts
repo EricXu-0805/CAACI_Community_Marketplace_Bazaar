@@ -94,6 +94,8 @@ test.describe('desktop event navigation', () => {
       const chrome = page.locator('.cx-hdr:visible')
       const choice = chrome.locator('.language-choice:visible').getByRole('button')
       await expect(choice).toHaveCount(1)
+      const controls = await Promise.all(['.cx-search', '.cx-compose'].map(async selector => (await chrome.locator(selector).boundingBox())!.height))
+      expect((await choice.boundingBox())!.height).toBeLessThanOrEqual(Math.max(...controls))
       await expect(chrome.locator('[data-test="nav-events"]')).toHaveText(text('nav.events'))
       await choice.click()
       await expect(chrome.locator('[data-test="nav-events"]')).toHaveText(zh['nav.events'])
