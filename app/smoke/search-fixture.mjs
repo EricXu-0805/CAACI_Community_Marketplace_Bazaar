@@ -98,7 +98,7 @@ export function community({ rows = [], found, answer, blocked = [], user = null,
   }
 }
 
-const holds = (row, term) => `${row.title}\n${row.profile?.nickname ?? ''}\n${row.description_i18n?.en ?? ''}\n${row.description_i18n?.zh ?? ''}`.toLowerCase()
+const holds = (row, term) => `${row.title}\n${row.title_i18n?.en ?? ''}\n${row.title_i18n?.zh ?? ''}\n${row.profile?.nickname ?? ''}\n${row.description_i18n?.en ?? ''}\n${row.description_i18n?.zh ?? ''}`.toLowerCase()
   .search(new RegExp(term.replace(/[.*+?^${}()|[\]]/g, '\\$&').replace(/(?<!\\)%/g, '[^]*').replace(/(?<!\\)_/g, '[^]'))) >= 0
 /** The function of the market, but for its order: every row that holds a term, in a nickname too, as they stand. */
 export const listed = rows => args => rows.filter(row => args.terms_in.some(term => holds(row, term))).slice(args.offset_in, args.offset_in + args.limit_in)

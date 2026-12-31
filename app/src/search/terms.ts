@@ -23,7 +23,9 @@ let forms: Map<string, string> | null = null
 function expressed(character: string): string {
   if (!forms) {
     forms = new Map([['e', '[e\u00e9]'], [':', '[:\uff1a]'], [GAP, '[^a-z0-9]'], [SEAM, ' ?'], ['"', '[!-#]'], ['\\', '[[-`]'], ['^', '[[-`]']])
-    for (const sign of '$.|?*+()[{}') forms.set(sign, `[${sign}]`)
+    for (const sign of '$.|*+[{}') forms.set(sign, `[${sign}]`)
+    // fold() narrows these, and a row has them as they were typed.
+    for (const sign of ',!?()') forms.set(sign, `[${sign}${String.fromCharCode(sign.charCodeAt(0) + 0xfee0)}]`)
     // A row may be written in traditional characters: 图 asks for [图圖].
     const all = new Map<string, string>()
     for (const [other, plain] of simplified()) all.set(plain, (all.get(plain) ?? plain) + other)

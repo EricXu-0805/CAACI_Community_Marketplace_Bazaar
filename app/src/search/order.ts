@@ -2,7 +2,7 @@
  * The rows that came back: which pieces of the query none of them holds, and the best first.
  */
 import { expression, nickname, wholeText } from './terms'
-import { asTyped, calledBesides, fold, looked, tight, type Piece, type SearchQuery } from './query'
+import { asTyped, calledBesides, fold, HAN, isWord, looked, NO_ANSWER, tight, type Piece, type SearchQuery } from './query'
 
 export interface RowText { title: string; body: string; name?: string; pinned?: boolean }
 type Share = (text: string) => number
@@ -80,14 +80,18 @@ export function orderRows<T>(rows: T[], query: SearchQuery, textOf: (row: T) => 
   // The fewer rows hold a piece, the more it says. One that nobody holds says nothing about the others.
   const weights = hits.map(h => h.filter(Boolean).length).map(count => (count ? Math.log(1 + Math.max(rows.length, 20) / (1 + count)) : 0))
   const total = weights.reduce((a, b) => a + b, 0) || 1
-  // The text as typed, question words too, comes before all else: in the title, then in the body or the nickname.
-  const whole = wholeText(query), exact = whole ? holds(new RegExp(whole)) : () => 0
-  const typed = texts.map(t => exact(t.title) * 2 || exact(t.body) || Number(t.named && exact(t.name)))
+  // The text as typed, question words too, comes before all else in a title. Then a title with every English word of it,
+  // singular or plural, then a body or a nickname with the text. A body that mentions a single word says little: a title
+  // with another word for it is worth more. Nor does the text of a listing say what is sold.
+  const whole = wholeText(query), exact = whole ? holds(new RegExp(whole)) : () => 0, single = isWord(query)
+  const every = HAN.test(query.text) ? [] : query.pieces.map(({ own }) => new RegExp(own.map(word => expression(word) + (/[a-z]{4}$/.test(word) ? '(\'?e?s)?(?![a-z0-9])' : '')).join('|')))
+  const mentioned = texts.map(t => cut && (exact(t.body) || (t.named && exact(t.name))) ? 1 : 0)
+  const typed = texts.map((t, i) => exact(t.title) * 3 || (every.length && every.every(word => word.test(t.title)) ? 2 : single ? 0 : mentioned[i]))
   // Then every word of it in the title, then all that is asked for side by side anywhere, before what holds parts.
   const words = tight(query.text).split(' ')
-  const asked = query.pieces.length > 1 || query.asked !== query.pieces[0]?.own[0] ? flat(query.asked) : ''
+  const asked = !single && (query.pieces.length > 1 || query.asked !== query.pieces[0]?.own[0]) ? flat(query.asked) : ''
   // A number alone is no answer: "iphone 13" does not ask for everything on the 13th. That of a form is one: "8843表".
-  const number = query.pieces.map(piece => /^(?:\d{1,3}|20\d\d)$/.test(piece.own[0])), numbers = number.every(Boolean)
+  const number = query.pieces.map(piece => NO_ANSWER.test(piece.own[0])), numbers = number.every(Boolean)
   const scored = rows.map((row, i) => ({
     row, i, pinned: texts[i].pinned, typed: typed[i], whole: words.every(word => texts[i].title.includes(word)),
     together: !!asked && [texts[i].title, texts[i].body].some(text => flat(text).includes(asked)), counts: numbers || hits.some((h, p) => h[i] && !number[p]),
@@ -95,6 +99,6 @@ export function orderRows<T>(rows: T[], query: SearchQuery, textOf: (row: T) => 
   }))
   const least = 0.25 * Math.max(0, ...scored.map(r => r.score))
   return scored.filter(r => !cut || r.typed || (r.counts && r.score > 0 && r.score >= least))
-    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.typed - a.typed || Number(b.whole) - Number(a.whole) || Number(b.together) - Number(a.together) || b.score - a.score || a.i - b.i)
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.typed - a.typed || Number(b.whole) - Number(a.whole) || Number(b.together) - Number(a.together) || b.score - a.score || mentioned[b.i] - mentioned[a.i] || a.i - b.i)
     .map(r => r.row)
 }

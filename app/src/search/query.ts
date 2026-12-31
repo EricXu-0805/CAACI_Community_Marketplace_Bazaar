@@ -47,6 +47,8 @@ export const GAP = '\u0001'
 export const fillGaps = (term: string, by: string) => term.split(GAP).join(by)
 export const HAN = /[\u4e00-\u9fff]/
 const LETTERS = /^[a-z]+$/
+/** A number that alone is no answer. That of a form is one: "8843表". */
+export const NO_ANSWER = /^(?:\d{1,3}|20\d\d)$/
 /** More than anybody asks for in one search. */
 const MOST_CHARACTERS = 100, MOST_PIECES = 12
 
@@ -413,6 +415,9 @@ function askedIn(text: string, pieces: Piece[]): string {
   return without(LEADING, text.slice(0, from)) + text.slice(from, to) + without(TRAILING, text.slice(to))
 }
 
+/** "100路在哪", "8843表": one character between a number and a question word or the end, if it says something. */
+const NUMBER_OF = new RegExp(`(^|[^a-z0-9.,:/_-])(\\d{3,})(?!${LITTLE.source}|[${ASIDE}])([\\u4e00-\\u9fff])(?=[^a-z0-9\\u4e00-\\u9fff]*(?:$|${ASKING.join('|')}))`, 'g')
+
 /** "哪吒2": a small number belongs to the word it stands beside, which counts alone where nobody writes both. */
 function numbered(piece: Piece | undefined, before: string, behind: string, text: string) {
   if (!piece || piece.run) return
@@ -436,6 +441,10 @@ export function readQuery(query: string): SearchQuery {
   }
   // A day stands together in any question: "2月13日", "2月13号".
   rest = rest.replace(/(\d+月\d+)[日号]?/g, (_, day) => { pieces.push({ own: [day], same: [], near: [] }); return ' ' })
+  rest = rest.replace(NUMBER_OF, (_, before, number, _little, one) => {
+    pieces.push({ own: [number + one], same: [], near: [], parts: NO_ANSWER.test(number) ? [] : [number] })
+    return `${before} `
+  })
   for (const word of all.mixed) if (rest.includes(word)) { rest = rest.replace(word, ' '); pieces.push({ own: [word], same: all.other.get(word)!, near: [] }) }
   const parts = rest.match(/[\u4e00-\u9fff]+|[^\u4e00-\u9fff]+/g) ?? [], small = (part?: string): part is string => /^\d{1,2}$/.test(part ?? '')
   parts.forEach((part, i) => {
@@ -471,6 +480,12 @@ export function readQuery(query: string): SearchQuery {
     plain: !first || (pieces.length < 2 && typed === text && first.own.length < 2 && first.own[0] === text && !first.near.length
       && (HAN.test(text) || !first.same.length || SEARCH_SYNONYMS.some(([key]) => key.toLowerCase() === text))),
   }
+}
+
+/** Whether one word, or one phrase of the lists, is all that was typed. */
+export function isWord({ text, pieces }: SearchQuery): boolean {
+  const all = unmarked(tight(text)), [own] = pieces.map(piece => piece.own)
+  return pieces.length === 1 && (!/[ \u4e00-\u9fff]/.test(all) || (own[0] === all && knownWords().other.has(own[own.length - 1])))
 }
 
 // ---- what was meant -------------------------------------------------------------------------------------------------

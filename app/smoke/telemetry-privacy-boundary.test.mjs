@@ -126,6 +126,22 @@ test('transaction and span sanitizers remove recovery tokens and location querie
   assert.equal(span.data.authorization, '[redacted]')
 })
 
+test('the name of an element in a span holds none of its words', async () => {
+  const { scrubTelemetrySpan } = await loadPrivacyHelpers()
+  const named = description => scrubTelemetrySpan({ description }).description
+  // As Sentry names what was tapped: a chip of the recent searches, the row of a topic.
+  for (const label of ['tutor cheap', 'say "hi"] [now', 'a/b?c#d > e', 'two\nlines']) {
+    assert.equal(named(`uni-view.chip[aria-label="${label}"] > uni-text.chip-text > span`), 'uni-view.chip[aria-label] > uni-text.chip-text > span')
+  }
+  assert.equal(named('uni-view.list > uni-view.topic-row.u-rise[aria-label="Lost my "red" umbrella [help] · 2 replies"] > uni-view.tr-text'), 'uni-view.list > uni-view.topic-row.u-rise[aria-label] > uni-view.tr-text')
+  assert.equal(named('form#f > input.field[aria-label="Red"][type="text"][name="q"][title="a "b"]"] > img[alt="Desk"]'), 'form#f > input.field[aria-label][type="text"][name][title] > img[alt]')
+  // A name that was cut off in the middle of a value.
+  assert.equal(named('uni-view.chip[aria-label="tutor ch'), 'uni-view.chip[aria-label]')
+  // The same name stands in the data of some spans.
+  const { data } = scrubTelemetrySpan({ data: { 'lcp.element': 'uni-view.topic-row[aria-label="Lost umbrella"]', 'lcp.size': 12 } })
+  assert.deepEqual(data, { 'lcp.element': 'uni-view.topic-row[aria-label]', 'lcp.size': 12 })
+})
+
 test('Sentry hooks discard UGC and keep only bounded diagnostic fields', async (t) => {
   const harness = await loadSentryHarness()
   t.after(() => harness.cleanup())

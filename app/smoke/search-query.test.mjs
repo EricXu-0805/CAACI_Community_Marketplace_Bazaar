@@ -334,6 +334,7 @@ test('a usual word that holds a little word is one word, and a single character 
   const pieces = query => readQuery(query).pieces.map(piece => piece.run ?? piece.own[0])
   for (const [query, ...wanted] of [
     ['护照过期', '护照', '过期'], ['成都小吃', '成都', '小吃'], ['着装要求', '着装', '要求'], ['太阳镜', '太阳镜'], ['归还教材', '归还', '教材'],
+    ['台湾小吃', '台湾', '小吃'], ['台灣同學', '台湾', '同学'],
     // The list has none of these: "my cat", a name.
     ['我的猫', '的猫'], ['都昌', '都昌'],
     // "Cars and tablets" says nothing of peace.
@@ -347,9 +348,16 @@ test('a usual word that holds a little word is one word, and a single character 
 
 test('three digits or more are asked for by themselves, one or two belong to the word beside them', () => {
   const pieces = query => readQuery(query).pieces.map(piece => piece.own[0])
-  for (const [query, ...wanted] of [['8843表', '8843', '表'], ['225', '225'], ['哪吒2', fold('哪吒2')], ['沙发2个', '沙发2'], ['2个沙发', '沙发'], ['3室2厅', '3室2厅']]) assert.deepEqual(pieces(query), wanted, query)
+  for (const [query, ...wanted] of [['8843表', '8843表'], ['225', '225'], ['哪吒2', fold('哪吒2')], ['沙发2个', '沙发2'], ['2个沙发', '沙发'], ['3室2厅', '3室2厅']]) assert.deepEqual(pieces(query), wanted, query)
   assert.ok(asks('I-20', 'i-20 travel signature'))
-  assert.deepEqual(rowsFor('8843表', 'Form 8843, who has to file it?', '课表', 'Piano'), [0, 1])
+  // The number of a form says enough alone, that of a bus does not.
+  assert.deepEqual(rowsFor('8843表', 'Form 8843, who has to file it?', '8843表怎么填', '课表', 'Piano'), [1, 0])
+  assert.deepEqual(rowsFor('100路在哪', '100路公交改线了', '100块出台灯', '路过食堂看到一只猫'), [0])
+  // One character behind it is one piece with the number where a question word or the end follows, and only there.
+  for (const [query, ...wanted] of [
+    ['100路在哪', '100路'], ['100路怎么坐', '100路'], ['100路', '100路'], ['100路？', '100路'], ['22路怎么坐', '22路', '坐'], ['1040税怎么报', '1040税'],
+    ['100路公交', '100', '路公交'], ['911是什么', '911是什么'], ['100在哪里', '100在哪里'], ['2026年春天', '2026', '年春天'],
+  ]) assert.deepEqual(readQuery(query).pieces.map(piece => piece.run ?? piece.own[0]), wanted, query)
   assert.deepEqual(rowsFor('哪吒2', 'Room 2', '哪吒', '哪吒 2 有人看吗'), [2, 1])
   // Where nobody writes the number, the word counts as if it had been typed alone.
   assert.deepEqual(rowsFor('沙发2', 'Sofa', 'Desk 2'), [0])
