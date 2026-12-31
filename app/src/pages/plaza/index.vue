@@ -445,7 +445,11 @@
         </template>
       </view>
       <template v-for="thread in commentThreads" :key="thread.parent.id">
+        <view v-if="blockedIds.has(thread.parent.user_id)" class="cs-item">
+          <text class="cs-folded">{{ t('plaza.blockedUser') }}</text>
+        </view>
         <view
+          v-else
           class="cs-item u-rise"
           role="group"
           tabindex="0"
@@ -482,43 +486,47 @@
         </view>
 
         <template v-if="thread.children.length > 0">
-          <view
-            v-for="child in (expandedReplies.has(thread.parent.id) ? thread.children : thread.children.slice(0, 3))"
-            :key="child.id"
-            class="cs-item cs-item-child"
-            role="group"
-            tabindex="0"
-            :aria-label="localize(child.content_i18n, child.content)"
-            aria-keyshortcuts="Shift+F10"
-            ref="commentEls" :data-id="child.id"
-            @touchstart="!isPendingComment(child) && commentLongPress.onTouchstart(child)"
-            @touchend="commentLongPress.onTouchend"
-            @touchcancel="commentLongPress.onTouchcancel"
-            @touchmove="commentLongPress.onTouchmove"
-          >
-            <UAvatar
-              :src="child.profile?.avatar_url"
-              :owner="child.user_id"
-              :fallback="defaultAvatarSrc"
-              :alt="child.profile?.nickname || 'avatar'"
-              class="cs-avatar"
-              lazy
-            />
-            <view class="cs-body">
-              <view class="cs-top">
-                <text class="cs-name">{{ child.profile?.nickname || t('app.user') }}</text>
-                <text class="cs-time">{{ formatTime(child.created_at) }}</text>
-              </view>
-              <text class="cs-content">{{ localize(child.content_i18n, child.content) }}</text>
-              <view class="cs-actions">
-                <view v-if="!isPendingComment(child)" class="cs-like-btn hit-target" role="button" :aria-label="child.liked_by_me ? t('a11y.unlike') : t('a11y.like')" :aria-pressed="child.liked_by_me ? 'true' : 'false'" @click.stop="onToggleCommentLike(child)">
-                  <image :src="child.liked_by_me ? '/static/heart-filled.svg' : '/static/heart.svg'" alt="" class="cs-heart-img" />
-                  <text v-if="(child.like_count ?? 0) > 0" :class="['cs-like-num', { active: child.liked_by_me }]">{{ child.like_count }}</text>
+          <template v-for="child in (expandedReplies.has(thread.parent.id) ? thread.children : thread.children.slice(0, 3))" :key="child.id">
+            <view v-if="blockedIds.has(child.user_id)" class="cs-item cs-item-child">
+              <text class="cs-folded">{{ t('plaza.blockedUser') }}</text>
+            </view>
+            <view
+              v-else
+              class="cs-item cs-item-child"
+              role="group"
+              tabindex="0"
+              :aria-label="localize(child.content_i18n, child.content)"
+              aria-keyshortcuts="Shift+F10"
+              ref="commentEls" :data-id="child.id"
+              @touchstart="!isPendingComment(child) && commentLongPress.onTouchstart(child)"
+              @touchend="commentLongPress.onTouchend"
+              @touchcancel="commentLongPress.onTouchcancel"
+              @touchmove="commentLongPress.onTouchmove"
+            >
+              <UAvatar
+                :src="child.profile?.avatar_url"
+                :owner="child.user_id"
+                :fallback="defaultAvatarSrc"
+                :alt="child.profile?.nickname || 'avatar'"
+                class="cs-avatar"
+                lazy
+              />
+              <view class="cs-body">
+                <view class="cs-top">
+                  <text class="cs-name">{{ child.profile?.nickname || t('app.user') }}</text>
+                  <text class="cs-time">{{ formatTime(child.created_at) }}</text>
                 </view>
-                <text v-if="!commentingPost.locked_at && !isPendingComment(child)" class="cs-reply-btn hit-target" role="button" @click.stop="onCommentTap(child)">{{ t('plaza.reply') }}</text>
+                <text class="cs-content">{{ localize(child.content_i18n, child.content) }}</text>
+                <view class="cs-actions">
+                  <view v-if="!isPendingComment(child)" class="cs-like-btn hit-target" role="button" :aria-label="child.liked_by_me ? t('a11y.unlike') : t('a11y.like')" :aria-pressed="child.liked_by_me ? 'true' : 'false'" @click.stop="onToggleCommentLike(child)">
+                    <image :src="child.liked_by_me ? '/static/heart-filled.svg' : '/static/heart.svg'" alt="" class="cs-heart-img" />
+                    <text v-if="(child.like_count ?? 0) > 0" :class="['cs-like-num', { active: child.liked_by_me }]">{{ child.like_count }}</text>
+                  </view>
+                  <text v-if="!commentingPost.locked_at && !isPendingComment(child)" class="cs-reply-btn hit-target" role="button" @click.stop="onCommentTap(child)">{{ t('plaza.reply') }}</text>
+                </view>
               </view>
             </view>
-          </view>
+          </template>
 
           <view
             v-if="thread.children.length > 3"
@@ -3583,6 +3591,7 @@ function promptReport(targetType: 'post' | 'user' | 'item' | 'comment', targetId
 .cs-name { font-size: 13px; font-weight: 600; color: var(--text-primary); }
 .cs-time { font-size: 11px; color: var(--text-subtle); }
 .cs-content { font-size: 14px; color: var(--text-primary); line-height: 1.45; margin-top: 2px; display: block; word-break: break-word; }
+.cs-folded { font-size: 13px; color: var(--text-subtle); }
 .cs-actions {
   display: flex;
   align-items: center;

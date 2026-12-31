@@ -1057,6 +1057,7 @@ const zh: Record<string, string> = {
   'plaza.hiddenOwner': '这条话题因违反社区守则被隐藏',
   'plaza.hiddenContact': '如有异议，请联系站务',
   'plaza.blockedAuthor': '你已屏蔽该用户',
+  'plaza.blockedUser': '已屏蔽的用户',
   'plaza.unblock': '取消屏蔽',
   'plaza.replyFailed': '没发出去，点此重试',
   'plaza.watch': '订阅话题',
