@@ -331,6 +331,11 @@ export function useUnread() {
         // first await. Capture that source order now so later badge/moderation
         // responses cannot finish out of order and roll the inbox preview back.
         const deliveryVersion = ++inboxDeliveryVersion
+        // Reading the thread is not the same as being interrupted about it. A
+        // message seen on arrival stays read when its chat is left meanwhile.
+        const beingRead = () => !!newMsg?.conversation_id
+          && newMsg.conversation_id === openConversationId && currentPageShowsChat()
+        const readOnArrival = beingRead()
         // Decide the toast from the freshly-fetched muted set, not the shared ref:
         // for a brand-new conversation the ref isn't populated yet, so the old
         // synchronous check would toast a just-muted thread on its first message.
@@ -362,8 +367,7 @@ export function useUnread() {
         // refreshUnreadCount above already ran ensureLoaded(), so blockedIds is
         // warm — suppress the toast for a blocked sender (B12).
         const fromBlocked = newMsg?.sender_id && blockedIds.value.has(newMsg.sender_id)
-        // Reading the thread is not the same as being interrupted about it.
-        const reading = !!convId && convId === openConversationId && currentPageShowsChat()
+        const reading = readOnArrival || beingRead()
         if (convId && !reading && !mutedSet.has(convId) && !fromBlocked && currentPageAllowsIncomingPrompts()) {
           uni.showToast({ title: t('msg.newMessage'), icon: 'none', duration: 2000 })
         }
