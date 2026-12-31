@@ -121,3 +121,46 @@ test('partial photo removal shows a persistent warning instead of a complete-suc
     }
   }
 })
+
+test('a removal somebody else was faster with reads the open tab again; another refusal is only told', async () => {
+  const javascript = ts.transpileModule(functionBlock('onTakedownContent', 'openUser'), {
+    compilerOptions: { module: ts.ModuleKind.None, target: ts.ScriptTarget.ES2022 },
+  }).outputText
+  const remove = async (refusal, sessionEnds = false) => {
+    const seen = [], owner = { key: 'synthetic' }
+    let ask, current = true
+    const deps = {
+      showModerationReason: options => { ask = options },
+      captureAdminSessionOwner: () => owner, takedownMutationKey: () => 'target',
+      moderationMutationBusy: () => false, isAdminSessionOwnerCurrent: () => current,
+      moderationReasonOrNotify: () => 'spam', beginModerationMutation: () => true,
+      boundedAuditField: value => value, t: key => key,
+      endModerationMutation: () => seen.push('unlocked'),
+      apiPost: async () => {
+        seen.push('write')
+        current = !sessionEnds
+        throw new Error(refusal)
+      },
+      closeDetail: () => seen.push('detail closed'), activeTab: { value: 'community_posts' },
+      // Told to throw, it would leave its own failure to the caller.
+      loadTab: async (tab, asked, throwOnError = false) => {
+        assert.equal(asked, owner)
+        assert.equal(throwOnError, false)
+        seen.push(`read ${tab}`)
+      },
+      loadStats: async () => {},
+      showAdminRequestError: (error, fallback) => seen.push(fallback),
+      uni: { showModal: () => assert.fail('no dialog'), showToast: options => seen.push(options.title) },
+    }
+    const run = Function(...Object.keys(deps), `${javascript}; return onTakedownContent;`)(...Object.values(deps))
+    run({ target_type: 'post', target_id: 'synthetic-target' })
+    await ask.success({ confirm: true, content: 'spam' })
+    return seen
+  }
+  assert.deepEqual(await remove('admin_mutation_not_found'), [
+    'write', 'detail closed', 'admin.toastContentGone', 'read community_posts', 'unlocked',
+  ])
+  assert.deepEqual(await remove('admin_mutation_conflict'), ['write', 'admin.toastTakedownFailed', 'unlocked'])
+  // Locked or signed in with another token meanwhile: nothing of the new session is closed or read.
+  assert.deepEqual(await remove('admin_mutation_not_found', true), ['write', 'admin.toastTakedownFailed'])
+})

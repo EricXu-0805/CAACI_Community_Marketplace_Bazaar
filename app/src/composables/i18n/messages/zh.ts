@@ -1734,6 +1734,7 @@ const zh: Record<string, string> = {
   'admin.takedownMediaPendingBody': '内容已隐藏，部分图片或缓存仍在处理中，后台会自动重试。若问题持续，请联系平台负责人处理后再将举报标记为已解决。',
   'admin.takedownCachePendingBody': '内容已隐藏，图片已移出公开存储。各地缓存通常需约一分钟更新；浏览器已缓存的图片和其他人保存的副本可能继续显示。',
   'admin.toastTakedownFailed':  '移除失败',
+  'admin.toastContentGone':     '这条内容已经被移除了',
   'admin.auditTakedown':        '{actor} 移除了 {type} {target}',
   'admin.reportGroupCount':       '{reports} 条举报 · {people} 人',
   'admin.reportGroupMeta':        '待处理 {pending} · 最近 {name}',

@@ -1742,6 +1742,7 @@ const en: Record<string, string> = {
   'admin.takedownMediaPendingBody': 'The content is hidden. Some photos or cached copies still need processing; the background task will retry automatically. If the issue persists, contact the platform operator before resolving the report.',
   'admin.takedownCachePendingBody': 'The content is hidden and its photos have left public storage. CDN caches usually update within a minute. Browsers may retain older cached images, and copies saved by viewers cannot be recalled.',
   'admin.toastTakedownFailed':  'Removal failed',
+  'admin.toastContentGone':     'This has already been removed',
   'admin.auditTakedown':        '{actor} removed {type} {target}',
   'admin.reportGroupCount':       '{reports} reports · {people} people',
   'admin.reportGroupMeta':        '{pending} pending · latest by {name}',

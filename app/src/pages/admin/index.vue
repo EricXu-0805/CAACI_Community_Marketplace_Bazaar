@@ -5092,7 +5092,12 @@ function onTakedownContent(row: any) {
           }
         }
       } catch (err: any) {
-        showAdminRequestError(err, t('admin.toastTakedownFailed'))
+        if (err?.message === 'admin_mutation_not_found' && isAdminSessionOwnerCurrent(owner)) {
+          // Somebody else has removed it since the list was read.
+          closeDetail()
+          uni.showToast({ title: t('admin.toastContentGone'), icon: 'none' })
+          await loadTab(activeTab.value, owner)
+        } else showAdminRequestError(err, t('admin.toastTakedownFailed'))
       } finally {
         if (isAdminSessionOwnerCurrent(owner)) endModerationMutation(mutationKey)
       }

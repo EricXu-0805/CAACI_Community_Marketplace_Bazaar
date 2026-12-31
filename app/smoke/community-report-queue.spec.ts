@@ -236,6 +236,35 @@ test('an operator removes a topic and bans the author of another from the Topics
   expect(removed()).toEqual([first.id])
 })
 
+test('a topic somebody else has just removed says so and leaves the list', async ({ page }) => {
+  const gone = topic({ id: uuid(3), title: 'A topic somebody else removes' })
+  const kept = topic({ id: uuid(4), title: 'A topic that stays' })
+  let removed = false
+  await openConsole(page, { topics: () => (removed ? [kept] : [gone, kept]) }, 'operator')
+  const seen: string[] = []
+  await page.route(url => url.pathname.startsWith('/api/'), route => {
+    const request = route.request()
+    if (request.method() !== 'POST') {
+      seen.push(new URL(request.url()).searchParams.get('resource') || '')
+      return route.fallback()
+    }
+    seen.push(request.postDataJSON().action)
+    removed = true
+    return route.fulfill({ status: 404, json: { error: 'admin_mutation_not_found' } })
+  })
+  await page.getByRole('tab', { name: text('admin.tabTopics'), exact: true }).click()
+  const card = page.locator(`.card[data-topic-id="${gone.id}"]`)
+  await card.getByRole('button', { name: text('admin.takedownContent'), exact: true }).click()
+  await page.locator('#admin-reason-input textarea').fill(REASON)
+  await page.locator('.reason-confirm').click()
+  await expect(page.locator('uni-toast')).toContainText(text('admin.toastContentGone'))
+  await expect(card).toHaveCount(0)
+  await expect(page.locator(`.card[data-topic-id="${kept.id}"]`)).toBeVisible()
+  // One write and one new read of the list, also after a moment in which another could have gone out.
+  await page.waitForTimeout(300)
+  expect(seen).toEqual(['community_posts', 'takedown_content', 'community_posts'])
+})
+
 for (const role of ['operator', 'owner'] as const) {
   test(`a hidden topic offers only restoring it and an official one no ban, for the ${role}`, async ({ page }) => {
     const official = topic({ id: uuid(3), title: 'Read this first', is_official: true })
