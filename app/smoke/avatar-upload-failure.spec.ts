@@ -253,6 +253,7 @@ test('leaving the profile editor during an avatar upload keeps its fields and sa
   try {
     await expect.poll(() => started).toBe(true)
     await page.locator('.back-btn').click()
+    await expect(page.locator('uni-modal')).toBeHidden()
     await expect(page).toHaveURL(editor)
     await expect(bioBox(page)).not.toBeEditable()
     // Had the button left, this Back would leave the profile as well.
