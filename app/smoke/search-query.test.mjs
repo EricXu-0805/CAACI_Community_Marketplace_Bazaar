@@ -119,7 +119,7 @@ test('traditional characters, accents and full-width letters are one with the pl
 test('an English word is read as another one that is a step away, or two from eight letters on', () => {
   for (const [slip, meant] of [
     ['krannart', 'krannert'], ['calender', 'calendar'], ['appartment', 'apartment'], ['sublase', 'sublease'], ['libarry', 'library'], ['swiming', 'swimming'],
-    ['resturant', 'restaurant'], ['hangar', 'hanger'], ['tenis', 'tennis'], ['cozard', 'cozad'],
+    ['licence', 'license'], ['theatre', 'theater'], ['freshmen', 'freshman'], ['adviser', 'advisor'], ['resturant', 'restaurant'], ['hangar', 'hanger'], ['tenis', 'tennis'], ['cozard', 'cozad'],
   ]) assert.deepEqual(near(slip), [meant], slip)
   // The same ending says nothing, the first letter is right, and a word that goes on for two letters is another one.
   for (const right of ['parenting', 'vomiting', 'hiding', 'scamming', 'coursera', 'aprking', 'river', 'bridge', 'learning', 'password', 'shopping', 'james', 'olivia', 'custom', 'customer', 'glass', 'chang']) {
@@ -136,7 +136,8 @@ test('a plural is read as its word, and an s that is no plural stays', () => {
     + 'boxes:box taxes:tax dishes:dish brushes:brush watches:watch couches:couch quizzes:quiz waltzes:waltz sizes:size prizes:prize '
     + 'sublets:sublet leases:lease houses:house blouses:blouse courses:course licenses:license expenses:expense purses:purse '
     + 'batteries:battery groceries:grocery parties:party activities:activity libraries:library bakeries:bakery '
-    + 'shoes:shoe tables:table bikes:bike desks:desk printers:printer keys:key'
+    + 'shoes:shoe tables:table bikes:bike desks:desk printers:printer keys:key '
+    + 'bookshelves:bookshelf shelves:shelf knives:knife wives:wife loaves:loaf scarves:scarf gloves:glove potatoes:potato tomatoes:tomato tornadoes:tornado canoes:canoe toes:toe'
   ).split(' ')) {
     const [word, one = word] = pair.split(':')
     assert.equal(stem(word), one, word)
@@ -177,6 +178,35 @@ test('no right word is a slip, nor is its plural', () => {
   assert.deepEqual(readQuery('stoves').pieces, [{ own: ['stove'], same: [], near: [], typed: undefined }])
 })
 
+test('a question of single characters asks for them, and never for its question words', () => {
+  const asking = /怎么|什么|哪|么/
+  for (const [query, ...wanted] of [
+    ['税怎么报', '税', '报'], ['课怎么退', '课', '退'], ['课怎么选？', '课', '选'], ['猫怎么养', '猫', '养'], ['票在哪买', '票'], ['票在哪儿买', '票'], ['药哪里买', '药'], ['分怎么算', '分', '算'], ['稅怎麼報', '税', '报'],
+  ]) {
+    const read = readQuery(query)
+    assert.deepEqual(read.pieces.map(piece => piece.own), wanted.map(word => [word]), query)
+    for (const term of forumTerms(read)) assert.doesNotMatch(term, asking, query)
+    // The market sends the text as it was typed too, which nothing may be lost of.
+    for (const term of marketTerms(read)) if (term !== read.text && term !== query) assert.doesNotMatch(term, asking, query)
+  }
+  // A single character brings its other words, as anywhere.
+  assert.ok(readQuery('车怎么修').pieces[0].same.includes('car'))
+  // Little words without a question are asked for in pairs, and a question word alone as it stands.
+  assert.deepEqual(readQuery('不在').pieces.map(piece => piece.own), [['不在']])
+  assert.deepEqual(readQuery('怎么办').pieces.map(piece => piece.own), [['怎么办']])
+  assert.deepEqual(readQuery('在哪买').pieces.map(piece => piece.own), [['在哪买']])
+})
+
+test('a word with a sign in it that no list has is looked up without the sign', () => {
+  const read = query => readQuery(query).pieces
+  assert.deepEqual(read('wi-fi').map(({ same, near }) => ({ same, near })), read('wifi').map(({ same, near }) => ({ same, near })))
+  assert.ok(asks('wi-fi', 'wifi down again') && asks('Wi-Fi', 'wi-fi down again') && asks('wi-fi', '宿舍网络太慢'))
+  for (const term of marketTerms(readQuery('wifi'))) assert.ok(marketTerms(readQuery('wi-fi')).includes(term), term)
+  // One that is known with its sign stays as it is, and so does one that no list knows without it.
+  assert.ok(asks('driver\'s license', '驾照'))
+  assert.deepEqual(read('node.js').map(piece => piece.same), [[]])
+})
+
 test('right words of campus life are no slips, and are found in the other language', () => {
   for (const [query, text] of [['sushi', '寿司店推荐'], ['dance class', '哪里可以学跳舞'], ['peoria charter', '包车去机场'], ['walmart', '沃尔玛几点关门'], ['planetarium', '天文馆门票'], ['calculus', '微积分作业'], ['apostille', '海牙认证怎么办'],
     ['christian fellowship', '周五团契'], ['bible study', '基督教活动'], ['mouse pad', '鼠标垫'],
@@ -185,7 +215,7 @@ test('right words of campus life are no slips, and are found in the other langua
     if (/[a-z]/.test(query)) assert.ok(asks(query, text), `${query}: ${text}`)
   }
   for (const [query, text] of [['滑鼠', '鼠标坏了'], ['螢幕', '显示器推荐'], ['印表機', '打印机没墨'], ['軟體', '软件下载'], ['雪櫃', '二手冰箱'], ['泊車', '停车问题'], ['隨身碟', '捡到一个 U盘'], ['bycicle', 'bicycle repair'],
-    ['冷氣機', '空调坏了'], ['影印機', '打印机没墨'], ['列印機', '打印机没墨'], ['滑鼠墊', '鼠标垫团购'], ['履歷', '简历修改'], ['外送推薦', '外卖推荐']]) assert.ok(asks(query, fold(text)), `${query}: ${text}`)
+    ['幼稚園', '附近幼儿园推荐'], ['冷氣機', '空调坏了'], ['影印機', '打印机没墨'], ['列印機', '打印机没墨'], ['滑鼠墊', '鼠标垫团购'], ['履歷', '简历修改'], ['外送推薦', '外卖推荐']]) assert.ok(asks(query, fold(text)), `${query}: ${text}`)
 })
 
 test('a Chinese word is read as another one that sounds alike, shares a character in its place and leaves nothing over', () => {

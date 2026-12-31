@@ -18,6 +18,8 @@ export interface Piece {
   near: string[]
   /** Where there is a guess or may be one: the piece as it stands in the query. */
   typed?: string
+  /** A word that the lists have without its sign, as it stands in the query and there: "wi-fi", "wifi". */
+  bare?: [string, string]
   /** Words inside the piece that mean something alone: "老师" in "李老师", "car" in "car insurance". See order.ts. */
   parts?: string[]
   /** Other words for them. */
@@ -126,7 +128,7 @@ export function stem(typed: string): string {
   if (/ies$/.test(word)) return IES.test(word) ? word.slice(0, -1) : `${word.slice(0, -3)}y`
   if (/es$/.test(word) && KEEPS_S.has(word.slice(0, -2))) return word.slice(0, -2)
   // "houses" and "sizes" have the e of their own.
-  return word.replace(/zzes$/, 'z').replace(/([^ao]us|ss|sh|ch|x|[^aeiou]z)es$/, '$1').replace(/([^su'i])s$/, '$1')
+  return word.replace(/(shel|loa|scar)ves$/, '$1f').replace(/(kni|wi)ves$/, '$1fe').replace(/(potat|tomat|tornad)oes$/, '$1o').replace(/zzes$/, 'z').replace(/([^ao]us|ss|sh|ch|x|[^aeiou]z)es$/, '$1').replace(/([^su'i])s$/, '$1')
 }
 const stems = (phrase: string) => phrase.split(' ').map(stem).join(' ')
 /** What to look for: the stem, which finds the plural too, or both where the plural does not begin with it ("parties"). */
@@ -180,7 +182,7 @@ function knownWords(): Known {
 const aliases = new Map(ALIASES.map(([word, key]) => [word, key]))
 /** The query with the word whose list counts in the place of its other names. */
 export const underMainName = ({ text, pieces }: SearchQuery) =>
-  pieces.reduce((all, { own: [word] }) => all.replace(word, () => aliases.get(word) ?? word), text)
+  pieces.reduce((all, { own: [word], bare: [typed, listed] = [word, aliases.get(word) ?? word] }) => all.replace(typed, () => listed), text)
 /**
  * What the list of the app brings for one character of another name of a thing: cars for 计程车, as both are written with
  * it. Nobody who types that name means them, unless the character stands in the rest of the query too.
@@ -227,7 +229,8 @@ function meant(word: string, all: Known): string | undefined {
 // ---- cutting -------------------------------------------------------------------------------------------------------
 // What a question is made of besides the thing it asks about. The first two end a word wherever they stand, unless a
 // known word holds them; the verbs only leave the ends of what is left: "想买冬天穿" asks for "冬天穿", but "佳能" is a word.
-const ASKING = '多长时间 什么时候 可不可以 怎么样 怎么办 怎么走 怎么去 能不能 有没有 是不是 要不要 行不行 好不好 为什么 问一下 怎么 怎样 如何 哪里 哪儿 哪家 哪个 哪些 哪天 在哪 去哪 什么 多久 多少 几点 几号 可以 没有 请问 求问 求购 出售 附近 一下 推荐 需要 应该 想要 有人 知道 一个 一台 一辆 一张 便宜 比较 好的 如果 或者 还是'.split(' ')
+const ASKING = '在哪儿 去哪儿 多长时间 什么时候 可不可以 怎么样 怎么办 怎么走 怎么去 能不能 有没有 是不是 要不要 行不行 好不好 为什么 问一下 怎么 怎样 如何 哪里 哪儿 哪家 哪个 哪些 哪天 在哪 去哪 什么 多久 多少 几点 几号 可以 没有 请问 求问 求购 出售 附近 一下 推荐 需要 应该 想要 有人 知道 一个 一台 一辆 一张 便宜 比较 好的 如果 或者 还是'.split(' ')
+const QUESTIONS = new RegExp(ASKING.join('|'), 'g')
 const LITTLE = /([的了吗呢吧啊着过还也都就很太和与跟我你谁那这哪])/
 const VERBS = '给到在去来找想要求办买卖出收用带能会可有是个台张辆'
 // These say where, how or how much. Beside a known word they are no part of it, and alone they ask for nothing.
@@ -336,10 +339,12 @@ function cutChinese(text: string, all: Known): Piece[] {
   return pieces
 }
 
+/** "wi-fi" as "wifi". */
+const unsigned = (text: string) => text.replace(/[-.']/g, '')
 /** "i20" is written "I-20", "cs225" "CS 225", "hmart" "H Mart", "ohare" "O'Hare", "nodejs" "node.js". */
 const written = (token: string, isKnown = false) => {
   if (/^\d+[.,]/.test(token)) return [token]
-  const plain = token.replace(/[-.']/g, ''), cut = /^([a-z]{1,4})(\d+[a-z]?)$/.exec(plain) ?? (isKnown ? null : /^([a-z])([a-z]{4,})$/.exec(plain))
+  const plain = unsigned(token), cut = /^([a-z]{1,4})(\d+[a-z]?)$/.exec(plain) ?? (isKnown ? null : /^([a-z])([a-z]{4,})$/.exec(plain))
   return unique([...(token === plain ? [] : [token.replace(/[-.']/g, GAP)]), plain, ...(cut ? [cut[1] + GAP + cut[2]] : [])])
 }
 
@@ -352,15 +357,17 @@ const TOKEN = new RegExp([
 ].join('|'), 'g')
 
 function cutLatin(text: string, all: Known): Piece[] {
-  const isListed = (word: string) => all.latin.has(word) || all.right.has(word)
+  const isListed = (word: string) => all.latin.has(word) || all.right.has(word), isKnown = (word: string) => all.latin.has(word) || all.other.has(word)
   // stem() leaves an s behind i and u ("tennis", "campus"): "taxis" is known by the word in the lists.
   const tokens = (text.match(TOKEN) ?? []).map(token => (/[iu]s$/.test(token) && isListed(token.slice(0, -1)) ? token.slice(0, -1) : token))
   const pieces: Piece[] = [], small = (token: string) => SMALL.has(token.replace(/'s$/, ''))
   // Every token as the lists would spell it.
   const fixed = tokens.map(token => {
-    const word = stem(token)
-    return !LETTERS.test(word) || small(token) || all.latin.has(word) || all.other.has(word) ? word : meant(word, all) ?? word
+    const word = stem(token), bare = stem(unsigned(token))
+    if (small(token) || isKnown(word)) return word
+    return isKnown(bare) ? bare : LETTERS.test(word) ? meant(word, all) ?? word : word
   })
+  const spelt = tokens.map((token, i) => fixed[i] === stem(token) || fixed[i] === stem(unsigned(token)))
   for (let i = 0; i < tokens.length;) {
     // A subject and its number are one course ("math 221", "cs 225"), and one letter belongs to the word behind it ("h mart").
     if (i + 1 < tokens.length && !small(tokens[i]) && /^[a-z]{2,4} \d{2,3}$|^[a-z] [a-z]{3,}$/.test(`${tokens[i]} ${tokens[i + 1]}`)) {
@@ -369,14 +376,15 @@ function cutLatin(text: string, all: Known): Piece[] {
     let length = Math.min(4, tokens.length - i)
     while (length > 0 && !all.other.has(fixed.slice(i, i + length).join(' '))) length--
     const typed = tokens.slice(i, i + length).join(' '), key = fixed.slice(i, i + length).join(' ')
-    if (length && stems(typed) === key) {
+    if (length && spelt.slice(i, i + length).every(Boolean)) {
       const parts = length > 1 ? tokens.slice(i, i + length).filter(token => token.length > 2 && !small(token)).flatMap(looked) : []
-      pieces.push({ own: length > 1 ? unique([typed, key]) : looked(typed), same: all.other.get(key)!, near: [], parts })
+      const bare: Piece['bare'] = stems(typed) === key ? undefined : [typed, key]
+      pieces.push({ own: length > 1 ? unique([typed, key]) : bare ? unique(looked(typed).flatMap(word => written(word, true))) : looked(typed), same: all.other.get(key)!, near: [], parts, bare })
     }
     else if (length) pieces.push({ own: [typed], same: [], near: [key], typed })
     else if (!small(tokens[i])) {
       const listed = isListed(fixed[i]), heard = /^[a-z]{4,}$/.test(tokens[i]) && !listed ? wordsInPinyin(tokens[i], all) : []
-      const own = unique(looked(tokens[i]).flatMap(word => written(word, listed))), right = fixed[i] === stem(tokens[i])
+      const own = unique(looked(tokens[i]).flatMap(word => written(word, listed))), right = spelt[i]
       pieces.push(...(heard.length ? heard : [{ own, same: [], near: right ? [] : [fixed[i]], typed: right && listed ? undefined : tokens[i] }]))
     }
     i += length || 1
@@ -436,8 +444,13 @@ export function readQuery(query: string): SearchQuery {
     const beside = (text.match(/[\u4e00-\u9fff]+/g) ?? []).map(part => without(TRAILING, without(LEADING, part))).filter(Boolean)
     pieces = beside.length ? [...pieces, ...beside.map(word => ({ own: [word], same: all.other.get(word) ?? [], near: [] }))] : [{ own: [text], same: [], near: [] }]
   }
-  // Nothing but small words ("不在", "how much"): ask for them as they stand.
-  if (!pieces.length && text) pieces = [/[^\u4e00-\u9fff]/.test(text) ? { own: [text], same: [], near: [] } : runOf(text)]
+  if (!pieces.length && text) {
+    // "税怎么报" asks about single characters. A pair of them would hold a part of the question word, which every
+    // question has. Nothing but small words ("不在", "how much", "怎么办"): ask for them as they stand.
+    const left = text.replace(QUESTIONS, ' '), single = left === text ? [] : Array.from(left).filter(c => HAN.test(c) && !LITTLE.test(c) && !ASIDE.includes(c))
+    pieces = single.length ? single.map(c => ({ own: [c], same: all.other.get(c) ?? [], near: [] }))
+      : [/[^\u4e00-\u9fff]/.test(left) ? { own: [text], same: [], near: [] } : runOf(text)]
+  }
   pieces = pieces.filter((p, i) => pieces.findIndex(o => o.own[0] === p.own[0] && o.near[0] === p.near[0]) === i).slice(0, MOST_PIECES)
   if (pieces.length > 1) for (const piece of pieces) if (ALONE.has(piece.own[0])) piece.same = []
   const typed = said.trim().toLowerCase(), [first] = pieces

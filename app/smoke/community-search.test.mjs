@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { community, HOSTILE, loadSearchModule, until } from './search-fixture.mjs'
+import { community, HOSTILE, loader, loadSearchModule, until } from './search-fixture.mjs'
 
 /*
  * The community search as the web page does it: usePlaza as shipped reads `posts` itself, through the real
@@ -122,6 +122,42 @@ test('a right word that nobody wrote brings nothing: no guess, no line, no read 
   ]) {
     const h = community({ rows: others.map((title, i) => post(i, title)) })
     assert.deepEqual([await readAll(h, query), titles(h), h.calls.length], [[], [], 3], query)
+  }
+})
+
+test('a question of single characters brings the topic about them, not thirty newer ones with its question word', async () => {
+  const newer = Array.from({ length: 30 }, (_, i) => post(i, `${['室友太吵怎么办', '今天吃什么', '哪里可以打印'][i % 3]} ${i}`))
+  for (const [query, answer] of [
+    ['税怎么报', '第一次报税要准备的东西'], ['课怎么退', '退课截止日期'], ['课怎么选', '选课求助'], ['猫怎么养', '新手养猫'], ['票在哪买', '春晚门票转让'], ['药哪里买', '买药去 CVS'], ['分怎么算', '总分计算'],
+  ]) {
+    const h = community({ rows: [...newer, post(500, answer)] })
+    await h.fetchPosts({ search: query, reset: true })
+    assert.deepEqual([titles(h), h.meant.value], [[answer], []], query)
+    const none = community({ rows: newer })
+    await none.fetchPosts({ search: query, reset: true })
+    assert.deepEqual([titles(none), none.meant.value, none.fetchError.value], [[], [], ''], query)
+  }
+})
+
+test('another spelling, an irregular plural and a word with a sign find what the word in the lists finds', async () => {
+  for (const [query, wanted] of [
+    ['driving licence', '驾照路考经验'], ['adaptor', 'MacBook adapter 60W'], ['bookshelves', 'IKEA Billy bookshelf'], ['knives', 'Kitchen knife set'], ['freshmen', 'Freshman orientation tips'],
+    ['theatre', 'Movie theater near campus'], ['wi-fi', 'TP-Link router'],
+  ]) {
+    const h = community({ rows: [post(1, wanted), post(2, 'Piano to give away')] })
+    await h.fetchPosts({ search: query, reset: true })
+    assert.deepEqual(titles(h), [wanted], query)
+  }
+})
+
+test('a right word of seven letters or more that nobody wrote brings no topic with a word a step away', async () => {
+  for (const [query, other] of [
+    ['dessert', 'Desert trip in Arizona'], ['country music', 'Champaign county clerk'], ['brother', 'Sorry to bother you'], ['manager', 'How to manage money'], ['breathe', 'Out of breath'],
+    ['reality show', 'Realty company'], ['carle', 'Urgent care or ER?'], ['poang', 'Ping pong table'],
+  ]) {
+    const h = community({ rows: [post(1, other)] })
+    await h.fetchPosts({ search: query, reset: true })
+    assert.deepEqual([titles(h), h.meant.value], [[], []], query)
   }
 })
 
@@ -511,6 +547,18 @@ test('an error in the code of the page is reported by its name alone, and the fu
     const h = community({ found, file: async () => ({ searchCommunity: () => async () => { throw error } }) })
     await h.fetchPosts({ ...asked, reset: true })
     assert.deepEqual([titles(h).length, h.fetchError.value, h.reports], [20, '', reports], String(error))
+  }
+})
+
+test('a file of the search that fails while it starts is reported by its name alone, one that did not come is not', async () => {
+  for (const [error, reported] of [
+    [new SyntaxError('Invalid regular expression: /pool/'), true], [new RangeError('Incorrect locale information provided'), true], [new ReferenceError('Intl is not defined'), true],
+    [new TypeError('Failed to fetch dynamically imported module'), false],
+  ]) {
+    const reports = [], load = loader({ 'utils/sentry': { captureException: (...report) => reports.push(report) }, get 'search/index'() { throw error } })
+    assert.equal(await load('search/load').loadSearch(), null)
+    assert.equal(error.survived, true)
+    assert.deepEqual(reports, reported ? [[{ name: error.name }, { tags: { source: 'search.load' }, level: 'warning' }]] : [], error.name)
   }
 })
 

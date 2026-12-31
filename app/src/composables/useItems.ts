@@ -55,8 +55,9 @@ type BrowseId = { id: string; reason: 'interest' | 'recent' }
 // later one and overwrite the new tab's data with the old tab's data.
 let latestRequestId = 0
 // #ifdef H5
-// The search on the page. `pages` is null where the server's order stands, as it does in the mini-program.
-let listingSearch: { key: string; pages: Pages<Item> | null } | null = null
+// The search on the page. `pages` is null where the server's order stands, as it does in the mini-program. `outside` is
+// the last error that is no fault of the code here: a refusal, a lost network, a search that was replaced.
+let listingSearch: { key: string; pages: Pages<Item> | null; outside?: unknown } | null = null
 /** What the listings shown were found by in the place of words that nothing holds. */
 const meant = ref<Meant>([])
 function stopListingSearch() {
@@ -303,24 +304,35 @@ export function useItems() {
   /** One page of a search in the order of the page; null where the server's order stands. */
   async function readSearchPage(options: Parameters<typeof fetchItems>[0] & object, key: string): Promise<Awaited<ReturnType<Pages<Item>>> | null> {
     const { search = '', page = 0, priceMin, priceMax } = options
-    if (page === 0) {
-      const run = listingSearch = { key, pages: null as Pages<Item> | null }
-      // Three calls may be needed. None is, once the list shows something else.
-      const wanted = () => { if (listingSearch !== run) throw new Error('search_replaced') }
-      const file = await loadSearch()
-      wanted()
-      run.pages = file && file.searchListings<Item>(search, async (terms, limit, offset) => {
+    if (page === 0) listingSearch = { key, pages: null }
+    const run = listingSearch
+    if (run?.key !== key) return null
+    // Three calls may be needed. None is, once the list shows something else.
+    const wanted = () => { if (listingSearch !== run) throw run.outside = new Error('search_replaced') }
+    try {
+      if (page === 0) {
+        const file = await loadSearch()
         wanted()
-        const { data } = await searchItemsWithCompatibility(supabase, {
-          ...options,
-          priceMin: priceMin !== undefined && priceMin >= 0 ? priceMin : null,
-          priceMax: priceMax !== undefined && priceMax >= 0 ? priceMax : null,
-          terms, page: offset / limit, pageSize: limit,
-        })
-        return data
-      }, sentTerms(search))
+        run.pages = file && file.searchListings<Item>(search, async (terms, limit, offset) => {
+          wanted()
+          const { data } = await searchItemsWithCompatibility(supabase, {
+            ...options,
+            priceMin: priceMin !== undefined && priceMin >= 0 ? priceMin : null,
+            priceMax: priceMax !== undefined && priceMax >= 0 ? priceMax : null,
+            terms, page: offset / limit, pageSize: limit,
+          }).catch(error => { throw run.outside = error })
+          return data
+        }, sentTerms(search))
+      }
+      return run.pages && await run.pages(page, PAGE_SIZE)
+    } catch (error: any) {
+      if (error === run.outside) throw error
+      // The message may hold what was typed.
+      captureException({ name: error.name }, { tags: { source: 'items.search_direct' }, level: 'warning' })
+      if (page > 0) throw error
+      run.pages = null
+      return null
     }
-    return listingSearch?.key === key && listingSearch.pages ? listingSearch.pages(page, PAGE_SIZE) : null
   }
   // #endif
 

@@ -118,6 +118,26 @@ test('a right word that no listing holds brings nothing that is a step away, aft
   }
 })
 
+test('another spelling, an irregular plural and a word with a sign find what the word in the lists finds', async () => {
+  for (const [query, wanted] of [
+    ['driving licence', '驾照路考经验'], ['adaptor', 'MacBook adapter 60W'], ['bookshelves', 'IKEA Billy bookshelf'], ['knives', 'Kitchen knife set'], ['freshmen', 'Freshman orientation tips'],
+    ['theatre', 'Movie theater near campus'], ['wi-fi', 'TP-Link router'],
+  ]) {
+    const h = market({ answer: from([item(1, wanted), item(2, 'Garden chair')]) })
+    await h.fetchItems({ search: query, reset: true })
+    assert.deepEqual(titles(h), [wanted], query)
+  }
+})
+
+test('a question of single characters brings the listing with them, and none with its question word', async () => {
+  const others = [item(1, '不知道怎么用的机器'), item(2, '什么都有'), item(3, '哪里都能用的插头')]
+  for (const [query, wanted] of [['票在哪买', '春晚门票'], ['药哪里买', '药盒'], ['猫怎么养', '猫粮']]) {
+    const h = market({ answer: from([...others, item(9, wanted)]) })
+    await h.fetchItems({ search: query, reset: true })
+    assert.deepEqual(titles(h), [wanted], query)
+  }
+})
+
 test('the line names only words of the listings that are left, without blocked sellers and what the reader hid', async () => {
   const cart = item(1, 'Library cart', { user_id: 'blocked' }), desk = item(2, 'Desk')
   for (const [query, rows, meant] of [
@@ -231,6 +251,29 @@ test('without the file of the search the function is asked as it was', async () 
   assert.deepEqual(h.calls.map(call => [call.args.terms_in, call.args.limit_in, call.args.offset_in]), [[['telescope'], 20, 0], [['telescope'], 20, 20]])
   assert.equal(h.items.value.length, 30)
   assert.equal(h.hasMore.value, false)
+})
+
+test('an error in the code of the search is reported by its name alone, and the function answers as without the file', async () => {
+  const rows = Array.from({ length: 30 }, (_, i) => item(i, `Telescope ${i}`)), error = new TypeError('telescope is not a function')
+  for (const searchListings of [() => { throw error }, () => async () => { throw error }]) {
+    const h = market({ answer: from(rows), file: async () => ({ searchListings }) })
+    await h.fetchItems({ search: 'telescope', reset: true })
+    await h.fetchItems({ search: 'telescope', page: 1 })
+    assert.deepEqual(h.calls.map(call => [call.args.terms_in, call.args.limit_in, call.args.offset_in]), [[['telescope'], 20, 0], [['telescope'], 20, 20]])
+    assert.deepEqual([h.items.value.length, h.fetchError.value], [30, ''])
+    assert.deepEqual(h.reports, [[{ name: 'TypeError' }, { tags: { source: 'items.search_direct' }, level: 'warning' }]])
+  }
+  // A page behind the first cannot begin anew: the reader may ask for it again.
+  const later = market({ answer: from(rows), file: async () => ({ searchListings: () => async page => { if (page) throw error; return { rows: rows.slice(0, 20), more: true } } }) })
+  await later.fetchItems({ search: 'telescope', reset: true })
+  await later.fetchItems({ search: 'telescope', page: 1 })
+  assert.deepEqual([later.items.value.length, !!later.fetchError.value, later.reports.length, later.calls.length], [20, true, 1, 0])
+  // A lost network is no such error, whichever way it comes.
+  for (const lost of [() => { throw new TypeError('Failed to fetch') }, () => ({ message: 'TypeError: Failed to fetch' })]) {
+    const h = market({ answer: lost })
+    await h.fetchItems({ search: 'telescope', reset: true })
+    assert.deepEqual([h.items.value.length, !!h.fetchError.value, h.reports, h.calls.length], [0, true, [], 1])
+  }
 })
 
 test('an error of the function reaches the reader as before, after one call', async () => {
