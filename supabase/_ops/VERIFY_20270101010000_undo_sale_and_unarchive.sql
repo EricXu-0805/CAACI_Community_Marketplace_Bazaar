@@ -55,12 +55,43 @@ BEGIN
   IF listed IS DISTINCT FROM 'authenticated:SELECT(archived_at),authenticated:SELECT(conversation_id),authenticated:SELECT(user_id),service_role:DELETE,service_role:INSERT,service_role:SELECT,service_role:UPDATE' THEN
     RAISE EXCEPTION 'undo_sale_and_unarchive_archive_grants:%', coalesce(listed, 'none');
   END IF;
-  -- Every trigger on public.items, by name and kind: the migration adds and drops none.
-  SELECT pg_catalog.string_agg(t.tgname::text || ':' || t.tgtype::text, ',' ORDER BY t.tgname::text COLLATE "C") INTO listed
-    FROM pg_catalog.pg_trigger AS t
-   WHERE t.tgrelid = pg_catalog.to_regclass('public.items') AND NOT t.tgisinternal;
-  IF listed IS DISTINCT FROM 'aa_restricted_account_write:19,apply_street_location_check:23,authoritative_public_write_boundary:23,enforce_actor_items:7,enqueue_moderation_media_cleanup:21,guard_listing_details:23,guard_moderation_status:19,item_deal_attribution_guard:19,item_lifecycle_guard_delete:11,item_lifecycle_guard_update:19,moderate_items:23,on_item_price_drop:17,on_item_sold:17,queue_listing_english_insert:5,queue_listing_english_update:17,serialize_public_write_actor:7,set_items_updated_at:19,sync_listing_search_insert:5,sync_listing_search_update:17,trg_block_currency_exchange:23,trg_notify_deal_buyer_on_sold:17,trg_notify_followers_on_new_item:5,trg_notify_saved_search_matches:5,trg_rl_items_before_insert:7' THEN
-    RAISE EXCEPTION 'undo_sale_and_unarchive_triggers:%:%', 'public.items', coalesce(listed, 'none');
+  -- Every trigger on public.items, whether it fires (O) and its whole definition: the migration changes none.
+  SELECT pg_catalog.string_agg(CASE WHEN known.line IS NULL THEN 'found ' || held.line ELSE 'missing ' || known.line END, '; '
+           ORDER BY coalesce(known.line, held.line) COLLATE "C") INTO listed
+    FROM (VALUES
+    ('O CREATE TRIGGER aa_restricted_account_write BEFORE UPDATE OF title, description, price, images, image_dimensions, location, category, listing_details, negotiable, condition, title_i18n, description_i18n, source_lang, location_check_token, status ON public.items FOR EACH ROW EXECUTE FUNCTION private.enforce_restricted_account_write()'),
+    ('O CREATE TRIGGER apply_street_location_check BEFORE INSERT OR UPDATE ON public.items FOR EACH ROW EXECUTE FUNCTION private.apply_street_location_check()'),
+    ('O CREATE TRIGGER authoritative_public_write_boundary BEFORE INSERT OR UPDATE ON public.items FOR EACH ROW EXECUTE FUNCTION private.enforce_public_write_payload_boundary()'),
+    ('O CREATE TRIGGER enforce_actor_items BEFORE INSERT ON public.items FOR EACH ROW EXECUTE FUNCTION public.trg_enforce_actor()'),
+    ('O CREATE TRIGGER enqueue_moderation_media_cleanup AFTER INSERT OR UPDATE OF status ON public.items FOR EACH ROW EXECUTE FUNCTION private.enqueue_moderation_media_cleanup()'),
+    ('O CREATE TRIGGER guard_listing_details BEFORE INSERT OR UPDATE OF category, listing_details ON public.items FOR EACH ROW EXECUTE FUNCTION private.guard_listing_details()'),
+    ('O CREATE TRIGGER guard_moderation_status BEFORE UPDATE ON public.items FOR EACH ROW EXECUTE FUNCTION public.guard_moderation_status()'),
+    ('O CREATE TRIGGER item_deal_attribution_guard BEFORE UPDATE OF status ON public.items FOR EACH ROW EXECUTE FUNCTION public.guard_item_sale_attribution()'),
+    ('O CREATE TRIGGER item_lifecycle_guard_delete BEFORE DELETE ON public.items FOR EACH ROW EXECUTE FUNCTION public.guard_item_lifecycle_boundaries()'),
+    ('O CREATE TRIGGER item_lifecycle_guard_update BEFORE UPDATE ON public.items FOR EACH ROW EXECUTE FUNCTION public.guard_item_lifecycle_boundaries()'),
+    ('O CREATE TRIGGER moderate_items BEFORE INSERT OR UPDATE OF title, description ON public.items FOR EACH ROW EXECUTE FUNCTION public.trg_moderate_items()'),
+    ('O CREATE TRIGGER on_item_price_drop AFTER UPDATE OF price ON public.items FOR EACH ROW WHEN ((new.price < old.price)) EXECUTE FUNCTION public.notify_price_drop()'),
+    ('O CREATE TRIGGER on_item_sold AFTER UPDATE OF status ON public.items FOR EACH ROW WHEN (((old.status = ANY (ARRAY[''active''::public.item_status, ''reserved''::public.item_status])) AND (new.status = ''sold''::public.item_status))) EXECUTE FUNCTION public.notify_item_sold()'),
+    ('O CREATE TRIGGER queue_listing_english_insert AFTER INSERT ON public.items FOR EACH ROW EXECUTE FUNCTION translation_private.sync_listing_job()'),
+    ('O CREATE TRIGGER queue_listing_english_update AFTER UPDATE ON public.items FOR EACH ROW WHEN ((((((old.title IS DISTINCT FROM new.title) OR (old.description IS DISTINCT FROM new.description)) OR (old.title_i18n IS DISTINCT FROM new.title_i18n)) OR (old.description_i18n IS DISTINCT FROM new.description_i18n)) OR (old.status IS DISTINCT FROM new.status))) EXECUTE FUNCTION translation_private.sync_listing_job()'),
+    ('O CREATE TRIGGER serialize_public_write_actor BEFORE INSERT ON public.items FOR EACH ROW EXECUTE FUNCTION private.serialize_public_write_actor()'),
+    ('O CREATE TRIGGER set_items_updated_at BEFORE UPDATE ON public.items FOR EACH ROW EXECUTE FUNCTION public.update_updated_at()'),
+    ('O CREATE TRIGGER sync_listing_search_insert AFTER INSERT ON public.items FOR EACH ROW EXECUTE FUNCTION search_private.sync_item_fields()'),
+    ('O CREATE TRIGGER sync_listing_search_update AFTER UPDATE ON public.items FOR EACH ROW WHEN (((((((old.user_id IS DISTINCT FROM new.user_id) OR (old.title IS DISTINCT FROM new.title)) OR (old.title_i18n IS DISTINCT FROM new.title_i18n)) OR (old.description IS DISTINCT FROM new.description)) OR (old.description_i18n IS DISTINCT FROM new.description_i18n)) OR (old.listing_details IS DISTINCT FROM new.listing_details))) EXECUTE FUNCTION search_private.sync_item_fields()'),
+    ('O CREATE TRIGGER trg_block_currency_exchange BEFORE INSERT OR UPDATE OF category ON public.items FOR EACH ROW EXECUTE FUNCTION public.block_currency_exchange_items()'),
+    ('O CREATE TRIGGER trg_notify_deal_buyer_on_sold AFTER UPDATE OF status ON public.items FOR EACH ROW WHEN (((old.status = ANY (ARRAY[''active''::public.item_status, ''reserved''::public.item_status])) AND (new.status = ''sold''::public.item_status))) EXECUTE FUNCTION public.notify_deal_buyer_on_sold()'),
+    ('O CREATE TRIGGER trg_notify_followers_on_new_item AFTER INSERT ON public.items FOR EACH ROW EXECUTE FUNCTION public.notify_followers_on_new_item()'),
+    ('O CREATE TRIGGER trg_notify_saved_search_matches AFTER INSERT ON public.items FOR EACH ROW EXECUTE FUNCTION public.notify_saved_search_matches()'),
+    ('O CREATE TRIGGER trg_rl_items_before_insert BEFORE INSERT ON public.items FOR EACH ROW EXECUTE FUNCTION public.rl_items_before_insert()')
+    ) AS known(line)
+    FULL JOIN (
+      SELECT t.tgenabled::text || ' ' || pg_catalog.pg_get_triggerdef(t.oid) AS line
+        FROM pg_catalog.pg_trigger AS t
+       WHERE t.tgrelid = pg_catalog.to_regclass('public.items') AND NOT t.tgisinternal
+    ) AS held USING (line)
+   WHERE known.line IS NULL OR held.line IS NULL;
+  IF listed IS NOT NULL THEN
+    RAISE EXCEPTION 'undo_sale_and_unarchive_triggers:public.items:%', listed;
   END IF;
   -- What each function answers a caller with no account: refused before anything is read or written.
   FOR expected IN

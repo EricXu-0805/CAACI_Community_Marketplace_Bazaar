@@ -102,6 +102,18 @@ CREATE FUNCTION pg_temp.offers(item integer) RETURNS text LANGUAGE sql AS $$
   SELECT string_agg(right(o.from_user::text, 1) || '=' || o.status, ' ' ORDER BY o.created_at, o.id)
   FROM public.offers AS o WHERE o.item_id = pg_temp.id(item)
 $$;
+-- The images of a listing that are due to be deleted.
+CREATE FUNCTION pg_temp.cleanup(item integer) RETURNS text LANGUAGE sql AS $$
+  SELECT coalesce(string_agg(j.image_url, ' ' ORDER BY j.image_url), 'none') FROM private.moderation_media_jobs AS j WHERE j.target_id = pg_temp.id(item)
+$$;
+-- Runs the worker that tells followers and saved searches of new listings until it has nothing left to do.
+CREATE FUNCTION pg_temp.tell_everybody() RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  FOR batch IN 1..100 LOOP
+    EXIT WHEN NOT (public.process_listing_notification_job(200) ->> 'worked')::boolean;
+  END LOOP;
+END
+$$;
 -- Every row the undo could write, whole, with the place the listing's own row is stored at.
 CREATE FUNCTION pg_temp.record(item integer) RETURNS text LANGUAGE sql AS $$
   SELECT concat_ws(' # ',
@@ -139,13 +151,22 @@ INSERT INTO public.profiles(id,nickname,email)
 SELECT pg_temp.id(n),'TAKEBACK member '||n,'takeback-'||n||'@example.invalid' FROM generate_series(1,5) n
 ON CONFLICT (id) DO UPDATE SET nickname=excluded.nickname,email=excluded.email;
 -- 201 takes no offers, 202 is free and reserved, 203 has an accepted offer and an open one, 204 is a ride that has
--- left and has no English title yet.
+-- left and 205 a lease that has ended; neither of the two has an English title yet, and both have a photo.
 INSERT INTO public.items(id,user_id,title,price,negotiable,status,category,listing_details,created_at) VALUES
  (pg_temp.id(201),pg_temp.id(1),'TAKEBACK desk lamp',30,false,'active','other',NULL,now()-interval '20 days'),
  (pg_temp.id(202),pg_temp.id(1),'TAKEBACK moving boxes',0,false,'reserved','other',NULL,now()-interval '21 days'),
  (pg_temp.id(203),pg_temp.id(1),'TAKEBACK road bike',50,true,'active','other',NULL,now()-interval '22 days'),
  (pg_temp.id(204),pg_temp.id(1),'周五下午去芝加哥，还有两个座位',25,false,'active','rideshare',
-  '{"kind":"rideshare","origin":"Champaign","destination":"Chicago","departure_date":"2026-01-16","departure_time":"15:30","seats":2,"price_unit":"person","time_zone":"America/Chicago"}',now()-interval '23 days');
+  '{"kind":"rideshare","origin":"Champaign","destination":"Chicago","departure_date":"2026-01-16","departure_time":"15:30","seats":2,"price_unit":"person","time_zone":"America/Chicago"}',now()-interval '23 days'),
+ (pg_temp.id(205),pg_temp.id(1),'毕业转租主卧，五月中旬到期',600,false,'active','housing',
+  '{"kind":"housing","available_from":"2025-08-20","available_to":"2026-05-15","price_unit":"month","room_type":"private"}',now()-interval '24 days');
+-- A photo is taken only from the seller's own folder of the site the request comes from.
+INSERT INTO storage.objects(bucket_id,name,owner,metadata)
+SELECT 'item-images','items/'||pg_temp.id(1)||'/'||n||'.jpg',pg_temp.id(1),'{"mimetype":"image/jpeg","size":2048}' FROM generate_series(204,205) n;
+SET LOCAL request.jwt.claims = '{"iss":"https://aaaaaaaaaaaaaaaaaaaa.supabase.co/auth/v1"}';
+UPDATE public.items AS i SET images = ARRAY['https://aaaaaaaaaaaaaaaaaaaa.supabase.co/storage/v1/object/public/item-images/'||o.name]
+FROM storage.objects AS o WHERE o.name = 'items/'||i.user_id||'/'||right(i.id::text,3)||'.jpg';
+SET LOCAL request.jwt.claims = '{}';
 INSERT INTO public.conversations(id,item_id,buyer_id,seller_id) VALUES
  (pg_temp.id(301),pg_temp.id(201),pg_temp.id(2),pg_temp.id(1)),
  (pg_temp.id(303),pg_temp.id(203),pg_temp.id(2),pg_temp.id(1)),
@@ -379,13 +400,19 @@ FOREACH got IN ARRAY ARRAY['anon', 'service_role'] LOOP
      OR has_function_privilege(got, 'public.unarchive_conversation(uuid,uuid)', 'EXECUTE'))::text, 'false');
 END LOOP;
 $case$),
-(19,'ride-that-has-left-comes-back',$case$
-PERFORM pg_temp.expect('sold', pg_temp.as_member(1, pg_temp.sell(204)), 'ok:sold');
-PERFORM pg_temp.expect('a sold listing is not translated', (SELECT count(*)::text FROM translation_private.listing_jobs WHERE item_id = pg_temp.id(204)), '0');
-PERFORM pg_temp.expect('taken back', pg_temp.as_member(1, pg_temp.undo(204, pg_temp.sold_at(204))), 'ok:active');
-PERFORM pg_temp.expect('the missing translation is queued', (SELECT count(*)::text FROM translation_private.listing_jobs WHERE item_id = pg_temp.id(204)), '1');
-PERFORM pg_temp.expect('no image is cleaned up', (SELECT count(*)::text FROM private.moderation_media_jobs WHERE target_id = pg_temp.id(204)), '0');
-PERFORM pg_temp.expect('no notice', pg_temp.notices(204), 'none');
+(19,'listings-that-are-over-come-back',$case$
+FOREACH listing IN ARRAY ARRAY[204, 205] LOOP
+  kept := (SELECT listing_details::text || images::text FROM public.items WHERE id = pg_temp.id(listing));
+  PERFORM pg_temp.expect('sold', pg_temp.as_member(1, pg_temp.sell(listing)), 'ok:sold');
+  PERFORM pg_temp.expect('a sold listing is not translated', (SELECT count(*)::text FROM translation_private.listing_jobs WHERE item_id = pg_temp.id(listing)), '0');
+  PERFORM pg_temp.expect('taken back', pg_temp.as_member(1, pg_temp.undo(listing, pg_temp.sold_at(listing))), 'ok:active');
+  PERFORM pg_temp.expect('with its dates and its photo', (SELECT listing_details::text || images::text FROM public.items WHERE id = pg_temp.id(listing)), kept);
+  PERFORM pg_temp.expect('the missing translation is queued', (SELECT count(*)::text FROM translation_private.listing_jobs WHERE item_id = pg_temp.id(listing)), '1');
+  PERFORM pg_temp.expect('no notice', pg_temp.notices(listing), 'none');
+  PERFORM pg_temp.expect('the photo is not due to be deleted', pg_temp.cleanup(listing), 'none');
+  PERFORM pg_temp.expect('taken down', pg_temp.try(format('UPDATE public.items SET status = %L WHERE id = %L', 'deleted', pg_temp.id(listing))), 'ok');
+  PERFORM pg_temp.expect('that is when it is', pg_temp.cleanup(listing), (SELECT images[1] FROM public.items WHERE id = pg_temp.id(listing)));
+END LOOP;
 $case$),
 (20,'sold-row-stays-closed-to-direct-writes',$case$
 PERFORM pg_temp.expect('sold', pg_temp.as_member(1, pg_temp.sell(202)), 'ok:sold');
@@ -431,6 +458,21 @@ INSERT INTO public.suspensions(profile_id,level,reason,started_at,ends_at)
 VALUES (pg_temp.id(2),4,'TAKEBACK restriction',now()-interval '1 hour',NULL);
 PERFORM pg_temp.expect('brought back', pg_temp.as_member(2, pg_temp.unarchive(301)), 'ok:');
 PERFORM pg_temp.expect('no row', (SELECT count(*)::text FROM public.conversation_archives), '0');
+$case$),
+(24,'not-announced-as-a-new-listing',$case$
+-- Member 4 follows the seller and member 3 has a saved search for lamps. The listing's own round is long done and
+-- cleared away, so nothing stands in the way of another one.
+INSERT INTO public.follows(follower_id,followee_id,created_at) VALUES (pg_temp.id(4),pg_temp.id(1),now()-interval '30 days');
+INSERT INTO public.saved_searches(user_id,keyword,created_at) VALUES (pg_temp.id(3),'desk lamp',now()-interval '30 days');
+DELETE FROM private.listing_notification_jobs;
+PERFORM pg_temp.expect('sold', pg_temp.as_member(1, pg_temp.sell(201)), 'ok:sold');
+PERFORM pg_temp.expect('taken back', pg_temp.as_member(1, pg_temp.undo(201, pg_temp.sold_at(201))), 'ok:active');
+PERFORM pg_temp.tell_everybody();
+PERFORM pg_temp.expect('no notice of any kind', (SELECT count(*)::text FROM public.notifications WHERE item_id = pg_temp.id(201)), '0');
+PERFORM pg_temp.expect('a new listing', pg_temp.as_member(1,
+  format('INSERT INTO public.items(id,user_id,title,price,category) VALUES (%L,:me,%L,30,%L) RETURNING status::text', pg_temp.id(206), 'TAKEBACK desk lamp', 'other')), 'ok:active');
+PERFORM pg_temp.tell_everybody();
+PERFORM pg_temp.expect('reaches both', pg_temp.notices(206), '3:system:saved_search_match 4:system:new_listing_from_followee');
 $case$);
 
 CREATE TEMP TABLE takeback_results(name text, passed boolean, detail text);
@@ -463,7 +505,7 @@ DECLARE
 BEGIN
   SELECT count(*) FILTER (WHERE r.passed),count(*) INTO passed,total FROM takeback_results AS r;
   RAISE NOTICE 'TAKEBACK_TOTAL|cases=%|pass=%|fail=%', total, passed, total - passed;
-  IF total <> 23 OR passed <> total THEN
+  IF total <> 24 OR passed <> total THEN
     RAISE EXCEPTION 'TAKEBACK regression failed';
   END IF;
 END

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { execFile, execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { bin, functionSql, id, readMigration, SKIP } from './fixtures/community-p3-database.mjs'
+import { bin, functionSql, id, readMigration, readOps, SKIP } from './fixtures/community-p3-database.mjs'
 
 /*
  * Taking a sale back, and taking a conversation out of the archive, while somebody else acts on the same listing or
@@ -25,6 +25,8 @@ const FUNCTIONS = [
   ['20260718160000_reconcile_expired_suspension_visibility.sql', 'moderation_private.current_profile_state'],
   ['20260718210000_deal_attributed_ratings.sql', 'public.get_item_sale_candidates'],
   ['20260718210000_deal_attributed_ratings.sql', 'public.mark_item_sold'],
+  ['20260720035037_harden_admin_appeal_decisions_and_session_metadata.sql', 'public.admin_moderation_reason_valid'],
+  ['20260720035037_harden_admin_appeal_decisions_and_session_metadata.sql', 'public.admin_takedown_content'],
   ['20260903070000_in_app_activity_notifications.sql', 'private.enqueue_activity_notification'],
   ['20260903070000_in_app_activity_notifications.sql', 'public.notify_item_sold'],
   ['20260903070000_in_app_activity_notifications.sql', 'public.notify_deal_buyer_on_sold'],
@@ -33,6 +35,7 @@ const FUNCTIONS = [
   ['20261222182610_listing_sold_without_buyer.sql', 'public.guard_item_sale_attribution'],
   ['20261222182610_listing_sold_without_buyer.sql', 'public.mark_item_sold_without_buyer'],
   ['20261223014707_block_boundary_allows_closing.sql', 'public.enforce_chat_block_boundary'],
+  ['20261223172052_write_limits_and_moderation.sql', 'public.make_offer'],
   ['20261223172052_write_limits_and_moderation.sql', 'public.respond_to_offer'],
 ]
 const TABLES = `
@@ -51,7 +54,7 @@ const TABLES = `
   CREATE TABLE public.conversations(id uuid PRIMARY KEY, item_id uuid REFERENCES public.items(id) ON DELETE SET NULL,
     buyer_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE, seller_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
     is_direct boolean NOT NULL DEFAULT false, last_message_at timestamptz DEFAULT now());
-  CREATE TABLE public.offers(id uuid PRIMARY KEY, conversation_id uuid NOT NULL REFERENCES public.conversations(id) ON DELETE CASCADE,
+  CREATE TABLE public.offers(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), conversation_id uuid NOT NULL REFERENCES public.conversations(id) ON DELETE CASCADE,
     item_id uuid REFERENCES public.items(id) ON DELETE SET NULL, from_user uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
     to_user uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE, price numeric(10,2) NOT NULL, status text NOT NULL DEFAULT 'pending',
     parent_offer_id uuid REFERENCES public.offers(id) ON DELETE SET NULL, note text, expires_at timestamptz NOT NULL DEFAULT now() + interval '24 hours',
@@ -196,7 +199,7 @@ function startDatabase() {
     stop()
     throw error
   }
-  return { sql, race, listing, done, sold, state, stop }
+  return { sql, connect, as, race, listing, done, sold, state, stop }
 }
 
 const sell = (on, buyer) => `SELECT status FROM public.mark_item_sold('${on.item}', '${on.offers[buyer].offer}', '${SELLER}')`
@@ -204,6 +207,8 @@ const sellWithoutBuyer = on => `SELECT status FROM public.mark_item_sold_without
 const undo = (on, confirmedAt) => `SELECT status FROM public.undo_item_sale('${on.item}', '${confirmedAt}', '${SELLER}')`
 const rate = on => `SELECT stars FROM public.submit_transaction_rating('${on.item}', '${SELLER}', 5, NULL, '${BUYER}')`
 const accept = (on, buyer) => `SELECT status FROM public.respond_to_offer('${on.offers[buyer].offer}', 'accept', '${SELLER}')`
+const offer = (on, buyer) => `SELECT status FROM public.make_offer('${on.offers[buyer].conversation}', 40, '${buyer}')`
+const takeDown = on => `SELECT public.admin_takedown_content('item', '${on.item}', 'Not allowed here')`
 
 test('what others do during an undo or an unarchive is served in turn', { skip: SKIP, timeout: 180_000 }, async t => {
   const db = startDatabase()
@@ -269,6 +274,47 @@ test('what others do during an undo or an unarchive is served in turn', { skip: 
       assert.deepEqual(db.state(desk), { status: 'active', sale: null, notices: ['buyer system', 'other offer'], offers: ['buyer accepted', 'other accepted'], ratings: 0 })
     })
 
+    // The two calls are the same, so the cases differ in how far the first one is when the second comes.
+    for (const [progress, haltAt] of [['before its first write', 'before_the_first_write'], ['at its end', undefined]]) {
+      await t.test(`a second undo waits for the first, ${progress}, and writes nothing more`, async () => {
+        const desk = db.listing([BUYER]), at = await db.sold(desk, sell(desk, BUYER))
+        assert.deepEqual(await db.race({ member: SELLER, statement: undo(desk, at), haltAt }, { member: SELLER, statement: undo(desk, at) }),
+          { waitedFor: 'transactionid', answers: ['active', 'active'] })
+        assert.deepEqual(db.state(desk), { status: 'active', sale: null, notices: ['buyer system'], offers: ['buyer accepted'], ratings: 0 })
+      })
+    }
+
+    await t.test('a new offer, refused while the listing is sold, waits for the undo and is taken', async () => {
+      const desk = db.listing([BUYER, OTHER]), at = await db.sold(desk, sell(desk, BUYER))
+      assert.equal(await db.connect(db.as({ member: OTHER, statement: offer(desk, OTHER) })), 'refused:55000:item_unavailable_for_offer')
+      assert.deepEqual(await db.race({ member: SELLER, statement: undo(desk, at), haltAt: 'before_the_first_write' }, { member: OTHER, statement: offer(desk, OTHER) }),
+        { waitedFor: 'transactionid', answers: ['active', 'pending'] })
+      assert.deepEqual(db.state(desk), { status: 'active', sale: null, notices: ['seller offer', 'buyer system'], offers: ['buyer accepted', 'other accepted', 'other pending'], ratings: 0 })
+    })
+
+    await t.test('an offer made first stays when the undo is sent again', async () => {
+      const desk = db.listing([BUYER, OTHER]), at = await db.sold(desk, sell(desk, BUYER))
+      assert.equal(await db.done(SELLER, undo(desk, at)), 'active')
+      assert.deepEqual(await db.race({ member: OTHER, statement: offer(desk, OTHER) }, { member: SELLER, statement: undo(desk, at) }),
+        { waitedFor: 'transactionid', answers: ['pending', 'active'] })
+      assert.deepEqual(db.state(desk), { status: 'active', sale: null, notices: ['seller offer', 'buyer system'], offers: ['buyer accepted', 'other accepted', 'other pending'], ratings: 0 })
+    })
+
+    const TAKEN_DOWN = '{"ok": true, "affected": 1}'
+    await t.test('a takedown waits for the undo and takes the listing down', async () => {
+      const desk = db.listing([BUYER]), at = await db.sold(desk, sell(desk, BUYER))
+      assert.deepEqual(await db.race({ member: SELLER, statement: undo(desk, at), haltAt: 'before_the_first_write' }, { statement: takeDown(desk) }),
+        { waitedFor: 'transactionid', answers: ['active', TAKEN_DOWN] })
+      assert.deepEqual(db.state(desk), { status: 'deleted', sale: null, notices: ['buyer system'], offers: ['buyer accepted'], ratings: 0 })
+    })
+
+    await t.test('a listing taken down first does not come back through the undo', async () => {
+      const desk = db.listing([BUYER]), at = await db.sold(desk, sell(desk, BUYER))
+      assert.deepEqual(await db.race({ statement: takeDown(desk) }, { member: SELLER, statement: undo(desk, at) }),
+        { waitedFor: 'transactionid', answers: [TAKEN_DOWN, 'refused:42501:item_unavailable'] })
+      assert.deepEqual(db.state(desk), { status: 'deleted', sale: 'buyer', notices: ['buyer sold', 'saver sold'], offers: ['buyer accepted'], ratings: 0 })
+    })
+
     // The one meeting that can end in a deadlock: the undo holds the rows a deletion of the buyer's account goes on to,
     // the deletion holds the account row the undo's notice needs. PostgreSQL ends the side that looks first; each side
     // is given the shorter patience once.
@@ -316,6 +362,55 @@ test('what others do during an undo or an unarchive is served in turn', { skip: 
       assert.deepEqual(await db.race(unarchive, message), { waitedFor: 'advisory', answers: ['', 'sent'] })
       assert.equal(archives(desk), '0')
     })
+  } finally {
+    db.stop()
+  }
+})
+
+// The read-only files of the release compare every trigger of the listings with a list of their own. The triggers are
+// made here with the latest statement of each in the migrations; the functions they call are empty.
+test('PRECHECK and VERIFY refuse a trigger of the listings that is not the reviewed one', { skip: SKIP, timeout: 60_000 }, async () => {
+  const checks = [['PRECHECK', '  -- 5. Every trigger', 'END\n$precheck$'], ['VERIFY', '  -- Every trigger', '  -- What each function answers']].map(([kind, from, to]) => {
+    const file = readOps(`${kind}_20270101010000_undo_sale_and_unarchive.sql`), start = file.indexOf(from), end = file.indexOf(to, start)
+    assert.ok(start > 0 && end > start, `${kind} looks at the triggers`)
+    return `DO $check$ DECLARE listed text; BEGIN\n${file.slice(start, end)}END $check$`
+  })
+  const triggers = new Map()
+  for (const name of readdirSync(new URL('../supabase/migrations/', import.meta.url)).filter(name => name.endsWith('.sql')).sort()) {
+    for (const [statement, verb, trigger] of readMigration(name).matchAll(/^(CREATE|DROP) TRIGGER (?:IF EXISTS )?(\w+)\s[^;]*?\bON (?:public\.)?items\b[^;]*;/gim)) {
+      if (verb.toUpperCase() === 'CREATE') triggers.set(trigger, statement)
+      else triggers.delete(trigger)
+    }
+  }
+  const functions = new Set([...triggers.values()].map(statement => /EXECUTE FUNCTION ([\w.]+)\(/.exec(statement)[1]))
+  const db = startDatabase()
+  try {
+    db.sql(`CREATE SCHEMA search_private; CREATE SCHEMA translation_private;
+      ALTER TABLE public.items ${['description', 'images', 'image_dimensions', 'location', 'category', 'listing_details', 'condition', 'title_i18n', 'description_i18n',
+        'source_lang', 'location_check_token'].map(column => `ADD COLUMN ${column} text`).join(', ')};
+      ${[...functions].map(name => `CREATE OR REPLACE FUNCTION ${name}() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';`).join('\n')}
+      ${[...triggers.values()].map(statement => statement.replace(/^CREATE/i, 'CREATE OR REPLACE')).join('\n')}`)
+    const answers = async change => {
+      const said = []
+      for (const check of checks) said.push(await db.connect(`BEGIN; ${change}; SET LOCAL search_path = pg_catalog; ${check}; ROLLBACK;`))
+      return said
+    }
+    assert.deepEqual(await answers('SELECT'), ['', ''])
+
+    const guard = 'CREATE TRIGGER item_lifecycle_guard_update BEFORE UPDATE ON public.items FOR EACH ROW'
+    const GUARD = `O ${guard} EXECUTE FUNCTION public.guard_item_lifecycle_boundaries()`
+    const replaced = guard.replace('CREATE', 'CREATE OR REPLACE')
+    for (const [change, difference] of [
+      ['ALTER TABLE public.items DISABLE TRIGGER item_lifecycle_guard_update', `found ${GUARD.replace('O', 'D')}; missing ${GUARD}`],
+      [`${replaced} WHEN (false) EXECUTE FUNCTION public.guard_item_lifecycle_boundaries()`, `missing ${GUARD}; found O ${guard} WHEN (false) EXECUTE FUNCTION public.guard_item_lifecycle_boundaries()`],
+      [`${replaced} EXECUTE FUNCTION public.update_updated_at()`, `missing ${GUARD}; found O ${guard} EXECUTE FUNCTION public.update_updated_at()`],
+      ['DROP TRIGGER item_lifecycle_guard_update ON public.items', `missing ${GUARD}`],
+      ['CREATE TRIGGER one_more BEFORE DELETE ON public.items FOR EACH ROW EXECUTE FUNCTION public.update_updated_at()',
+        'found O CREATE TRIGGER one_more BEFORE DELETE ON public.items FOR EACH ROW EXECUTE FUNCTION public.update_updated_at()'],
+    ]) {
+      assert.deepEqual(await answers(change), [`refused:P0001:undo_sale_and_unarchive_precheck_drift:triggers:public.items:${difference}`,
+        `refused:P0001:undo_sale_and_unarchive_triggers:public.items:${difference}`], change)
+    }
   } finally {
     db.stop()
   }

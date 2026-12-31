@@ -2411,8 +2411,8 @@ difference or any failed step is a mismatch: stop and wait for the owner.
 
 | PRECHECK or VERIFY file | Remove line | File SHA-256 | Sent SQL SHA-256 |
 |---|---:|---|---|
-| `PRECHECK_20270101010000_undo_sale_and_unarchive.sql` | 2 | `73245657ae8727d12706619b086ecabf615a17dae32e28cd1fa2f018fe124661` | `935c9463cda41defcb25aee4936e83bcabfe0510ead1183720a7ca5a05b79468` |
-| `VERIFY_20270101010000_undo_sale_and_unarchive.sql` | 2 | `ad7641d5d9048dd0166848c04ac1ff1a895c28bd7568919100ff3995eeabd919` | `bdef40d17ea31f46429beb472d67e7ca88f88adb804c1e1ef13500ed336e34e0` |
+| `PRECHECK_20270101010000_undo_sale_and_unarchive.sql` | 2 | `88bcf3dac79b1cfd22f84299eda2b6d49e86693a43934ce8a29cca00642e787c` | `57afe53f7365f29e0fdc969d72b58a30b54ce42c6a5d4713e905746b562bdba6` |
+| `VERIFY_20270101010000_undo_sale_and_unarchive.sql` | 2 | `1c79469c6bb5aab6a605c0c981f577c31a0bba57a847b67b2555f52cf838ad27` | `5cb1606d480196b707d7fadb374a9949d7770235c706e275e9cf4d88210c7f96` |
 | `VERIFY_20261230202314_everyday_words.sql` | 2 | `97eb517def712196eb2e906de2bef8a24f168e6dac6a2fd4e4906b12f0c860e6` | `04ca73c1e99c6a0f5b9814cdcda6ba6a1d1ff5b632c3ac08abc34da13b7cf8f5` |
 | `VERIFY_20261229171725_saved_search_ride_route.sql` | 6 | `4745bf8b8cc8511e86f1fb17a2aa76843acdafee3bd1e68b9b2a4ff637fc7fa7` | `79b963d6b286c2697998d99d4bfcf37eaf0cb04c2b02ec9ad6f3c7b61fd3d33f` |
 | `VERIFY_20261224165903_email_reminder_switch.sql` | 2 | `3532b9828c75a57486d25b28206ee64c00878f38ebbfd68a41827c11baea90c0` | `eb2cb2f7746572b896c21e8cf65bc6075a1747c31b83716a583abe5f23748ac4` |

@@ -34,9 +34,9 @@ const VERIFY_D = 'VERIFY_20261207155104_community_campus_manual.sql'
 // What the campus checks release sends, pinned when it was reviewed: [file SHA-256, sent SQL SHA-256].
 const FROZEN = {
   '20270101010000_undo_sale_and_unarchive.sql': ['642e79d87b1b10551827f7ad11c3579831b69bed5fd916382cc8905d2a5b1a64', '2871c3258f5da6bb60fb9ccbbf93c5c3f0b3aff22ca17a20dc49b18d280a9b67'],
-  'PRECHECK_20270101010000_undo_sale_and_unarchive.sql': ['73245657ae8727d12706619b086ecabf615a17dae32e28cd1fa2f018fe124661', '935c9463cda41defcb25aee4936e83bcabfe0510ead1183720a7ca5a05b79468'],
-  'VERIFY_20270101010000_undo_sale_and_unarchive.sql': ['ad7641d5d9048dd0166848c04ac1ff1a895c28bd7568919100ff3995eeabd919', 'bdef40d17ea31f46429beb472d67e7ca88f88adb804c1e1ef13500ed336e34e0'],
-  'REGRESSION_20270101010000_undo_sale_and_unarchive.sql': ['cb8979580760d176b4db5571e617a3ad1cbb5ef37d7a0f725a5a45557bae09b3', '683875f8c97dcab69dfe1348dda19ac886931e1a717a3b8014265ee5060c9418'],
+  'PRECHECK_20270101010000_undo_sale_and_unarchive.sql': ['88bcf3dac79b1cfd22f84299eda2b6d49e86693a43934ce8a29cca00642e787c', '57afe53f7365f29e0fdc969d72b58a30b54ce42c6a5d4713e905746b562bdba6'],
+  'VERIFY_20270101010000_undo_sale_and_unarchive.sql': ['1c79469c6bb5aab6a605c0c981f577c31a0bba57a847b67b2555f52cf838ad27', '5cb1606d480196b707d7fadb374a9949d7770235c706e275e9cf4d88210c7f96'],
+  'REGRESSION_20270101010000_undo_sale_and_unarchive.sql': ['e678f1d70cbf7973fe8d975c3706c91881b3efc1503e113c64a5a775ed544349', '176d08d4634530476e05a2abf1cd434897f4c45c41e4a04c2936aced7542d81e'],
   '20261230202314_everyday_words.sql': ['1decacd6a2d18e208e80dc890c3f8141e0b1a7ae7895399be9537dc508edb5aa', '026fa29d9a36346eeb67a4ddd2191d7a44b3fdfd9a9dd73ae0b14fb5cccf4afb'],
   'PRECHECK_20261230202314_everyday_words.sql': ['7c58d0eb6adeb10da1d535b95d9fd41496012a9800b8e2837c7627bed91eba47', '7aa743b9c74d002793ec50aef9024b72a0d20e692637208a1de81f0e5decaca3'],
   'VERIFY_20261230202314_everyday_words.sql': ['97eb517def712196eb2e906de2bef8a24f168e6dac6a2fd4e4906b12f0c860e6', '04ca73c1e99c6a0f5b9814cdcda6ba6a1d1ff5b632c3ac08abc34da13b7cf8f5'],
