@@ -362,7 +362,7 @@
         <!-- The only feedback that a search or a category tap changed the
              feed. Without a live region the list silently reshuffles. -->
         <view v-if="!loading && !fetchError && (searchText || selectedCategory)" class="result-count" role="status" aria-live="polite" aria-atomic="true">
-          <text>{{ filteredItems.length }} {{ tc('home.results', filteredItems.length) }}</text>
+          <text>{{ hasMore && filteredItems.length ? t('home.resultsMore', { n: filteredItems.length }) : filteredItems.length + ' ' + tc('home.results', filteredItems.length) }}</text>
         </view>
         <view class="waterfall" :key="listingType">
           <view v-for="(col, ci) in columns" :key="ci" class="wf-col u-stagger">
