@@ -196,7 +196,7 @@ test('all affected pages route private async commits through the page scope', ()
   assert.match(profile, /if \(\(await loadMine\(uid, \{ forceItems: true \}\)\)\.itemsOk && isCurrent\(\)\)/)
   assert.equal(
     [...profile.matchAll(/if \(!\(await loadMine\(uid, \{ forceItems: true \}\)\)\.itemsOk\) return/g)].length,
-    3,
+    4,
     'item mutations must depend on the items partition, not an unrelated favorites failure',
   )
 
