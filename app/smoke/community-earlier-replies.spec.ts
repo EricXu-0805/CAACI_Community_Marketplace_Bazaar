@@ -240,7 +240,10 @@ test('the reply sheet of an update with 250 replies shows every one, and says th
   const rows = replies(UPDATE.id, 250, { 200: 120 })
   const { server, sheet } = await openSheet(page, rows)
   const earlier = sheet.locator('[data-test=earlier-replies]')
+  const title = sheet.locator('#plaza-comments-title')
   await expect(sheet.locator('.cs-item')).toHaveCount(100)
+  // The title counts the update's replies, not the ones read so far.
+  await expect(title).toHaveText(text('plaza.commentCount').replace('{count}', '250'))
   expect(await shown(page, '.comment-sheet')).toEqual(drawn(rows, 151))
   await expect(earlier).toBeVisible()
   await expect(sheet.locator('.cmt-end')).toHaveCount(0)
@@ -255,7 +258,20 @@ test('the reply sheet of an update with 250 replies shows every one, and says th
   expect(await shown(page, '.comment-sheet')).toEqual(drawn(rows, 1))
   await expect(earlier).toHaveCount(0)
   await expect(sheet.locator('.cmt-end')).toBeVisible()
+  await expect(title).toHaveText(text('plaza.commentCount').replace('{count}', '250'))
   expect(server.reads).toEqual(['newest', 'before 151', 'before 51'])
+})
+
+test('the reply sheet of an update with two replies counts them, and a reply sent there once', async ({ page }) => {
+  const { server, sheet } = await openSheet(page, replies(UPDATE.id, 2))
+  const title = sheet.locator('#plaza-comments-title')
+  await expect(sheet.locator('.cs-item')).toHaveCount(2)
+  await expect(title).toHaveText(text('plaza.commentCount').replace('{count}', '2'))
+  await sheet.locator('textarea').fill('One more reply')
+  await sheet.locator('.ci-send').click()
+  await expect(sheet.locator('.cs-item')).toHaveCount(3)
+  await expect(title).toHaveText(text('plaza.commentCount').replace('{count}', '3'))
+  expect(server.writes).toHaveLength(1)
 })
 
 test('the reply sheet of an update with exactly one page of replies learns from one more read that it has them all', async ({ page }) => {

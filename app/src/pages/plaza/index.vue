@@ -420,7 +420,7 @@
       :style="[kbLift, viewportSheetStyle]"
     >
       <view class="cmt-header">
-        <text id="plaza-comments-title" class="cmt-htitle">{{ t('plaza.commentCount', { count: comments.length }) }}</text>
+        <text id="plaza-comments-title" class="cmt-htitle">{{ t('plaza.commentCount', { count: Math.max(commentingPost.comment_count || 0, comments.length) }) }}</text>
         <view class="as-close" role="button" tabindex="0" :aria-label="t('a11y.close')" @click.stop="closeComments"><view class="cs-x"></view></view>
       </view>
       <scroll-view class="cmt-scroll" scroll-y>
