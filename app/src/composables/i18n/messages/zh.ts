@@ -1058,6 +1058,7 @@ const zh: Record<string, string> = {
   'plaza.hiddenContact': '如有异议，请联系站务',
   'plaza.blockedAuthor': '你已屏蔽该用户',
   'plaza.blockedUser': '已屏蔽的用户',
+  'plaza.replyTargetBlocked': '你已屏蔽对方，写好的内容还在，会直接回复话题',
   'plaza.unblock': '取消屏蔽',
   'plaza.replyFailed': '没发出去，点此重试',
   'plaza.watch': '订阅话题',

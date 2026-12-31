@@ -1066,6 +1066,7 @@ const en: Record<string, string> = {
   'plaza.hiddenContact': 'If you disagree, contact the site team.',
   'plaza.blockedAuthor': "You've blocked this user.",
   'plaza.blockedUser': 'Someone you blocked',
+  'plaza.replyTargetBlocked': "You've blocked this user. Your text is kept as a reply to the topic.",
   'plaza.unblock': 'Unblock',
   'plaza.replyFailed': "Didn't send. Tap to retry.",
   'plaza.watch': 'Watch',

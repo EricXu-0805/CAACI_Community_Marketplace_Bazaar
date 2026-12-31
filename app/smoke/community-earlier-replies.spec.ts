@@ -43,19 +43,33 @@ interface ReplyServer {
   /** A read named here is answered with a failure, once. */
   failOnce: Set<string>
   /** Makes every read named so wait. `asked` settles when the page first makes one; `release` answers them all. */
-  hold(read: string): { asked: Promise<void>; release: () => void }
+  hold(read: string): Held
+  /** Makes the next reply sent wait in the same way. Then it is stored and answered, or its answer is lost, stored or not. */
+  holdNextWrite(outcome: 'answered' | 'stored, answer lost' | 'not stored'): Held
 }
+interface Held { asked: Promise<void>; release: () => void }
 
 async function serveReplyPages(page: Page, rows: Reply[]): Promise<ReplyServer> {
-  const held = new Map<string, { noteAsked: () => void; released: Promise<void> }>()
+  interface Gate { noteAsked: () => void; released: Promise<void> }
+  const gate = (): [Gate, Held] => {
+    let noteAsked!: () => void
+    let release!: () => void
+    const asked = new Promise<void>(resolve => { noteAsked = resolve })
+    return [{ noteAsked, released: new Promise<void>(resolve => { release = resolve }) }, { asked, release }]
+  }
+  const held = new Map<string, Gate>()
+  let heldWrite: (Gate & { outcome: string }) | null = null
   const server: ReplyServer = {
     rows, reads: [], likeReads: 0, writes: [], failOnce: new Set(),
     hold(read) {
-      let noteAsked!: () => void
-      let release!: () => void
-      const asked = new Promise<void>(resolve => { noteAsked = resolve })
-      held.set(read, { noteAsked, released: new Promise<void>(resolve => { release = resolve }) })
-      return { asked, release }
+      const [waiting, control] = gate()
+      held.set(read, waiting)
+      return control
+    },
+    holdNextWrite(outcome) {
+      const [waiting, control] = gate()
+      heldWrite = { ...waiting, outcome }
+      return control
     },
   }
   const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
@@ -68,12 +82,21 @@ async function serveReplyPages(page: Page, rows: Reply[]): Promise<ReplyServer> 
     if (request.method() === 'POST') {
       const body = request.postDataJSON()
       server.writes.push(body)
-      return route.fulfill(json({
+      const written = {
         id: replyId(Math.max(0, ...server.rows.map(row => numbered(row.id))) + server.writes.length),
         post_id: body.post_id, user_id: body.user_id, content: body.content,
         content_i18n: null, parent_comment_id: body.parent_comment_id, like_count: 0,
         created_at: new Date().toISOString(), profile: profile(READER, 'Reader'),
-      }, 201))
+      }
+      const waiting = heldWrite
+      heldWrite = null
+      if (waiting) {
+        waiting.noteAsked()
+        await waiting.released
+        if (waiting.outcome !== 'not stored') server.rows = [...server.rows, written]
+        if (waiting.outcome !== 'answered') return route.abort()
+      }
+      return route.fulfill(json(written, 201))
     }
     const query = new URL(request.url()).searchParams
     const ofTopic = server.rows.filter(row => `eq.${row.post_id}` === query.get('post_id'))
@@ -670,4 +693,216 @@ test('replies show in full while the list of blocked people cannot be read, and 
   await expect(page.locator('.secondary-page--list .u-sk')).toHaveCount(0)
   await page.locator('.secondary-page--list .back-btn').click()
   await expect(row).toHaveText(text('plaza.blockedUser'))
+})
+
+/*
+ * The reply box, when the person whose reply is being answered gets blocked. What was typed is never
+ * lost and never sent twice; it goes to the topic once nothing is left to find out about an earlier send.
+ */
+const TYPED = 'What the reader has to say'
+const replyingTo = (whom: string) => `${text('plaza.replyingTo')} ${whom}`
+// Blocks somebody while the page stays as it is, as another page of the app does.
+const block = (page: Page, person: string) => page.evaluate(async id => {
+  const modulePath = '/src/composables/useModeration.ts'
+  const { useModeration } = await import(modulePath)
+  await useModeration().blockUser(id)
+}, person)
+const navigateTo = (page: Page, url: string) => page.evaluate(to => {
+  (window as unknown as { uni: { navigateTo(target: { url: string }): void } }).uni.navigateTo({ url: to })
+}, url)
+// What the profile page and the list of blocked people read about somebody.
+async function serveProfiles(page: Page) {
+  const people = [profile(AUTHOR, 'Topic Author'), profile(BOB, BOB_NAME)]
+  await page.route('**/rest/v1/profiles?**', route => {
+    const named = people.filter(person => new URL(route.request().url()).searchParams.get('id')?.includes(person.id))
+    const one = route.request().headers().accept?.includes('vnd.pgrst.object')
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(one ? named[0] : named) })
+  })
+}
+// Opens somebody's profile over the page, blocks them there and goes back.
+async function blockOnProfile(page: Page, person: string) {
+  await navigateTo(page, `/pages/seller/index?id=${person}`)
+  const theirs = page.locator('.secondary-page--seller')
+  await theirs.locator('.seller-actions').getByRole('button', { name: text('a11y.more'), exact: true }).click()
+  await page.getByText(text('chat.blockUser'), { exact: true }).click()
+  await page.locator('uni-modal .uni-modal__btn_primary').click()
+  await expect(theirs.locator('.blocked-state')).toBeVisible()
+  await theirs.locator('.back-btn').click()
+}
+// Opens the list of blocked people over the page, unblocks the only one there and goes back.
+async function unblockInList(page: Page) {
+  await navigateTo(page, '/pages/blocked/index')
+  const list = page.locator('.secondary-page--list')
+  await list.locator('.row .unblock-btn').click()
+  await page.locator('uni-modal .uni-modal__btn_primary').click()
+  await expect(list.locator('.row')).toHaveCount(0)
+  await list.locator('.back-btn').click()
+}
+
+for (const inSheet of [false, true]) {
+  const where = inSheet ? 'in the reply sheet' : 'on the topic page'
+
+  test(`somebody blocked on their profile while a reply to them is being written is folded, and the text goes to the topic ${where}`, async ({ page }) => {
+    const { server, list, bar, box, send } = await openReplies(page, inSheet, postId => byBob(replies(postId, 2), 1), async () => {
+      await serveBlockedAuthor(page, BOB, false)
+      await serveProfiles(page)
+    })
+    const row = list.locator('.cs-item').first()
+    await row.locator('.cs-reply-btn').click()
+    await expect(bar).toHaveText(replyingTo(`@${BOB_NAME}`))
+    await box.fill(TYPED)
+
+    await blockOnProfile(page, BOB)
+    await expect(row).toHaveText(text('plaza.blockedUser'))
+    await expect(bar).toHaveCount(0)
+    await expect(box).toHaveValue(TYPED)
+    await expect(send).toHaveAttribute('aria-disabled', 'false')
+    await send.click()
+    await expect.poll(() => server.writes.length).toBe(1)
+    expect(server.writes[0]).toMatchObject({ content: TYPED, parent_comment_id: null, reply_to_comment_id: null })
+
+    await unblockInList(page)
+    await expect(row.locator('.cs-content')).toHaveText(`${BOB_SAID} 1`)
+    await expect(row.locator('.cs-reply-btn')).toBeVisible()
+    // The replies were read once, when they were opened: blocking and unblocking show without another read.
+    expect(server.reads).toEqual(['newest'])
+  })
+
+  test(`a reply that is on its way when its person gets blocked is sent, and leaves the box ${where}`, async ({ page }) => {
+    const { server, list, bar, box, send, line } = await openReplies(page, inSheet, postId => byBob(replies(postId, 2), 1),
+      () => serveBlockedAuthor(page, BOB, false))
+    await list.locator('.cs-item').first().locator('.cs-reply-btn').click()
+    await box.fill(TYPED)
+    const write = server.holdNextWrite('answered')
+    await send.click()
+    await write.asked
+    await block(page, BOB)
+    await expect(list.locator('.cs-item').first()).toHaveText(text('plaza.blockedUser'))
+    write.release()
+    await expect.poll(() => announced(page)).toContain(text('plaza.commented'))
+    await expect(box).toHaveValue('')
+    for (const part of [bar, line]) await expect(part).toHaveCount(0)
+    await expect(list.locator('.cs-item', { hasText: TYPED })).toHaveCount(1)
+    expect(server.writes).toHaveLength(1)
+    expect(server.writes[0]).toMatchObject({ parent_comment_id: replyId(1), reply_to_comment_id: replyId(1) })
+  })
+
+  for (const [during, by] of [[false, 'the line'], [false, 'Send'], [false, 'Enter'], [true, 'the line']] as const) {
+    for (const outcome of ['stored, answer lost', 'not stored'] as const) {
+      const stored = outcome !== 'not stored'
+      test(`a reply that got no answer and was ${stored ? 'stored' : 'not stored'} is ${stored ? 'found' : 'not sent again'} by ${by} once its person is blocked ${during ? 'while it is sent' : 'afterwards'} ${where}`, async ({ page }) => {
+        const { server, list, bar, box, send, line } = await openReplies(page, inSheet, postId => byBob(replies(postId, 2), 1),
+          () => serveBlockedAuthor(page, BOB, false))
+        await list.locator('.cs-item').first().locator('.cs-reply-btn').click()
+        await box.fill(TYPED)
+        const write = server.holdNextWrite(outcome)
+        await send.click()
+        await write.asked
+        if (during) await block(page, BOB)
+        write.release()
+        await expect(line).toBeVisible()
+        if (!during) await block(page, BOB)
+
+        // Nothing says yet whether it was stored, so all of it stays. Only the name is gone.
+        await expect(bar).toHaveText(replyingTo(text('plaza.blockedUser')))
+        await expect(list.locator('.cs-item').first()).toHaveText(text('plaza.blockedUser'))
+        await expect(box).toHaveValue(TYPED)
+        await expect(line).toBeVisible()
+        if (by === 'the line') await line.click()
+        else if (by === 'Send') await send.click()
+        else await box.press('Enter')
+        await expect(line).toHaveCount(0)
+        await expect(bar).toHaveCount(0)
+        // The thread was read once more to find out, and nothing was sent.
+        expect(server.reads).toEqual(['newest', 'newest'])
+        expect(server.writes).toHaveLength(1)
+        const own = list.locator('.cs-item', { hasText: TYPED })
+        if (stored) {
+          await expect.poll(() => announced(page)).toEqual([text('plaza.commented')])
+          await expect(own).toHaveCount(1)
+          await expect(box).toHaveValue('')
+          return
+        }
+        await expect.poll(() => announced(page)).toEqual([text('plaza.replyTargetBlocked')])
+        await expect(own).toHaveCount(0)
+        await expect(box).toHaveValue(TYPED)
+        await expect(send).toHaveAttribute('aria-disabled', 'false')
+        await send.click()
+        await expect(own).toHaveCount(1)
+        await expect(box).toHaveValue('')
+        expect(server.writes).toHaveLength(2)
+        expect(server.writes[1]).toMatchObject({ content: TYPED, parent_comment_id: null, reply_to_comment_id: null })
+      })
+    }
+  }
+}
+
+test('a reply being written to the author of the topic is there again once they are unblocked on the page', async ({ page }) => {
+  const { server, list, bar, box, send } = await openReplies(page, false, postId => replies(postId, 2), async () => {
+    await serveBlockedAuthor(page, AUTHOR, false)
+    await serveProfiles(page)
+  })
+  await list.locator('.cs-item').nth(1).locator('.cs-reply-btn').click()
+  await box.fill(TYPED)
+  await blockOnProfile(page, AUTHOR)
+  const unblock = page.getByRole('button', { name: text('plaza.unblock'), exact: true })
+  await expect(unblock).toBeVisible()
+  await expect(page.locator('.input-wrapper')).toHaveCount(0)
+  await unblock.click()
+  await expect(bar).toHaveText(replyingTo('@Topic Author'))
+  await expect(box).toHaveValue(TYPED)
+  await send.click()
+  await expect.poll(() => server.writes.length).toBe(1)
+  expect(server.writes[0]).toMatchObject({ content: `@Topic Author ${TYPED}`, parent_comment_id: replyId(2), reply_to_comment_id: replyId(2) })
+})
+
+for (const elsewhere of [false, true]) {
+  const way = elsewhere ? 'in the list of blocked people' : 'on the page'
+
+  test(`a draft that came back to the blocked author's own reply answers it once they are unblocked ${way}`, async ({ page }) => {
+    await installTopicFixture(page, { user: null })
+    // All the replies are on the newest page.
+    const server = await serveReplyPages(page, replies(TOPIC.id, 6))
+    await serveSignIn(page)
+    await serveBlockedAuthor(page)
+    await serveProfiles(page)
+    await page.goto(topicUrl(), { waitUntil: 'networkidle' })
+    const box = page.locator('.input-wrapper textarea')
+    await box.fill(TYPED)
+    await page.locator(`[id="reply-${replyId(5)}"] .cs-reply-btn`).click()
+    await expect(page).toHaveURL(/pages\/login\/index\?intent=[A-Za-z0-9_-]{12,80}$/)
+    await signInWithPassword(page)
+    // The page shows this once it has read the replies and looked for the one the draft answered.
+    const notice = page.locator('uni-modal')
+    await expect(notice.locator('.uni-modal__bd')).toHaveText(TYPED)
+    await notice.getByText(text('a11y.close'), { exact: true }).click()
+
+    const unblock = page.getByRole('button', { name: text('plaza.unblock'), exact: true })
+    await expect(unblock).toBeVisible()
+    if (elsewhere) await unblockInList(page)
+    else await unblock.click()
+    await expect(page.locator('.reply-bar')).toHaveText(replyingTo(`@${FIFTH}`))
+    await expect(box).toHaveValue(TYPED)
+    // Everything the page has said since it was opened: nothing about the reply or its author.
+    const said = await announced(page)
+    for (const key of ['plaza.replyTargetBlocked', 'plaza.blockedAuthor', 'plaza.replyTargetGone']) expect(said).not.toContain(text(key))
+    await page.locator('.send-btn').click()
+    await expect.poll(() => server.writes.length).toBe(1)
+    expect(server.writes[0]).toMatchObject({ parent_comment_id: replyId(5), reply_to_comment_id: replyId(5) })
+  })
+}
+
+test('a link to a reply opens on it after its topic author is unblocked in the list of blocked people', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await installTopicFixture(page)
+  const server = await serveReplyPages(page, replies(TOPIC.id, 60))
+  await serveBlockedAuthor(page)
+  await serveProfiles(page)
+  await page.goto(topicUrl(`&comment=${replyId(55)}`), { waitUntil: 'networkidle' })
+  await expect(page.getByRole('button', { name: text('plaza.unblock'), exact: true })).toBeVisible()
+  await unblockInList(page)
+  const target = page.locator(`[id="reply-${replyId(55)}"]`)
+  await expect(target).toHaveClass(/cs-item--anchor/)
+  await expect(target).toBeInViewport()
+  expect(server.reads).toEqual(['newest'])
 })

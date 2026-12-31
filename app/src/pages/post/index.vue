@@ -358,7 +358,7 @@
 
     <view v-if="post && !authorBlocked" class="input-wrapper" :style="kbLift">
       <view v-if="replyTo && !replyRestricted && !post.locked_at" class="reply-bar">
-        <text class="reply-label">{{ t('plaza.replyingTo') }} @{{ replyTo.profile?.nickname || t('app.user') }}</text>
+        <text class="reply-label">{{ t('plaza.replyingTo') }} {{ blockedIds.has(replyTo.user_id) ? t('plaza.blockedUser') : '@' + (replyTo.profile?.nickname || t('app.user')) }}</text>
         <view class="reply-x" role="button" :aria-label="t('a11y.close')" @click="replyTo = null">
           <view class="rx-inner"></view>
         </view>
@@ -417,7 +417,7 @@ const mpChrome = mpChromeVars()
 import AppToast from '../../components/AppToast.vue'
 // #endif
 import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
-import { onLoad, onUnload, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
+import { onLoad, onShow, onUnload, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import { useI18n } from '../../composables/useI18n'
 import { useAuth } from '../../composables/useAuth'
 import { useTheme } from '../../composables/useTheme'
@@ -608,6 +608,15 @@ async function onUnblockAuthor() {
     unblocking.value = false
   }
 }
+// They can be unblocked on another page too: in the list of blocked people, or on their profile. The
+// same is then looked for once this page is on screen again, for only there can it scroll to a reply.
+let unblockedElsewhere = false
+watch(authorBlocked, blocked => { unblockedElsewhere = !blocked && !unblocking.value })
+onShow(() => {
+  if (!unblockedElsewhere) return
+  unblockedElsewhere = false
+  if (!loadingComments.value && !commentsError.value) void findNamedReplies()
+})
 // P2.7: items this author's just-published post could not link (author only).
 const attachPendingIds = ref<string[]>([])
 const attachItemNames = ref<Record<string, string>>({})
@@ -715,6 +724,13 @@ watch(commentText, typed => {
   // The line belongs to the text that failed, not to whatever is typed next.
   if (replyFailed.value && typed !== failedReply?.typed) replyFailed.value = false
 })
+// Somebody the reader blocks is not answered any more: what is typed stays, as a reply to the topic.
+// Not while a send is out or its outcome is unknown, since that send named the reply. And not while
+// the topic's own author is blocked: there is no box then, and unblocking brings it back as it was.
+watch(() => !submitting.value && !replyFailed.value && !authorBlocked.value
+  && !!replyTo.value && blockedIds.value.has(replyTo.value.user_id), blocked => {
+  if (blocked) replyTo.value = null
+})
 // D-75 item 2: what is typed here and not sent stays in this browser for the account, by topic.
 // keepToken is taken when the page reads the topic; signed out nothing is kept.
 let keepToken: AccountRequestToken | null = null
@@ -809,13 +825,18 @@ async function restoreReplyTarget(): Promise<boolean> {
   const shown = repliesShown()
   const answered = comments.value.find(comment => comment.id === returnedId)
     ?? (earlierComments.value === 'end' ? null : await findEarlierReply({ id: returnedId }, shown))
-  if (answered === undefined || !shown() || returnedReplyToId.value !== returnedId) return false
+  // A topic whose author the reader has blocked shows no reply box: the reply stays noted meanwhile.
+  if (answered === undefined || authorBlocked.value || !shown() || returnedReplyToId.value !== returnedId) return false
   const loaded = comments.value.find(comment => comment.id === returnedId)
+  const blocked = !!answered && blockedIds.value.has(answered.user_id)
   // Read by its id but further back than the replies read so far. A list read back to the first
   // reply without it means it is gone.
-  if (answered && !loaded && earlierComments.value !== 'end') return false
+  if (answered && !blocked && !loaded && earlierComments.value !== 'end') return false
   returnedReplyToId.value = ''
-  if (loaded) replyTo.value = loaded
+  if (blocked) {
+    const title = t(hasVisibleText(commentText.value) ? 'plaza.replyTargetBlocked' : 'plaza.blockedAuthor')
+    uni.showToast({ title, icon: 'none', duration: 3500 })
+  } else if (loaded) replyTo.value = loaded
   // Not there to read any more. The text stays, as a reply to the topic.
   else uni.showToast({ title: t('plaza.replyTargetGone'), icon: 'none', duration: 3500 })
   return true
@@ -1434,6 +1455,9 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
   await awaitAuthReady()
   if (retry && (failedReply !== retry || !isAccountRequestCurrent(retry.token)
     || commentText.value !== retry.typed || (replyTo.value?.id ?? null) !== retry.replyToId)) return
+  // Its person has been blocked since a send that got no answer: the thread is asked first, as the line
+  // below the box does. Sent from here, the same text could be published twice.
+  if (!retry && replyFailed.value && replyTo.value && blockedIds.value.has(replyTo.value.user_id)) return retryReply()
   if (!requireAuth(undefined, 'navigateTo', {
     kind: 'reply', postId: post.value?.id ?? '', text: commentText.value, replyToId: replyTo.value?.id ?? null,
   }) || !currentUser.value) return
@@ -1540,6 +1564,12 @@ async function retryReply() {
     return
   } finally {
     if (isAccountRequestCurrent(failed.token)) submitting.value = false
+  }
+  // Not written, and its person has been blocked since: it is not sent to them again.
+  if (replyTo.value && blockedIds.value.has(replyTo.value.user_id)) {
+    replyFailed.value = false
+    uni.showToast({ title: t('plaza.replyTargetBlocked'), icon: 'none', duration: 3500 })
+    return
   }
   await onSubmitComment(undefined, failed)
 }

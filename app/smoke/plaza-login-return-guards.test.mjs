@@ -146,6 +146,18 @@ test('a reply target that disappeared keeps the restored text and announces why'
   assert.equal(h.toasts[0]?.title, 'plaza.replyTargetGone')
 })
 
+for (const [text, told] of [[DRAFT.text, 'plaza.replyTargetBlocked'], ['', 'plaza.blockedAuthor']]) {
+  test(`a reply target by somebody the reader has blocked is not answered, and ${text ? 'the restored text stays' : 'an empty box says only who that is'}`, async () => {
+    const h = fixture()
+    h.blockedIds.value.add(ANSWERED.user_id)
+    await h.restore({ ...DRAFT, text })
+    assert.deepEqual(h.toasts, [{ title: told, icon: 'none', duration: 3500 }])
+    assert.deepEqual([h.commentText.value, h.replyTo.value, h.held()], [text, null, false])
+    await h.send()
+    assert.deepEqual(h.created, text ? [{ postId: UPDATE.id, text, parentId: null, replyToId: null }] : [])
+  })
+}
+
 /*
  * FA2: the text is in the box before the replies are read, and the reply it answered is known only
  * once they are. Send in between used to send it to the update itself. NESTED answers the reply at
