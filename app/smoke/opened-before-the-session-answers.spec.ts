@@ -134,3 +134,45 @@ for (const member of [false, true]) {
     await expect(page.getByText(text('wechat.checking'), { exact: true })).toHaveCount(0)
   })
 }
+
+// Here the session has answered long before: the member opens the page from inside the app.
+test('the account link page, opened by a member who signs out while it asks, finishes checking', async ({ page }) => {
+  await installTopicFixture(page)
+  await noteAnnouncements(page)
+  let answer!: () => void
+  const answered = new Promise<void>(done => { answer = done })
+  let asked = 0
+  await page.route('**/api/auth/wechat-login', async route => {
+    const { action } = route.request().postDataJSON() as { action: string }
+    if (action === 'capabilities' && ++asked === 1) await answered
+    return route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify(action === 'capabilities' ? { login: true, account_link: true } : { linked: false }),
+    })
+  })
+  await page.goto('/#/pages/settings/index')
+  expect(await page.evaluate(async () => {
+    const modulePath = '/src/composables/useAuth.ts'
+    const { useAuth } = await import(modulePath)
+    const auth = useAuth()
+    await auth.awaitAuthReady()
+    return auth.isLoggedIn.value
+  })).toBe(true)
+  const asking = page.waitForRequest(request => request.url().includes('/api/auth/wechat-login'))
+  await page.evaluate(() => {
+    const api = (window as unknown as { uni: { navigateTo: (value: { url: string }) => void } }).uni
+    api.navigateTo({ url: '/pages/account-link/index' })
+  })
+  await asking
+  await expect(page.getByText(text('wechat.checking'), { exact: true })).toBeVisible()
+  await page.evaluate(async () => {
+    (window as Held).__announced = false
+    const modulePath = '/src/composables/useAuth.ts'
+    const { useAuth } = await import(modulePath)
+    await useAuth().signOut({ redirect: false })
+  })
+  await page.waitForFunction(() => !!(window as Held).__announced)
+  answer()
+  await expect(page.getByRole('button', { name: text('wechat.signin'), exact: true })).toBeVisible()
+  await expect(page.getByText(text('wechat.checking'), { exact: true })).toHaveCount(0)
+})
