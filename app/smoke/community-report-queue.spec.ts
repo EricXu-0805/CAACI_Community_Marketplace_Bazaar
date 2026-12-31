@@ -36,7 +36,7 @@ const topic = (fields: Record<string, unknown>) => ({
   like_count: 0, comment_count: 0, thumbnail: null, created_at: TIME, last_activity_at: TIME, ...fields,
 })
 
-async function openConsole(page: Page, lists: { queue?: unknown[]; topics?: (status: string | null) => unknown[] }) {
+async function openConsole(page: Page, lists: { queue?: unknown[]; topics?: (status: string | null) => unknown[] }, role: 'owner' | 'operator' = 'owner') {
   await page.addInitScript(() => { localStorage.setItem('welcomed', '1'); localStorage.setItem('lang', 'en') })
   await page.routeWebSocket(/supabase\.co/, socket => socket.close())
   await page.route('**/*.supabase.co/**', route => route.fulfill({ json: [] }))
@@ -53,9 +53,11 @@ async function openConsole(page: Page, lists: { queue?: unknown[]; topics?: (sta
     const query = new URL(request.url()).searchParams
     const resource = query.get('resource')
     const data = resource === 'whoami' ? {
-      admin_id: OWNER, token_id: TOKEN_ID, admin_name: 'Test owner', admin_email: 'owner@example.invalid', role: 'owner',
+      admin_id: OWNER, token_id: TOKEN_ID, admin_name: 'Test owner', admin_email: 'owner@example.invalid', role,
       source: 'token', expires_at: null, server_now: new Date().toISOString(),
-      capabilities: ['apply_ban', 'resolve_target_reports', 'set_post_pinned', 'upsert_banner', 'delete_banner'],
+      capabilities: role === 'owner'
+        ? ['apply_ban', 'resolve_target_reports', 'set_post_pinned', 'upsert_banner', 'delete_banner']
+        : ['apply_ban', 'takedown_content'],
     }
       : resource === 'stats' ? { active_suspensions: 0, pending_reports: (lists.queue || []).length, pending_appeals: 0, shadow_banned: 0, oldest_pending_hours: null }
       : resource === 'report_queue' ? (lists.queue || [])
@@ -184,3 +186,67 @@ test('each governance button asks for a reason and sends its own action', async 
     { action: 'restore_content', target_type: 'post', target_id: hidden.id, reason: REASON },
   ])
 })
+
+test('an operator removes a topic and bans the author of another from the Topics tab', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const first = topic({ id: uuid(3), title: 'A topic to remove' })
+  const second = topic({ id: uuid(4), title: 'A topic whose author is banned' })
+  const official = topic({ id: uuid(6), title: 'Read this first', is_official: true })
+  let writes: Array<Record<string, unknown>> = []
+  const removed = () => writes.filter(write => write.action === 'takedown_content').map(write => write.target_id)
+  writes = await openConsole(page, {
+    topics: status => [first, second, official]
+      .filter(row => removed().includes(row.id) === (status === 'hidden'))
+      .map(row => (status === 'hidden' ? { ...row, status: 'hidden' } : row)),
+  }, 'operator')
+  await page.getByRole('tab', { name: text('admin.tabTopics'), exact: true }).click()
+
+  const firstCard = page.locator(`.card[data-topic-id="${first.id}"]`)
+  const remove = firstCard.getByRole('button', { name: text('admin.takedownContent'), exact: true })
+  const ban = firstCard.getByRole('button', { name: text('admin.banAuthor'), exact: true })
+  for (const button of [remove, ban]) {
+    await expect(button).toBeVisible()
+    expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  }
+  await expect(page.locator(`.card[data-topic-id="${official.id}"]`).getByRole('button', { name: text('admin.takedownContent'), exact: true })).toBeVisible()
+
+  await remove.click()
+  const removal = page.getByRole('dialog', { name: text('admin.takedownConfirmTitle') })
+  await expect(removal.locator('.reason-impact')).toBeVisible()
+  expect(await removal.locator('.reason-impact').evaluate(element => (element as HTMLElement).innerText)).toMatch(/^A topic to remove\n/)
+  await page.locator('#admin-reason-input textarea').fill(REASON)
+  await removal.locator('.reason-confirm').click()
+  await expect.poll(() => writes.length).toBe(1)
+  await expect(removal).toHaveCount(0)
+  expect(writes).toMatchObject([{ action: 'takedown_content', target_type: 'post', target_id: first.id, reason: REASON }])
+  await expect(firstCard).toHaveCount(0)
+  await page.getByRole('button', { name: text('admin.topicsHidden'), exact: true }).click()
+  await expect(page.locator(`.card[data-topic-id="${first.id}"]`)).toBeVisible()
+
+  await page.getByRole('button', { name: text('admin.topicsVisible'), exact: true }).click()
+  await page.locator(`.card[data-topic-id="${second.id}"]`).getByRole('button', { name: text('admin.banAuthor'), exact: true }).click()
+  await page.locator('.uni-actionsheet__cell').filter({ hasText: text('admin.banL3') }).click()
+  const banDialog = page.getByRole('dialog', { name: text('admin.banConfirmTitle') })
+  await expect(banDialog).toBeVisible()
+  await page.locator('#admin-reason-input textarea').fill(REASON)
+  await banDialog.locator('.reason-confirm').click()
+  await expect.poll(() => writes.length).toBe(2)
+  await expect(banDialog).toHaveCount(0)
+  expect(writes[1]).toMatchObject({ action: 'apply_ban', target_id: AUTHOR, level: 3, reason: REASON })
+  expect(removed()).toEqual([first.id])
+})
+
+for (const role of ['operator', 'owner'] as const) {
+  test(`a hidden topic offers only restoring it and an official one no ban, for the ${role}`, async ({ page }) => {
+    const official = topic({ id: uuid(3), title: 'Read this first', is_official: true })
+    const hidden = topic({ id: uuid(4), title: 'Taken down', status: 'hidden' })
+    await openConsole(page, { topics: status => (status === 'hidden' ? [hidden] : [official]) }, role)
+    await page.getByRole('tab', { name: text('admin.tabTopics'), exact: true }).click()
+    const officialCard = page.locator(`.card[data-topic-id="${official.id}"]`)
+    await expect(officialCard.getByRole('button', { name: text('admin.lockReplies'), exact: true })).toBeVisible()
+    await expect(officialCard.getByRole('button', { name: text('admin.banAuthor'), exact: true })).toHaveCount(0)
+    await page.getByRole('button', { name: text('admin.topicsHidden'), exact: true }).click()
+    const actions = page.locator(`.card[data-topic-id="${hidden.id}"] .card-actions .mini-btn`)
+    await expect(actions).toHaveText([text('admin.restoreContent')])
+  })
+}

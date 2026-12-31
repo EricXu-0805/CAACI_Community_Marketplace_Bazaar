@@ -141,16 +141,22 @@ test('the account link page, opened by a member who signs out while it asks, fin
   await noteAnnouncements(page)
   let answer!: () => void
   const answered = new Promise<void>(done => { answer = done })
-  let asked = 0
+  let hold = false
   await page.route('**/api/auth/wechat-login', async route => {
     const { action } = route.request().postDataJSON() as { action: string }
-    if (action === 'capabilities' && ++asked === 1) await answered
+    if (action === 'capabilities' && hold) {
+      hold = false
+      await answered
+    }
     return route.fulfill({
       status: 200, contentType: 'application/json',
       body: JSON.stringify(action === 'capabilities' ? { login: true, account_link: true } : { linked: false }),
     })
   })
+  // The settings page asks the same question as it opens. That one is answered: the next is the page's own.
+  const settingsAnswered = page.waitForResponse(response => response.url().includes('/api/auth/wechat-login'))
   await page.goto('/#/pages/settings/index')
+  await settingsAnswered
   expect(await page.evaluate(async () => {
     const modulePath = '/src/composables/useAuth.ts'
     const { useAuth } = await import(modulePath)
@@ -158,6 +164,7 @@ test('the account link page, opened by a member who signs out while it asks, fin
     await auth.awaitAuthReady()
     return auth.isLoggedIn.value
   })).toBe(true)
+  hold = true
   const asking = page.waitForRequest(request => request.url().includes('/api/auth/wechat-login'))
   await page.evaluate(() => {
     const api = (window as unknown as { uni: { navigateTo: (value: { url: string }) => void } }).uni

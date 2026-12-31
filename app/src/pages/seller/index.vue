@@ -234,6 +234,7 @@ import { onLoad, onHide, onShareAppMessage, onShareTimeline } from '@dcloudio/un
 import { useSupabase } from '../../composables/useSupabase'
 import { useI18n } from '../../composables/useI18n'
 import { useModeration } from '../../composables/useModeration'
+import { askReportNote } from '../../utils/reportNote'
 import { useTheme } from '../../composables/useTheme'
 import { useAuth } from '../../composables/useAuth'
 import { useMessages, openConversationPage } from '../../composables/useMessages'
@@ -392,9 +393,11 @@ function promptReportUser() {
     success: async (res) => {
       if (!actionIsCurrent()) return
       const reason = reasons[res.tapIndex]
+      const note = await askReportNote(t)
+      if (!isAccountRequestCurrent(accountToken)) return
       const loadingOwner = reportLoading.show(t('report.submitting') || t('login.wait'))
       try {
-        await reportTarget('user', targetUserId, reason)
+        await reportTarget('user', targetUserId, reason, note)
         reportLoading.hide(loadingOwner)
         if (!actionIsCurrent()) return
         uni.showToast({ title: t('report.thanks'), icon: 'none', duration: 2500 })
