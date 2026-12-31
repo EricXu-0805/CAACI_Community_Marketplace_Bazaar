@@ -130,6 +130,8 @@ for (const lang of ['zh', 'en'] as const) {
     await expect(buttons.nth(0)).toHaveText(f.copy['home.publishWanted'])
     await expect(buttons.nth(1)).toHaveText(f.copy['home.seeForSale'])
     await expect(pill).toHaveAttribute('aria-pressed', 'true')
+    // The list goes back to its top within 50 ms of a change of tab; a tap in that moment lands beside the button.
+    await page.evaluate(() => new Promise(done => setTimeout(done, 60)))
     await buttons.nth(1).click()
     await expect(page.getByRole('tab', { name: f.copy['home.tabOnSale'], exact: true })).toHaveAttribute('aria-selected', 'true')
     await expect(page.locator('.empty .empty-title')).toHaveText(f.copy['home.categoryEmptySell'].replace('{category}', category))
