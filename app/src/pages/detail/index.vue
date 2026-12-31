@@ -1328,6 +1328,10 @@ async function onMarkSold() {
     && isAccountRequestCurrent(accountToken)
     && item.value?.id === id
   )
+  // Pressed twice, the other press can have brought the sale to the page already. What became of it since, a rating begun
+  // or the sale taken back, is newer than this answer.
+  const askedAbout = saleEpoch
+  const answerCounts = () => actionIsCurrent() && askedAbout === saleEpoch
   try {
     const candidates = await fetchItemSaleCandidates(id, { accountToken })
     if (!actionIsCurrent()) return
@@ -1335,7 +1339,7 @@ async function onMarkSold() {
       // A lost response can hide a committed sale. Re-read the authoritative
       // row before offering another sale confirmation.
       const refreshed = await fetchItem(id, { incrementView: false })
-      if (!actionIsCurrent()) return
+      if (!answerCounts()) return
       if (refreshed.status === 'sold') {
         item.value = refreshed
         forgetSale()
@@ -1371,7 +1375,7 @@ async function onMarkSold() {
           try {
             if (candidate) await markItemSold(id, candidate.offer_id, { accountToken })
             else await markItemSoldWithoutBuyer(id, { accountToken })
-            if (!actionIsCurrent()) return
+            if (!answerCounts()) return
             if (item.value) item.value.status = 'sold'
             forgetSale()
             uni.showToast({ title: t('profile.markedSold'), icon: 'success' })

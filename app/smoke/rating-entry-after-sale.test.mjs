@@ -749,6 +749,46 @@ for (const [what, answer] of [
   })
 }
 
+/*
+ * Mark Sold pressed twice on a slow connection. The first press brings the sale to the page. What the second one hears is
+ * about that same sale, and comes after the seller has begun to rate the buyer or has taken the sale back.
+ */
+for (const late of ['reread', 'sale']) {
+  for (const [what, meanwhile, then] of [
+    ['a rating begun stays', (page, sheet) => sheet.write(WORDS),
+      { status: 'sold', undo: SALE, rate: true, whom: BUYER, ...begun(BUYER), toasts: 1 }],
+    ['a sale taken back stays taken back', page => page.undo(),
+      { status: 'active', undo: '', rate: false, whom: '', ...EMPTY, toasts: 2 }],
+  ]) {
+    test(`Mark Sold pressed twice, the second ${late} comes late: ${what}`, { timeout: 3000 }, async () => {
+      const sales = [deferred(), deferred()], reread = deferred()
+      const page = listingPage({ eligibility: async () => canRateBuyer, undoable: async () => SALE })
+      const sheet = ratingSheet(page)
+      page.scope.markItemSold = () => sales[page.writes.push('sale') - 1].promise
+      page.scope.fetchItem = () => reread.promise
+      const first = page.confirm(() => page.markSold())
+      await settled()
+      if (late === 'reread') page.scope.fetchItemSaleCandidates = async () => []
+      const second = late === 'reread' ? page.markSold() : page.confirm(() => page.markSold())
+      await settled()
+      assert.equal(page.writes.length, late === 'reread' ? 1 : 2)
+      sales[0].resolve()
+      await first
+      await settled()
+      assert.equal(page.scope.item.value.status, 'sold')
+      await meanwhile(page, sheet)
+      await settled()
+      assert.deepEqual(picture(page, sheet), { ...then, reports: 0 })
+
+      reread.resolve({ ...page.scope.item.value, status: 'sold' })
+      sales[1].resolve()
+      await second
+      await settled()
+      assert.deepEqual(picture(page, sheet), { ...then, reports: 0 })
+    })
+  }
+}
+
 test('a rating half written opens only for the person it was written for', async () => {
   const opened = async (kept, ratee) => {
     const scope = {
