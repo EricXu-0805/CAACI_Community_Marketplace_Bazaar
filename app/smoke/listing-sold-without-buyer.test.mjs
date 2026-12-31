@@ -74,6 +74,7 @@ function fixture(which, {
     undoableSale: ref(''),
     canRate: ref(true),
     alreadyRated: ref(false),
+    showRating: ref(false),
     ratingTargetId: ref('buyer'),
     ratingTargetName: ref('Buyer'),
     getEligibility: async () => ({ eligible: false, ratee_id: null, ratee_nickname: null, already_rated: false }),
@@ -128,8 +129,7 @@ function fixture(which, {
       if (rereadOk) myItems.value = server.removed ? [] : [{ ...row }]
       return { itemsOk: rereadOk, savedOk: true }
     },
-    reportActionFailure: (...args) => reports.push(args),
-    reportOwnerActionFailure: (...args) => reports.push(args),
+    captureException: (error, { tags }) => reports.push([tags.source, error]),
     uni: {
       showModal: options => modals.push(options),
       showActionSheet: options => sheets.push(options),
@@ -149,9 +149,11 @@ function fixture(which, {
   const pageFunctions = input => bind(
     input, `{ ${[...input.matchAll(/^(?:async )?function (\w+)\(/gm)].map(match => match[1]).join(', ')} }`, scope,
   )
-  const handlers = pageFunctions(which === 'detail'
-    ? block(page, 'function applyRatingEligibility(', '\n/*') + block(page, 'async function onMarkSold()', '\nfunction previewImage(')
-    : block(page, 'function onCardLongPress(', '\nonPullDownRefresh(') + block(page, 'async function markAsSold(', '\nfunction onDeleteItem('))
+  const handlers = pageFunctions((which === 'detail'
+    ? [['function applyRatingEligibility(', '\n/*'], ['function reportActionFailure(', '\nfunction previewImage(']]
+    : [['function reportOwnerActionFailure(', '\nconst { isDark }'], ['function onCardLongPress(', '\nonPullDownRefresh('],
+        ['async function markAsSold(', '\nfunction onDeleteItem(']]
+  ).map(markers => block(page, ...markers)).join('\n'))
   const handler = which === 'detail' ? handlers.onMarkSold : handlers.markAsSold
   const token = account.captureAccountRequest('seller')
   return {
@@ -364,6 +366,7 @@ for (const which of ['detail', 'profile']) {
         await settled()
         assert.equal(f.undos().length, 1)
         assert.deepEqual(f.toasts.map(toast => toast.title), [messages[lang][`error.${refusal}`]])
+        assert.deepEqual(f.reports, [[`${which}.undo_item_sale`, { code: '55000', message: refusal }]])
         assert.equal(f.shown(), 'sold')
         assert.equal(f.kept.size, 1)
         if (which === 'detail') assert.equal(f.scope.undoableSale.value, '', 'the button would only be refused again')
@@ -380,6 +383,7 @@ for (const which of ['detail', 'profile']) {
       assert.deepEqual(f.undos().map(call => call.args.confirmed_at_in), [SALE])
       assert.deepEqual([f.row.status, f.server.sale], ['sold', LATER_SALE])
       assert.deepEqual(f.toasts.map(toast => toast.title), [messages[lang]['error.sale_undo_changed']])
+      assert.deepEqual(f.reports, [[`${which}.undo_item_sale`, { code: 'P0001', message: 'sale_undo_changed' }]])
       // The page looks again, so what is offered next is the sale that stands.
       if (which === 'detail') assert.equal(f.scope.undoableSale.value, LATER_SALE)
       else assert.deepEqual(f.reads.map(read => read.options?.forceItems), [true])
@@ -513,14 +517,15 @@ for (const status of ['active', 'reserved']) {
 }
 
 test('profile: a question that fails is said, and a list that cannot be read is left to its own message', async () => {
-  const failed = fixture('profile', { status: 'sold', askError: { code: '42501', message: 'permission denied for function undoable_item_sale' } })
+  const askError = { code: '42501', message: 'permission denied for function undoable_item_sale' }
+  const failed = fixture('profile', { status: 'sold', askError })
   await failed.undo()
   await settled()
   assert.deepEqual(failed.modals, [])
   assert.deepEqual(failed.reads, [])
   assert.equal(failed.toasts.length, 1)
   assert.notEqual(failed.toasts[0].icon, 'success')
-  assert.equal(failed.reports.length, 1)
+  assert.deepEqual(failed.reports, [['profile.undo_item_sale', askError]])
 
   const unread = fixture('profile', { status: 'sold', undoable: false, rereadOk: false })
   await unread.undo()

@@ -26,6 +26,7 @@ import ts from 'typescript'
 
 const require = createRequire(import.meta.url)
 const { parse } = require('@vue/compiler-sfc')
+const vue = require('vue')
 const { descriptor } = parse(
   readFileSync(new URL('../src/pages/detail/index.vue', import.meta.url), 'utf8'),
   { filename: 'detail/index.vue' },
@@ -34,6 +35,17 @@ const script = ts.createSourceFile('detail.ts', descriptor.scriptSetup.content, 
 const declared = new Map(script.statements
   .filter(statement => ts.isFunctionDeclaration(statement) && statement.name)
   .map(statement => [statement.name.text, statement.getText(script)]))
+
+// The rule for a ride that has left or a rental that has ended, as the page imports it.
+function load(path, imports = {}) {
+  const module = { exports: {} }
+  new Function('module', 'exports', 'require', ts.transpileModule(readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8'), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  }).outputText)(module, module.exports, name => imports[name])
+  return module.exports
+}
+const campusTime = load('utils/campusTime.ts')
+const { listingPastNote, notOverConditions } = load('utils/listingDetails.ts', { './campusTime': campusTime })
 
 /*
  * A page function evaluated against an explicit scope. A name the scope does
@@ -59,6 +71,14 @@ function pageFunction(name, scope) {
   }
   assert.ok(declared.has(name), `detail/index.vue no longer declares ${name}`)
   return evaluate(name)
+}
+
+/* Runs the page's own watch() of these sources in the same scope, with Vue's watch. */
+function pageWatch(sources, scope) {
+  const statement = script.statements.find(entry => entry.getText(script).startsWith(`watch(${sources},`))
+  assert.ok(statement, `detail/index.vue no longer watches ${sources}`)
+  const js = ts.transpileModule(statement.getText(script), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+  new Function('__scope', 'watch', `with (__scope) { ${js} }`)(scope, vue.watch)
 }
 
 /*
@@ -142,6 +162,7 @@ function listingPage({ candidates = [CANDIDATE], eligibility, reread = 'active',
     canRate: ref(false),
     ratingTargetId: ref(''),
     ratingTargetName: ref(''),
+    showRating: ref(false),
     saleEpoch: 1,
     undoableSale: ref(''),
     undoableItemSale: undoable,
@@ -236,9 +257,9 @@ function loadScope(fetchForUser) {
     sellerOtherItems: ref([]),
     similarItems: ref([]),
     REVIEW_FETCH: 50,
-    notOverConditions: () => ['', ''],
-    campusDateStringNoIntl: () => '',
-    listingPastNote: () => '',
+    notOverConditions,
+    campusDateStringNoIntl: campusTime.campusDateStringNoIntl,
+    listingPastNote,
     awaitAuthReady: async () => {},
     loadMyFavorites: async () => {},
     ensureBlockedLoaded: async () => ({ ok: true }),
@@ -569,6 +590,71 @@ test('when the listing was sold again elsewhere the page forgets the old sale an
     assert.equal(page.scope.canRate.value, expected !== '')
     assert.deepEqual(page.toasts.map(toast => toast.icon), ['success', 'none'])
   }
+})
+
+/*
+ * The undo is on its way, so the listing is still shown as sold and still offers to rate the buyer.
+ * The sheet is opened, the seller writes about the first buyer, and then the undo is answered.
+ */
+for (const [ending, answered, afterwards] of [
+  ['the listing was sold again elsewhere', undo => undo.reject(Object.assign(new Error('sale_undo_changed'), { code: 'P0001' })), canRateSecondBuyer],
+  ['the sale is taken back', undo => undo.resolve(), NOT_ELIGIBLE],
+]) {
+  test(`${ending}: a rating sheet opened meanwhile closes, and its words are neither sent nor kept`, { timeout: 3000 }, async () => {
+    const undo = deferred(), answers = [canRateBuyer, afterwards], kept = new Map(), sent = []
+    const page = listingPage({ eligibility: async () => answers.shift(), undoable: async () => SALE, undo: () => undo.promise })
+    Object.assign(page.scope, {
+      showRating: vue.ref(false), ratingStars: vue.ref(0), ratingComment: vue.ref(''), ratingSubmitting: vue.ref(false),
+      ratingKeepToken: null, ratingReturnFocus: null, nextTick: vue.nextTick, requireAuth: () => true,
+      readKept: (token, id) => kept.get(id) || null,
+      writeKept: (token, id, input) => { input ? kept.set(id, input) : kept.delete(id) },
+      submitRating: async ({ rateeId, stars, comment }) => { sent.push({ rateeId, stars, comment }) },
+    })
+    pageWatch('[ratingStars, ratingComment]', page.scope)
+    await page.confirmSale()
+    await settled()
+    const undoing = page.undo()
+    await settled()
+    assert.deepEqual(page.undos, [SALE], 'the undo is on its way')
+    await pageFunction('openRating', page.scope)()
+    page.scope.ratingStars.value = 4
+    page.scope.ratingComment.value = 'Kind and on time'
+    await settled()
+    assert.deepEqual([page.scope.showRating.value, kept.get('rating:item-1')], [true, { text: 'Kind and on time', stars: 4, rateeId: BUYER }])
+
+    answered(undo)
+    await undoing
+    await settled()
+    // One more key and Submit, for as long as the sheet lets them through.
+    if (page.scope.showRating.value) page.scope.ratingComment.value += '!'
+    await settled()
+    await pageFunction('onSubmitRating', page.scope)()
+    assert.deepEqual({
+      open: page.scope.showRating.value, stars: page.scope.ratingStars.value, words: page.scope.ratingComment.value, sent, kept: [...kept.values()],
+    }, { open: false, stars: 0, words: '', sent: [], kept: [] })
+    assert.equal(page.scope.ratingTargetId.value, afterwards.ratee_id || '')
+  })
+}
+
+test('an undo that is refused for the sale on the page leaves an open rating sheet alone', { timeout: 3000 }, async () => {
+  const undo = deferred(), kept = new Map()
+  const page = listingPage({ eligibility: async () => canRateBuyer, undoable: async () => SALE, undo: () => undo.promise })
+  Object.assign(page.scope, {
+    showRating: ref(false), ratingStars: ref(0), ratingComment: ref(''), ratingKeepToken: null, ratingReturnFocus: null,
+    nextTick: () => {}, requireAuth: () => true, readKept: () => null,
+    writeKept: (token, id, input) => { input ? kept.set(id, input) : kept.delete(id) },
+  })
+  await page.confirmSale()
+  await settled()
+  const undoing = page.undo()
+  await settled()
+  await pageFunction('openRating', page.scope)()
+  page.scope.ratingStars.value = 4
+  kept.set('rating:item-1', { text: '', stars: 4, rateeId: BUYER })
+  undo.reject(Object.assign(new Error('sale_undo_expired'), { code: '55000' }))
+  await undoing
+  await settled()
+  assert.deepEqual([page.scope.showRating.value, page.scope.ratingStars.value, page.scope.ratingTargetId.value, kept.size], [true, 4, BUYER, 1])
 })
 
 test('a rating half written opens only for the person it was written for', async () => {

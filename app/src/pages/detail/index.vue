@@ -743,10 +743,17 @@ function applyRatingEligibility(ratingEligibility: TransactionRatingEligibility)
 }
 
 // The listing is read anew, sold, taken back, or was sold again elsewhere: what the page knew about
-// its sale is over, and an answer asked for before now no longer counts.
+// its sale is over, and an answer asked for before now no longer counts. A rating sheet still open is
+// about that sale's buyer: it closes, and nothing written in it stays for the next one.
 function forgetSale() {
   saleEpoch += 1
   undoableSale.value = ''
+  if (showRating.value && item.value) {
+    writeKept(ratingKeepToken, `rating:${item.value.id}`, null)
+    closeRating()
+    ratingStars.value = 0
+    ratingComment.value = ''
+  }
   applyRatingEligibility({ eligible: false, ratee_id: null, ratee_nickname: null, already_rated: false })
 }
 
