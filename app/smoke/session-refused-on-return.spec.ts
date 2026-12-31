@@ -49,9 +49,8 @@ function topics(count: number, offset: number) {
   })
 }
 
-/** Answers every read; a list of topics never ends. Returns the offsets the lists that page by offset asked for. */
+/** Answers every read; a list of topics never ends. */
 async function serve(page: Page) {
-  const offsets: number[] = []
   await page.route('**/*.supabase.co/**', route => {
     const url = new URL(route.request().url())
     const json = (body: unknown, status = 200) => route.fulfill({
@@ -61,14 +60,9 @@ async function serve(page: Page) {
       return json({ code: 400, error_code: 'refresh_token_not_found', msg: 'Invalid Refresh Token: Refresh Token Not Found' }, 400)
     }
     if (url.pathname.endsWith('/rpc/get_my_profile')) return json(PROFILE)
-    if (url.pathname.endsWith('/rest/v1/posts')) {
-      const offset = url.searchParams.get('offset')
-      if (offset !== null) offsets.push(Number(offset))
-      return json(topics(PAGE_SIZE, Number(offset || 0)))
-    }
+    if (url.pathname.endsWith('/rest/v1/posts')) return json(topics(PAGE_SIZE, Number(url.searchParams.get('offset') || 0)))
     return json([])
   })
-  return offsets
 }
 
 async function tabVisibility(page: Page, value: 'hidden' | 'visible') {
@@ -90,19 +84,22 @@ async function refuseSessionOnReturn(page: Page) {
   await refused
 }
 
-async function scrollFeedToBottom(page: Page) {
-  await page.evaluate(() => {
+/** Shows the end of the feed, unless it already holds `limit` cards. */
+async function scrollFeedToBottom(page: Page, limit = Number.POSITIVE_INFINITY) {
+  await page.evaluate(limit => {
     const root = document.querySelector('#plaza-feed-panel')
-    if (!root) return
+    if (!root || root.querySelectorAll('.posts .post-card').length >= limit) return
     const scroller = ([root, ...root.querySelectorAll('*')] as HTMLElement[]).find(el => (
       /(auto|scroll)/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 4
     ))
     if (scroller) scroller.scrollTop = scroller.scrollHeight
-  })
+  }, limit)
 }
 
+const pagedPosts = (count: number) => Array.from({ length: count }, (_, i) => `Paged post ${i + 1}`)
+
 test('Hot starts again from its first pages after a session refused on return', async ({ page }) => {
-  const offsets = await serve(page)
+  await serve(page)
   await page.goto('/#/pages/plaza/index?view=all', { waitUntil: 'domcontentloaded' })
   await page.getByRole('tab', { name: en['plaza.tab.hot'], exact: true }).click()
   const cards = page.locator('.posts .post-card')
@@ -112,18 +109,17 @@ test('Hot starts again from its first pages after a session refused on return', 
     return cards.count()
   }, { timeout: 20_000 }).toBe(4 * PAGE_SIZE)
 
-  // A look at the end that was still waiting when the tab was hidden may ask for one more page first.
-  const before = offsets.length
+  // The list starts again with its first page. A page asked for before the session was refused may
+  // still be on its way; what it brings is not shown.
   await refuseSessionOnReturn(page)
-  await expect.poll(() => offsets.indexOf(0, before)).toBeGreaterThan(-1)
-  await expect(cards).toHaveCount(PAGE_SIZE)
-  const nextPage = () => offsets.slice(offsets.indexOf(0, before)).find(offset => offset > 0)
+  const shown = cards.locator('.post-content')
+  await expect(shown).toHaveText(pagedPosts(PAGE_SIZE))
+  // One look at the end brings the next page; the list stops being scrolled once it is there.
   await expect.poll(async () => {
-    await scrollFeedToBottom(page)
-    return nextPage()
-  }, { timeout: 15_000 }).toBeDefined()
-  expect(nextPage(), `the next page asked for after the first is the second (offsets asked: ${offsets.join(' ')})`).toBe(PAGE_SIZE)
-  await expect(page.getByText(`Paged post ${PAGE_SIZE + 1}`, { exact: true })).toBeVisible()
+    await scrollFeedToBottom(page, 2 * PAGE_SIZE)
+    return cards.count()
+  }, { timeout: 15_000 }).toBe(2 * PAGE_SIZE)
+  await expect(shown, 'the second page follows the first').toHaveText(pagedPosts(2 * PAGE_SIZE))
 })
 
 /*
