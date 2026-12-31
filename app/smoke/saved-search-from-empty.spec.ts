@@ -542,6 +542,30 @@ test('a search emptied on the search page and sent right after the last key is c
   await expect(page.locator('.empty .empty-btn').first()).toHaveAttribute('aria-label', f.copy['home.postItem'])
 })
 
+test('after an account change the emptied search page hands nothing on with Enter', async ({ page }) => {
+  await seedSearchRequest(page)
+  const addresses: string[] = []
+  page.on('framenavigated', frame => { if (frame === page.mainFrame()) addresses.push(decodeURIComponent(frame.url())) })
+  await searchForRequest(page)
+  await page.locator('.search-proxy:visible').click()
+  const input = page.locator('.sf-input input')
+  await expect(input).toHaveValue(SEARCH_WORDS)
+  const opened = addresses.length
+  await page.evaluate(async () => {
+    const modulePath = '/src/composables/useAuth.ts'
+    const { useAuth } = await import(modulePath)
+    await useAuth().signOut({ redirect: false })
+  })
+  await expect(input).toHaveValue('')
+  await input.press('Enter')
+  // The page is still there: the next words typed are the first it hands on.
+  await input.fill('lamp')
+  await input.press('Enter')
+  await expect(page).toHaveURL(/#\/(?:pages\/index\/index)?$/)
+  await expect(page.locator('.search-proxy .sf-text:visible')).toHaveText('lamp')
+  expect(addresses.slice(opened).filter(address => /#\/(?:pages\/index\/index)?$/.test(address))).toHaveLength(1)
+})
+
 test('control: the search page opens empty when the market has no search', async ({ page }) => {
   await seedSearchRequest(page)
   await page.goto('/#/pages/index/index')

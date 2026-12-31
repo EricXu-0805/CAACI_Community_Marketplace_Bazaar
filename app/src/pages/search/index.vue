@@ -107,7 +107,8 @@ const { t } = useI18n()
 const { awaitAuthReady } = useAuth()
 
 // The words the market is searching for, handed over once by its search field, or none.
-const openedWith = consumeSearchWords({
+// An account change drops them with the rest of the page's state.
+let openedWith = consumeSearchWords({
   userId: getActiveAccountId(),
   identityGeneration: captureAccountIdentityGeneration(),
 }) ?? ''
@@ -119,6 +120,7 @@ const stopAccountTransitionListener = onAccountTransition(() => {
   // accountLocalPrivacy erases the durable keys immediately after the
   // authoritative transition. Clear the already-mounted refs synchronously so
   // the old owner's query/history cannot survive until Vue remounts this page.
+  openedWith = ''
   query.value = ''
   recent.value = []
 })
