@@ -81,6 +81,7 @@ for (const [place, { url, report, sent, openMenu }] of Object.entries(places)) {
       await expect(items(page)).toHaveText([...reasons, 'Cancel'])
 
       await tap(page, item(page, text('report.reasonOther')))
+      await tap(page, page.getByRole('button', { name: text('welcome.skip'), exact: true }))
       await expect(menu(page)).toHaveCount(0)
       expect(reports).toEqual([`${sent}: ${text('report.reasonOther')}`])
     })

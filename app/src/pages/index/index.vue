@@ -560,6 +560,7 @@ import { useDomKeydown } from '../../composables/useDomKeydown'
 import { interestCategories, nearbyArea } from '../../utils/discovery'
 import PermissionDeniedModal from '../../components/PermissionDeniedModal.vue'
 import { useModeration } from '../../composables/useModeration'
+import { askReportNote } from '../../utils/reportNote'
 import { useSemester } from '../../composables/useSemester'
 import { useLongPress } from '../../composables/useLongPress'
 import { createOwnedLoading } from '../../composables/ownedLoading'
@@ -1370,9 +1371,11 @@ async function promptReportItem(itemId: string) {
     success: async (res) => {
       if (!actionIsCurrent()) return
       const reason = reasons[res.tapIndex]
+      const note = await askReportNote(t)
+      if (!isAccountRequestCurrent(accountToken)) return
       const loadingOwner = reportLoading.show(t('report.submitting') || t('login.wait'))
       try {
-        await reportTarget('item', itemId, reason)
+        await reportTarget('item', itemId, reason, note)
         reportLoading.hide(loadingOwner)
         if (!actionIsCurrent()) return
         uni.showToast({ title: t('report.thanks'), icon: 'none', duration: 2500 })

@@ -110,8 +110,32 @@ test('legacy listing snapshots preserve absent maps and full stored text', async
   }
 })
 
-test('other report kinds keep their existing detail response', async () => {
-  for (const target_type of ['post', 'comment', 'message', 'user']) {
+test('each reported kind answers exactly the stored fields the console shows', async () => {
+  const photo = n => `https://supabase.test/storage/v1/object/public/post-images/posts/${ID}/${n}.png`
+  const long = 'A sentence of the reported topic. '.repeat(18).slice(0, 599) + '.'
+  const stored = fields => ({
+    target_id: ID, target_user_id: ID, target_user_nickname: 'Author',
+    created_at: '2026-12-23T00:00:00Z', captured_at: '2026-12-23T00:00:00Z', ...fields,
+  })
+  for (const [target_type, kept, extra] of [
+    ['post', { title: 'A long topic', content: long, images: [1, 2, 3, 4].map(photo) }, { category: 'campus-life' }],
+    ['post', { title: null, content: 'An update without a title', images: [] }, { category: null }],
+    ['comment', { content: 'A reported reply' }, { post_id: ID }],
+    ['message', { content: 'A reported message', message_type: 'text' }, { message_id: ID, conversation_id: ID, sender_id: ID }],
+    ['item', { ...snapshot, images: [1, 2].map(photo) }, {}],
+  ]) {
+    assert.equal(long.length, 600)
+    const row = { ...detail, target_type }
+    const { handler, calls } = await setup({ row, stored: stored({ target_type, ...kept, ...extra }) })
+    const response = await handler(request())
+    assert.equal(response.status, 200)
+    assert.deepEqual(await response.json(), { data: { ...row, target_snapshot: kept } }, target_type)
+    assert.equal(calls.at(-1).url.searchParams.get('select'), 'target_snapshot')
+  }
+})
+
+test('person reports keep their existing detail response', async () => {
+  for (const target_type of ['user']) {
     const row = { ...detail, target_type }
     const { handler, calls } = await setup({ row })
     const response = await handler(request())

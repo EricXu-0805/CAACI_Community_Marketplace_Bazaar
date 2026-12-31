@@ -783,6 +783,7 @@ import { useTheme } from '../../composables/useTheme'
 import { usePlaza, groupCommentsByParent, findFailedReply, showNewestComments, removeShownComment, type CreatePostResult, type EarlierComments, type FailedReply, type PlazaSort } from '../../composables/usePlaza'
 import { useFollow } from '../../composables/useFollow'
 import { useModeration } from '../../composables/useModeration'
+import { askReportNote } from '../../utils/reportNote'
 import { useItems, type UploadAccountToken, type UploadBatchResult } from '../../composables/useItems'
 import { useHistory } from '../../composables/useHistory'
 import { useTranslate } from '../../composables/useTranslate'
@@ -2969,9 +2970,11 @@ function promptReport(targetType: 'post' | 'user' | 'item' | 'comment', targetId
     success: async (res) => {
       if (!actionIsCurrent()) return
       const reason = reasons[res.tapIndex]
+      const note = await askReportNote(t)
+      if (!isAccountRequestCurrent(accountToken)) return
       const loadingOwner = reportLoading.show(t('report.submitting') || t('login.wait'))
       try {
-        await reportTarget(targetType, targetId, reason)
+        await reportTarget(targetType, targetId, reason, note)
         reportLoading.hide(loadingOwner)
         if (!actionIsCurrent()) return
         // SPEC 6.10: a report on a topic, an update or a reply says when it will be looked at.

@@ -240,15 +240,22 @@ last-owner access could be affected.
 
 ### 1. Triage reports
 
-Open the dashboard → **Reports** tab. The default view shows every
-report regardless of status, newest first. Click **Open** on a report
-to see the full detail.
+Open the dashboard → **Reports** tab. It opens on **Pending**: one card
+for each reported listing, topic, reply, message or person, the one that
+has waited longest first, marked after 24 and 48 hours. **All** also
+shows reports already handled. Click **Open** on a card to see the full
+detail.
 
 From the detail sheet you can:
 - **Open target** — jumps to the actual item/post page in a new route,
   so you can see what was reported.
 - **Open author profile** — jumps to the author's seller profile.
 - **Apply ban to author** — opens the 5-level ban picker (see below).
+- **Remove content**: takes a listing, a topic or a reply down and moves its
+  photos to private storage. The sheet closes; open the report again to ban
+  the author. On the **Topics** tab a visible topic has the same two buttons,
+  **Remove content** and **Apply ban to author**; an official topic has no
+  ban button.
 
 Status transitions:
 - `pending` — just arrived, not yet reviewed
@@ -272,7 +279,25 @@ Write it as if the banned user will read it — because they will.
 | **L2** | 72 hours | Recurring minor offense, mild abuse, repeat spammer. Blocks posts / items / comments / messages during the window. |
 | **L3** | 7 days | Deceptive listings (scam attempt), targeted harassment, obvious sockpuppet. Existing public items/posts are hidden from other users only while an L3+ action is currently started, unlifted, and unexpired. Visibility returns automatically at expiry; do not lift an expired action merely to refresh cached state. |
 | **L4** | 30 days | Serious abuse, confirmed scam with victim, CSAM-adjacent, repeat L3. Triggers shadow-ban. Shared device fingerprints are only advisory candidates for manual review; they are never automatic proof or an automatic sanction. |
-| **L5** | Permanent | CSAM, doxing, credible threats, admin compromise, multi-strike L4. Triggers shadow-ban. No automatic lift; any linked-account action requires separate evidence and a separate audited decision. |
+| **L5** | Permanent | CSAM (never screenshot it, see below), doxing (screenshots, then remove the content, then ban), credible threats, admin compromise, multi-strike L4. Triggers shadow-ban. No automatic lift; any linked-account action requires separate evidence and a separate audited decision. |
+
+**Doxing, or any photo that has to disappear: take the screenshots,
+remove the content, then ban.** **Remove content** also moves its photos
+to private storage. It works for a listing, a topic or a reply. A private
+message cannot be removed, nor a member's picture, name or bio: ban the
+person and tell the release owner, who can take a picture out of public
+storage.
+
+**A sexual image of a minor is the exception: never screenshot, download
+or forward it.** Remove the content, which moves its photos to private
+storage, ban at L5, and tell the release owner at once, at any hour. If
+the picture is in a private message or is a member's picture, there is
+nothing to remove: ban, and tell the release owner at once. Tell them too
+if the dashboard says that photos still need attention. Never restore
+such a topic: that makes its photos public again. The release owner
+reports it to the NCMEC CyberTipline (https://report.cybertip.org,
+1-800-843-5678) as soon as possible. Nobody deletes the stored copy: what
+was reported has to be kept safe for one year.
 
 ### 3. Decide an appeal
 
@@ -383,8 +408,10 @@ First offense?
     │   └── L2 (72h)
     ├── Harmful (scam, harassment)
     │   └── L3 (7d) + shadow-ban existing content
-    └── Severe (CSAM, doxing, threats)
-        └── L5 permanent
+    ├── Severe (doxing, threats)
+    │   └── screenshots, remove the content, then L5 permanent
+    └── Sexual image of a minor
+        └── no screenshot: remove the content, L5 permanent, tell the release owner at once
 
 Repeat offense?
 ├── Was L1 → escalate to L2
@@ -482,3 +509,4 @@ describe a fingerprint match as proof of identity.
 - **Don't apply L5 without screenshots.** The system is designed
   to be appealed. If the user appeals an L5 and you can't remember
   why, you'll be forced to reduce it. Save evidence before banning.
+  The one exception is a sexual image of a minor: never screenshot that.

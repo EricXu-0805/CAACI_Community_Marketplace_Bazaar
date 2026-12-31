@@ -443,6 +443,7 @@ import { useFavorites } from '../../composables/useFavorites'
 import { useI18n } from '../../composables/useI18n'
 import { stopIfRestricted } from '../../composables/useRestriction'
 import { useModeration } from '../../composables/useModeration'
+import { askReportNote } from '../../utils/reportNote'
 import { useTheme } from '../../composables/useTheme'
 import { useDomKeydown } from '../../composables/useDomKeydown'
 import type { Item, Rating, TransactionRatingEligibility } from '../../types'
@@ -1220,9 +1221,11 @@ async function onReport() {
     success: async (res) => {
       if (!actionIsCurrent()) return
       const reason = reasons[res.tapIndex]
+      const note = await askReportNote(t)
+      if (!isAccountRequestCurrent(accountToken)) return
       const loadingOwner = reportLoading.show(t('report.submitting') || t('login.wait'))
       try {
-        await reportTarget('item', targetId, reason)
+        await reportTarget('item', targetId, reason, note)
         reportLoading.hide(loadingOwner)
         if (!actionIsCurrent()) return
         reported.value = true

@@ -155,7 +155,7 @@ export function useModeration() {
       target_type: targetType,
       target_id: targetId,
       reason: reason.slice(0, 50),
-      note: note.slice(0, 500),
+      note: note.slice(0, 500).replace(/[\uD800-\uDBFF]$/, ''),
     })
     if (!isAccountRequestCurrent(token)) return
     // Only the intended pending-only index is an idempotent duplicate. The

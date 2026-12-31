@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { execFile, execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -198,6 +198,62 @@ test('durable background jobs: actual PostgreSQL privacy, contention and recover
       sql("update private.moderation_media_jobs set completed_at=clock_timestamp()-interval '31 days' where state='complete';")
       assert.equal(sql('select purge_completed_background_jobs(1);'),'1')
       assert.equal(JSON.parse(sql('select background_job_status();')).media_pending,1)
+    })
+  } finally {
+    try { execFileSync(join(bin, 'pg_ctl'), ['-D', data, '-m', 'immediate', '-w', 'stop'], { stdio: 'ignore' }) } catch {}
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// The listing worker as the newest migration that writes it defines it.
+const newestListingWorker = () => {
+  const statement = /CREATE OR REPLACE FUNCTION public\.process_listing_notification_job\(.*?\nEND \$\$;/s
+  for (const name of readdirSync(root).filter(name => name.endsWith('.sql')).sort().reverse()) {
+    const found = statement.exec(read(name))
+    if (found) return found[0]
+  }
+  assert.fail('no migration defines the listing worker')
+}
+
+test('saved searches: actual PostgreSQL ride routes and ride words', { skip: !bin && 'local PostgreSQL unavailable' }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'saved-search-route-'))
+  const data = join(dir, 'data')
+  const port = String(50000 + Math.floor(Math.random() * 10000))
+  const args = ['-h', dir, '-p', port, '-U', 'postgres', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-qtA']
+  const env = { ...process.env, PGCLIENTENCODING: 'UTF8' }
+  const sql = input => execFileSync(join(bin, 'psql'), args, { input, env, encoding: 'utf8', stdio: ['pipe','pipe','pipe'] }).trim()
+  const literal = value => value === null ? 'null' : `'${String(value).replaceAll("'", "''")}'`
+  const drain = () => { for (let i=0; i<1000; i++) { if (!JSON.parse(sql('select process_listing_notification_job(100);')).worked) return }; assert.fail('outbox did not drain') }
+  const RIDE = '\u62FC\u8F66'
+  const CHICAGO = '\u829D\u52A0\u54E5'
+  const CAR = '\u8F66'
+  // One saved search per member, so that each keyword is told on its own.
+  const keywords = ['ORD', RIDE, `${RIDE} ${CHICAGO}`, 'ride ORD', CAR, 'share', 'Boston', 'lamp']
+  // The keywords of the searches told of one new listing.
+  const told = ({ title, category, details }) => {
+    sql('truncate items, notifications, saved_searches, private.listing_notification_jobs cascade;')
+    sql(`insert into saved_searches(user_id,keyword) select gen_random_uuid(),k from unnest(array[${keywords.map(literal).join(',')}]) k;`)
+    const id = sql(`insert into items(user_id,title,category,listing_details) values('${SELLER}',${literal(title)},${literal(category)},${literal(details && JSON.stringify(details))}) returning id;`)
+    drain()
+    return sql(`select s.keyword from saved_searches s join notifications n on n.user_id=s.user_id
+      where n.item_id='${id}' and n.body='saved_search_match';`).split('\n').filter(Boolean).sort()
+  }
+  execFileSync(join(bin, 'initdb'), ['-D', data, '-A', 'trust', '-U', 'postgres', '-E', 'UTF8', '--locale=C'], { stdio: 'ignore' })
+  try {
+    execFileSync(join(bin, 'pg_ctl'), ['-D', data, '-o', `-p ${port} -k ${dir} -c listen_addresses=''`, '-l', join(dir, 'pg.log'), '-w', 'start'], { stdio: 'ignore' })
+    sql(setup)
+    sql(read('20260905081748_block_safe_listing_notifications.sql'))
+    sql(read('20260905212134_durable_background_jobs.sql'))
+    sql(`alter table items add column title_i18n jsonb, add column description_i18n jsonb, add column listing_details jsonb;
+      create trigger searches after insert on items for each row execute function notify_saved_search_matches();
+      create schema translation_private; create table translation_private.listing_jobs(item_id uuid primary key);`)
+    sql(newestListingWorker())
+    await t.test('a ride is found by its route and by the words for a ride', () => {
+      const ride = { title: 'Two seats on Saturday', category: 'rideshare', details: { origin: 'UIUC', destination: `${CHICAGO} ORD \u673A\u573A` } }
+      assert.deepEqual(told(ride), ['ORD', RIDE, `${RIDE} ${CHICAGO}`, 'ride ORD'].sort())
+    })
+    await t.test('a listing without details is found by its title alone', () => {
+      assert.deepEqual(told({ title: 'Oak desk lamp', category: 'other', details: null }), ['lamp'])
     })
   } finally {
     try { execFileSync(join(bin, 'pg_ctl'), ['-D', data, '-m', 'immediate', '-w', 'stop'], { stdio: 'ignore' }) } catch {}
