@@ -477,6 +477,8 @@ async function onSave() {
       return
     }
     openedForm = formState()
+    // A form left by browser Back during this Save is not offered again now that it is stored.
+    takeLeftForm(submitAccountToken, 'profile')
 
     if (!operationStillCurrent()) return
     if (avatarFailure) {

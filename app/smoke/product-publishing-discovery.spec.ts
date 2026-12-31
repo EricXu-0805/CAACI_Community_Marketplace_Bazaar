@@ -278,6 +278,32 @@ test('the leave dialog closes with the listing editor left by browser Back, and 
  await openEditor(page,'en')
  await expect(editTitle(page)).toHaveValue('Desk lamp with a new bulb')
 })
+test('a listing saved after its editor was left by browser Back is not offered again as a kept form',async({page})=>{
+ await fixture(page)
+ let saveOut=false,holdReads=false,releaseSave!:()=>void,releaseReads!:()=>void
+ const saveHeld=new Promise<void>(resolve=>{releaseSave=resolve}),readsHeld=new Promise<void>(resolve=>{releaseReads=resolve})
+ // Registered after fixture(), so it runs first: the Save waits, and so do reads once asked to,
+ // which then answer with the listing as it was before that Save.
+ await page.route('**/rest/v1/items?**',async route=>{
+  const request=route.request()
+  if(request.method()==='PATCH'){saveOut=true;await saveHeld;return route.fallback()}
+  if(request.method()==='GET'&&holdReads){await readsHeld;return route.fulfill({contentType:'application/json',body:JSON.stringify(request.headers().accept?.includes('vnd.pgrst.object')?base:[base])})}
+  return route.fallback()
+ })
+ await page.goto(listingRoute);await openEditor(page,'en');await expect(editTitle(page)).toHaveValue(base.title)
+ await editTitle(page).fill('Desk lamp with a new bulb')
+ // The save bar stays hidden while a field has the focus on a phone.
+ await page.locator('.image-tip').click();await page.getByRole('button',{name:'Save Changes',exact:true}).click()
+ await expect.poll(()=>saveOut).toBe(true)
+ await page.goBack();await expect(page).toHaveURL(onListing)
+ holdReads=true
+ await openEditor(page,'en')
+ const saved=page.waitForResponse(response=>response.request().method()==='PATCH'&&response.url().includes('/rest/v1/items'))
+ releaseSave()
+ await (await saved).finished()
+ releaseReads()
+ await expect(editTitle(page)).toHaveValue(base.title)
+})
 for(const change of ['nothing','a change undone','a save'] as const)test(`leaving the listing editor after ${change} does not ask`,async({page})=>{
  // uni hands a field's value to the page at most once every 100 ms.
  if(change==='a change undone')await page.clock.install()
