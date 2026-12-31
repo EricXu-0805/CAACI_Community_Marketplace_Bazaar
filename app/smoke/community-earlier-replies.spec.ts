@@ -268,7 +268,11 @@ test('the reply sheet of an update with two replies counts them, and a reply sen
   await expect(sheet.locator('.cs-item')).toHaveCount(2)
   await expect(title).toHaveText(text('plaza.commentCount').replace('{count}', '2'))
   await sheet.locator('textarea').fill('One more reply')
+  // The sheet shows the reply before it is stored, so the count is read once the write has answered.
+  const sent = page.waitForResponse(response => response.request().method() === 'POST'
+    && response.url().includes('/rest/v1/post_comments'))
   await sheet.locator('.ci-send').click()
+  await sent
   await expect(sheet.locator('.cs-item')).toHaveCount(3)
   await expect(title).toHaveText(text('plaza.commentCount').replace('{count}', '3'))
   expect(server.writes).toHaveLength(1)
