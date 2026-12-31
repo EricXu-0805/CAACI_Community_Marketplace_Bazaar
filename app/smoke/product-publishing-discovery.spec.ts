@@ -250,6 +250,24 @@ for(const lang of ['en','zh'] as const){
   await expect(page.locator('uni-toast')).toContainText(say(lang,'publish.draftRestored'))
  })
 }
+test('leaving the listing editor by browser Back keeps a checked address and its receipt',async({page})=>{
+ const requests=await fixture(page),token='33333333-3333-4333-8333-333333333333',now=Date.now()
+ await page.route(url=>url.pathname==='/api/geocode',route=>route.fulfill({contentType:'application/json',body:JSON.stringify({verification:{token,location:'Green Street, Champaign',checked_at:new Date(now).toISOString(),expires_at:new Date(now+600_000).toISOString()}})}))
+ await page.goto(listingRoute);await openEditor(page,'en');await expect(editTitle(page)).toHaveValue(base.title)
+ await page.evaluate(()=>{
+  Object.defineProperty(navigator,'permissions',{configurable:true,value:{query:async()=>({state:'granted'})}})
+  Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition:(success:any)=>success({coords:{latitude:40.1106,longitude:-88.2272,accuracy:20},timestamp:Date.now()})}})
+ })
+ await page.getByRole('button',{name:'Detect current location',exact:true}).click()
+ await expect(page.locator('.pickup-badge.checked')).toBeVisible()
+ await page.goBack();await expect(page).toHaveURL(onListing)
+ await openEditor(page,'en')
+ await expect(page.getByRole('textbox',{name:'Location',exact:true})).toHaveValue('Green Street, Champaign')
+ await expect(page.locator('.pickup-badge.checked')).toBeVisible()
+ await page.getByRole('button',{name:'Save Changes',exact:true}).click()
+ await expect.poll(()=>requests.filter(r=>r.method==='PATCH'&&r.url.pathname==='/rest/v1/items').length).toBe(1)
+ expect(requests.find(r=>r.method==='PATCH'&&r.url.pathname==='/rest/v1/items')!.body.location_check_token).toBe(token)
+})
 for(const change of ['nothing','a change undone','a save'] as const)test(`leaving the listing editor after ${change} does not ask`,async({page})=>{
  // uni hands a field's value to the page at most once every 100 ms.
  if(change==='a change undone')await page.clock.install()

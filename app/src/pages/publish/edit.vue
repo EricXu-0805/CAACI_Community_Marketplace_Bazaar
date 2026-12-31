@@ -724,6 +724,9 @@ async function prepareEditPage(itemId: string) {
     const left = takeLeftForm<LeftEditForm>(accountToken, `edit:${itemId}`)
     if (left?.openedForm === openedForm) {
       Object.assign(form, left.form)
+      // After the location's watch has cleared them for the restored address.
+      streetVerification.value = left.streetVerification
+      detectedLocationLabel.value = left.detectedLocationLabel
       imageList.value = left.imageList
       imageDimensions.value = left.imageDimensions
       uni.showToast({ title: t('publish.draftRestored'), icon: 'none' })
@@ -759,7 +762,10 @@ const stopAccountTransitionListener = onAccountTransition(() => {
 })
 
 /* A changed form left by browser Back, a swipe or the sidebar, which cannot be stopped. */
-type LeftEditForm = { openedForm: string; form: typeof form; imageList: string[]; imageDimensions: ImageDim[] }
+type LeftEditForm = {
+  openedForm: string; form: typeof form; imageList: string[]; imageDimensions: ImageDim[]
+  streetVerification: typeof streetVerification.value; detectedLocationLabel: string
+}
 
 function destroyEditPage() {
   cancelDetection()
@@ -768,6 +774,7 @@ function destroyEditPage() {
   if (editReady.value && formState() !== openedForm) {
     leaveForm(editPageAccountToken, `edit:${editId.value}`, {
       ...JSON.parse(formState()), openedForm, imageDimensions: [...imageDimensions.value],
+      streetVerification: streetVerification.value, detectedLocationLabel: detectedLocationLabel.value,
     })
   }
   // uni-app can defer Vue unmount after the native page has already left the
