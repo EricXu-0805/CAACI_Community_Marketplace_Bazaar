@@ -3,14 +3,27 @@
 Refreshed 2026-10-05 UTC using Node 22.23.3 and npm 11.21.0. The current
 status is dated 2026-12-31; the sections after it are earlier records.
 
+## Status 2026-12-31, fourth change
+
+GHSA-25qv-j4h4-x525 and GHSA-8862-65x6-997w (`ws` 8.0.0 to 8.23.3, high: frames
+or compressed messages that keep a receiver busy) and GHSA-w4g8-mp59-hhc3
+(`glob` 9.2.0 to 15.0.13, low: a filter for directories passed over for literal
+paths) were published on December 31 UTC. GitHub lists them for this lock;
+`npm audit` did not know them yet when this was written. `ws` moves from 8.23.2
+to 8.23.4 and `glob` from 15.0.5 to 15.0.14, the first fixed releases; that
+`glob` asks for `minimatch` 11.0.26, which moves from 11.0.25. Where these
+packages run has not changed since the entries below. H5 and WeChat builds made
+before and after the change are byte-for-byte identical.
+
 ## Status 2026-12-31, third change
 
-GHSA-ph72-6qx5-m2gq (`glob` 10.4.0 to 15.0.4, moderate: a directory name with
+GHSA-ph72-6qx5-m2gq (`glob` 10.4.0 to 15.0.4, moderate: with
+`includeChildMatches: false`, which the plugin never sets, a directory name with
 pattern characters makes an ignore pattern leak children or hide siblings)
 reached `npm audit` on December 30 UTC and turned the audit on main red. The 14
 line has no fixed release, so the override under `@sentry/bundler-plugin-core`
-moves from 14.0.9 to 15.0.5, the first fixed one. Version 15 needs Node 20 or 22,
-drops the stream functions and with them `minipass`; the plugin calls only
+moves from 14.0.9 to 15.0.5, the first fixed one. Version 15 needs Node 20, or 22
+and later, drops the stream functions and with them `minipass`; the plugin calls only
 `glob()`. For the two patterns of the source map upload both versions return the
 same files, and H5 and WeChat builds made before and after the change are
 byte-for-byte identical.
