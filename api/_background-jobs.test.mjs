@@ -410,8 +410,9 @@ const mailKey = mail => new Headers(mail.init.headers).get('idempotency-key')
 
 async function alertRun(reports, { now = NOW, to = DUTY, ...options } = {}) {
   Date.now = () => now
-  const logs = [], events = []
+  const logs = [], warnings = [], events = []
   console.error = (...args) => logs.push(args)
+  console.warn = (...args) => warnings.push(args)
   const calls = mock({ ...options, reports })
   const baseFetch = globalThis.fetch
   globalThis.fetch = async (input, init) => {
@@ -429,7 +430,7 @@ async function alertRun(reports, { now = NOW, to = DUTY, ...options } = {}) {
   })
   const result = await handler(request())
   const mails = calls.filter(c => c.url.hostname === 'api.resend.com')
-  return { status: result.status, body: await result.json(), calls, mails, logs, events }
+  return { status: result.status, body: await result.json(), calls, mails, logs, warnings, events }
 }
 
 test('a new report sends one mail to every listed address and nothing of the report itself', async () => {
@@ -514,6 +515,41 @@ test('a provider answer of 409 raises no alert', async () => {
   assert.equal(status, 200)
   assert.deepEqual(events, [])
   assert.deepEqual(logs, [])
+})
+
+const v7Id = n => `0190f5a2-7b3c-7d4e-8f00-${String(n).padStart(12, '0')}`
+
+test('a report brings its mail whatever kind of id it has', async () => {
+  const { status, body, mails, logs, warnings, events } = await alertRun([
+    report(1, 1, 1), { ...report(2, 2, 2, 'comment'), id: v7Id(1), target_id: v7Id(2) },
+  ])
+  assert.equal(status, 200)
+  assert.deepEqual(mails.map(mailKey), [`report-alert/${reportId(1)}`, `report-alert/${v7Id(1)}`])
+  assert.equal(body.report_alerts, 2)
+  assert.deepEqual([logs, warnings, events], [[], [], []])
+})
+
+test('a report of a kind the mail does not know leaves the other reports their mail', async () => {
+  const { status, body, mails, logs, warnings, events } = await alertRun([report(1, 1, 1), report(2, 2, 2, 'unknown_kind')])
+  assert.equal(status, 200)
+  assert.deepEqual(mails.map(mailKey), [`report-alert/${reportId(1)}`])
+  assert.equal(body.report_alerts, 1)
+  assert.deepEqual(warnings.map(([, detail]) => detail), [{ skippedCount: 1 }])
+  assert.doesNotMatch(JSON.stringify(warnings), /dddddddd|eeeeeeee|cccccccc|unknown_kind|harassment|private note/)
+  assert.deepEqual([logs, events], [[], []])
+})
+
+test('a first read without one usable report raises one alert and sends nothing', async () => {
+  const { status, body, mails, logs, warnings, events } = await alertRun([
+    report(1, 1, 1, 'unknown_kind'), { ...report(2, 2, 2), id: 'not-a-report-id' }, { ...report(3, 3, 3), target_id: null },
+  ])
+  assert.equal(status, 200)
+  assert.equal(body.success, true)
+  assert.equal(body.report_alerts, 0)
+  assert.deepEqual(mails, [])
+  assert.deepEqual(events, [{ message: 'report alert failed', extra: { code: 'provider_malformed', failedCount: 1 } }])
+  assert.deepEqual(logs.map(([, detail]) => detail), [{ code: 'provider_malformed', failedCount: 1 }])
+  assert.deepEqual(warnings, [])
 })
 
 const PUBLIC_JOB = { id: ID, lease: TOKEN, revision: 1, kind: 'post', content: ('\u8d27'.repeat(250) + '\n').repeat(7) }

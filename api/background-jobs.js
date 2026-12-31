@@ -31,6 +31,8 @@ const MAIL_FROM = env('DIGEST_FROM', '\u7389\u7c73\u5730 Cornfield <noreply@send
 const REPORT_ALERT_WINDOW_MS = 15 * 60_000
 const REPORT_ALERT_CALL_MS = 3_000
 const REPORT_ALERT_BUDGET_MS = 6_000
+// The ids of a report and of what it is about, of any UUID version.
+const REPORT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MODERATION_DASHBOARD = 'https://www.illinimarket.com/#/pages/admin/index'
 // What was reported: the Chinese word, the English word, and with its article.
 const REPORT_TARGET_WORDS = {
@@ -212,6 +214,8 @@ async function sendReportAlerts(origin, deadline, alerts) {
     if (remaining <= 0) throw new Error('run_deadline_exceeded')
     return Math.min(REPORT_ALERT_CALL_MS, remaining)
   }
+  // A row that cannot be mailed is left out on its own. Only a first read whose
+  // rows are all unusable fails, as a reply that is no list does.
   const readPending = async (params, withId) => {
     const url = new URL('/rest/v1/reports', origin)
     url.search = new URLSearchParams({ ...params, status: 'eq.pending' }).toString()
@@ -220,9 +224,12 @@ async function sendReportAlerts(origin, deadline, alerts) {
     }, timeLeft())
     if (!response.ok) throw new Error(`provider_status_${response.status}`)
     const rows = parseJson(text)
-    if (!Array.isArray(rows) || !rows.every(row => row && Object.hasOwn(REPORT_TARGET_WORDS, row.target_type)
-        && UUID_RE.test(row.target_id || '') && (!withId || UUID_RE.test(row.id || '')))) throw new Error('provider_malformed')
-    return rows
+    if (!Array.isArray(rows)) throw new Error('provider_malformed')
+    const usable = rows.filter(row => row && Object.hasOwn(REPORT_TARGET_WORDS, row.target_type)
+      && REPORT_ID_RE.test(row.target_id || '') && (!withId || REPORT_ID_RE.test(row.id || '')))
+    if (withId && rows.length && !usable.length) throw new Error('provider_malformed')
+    if (usable.length < rows.length) console.warn('[background-jobs] report rows skipped', { skippedCount: rows.length - usable.length })
+    return usable
   }
   const since = new Date(Date.now() - REPORT_ALERT_WINDOW_MS).toISOString()
   const recent = await readPending({
