@@ -247,7 +247,7 @@ import { useTheme } from '../../composables/useTheme'
 import { useAuth } from '../../composables/useAuth'
 import { useMessages, openConversationPage } from '../../composables/useMessages'
 import { useFollow } from '../../composables/useFollow'
-import { usePlaza } from '../../composables/usePlaza'
+import { usePlaza, editedTopic, applyTopicEdit } from '../../composables/usePlaza'
 import { createOwnedLoading } from '../../composables/ownedLoading'
 import { localizeLocation, pickupTier } from '../../composables/useCampusSpots'
 import type { Profile, Item, Post } from '../../types'
@@ -318,26 +318,38 @@ const userPosts = ref<Post[]>([])
 const postsLoading = ref(false)
 const postsError = ref(false)
 let postsLoaded = false
+// The readings of the list. Only the last one is shown: the answers to the others are older.
+let postsReads = 0
 
 async function loadPosts() {
   if (postsLoaded || !sellerId.value) return
   const requestEpoch = sellerLoadEpoch
+  const read = ++postsReads
   const accountToken = currentUser.value
     ? captureAccountRequest(currentUser.value.id)
     : null
+  const isCurrent = () => read === postsReads && sellerRequestIsCurrent(accountToken, requestEpoch)
   postsError.value = false
   postsLoading.value = true
   try {
     const rows = await fetchUserPosts(sellerId.value)
-    if (!sellerRequestIsCurrent(accountToken, requestEpoch)) return
+    if (!isCurrent()) return
     userPosts.value = rows
     postsLoaded = true
   } catch {
-    if (sellerRequestIsCurrent(accountToken, requestEpoch)) postsError.value = true
+    if (isCurrent()) postsError.value = true
   } finally {
-    if (sellerRequestIsCurrent(accountToken, requestEpoch)) postsLoading.value = false
+    if (isCurrent()) postsLoading.value = false
   }
 }
+
+watch(editedTopic, edited => {
+  if (!edited) return
+  const shown = userPosts.value.find(row => row.id === edited.id)
+  if (shown) applyTopicEdit(shown, edited)
+  // A reading that is under way may have begun before the edit, so another one takes its place.
+  if (postsLoading.value) void loadPosts()
+})
 
 function retryPosts() {
   postsLoaded = false

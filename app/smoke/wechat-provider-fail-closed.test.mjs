@@ -71,7 +71,7 @@ test('configured WeChat text moderation failures block every write chain', () =>
   const plaza = source('src/composables/usePlaza.ts')
   assert.match(messages, /await mpTextGate\(content, 4, accountToken\)/)
   assert.equal((items.match(/await mpTextGate\(/g) || []).length, 2)
-  assert.equal((plaza.match(/await mpTextGate\(/g) || []).length, 2)
+  assert.equal((plaza.match(/await mpTextGate\(/g) || []).length, 3)
 })
 
 test('configured WeChat media failure keeps candidates unreferenced and invokes cleanup', () => {

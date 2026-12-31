@@ -150,7 +150,7 @@ test('account-bound external side effects cannot cross the A to B handoff', () =
   assert.match(bearer, /session\.user\.id !== accountToken\.userId[^]*?!isAccountRequestCurrent\(accountToken\)/)
   for (const [path, expectedCalls] of [
     ['src/composables/useItems.ts', 4],
-    ['src/composables/usePlaza.ts', 2],
+    ['src/composables/usePlaza.ts', 3],
     ['src/composables/useMessages.ts', 1],
   ]) {
     const guardedCalls = source(path).match(/mp(?:TextGate|ImageCheck)\([^\n]*accountToken\)/g) || []
@@ -163,7 +163,7 @@ test('account-bound external side effects cannot cross the A to B handoff', () =
   assert.match(remoteModeration, /sess\.session\?\.user\.id !== accountToken\.userId[^]*?!isAccountRequestCurrent\(accountToken\)[^]*?platformFetch/)
   for (const [path, expectedCalls] of [
     ['src/composables/useItems.ts', 2],
-    ['src/composables/usePlaza.ts', 2],
+    ['src/composables/usePlaza.ts', 3],
     ['src/composables/useMessages.ts', 1],
     ['src/composables/useAuth.ts', 1],
   ]) {

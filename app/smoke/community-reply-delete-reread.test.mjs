@@ -44,7 +44,7 @@ function pageScript(path) {
 // The real usePlaza, the way plaza-following-feed.test.mjs runs it: what it imports is handed in.
 function plaza(supabase, currentUser, account) {
   const mocks = {
-    ref: Vue.ref, useSupabase: () => ({ supabase }), useAuth: () => ({ currentUser }),
+    ref: Vue.ref, shallowRef: Vue.shallowRef, useSupabase: () => ({ supabase }), useAuth: () => ({ currentUser }),
     useI18n: () => ({ t: key => key, lang: Vue.ref('en') }),
     onAccountTransition: () => {}, sanitizePostResources: post => post, ...account,
     // The checks a reply goes through before it is written: each lets it pass.

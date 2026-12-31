@@ -970,6 +970,7 @@ const zh: Record<string, string> = {
   'plaza.tab.unanswered': '待回答',
   // P3 lists keys: add new ones directly below this line.
   'plaza.pinned': '置顶',
+  'plaza.edited': '已编辑',
   'plaza.empty': '还没有话题。可以问一个具体的问题，比如：Urbana 哪里能买到便宜的书桌？',
   'plaza.postHint': '想说点什么？',
   'plaza.posted': '已发布',

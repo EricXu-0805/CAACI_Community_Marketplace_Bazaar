@@ -1,10 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import ts from 'typescript'
 import { MINI_UNUSED_WEB_ASSETS } from '../mini-program-assets.mjs'
 import { MINI_SHARE_IMAGES } from '../../scripts/verify-miniprogram.mjs'
 
+const require = createRequire(import.meta.url)
+const Vue = require('vue')
+const { parse } = require('@vue/compiler-sfc')
 const source = path => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8')
 const compile = input => `data:text/javascript;base64,${Buffer.from(ts.transpileModule(input, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
@@ -52,14 +56,14 @@ test('topic input keeps legacy updates nullable and rejects incomplete/invalid m
 })
 
 let sequence = 0
-async function loadPlaza({ postError = null, attachmentError = null, switchAccountAfterInsert = false, switchAccountAfterModeration = false } = {}) {
-  const writes = [], cleared = [], moderated = [], query = [], rpc = []
+async function loadPlaza({ postError = null, attachmentError = null, switchAccountAfterInsert = false, switchAccountAfterModeration = false, suspectedAd = false, editAnswer = null } = {}) {
+  const writes = [], cleared = [], moderated = [], query = [], rpc = [], gated = []
   const scopeUrl = compile(`${source('composables/accountScope.ts')}\n// fixture ${++sequence}`)
   const scope = await import(scopeUrl)
   scope.transitionAccount('user-a')
   const stub = {
-    writes, cleared, moderated,
-    async moderationGate() { if (switchAccountAfterModeration) scope.transitionAccount('user-b') },
+    writes, cleared, moderated, list: { data: [], error: null },
+    async moderationGate(...args) { gated.push(args); if (switchAccountAfterModeration) scope.transitionAccount('user-b') },
     supabase: {
       from(table) {
         let payload
@@ -74,17 +78,22 @@ async function loadPlaza({ postError = null, attachmentError = null, switchAccou
             if (postError instanceof Error) throw postError
             return { data: postError ? null : { id: 'post-1', ...payload, images: [], post_items: [] }, error: postError }
           },
-          then(resolve, reject) { return Promise.resolve({ data: [], error: table === 'post_items' ? attachmentError : null }).then(resolve, reject) },
+          then(resolve, reject) { return Promise.resolve(table === 'posts' ? stub.list : { data: [], error: table === 'post_items' ? attachmentError : null }).then(resolve, reject) },
         }
         return chain
       },
-      async rpc(name, args) { rpc.push([name, args]); return { data: [], error: null } },
+      async rpc(name, args) {
+        rpc.push([name, args])
+        if (name !== 'edit_my_topic') return { data: [], error: null }
+        if (switchAccountAfterInsert) scope.transitionAccount('user-b')
+        return editAnswer ?? { data: { content: args.content_in, category: args.category_in ?? 'campus-life', source_lang: args.source_lang_in, edited_at: EDITED_AT }, error: null }
+      },
     },
   }
   globalThis.__communityTopicTest = stub
   globalThis.uni = { showToast() {} }
   const mocks = {
-    vue: 'export const ref = value => ({value})',
+    vue: 'export const ref = value => ({value}), shallowRef = ref',
     './useSupabase': 'export const useSupabase = () => ({ supabase: globalThis.__communityTopicTest.supabase })',
     './useAuth': "export const useAuth = () => ({currentUser: {value: {id: 'user-a'}}})",
     // D-69: deletePost removes a post's photos through useItems(); nothing here deletes a post.
@@ -97,8 +106,8 @@ async function loadPlaza({ postError = null, attachmentError = null, switchAccou
     '../utils/contentSafety': `export const checkContent=text=>({ok:!text.includes('forbidden'),category:'sensitive_word'}),
       clearLocalDuplicate=(token,kind,text)=>globalThis.__communityTopicTest.cleared.push(text),
       isLocalDuplicate=()=>false,
-      remoteModerate=async(text)=>{globalThis.__communityTopicTest.moderated.push(text);return {flagged:false,categories:[]}}`,
-    './useWechatSecCheck': 'export const mpTextGate=async()=>globalThis.__communityTopicTest.moderationGate()',
+      remoteModerate=async(text)=>{globalThis.__communityTopicTest.moderated.push(text);return {flagged:false,categories:${JSON.stringify(suspectedAd ? ['spam_ad'] : [])}}}`,
+    './useWechatSecCheck': 'export const mpTextGate=async(...args)=>globalThis.__communityTopicTest.moderationGate(...args)',
     '../utils/sentry': 'export const addBreadcrumb=()=>{}, captureException=()=>{}',
     // D-74: the file of the search, which the web page loads with the first one, did not come.
     '../search/load': 'export const loadSearch = async () => null',
@@ -110,9 +119,10 @@ async function loadPlaza({ postError = null, attachmentError = null, switchAccou
     .replace("'../utils/region'", `'${compile(source('utils/region.ts'))}'`)
     .replace("'../api/mutationCommit'", `'${compile(source('api/mutationCommit.ts'))}'`)
   for (const [specifier, code] of Object.entries(mocks)) input = input.replace(`'${specifier}'`, `'${compile(code)}'`)
-  const { usePlaza } = await import(`${compile(input)}#${sequence}`)
-  return { plaza: usePlaza(), writes, cleared, moderated, query, rpc }
+  const module = await import(`${compile(input)}#${sequence}`)
+  return { ...module, plaza: module.usePlaza(), stub, scope, writes, cleared, moderated, gated, query, rpc }
 }
+const EDITED_AT = '2027-01-02T03:04:05.678901+00:00'
 const topic = { title: 'Study group', category: 'campus-life' }
 
 test('publishing includes topic metadata and moderates title plus body', async () => {
@@ -187,4 +197,237 @@ test('account change while topic WeChat moderation is pending prevents any post 
   assert.equal(h.writes.length, 0)
   assert.equal(h.plaza.posts.value.length, 0)
   assert.deepEqual(h.cleared, ['Study group\nBody'])
+})
+
+// The author's editor. The topic as its page read it, and a save of what is in the editor.
+const OWN = { id: 'post-1', user_id: 'user-a', title: 'Study group', category: 'campus-life', content: 'Meet at the library', source_lang: 'en',
+  content_i18n: { zh: 'In the library' }, edited_at: '2026-12-30T10:20:30.123456+00:00', images: [], post_items: [] }
+function editWith(h, content, category = null, more = {}) {
+  h.plaza.posts.value = [{ ...OWN }, { ...OWN, id: 'post-2' }]
+  return h.plaza.editTopic(OWN, { content, category }, {
+    source_lang: 'en', unanswered: [], accountToken: h.scope.captureActiveAccountRequest(), confirmSuspectedAd: async () => true, ...more,
+  })
+}
+
+test('an edit sends its text, the board only when it was chosen, and the time of the last edit as it was read', async () => {
+  for (const [board, source_lang] of [[null, 'en'], ['living-rides', 'zh']]) {
+    const h = await loadPlaza()
+    const saved = await editWith(h, '  Meet at the Union  ', board, { source_lang })
+    assert.deepEqual(h.rpc, [['edit_my_topic', {
+      post_id_in: 'post-1', content_in: 'Meet at the Union', category_in: board, source_lang_in: source_lang,
+      edited_at_in: OWN.edited_at, expected_user_id_in: 'user-a',
+    }]])
+    assert.equal(h.writes.length, 0)
+    const values = { content: 'Meet at the Union', category: board ?? 'campus-life', source_lang, edited_at: EDITED_AT }
+    assert.deepEqual(saved, values)
+    assert.deepEqual(h.editedTopic.value, { id: 'post-1', ...values })
+    // The row of the list is the topic as saved. The translation made from the old text is gone, the other rows stay.
+    assert.deepEqual(h.plaza.posts.value, [{ ...OWN, ...values, content_i18n: null }, { ...OWN, id: 'post-2' }])
+  }
+})
+
+test('the checks of a new topic look at an edited text, and a change of the board alone needs none', async () => {
+  for (const [content, error] of [['  ', /post_topic_body_required/], ['x'.repeat(2001), /content_too_long/], ['forbidden words', /moderation_block:sensitive_word/]]) {
+    const h = await loadPlaza()
+    await assert.rejects(editWith(h, content), error)
+    assert.deepEqual(h.rpc, [], content.slice(0, 20))
+    assert.deepEqual(h.plaza.posts.value[0], OWN)
+  }
+  let h = await loadPlaza()
+  await editWith(h, 'Meet at the Union')
+  assert.deepEqual(h.moderated, ['Study group\nMeet at the Union'])
+  assert.deepEqual(h.gated, [['Study group\nMeet at the Union', 3, h.scope.captureActiveAccountRequest()]])
+
+  h = await loadPlaza()
+  await editWith(h, OWN.content, 'living-rides')
+  assert.deepEqual([h.moderated, h.gated], [[], []])
+  assert.equal(h.rpc[0][1].content_in, OWN.content)
+  assert.deepEqual(h.plaza.posts.value[0].content_i18n, OWN.content_i18n, 'a change of the board dropped the translation')
+  // Spaces around the stored text are no change of it either.
+  h = await loadPlaza()
+  await h.plaza.editTopic({ ...OWN, content: 'Meet at the library\n' }, { content: 'Meet at the library', category: 'living-rides' }, {
+    source_lang: 'en', unanswered: [], accountToken: h.scope.captureActiveAccountRequest(), confirmSuspectedAd: async () => true,
+  })
+  assert.deepEqual([h.moderated, h.rpc[0][1].content_in], [[], 'Meet at the library\n'])
+})
+
+test('a text that reads as an advertisement is sent only when its author says so', async () => {
+  for (const [answer, requests] of [[false, 0], [true, 1]]) {
+    const h = await loadPlaza({ suspectedAd: true })
+    const saving = editWith(h, 'Meet at the Union', null, { confirmSuspectedAd: async () => answer })
+    if (answer) await saving
+    else await assert.rejects(saving, { message: 'ad_declined' })
+    assert.equal(h.rpc.length, requests)
+  }
+})
+
+test('an account change before an edit is sent sends nothing, and the answer to one that was sent is not shown to the next account', async () => {
+  for (const [options, state, requests] of [[{ switchAccountAfterModeration: true }, 'not_committed', 0], [{ switchAccountAfterInsert: true }, 'committed', 1]]) {
+    const h = await loadPlaza(options)
+    await assert.rejects(editWith(h, 'Meet at the Union'), error => error.mutationCommitState === state)
+    assert.equal(h.rpc.length, requests)
+    assert.equal(h.editedTopic.value, null)
+  }
+})
+
+test('an edit the server refuses changes nothing here, and an answer without the topic is unknown', async () => {
+  for (const [editAnswer, state, kept] of [
+    [{ data: null, error: { code: '42501', message: 'topic_not_editable' } }, 'not_committed', 0],
+    [{ data: null, error: { code: '', message: 'TypeError: Failed to fetch' } }, 'unknown', 1],
+    [{ data: null, error: null }, 'unknown', 1],
+  ]) {
+    const h = await loadPlaza({ editAnswer }), unanswered = []
+    await assert.rejects(editWith(h, 'Meet at the Union', null, { unanswered }), error => error.mutationCommitState === state)
+    assert.equal(unanswered.length, kept)
+    assert.deepEqual(h.plaza.posts.value[0], OWN)
+    assert.equal(h.editedTopic.value, null)
+  }
+})
+
+test('a list that was asked for before an edit shows the topic as it was saved', async () => {
+  const h = await loadPlaza()
+  let answer
+  h.stub.list = new Promise(resolve => { answer = resolve })
+  const reading = h.plaza.fetchPosts({ reset: true })
+  await editWith(h, 'Meet at the Union', 'living-rides')
+  answer({ data: [{ ...OWN }, { ...OWN, id: 'post-2' }], error: null })
+  await reading
+  const values = { content: 'Meet at the Union', category: 'living-rides', source_lang: 'en', edited_at: EDITED_AT }
+  assert.deepEqual(h.plaza.posts.value.map(({ liked_by_me, ...row }) => row), [{ ...OWN, ...values, content_i18n: null }, { ...OWN, id: 'post-2' }])
+  // A list asked for after the edit is shown as it was read: the topic may have been edited elsewhere since.
+  h.stub.list = { data: [{ ...OWN, content: 'From another tab' }], error: null }
+  await h.plaza.fetchPosts({ reset: true })
+  assert.deepEqual(h.plaza.posts.value.map(row => row.content), ['From another tab'])
+})
+
+// A page's own script as it ships. What it imports is handed in; whatever a test does not name answers
+// anything and does nothing.
+const nothing = new Proxy(function () {}, {
+  get: (_, key) => (key === Symbol.toPrimitive ? () => '' : /^(?:then|__v_)/.test(String(key)) ? undefined : nothing), apply: () => nothing,
+})
+const { ref, shallowRef, computed, watch, nextTick } = Vue
+function runPage(path, given, names) {
+  const script = parse(source(path)).descriptor.scriptSetup.content.replace(/^import[\s\S]*?from ['"][^'"]+['"]\n/gm, '')
+  const js = ts.transpileModule(script, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText
+  const scope = new Proxy({}, {
+    has: (_, key) => typeof key === 'string' && !(key in globalThis),
+    get: (_, key) => (key === Symbol.unscopables ? undefined : { ref, shallowRef, computed, watch, nextTick, ...given }[key] ?? nothing),
+  })
+  return new Function('scope', `with (scope) {\n${js}\nreturn { ${names} }\n}`)(scope)
+}
+const settled = () => new Promise(resolve => setImmediate(resolve))
+// Reads that a test answers itself, in the order it chooses.
+function answeredByHand() {
+  const asked = []
+  return { asked, read: (...args) => new Promise((resolve, reject) => { asked.push({ args, answer: resolve, fail: reject }) }) }
+}
+const SAVED = { id: 'post-1', content: 'Meet at the Union', category: 'living-rides', source_lang: 'en', edited_at: EDITED_AT }
+
+test('an edited topic leaves the list of its old board, and the home is read once more', async () => {
+  const h = await loadPlaza()
+  let homeReads = 0
+  const editedTopic = Vue.shallowRef(null)
+  const page = runPage('pages/plaza/index.vue', {
+    usePlaza: () => ({ ...h.plaza }), editedTopic,
+    computed: read => ({ get value() { return read() } }),
+    useCommunityHome: () => ({ homeData: Vue.ref({}), homeFailed: Vue.ref(false), loadHome: async () => { homeReads += 1 }, clearHome() {} }),
+    communityNavigation: { pendingBoard: null, pendingView: null, pendingSearch: null },
+    onShow: shown => { h.show = shown },
+  }, 'visiblePosts, selectedCategory, view, showHome')
+  const listed = () => page.visiblePosts.value.map(row => row.id)
+  h.plaza.posts.value = [{ ...OWN }, { ...OWN, id: 'post-2' }]
+  page.view.value = 'board'
+  page.selectedCategory.value = 'campus-life'
+  assert.deepEqual(listed(), ['post-1', 'post-2'])
+
+  await h.plaza.editTopic(OWN, { content: 'Meet at the Union', category: 'living-rides' }, {
+    source_lang: 'en', unanswered: [], accountToken: h.scope.captureActiveAccountRequest(), confirmSuspectedAd: async () => true,
+  })
+  editedTopic.value = h.editedTopic.value
+  await settled()
+  assert.deepEqual(listed(), ['post-2'])
+  page.selectedCategory.value = 'living-rides'
+  assert.deepEqual(listed(), ['post-1'])
+  assert.equal(homeReads, 0, 'the home was read while a board is shown')
+
+  // The home is read when it is shown again, and only once.
+  page.showHome()
+  assert.equal(homeReads, 1)
+  h.show()
+  assert.equal(homeReads, 1)
+  // An edit that is told while the home is on screen has it read at once.
+  editedTopic.value = { ...SAVED }
+  await settled()
+  assert.equal(homeReads, 2)
+  h.show()
+  assert.equal(homeReads, 2)
+})
+
+test('the seller page shows an edited topic, also when an older reading of its list answers later', async () => {
+  const { applyTopicEdit } = await loadPlaza()
+  const seller = async () => {
+    const list = answeredByHand(), editedTopic = Vue.shallowRef(null)
+    const page = runPage('pages/seller/index.vue', {
+      editedTopic, applyTopicEdit, usePlaza: () => ({ fetchUserPosts: list.read }), useAuth: () => ({ currentUser: Vue.ref({ id: 'user-a' }) }),
+      captureAccountRequest: () => 'user-a', isAccountRequestCurrent: () => true,
+    }, 'sellerId, userPosts, postsLoading, switchTab')
+    page.sellerId.value = 'user-a'
+    const edit = async () => { editedTopic.value = { ...SAVED }; await settled() }
+    return { ...page, asked: list.asked, edit, texts: () => page.userPosts.value.map(row => row.content) }
+  }
+  const old = () => [{ ...OWN }, { ...OWN, id: 'post-2', content: 'Another topic' }]
+
+  // The list was asked for twice. The second answer is shown, the topic is edited, then the first one comes.
+  let page = await seller()
+  page.switchTab('posts'); page.switchTab('items'); page.switchTab('posts')
+  assert.equal(page.asked.length, 2)
+  page.asked[1].answer(old())
+  await settled()
+  assert.deepEqual(page.texts(), ['Meet at the library', 'Another topic'])
+  await page.edit()
+  assert.deepEqual(page.texts(), ['Meet at the Union', 'Another topic'])
+  assert.equal(page.userPosts.value[0].content_i18n, null)
+  page.asked[0].answer(old())
+  await settled()
+  assert.deepEqual(page.texts(), ['Meet at the Union', 'Another topic'])
+  assert.equal(page.asked.length, 2, 'a list that is read already was read again')
+
+  // The only reading is still under way: its answer may be older than the edit, so the list is asked for again.
+  page = await seller()
+  page.switchTab('posts')
+  await page.edit()
+  assert.equal(page.asked.length, 2)
+  page.asked[0].answer(old())
+  await settled()
+  assert.deepEqual(page.texts(), [])
+  assert.equal(page.postsLoading.value, true)
+  page.asked[1].answer([{ ...OWN, ...SAVED, content_i18n: null }])
+  await settled()
+  assert.deepEqual(page.texts(), ['Meet at the Union'])
+  assert.equal(page.postsLoading.value, false)
+})
+
+test('an event shows the edited text of its discussion, also when an older reading of it answers later', async () => {
+  const detail = answeredByHand(), editedTopic = Vue.shallowRef(null)
+  let open
+  const page = runPage('pages/event/detail/index.vue', {
+    editedTopic, onLoad: opened => { open = opened },
+    useCommunityEvents: () => ({
+      findEvent: async () => ({ id: 'event-1', source_type: 'member', summary: null, summary_en: null, discussion_post_id: 'post-1' }),
+      memberEventDescription: detail.read,
+    }),
+    useI18n: () => ({ t: key => key, tc: key => key, lang: Vue.ref('en'), localize: (translations, text) => translations?.en ?? text }),
+  }, 'summary')
+  open({ id: 'event-1' })
+  await settled()
+  assert.deepEqual(detail.asked[0].args, ['post-1'])
+  editedTopic.value = { ...SAVED, id: 'post-2', content: 'Another topic' }
+  await settled()
+  assert.equal(page.summary.value, '')
+  editedTopic.value = { ...SAVED }
+  await settled()
+  assert.equal(page.summary.value, 'Meet at the Union')
+  detail.asked[0].answer({ content: OWN.content, content_i18n: { en: 'The old translation' } })
+  await settled()
+  assert.equal(page.summary.value, 'Meet at the Union')
 })

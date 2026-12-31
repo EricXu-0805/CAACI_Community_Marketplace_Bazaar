@@ -46,7 +46,7 @@ function duplicateHold() {
 // Everything usePlaza.ts exports, as shipped: what usePlaza() returns and the functions beside it.
 function plaza(supabase, currentUser, deps) {
   const mocks = {
-    ref: Vue.ref, useSupabase: () => ({ supabase }), useAuth: () => ({ currentUser }),
+    ref: Vue.ref, shallowRef: Vue.shallowRef, useSupabase: () => ({ supabase }), useAuth: () => ({ currentUser }),
     useI18n: () => ({ t: key => key, lang: Vue.ref('en') }),
     onAccountTransition: () => {}, sanitizePostResources: post => post, ...mutation, ...deps,
     // The other checks a reply goes through before it is written: each lets it pass.
