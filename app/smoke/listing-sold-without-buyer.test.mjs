@@ -63,7 +63,8 @@ function fixture(which, {
   const calls = [], modals = [], sheets = [], toasts = [], reports = [], reads = [], invalidations = []
   let candidateRows = candidates
   // What the server holds: the sale on record, and why it cannot be taken back, if it cannot.
-  const server = { sale: status === 'sold' ? SALE : '', refusal: undoable ? '' : 'sale_undo_expired', loseAnswer: false, removed: false }
+  // An undo waits for `gates[n].asked` before the server looks at it, and its answer for `gates[n].answered`.
+  const server = { sale: status === 'sold' ? SALE : '', refusal: undoable ? '' : 'sale_undo_expired', loseAnswer: false, removed: false, gates: [] }
   const kept = new Map([['rating:item-1', { text: 'Half a rating', stars: 4 }]])
   let restricted = false
   const scope = {
@@ -101,13 +102,17 @@ function fixture(which, {
         }
         if (response) await response()
         if (name === 'undo_item_sale') {
+          const gate = server.gates.shift()
+          await gate?.asked
           if (row.status === 'sold') {
             const refusal = server.sale !== args.confirmed_at_in ? 'sale_undo_changed' : server.refusal
             if (refusal) return { data: null, error: { code: refusal === 'sale_undo_changed' ? 'P0001' : '55000', message: refusal } }
             row.status = 'active'
             server.sale = ''
           }
-          return server.loseAnswer ? { data: null, error: { message: 'TypeError: Load failed' } } : { data: { ...row }, error: null }
+          const answer = { ...row }
+          await gate?.answered
+          return server.loseAnswer ? { data: null, error: { message: 'TypeError: Load failed' } } : { data: answer, error: null }
         }
         if (error && name === 'mark_item_sold_without_buyer') {
           if (error.message === 'accepted_offer_exists') {
@@ -116,6 +121,7 @@ function fixture(which, {
           return { data: null, error }
         }
         assert.ok(name === 'mark_item_sold' || name === 'mark_item_sold_without_buyer')
+        if (row.status !== 'sold') server.sale = LATER_SALE
         row.status = 'sold'
         return { data: { ...row }, error: null }
       },
@@ -146,8 +152,9 @@ function fixture(which, {
   const actionRequest = scope.profileActionScope.begin('seller')
   scope.beginOwnedItemAction = () => scope.profileActionScope.begin('seller')
   const page = source(`pages/${which}/index.vue`)
+  // `unlock` lets a second undo be sent while one is out, which the page itself does not.
   const pageFunctions = input => bind(
-    input, `{ ${[...input.matchAll(/^(?:async )?function (\w+)\(/gm)].map(match => match[1]).join(', ')} }`, scope,
+    input, `{ ${[...input.matchAll(/^(?:async )?function (\w+)\(/gm)].map(match => match[1]).join(', ')}, unlock: () => { undoing = false } }`, scope,
   )
   const handlers = pageFunctions((which === 'detail'
     ? [['function applyRatingEligibility(', '\n/*'], ['function reportActionFailure(', '\nfunction previewImage(']]
@@ -171,6 +178,7 @@ function fixture(which, {
     },
     shown: () => (which === 'detail' ? item.value : myItems.value[0])?.status,
     restrict: () => { restricted = true },
+    unlock: handlers.unlock,
     writes: () => calls.filter(call => call.name.startsWith('mark_item_sold')),
     undos: () => calls.filter(call => call.name === 'undo_item_sale'),
     switchAccount: () => {
@@ -472,23 +480,96 @@ for (const which of ['detail', 'profile']) {
     assert.deepEqual(f.invalidations, [])
     assert.equal(f.kept.size, 1, 'the next account\'s kept input is not this answer\'s to clear')
   })
-}
 
-test('detail: an undo that answers after the page was left still clears the kept rating', { timeout: 3000 }, async () => {
-  const entered = deferred(), release = deferred()
-  const f = fixture('detail', { status: 'sold', response: () => {
-    entered.resolve()
-    return release.promise
-  } })
-  const completion = (await undoDialog(f)).success({ confirm: true })
-  await entered.promise
-  f.scope.item.value = { id: 'item-2', user_id: 'seller', status: 'sold' }
-  release.resolve()
-  await completion
-  assert.equal(f.kept.size, 0)
-  assert.equal(f.scope.item.value.status, 'sold', 'the listing now on screen is another one')
-  assert.deepEqual(f.toasts, [])
-})
+  test(`${which}: while an undo is on its way another press asks nothing and sends nothing`, { timeout: 3000 }, async () => {
+    const asked = deferred()
+    const f = fixture(which, { status: 'sold' })
+    f.server.gates = [{ asked: asked.promise }]
+    // Two dialogs can be open at once in the Mini Program. Both are confirmed.
+    const dialogs = [await undoDialog(f), await undoDialog(f)]
+    const confirmed = dialogs.map(dialog => dialog.success({ confirm: true }))
+    await settled()
+    assert.deepEqual(f.undos().map(call => call.args.confirmed_at_in), [SALE])
+    const calls = f.calls.length
+    await f.undo()
+    await settled()
+    assert.deepEqual([f.modals.length, f.calls.length], [2, calls])
+
+    asked.resolve()
+    await Promise.all(confirmed)
+    await settled()
+    assert.equal(f.shown(), 'active', 'the first press is not forgotten over the second')
+    assert.deepEqual(f.toasts, [{ title: 'profile.soldUndone', icon: 'success' }])
+    assert.equal(f.undos().length, 1)
+
+    // The listing is sold again. That sale can be taken back like the first one.
+    f.row.status = 'sold'
+    f.server.sale = LATER_SALE
+    f.scope.item.value = { ...f.row }
+    f.scope.myItems.value = [{ ...f.row }]
+    await (await undoDialog(f)).success({ confirm: true })
+    await settled()
+    assert.deepEqual(f.undos().map(call => call.args.confirmed_at_in), [SALE, LATER_SALE])
+    assert.equal(f.shown(), 'active')
+  })
+
+  const NEXT_WORDS = { text: 'About the next buyer', stars: 5, rateeId: 'buyer-2' }
+  const picture = f => ({
+    shown: f.shown(), undo: f.scope.undoableSale.value, kept: [...f.kept.values()], toasts: f.toasts.length, reads: f.reads.length, reports: f.reports,
+  })
+
+  test(`${which}: a second undo of the first sale leaves the next one and its rating alone`, { timeout: 3000 }, async () => {
+    const asked = deferred(), answered = deferred()
+    const f = fixture(which, { status: 'sold' })
+    f.server.gates = [{ asked: asked.promise }, { asked: asked.promise, answered: answered.promise }]
+    const first = (await undoDialog(f)).success({ confirm: true })
+    f.unlock()
+    const second = (await undoDialog(f)).success({ confirm: true })
+    await settled()
+    assert.deepEqual(f.undos().map(call => call.args.confirmed_at_in), [SALE, SALE])
+    // Both reach the server, and the second finds the listing on sale already. Only the first answer arrives.
+    asked.resolve()
+    await first
+    await settled()
+    assert.equal(f.row.status, 'active')
+
+    if (which === 'detail') await (await confirmation(f)).success({ confirm: true })
+    else {
+      // To sell it again the seller presses its card or leaves for its page, and either ends the action under way.
+      f.scope.beginOwnedItemAction()
+      f.row.status = 'sold'
+      f.server.sale = LATER_SALE
+    }
+    await settled()
+    f.kept.set('rating:item-1', NEXT_WORDS)
+    const before = picture(f)
+    assert.deepEqual([before.shown, before.reports], ['sold', []])
+
+    answered.resolve()
+    await second
+    await settled()
+    assert.deepEqual(picture(f), before)
+  })
+
+  test(`${which}: an undo that answers after the page was left changes nothing`, { timeout: 3000 }, async () => {
+    const answered = deferred()
+    const f = fixture(which, { status: 'sold' })
+    f.server.gates = [{ answered: answered.promise }]
+    const completion = (await undoDialog(f)).success({ confirm: true })
+    await settled()
+    assert.equal(f.row.status, 'active', 'the server has taken the sale back')
+    if (which === 'detail') f.scope.item.value = { id: 'item-2', user_id: 'seller', status: 'sold' }
+    else f.scope.profileActionScope.invalidate()
+    // The seller has opened the listing anew, sold it to somebody else and begun to rate that buyer.
+    f.kept.set('rating:item-1', NEXT_WORDS)
+    const before = picture(f)
+    assert.deepEqual([before.shown, before.toasts, before.reports], ['sold', 0, []])
+    answered.resolve()
+    await completion
+    await settled()
+    assert.deepEqual(picture(f), before)
+  })
+}
 
 test('profile: a sold card of a listing that was removed since is not called back on sale', async () => {
   const f = fixture('profile', { status: 'sold' })

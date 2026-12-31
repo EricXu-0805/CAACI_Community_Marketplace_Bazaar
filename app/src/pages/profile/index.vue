@@ -682,7 +682,7 @@ onUnload(() => {
 const cardLongPress = useLongPress<[Item]>((item) => onCardLongPress(item), 3000)
 
 function onCardLongPress(item: Item) {
-  if (item.status === 'sold' && stopIfRestricted()) return
+  if (item.status === 'sold' && (undoing || stopIfRestricted())) return
   const actionRequest = beginOwnedItemAction(item)
   if (!actionRequest) return
   if (item.status === 'sold') {
@@ -902,6 +902,10 @@ async function unreserveItem(id: string, actionRequest: AccountPageRequest) {
   }
 }
 
+// One undo at a time. Until it is answered its card still shows as sold, and another one begun meanwhile would discard
+// the answer.
+let undoing = false
+
 async function undoSale(id: string, actionRequest: AccountPageRequest) {
   const isCurrent = () => profileActionScope.isCurrent(actionRequest)
   const { accountToken } = actionRequest
@@ -935,10 +939,12 @@ async function undoSale(id: string, actionRequest: AccountPageRequest) {
       confirmText: t('profile.undoSoldConfirm'),
       success: async (res) => {
         if (!res.confirm || !isCurrent()) return
+        undoing = true
         try {
           await undoItemSale(id, confirmedAt, { accountToken })
-          writeKept(accountToken, `rating:${id}`, null)
+          // Whatever the seller has begun since, here or on another page, can be about a later sale.
           if (!isCurrent()) return
+          writeKept(accountToken, `rating:${id}`, null)
           if (!(await loadMine(uid, { forceItems: true })).itemsOk) return
           if (!isCurrent()) return
           uni.showToast({ title: t('profile.soldUndone'), icon: 'success' })
@@ -946,6 +952,8 @@ async function undoSale(id: string, actionRequest: AccountPageRequest) {
           if (!isCurrent()) return
           fail(error)
           if (error?.message === 'sale_undo_changed') void loadMine(uid, { forceItems: true, showError: false })
+        } finally {
+          undoing = false
         }
       },
     })

@@ -1441,8 +1441,12 @@ async function loadUndoEntry(id: string, accountToken: AccountRequestToken, acti
   } catch {}
 }
 
+// Until an undo is answered the listing still shows as sold. No other is sent meanwhile: its answer could come when the
+// listing has been sold again.
+let undoing = false
+
 async function onUndoSold() {
-  if (stopIfRestricted()) return
+  if (undoing || stopIfRestricted()) return
   await awaitAuthReady()
   if (!item.value || !currentUser.value || item.value.user_id !== currentUser.value.id || !undoableSale.value) return
   const itemId = item.value.id
@@ -1455,23 +1459,25 @@ async function onUndoSold() {
     && isAccountRequestCurrent(accountToken)
     && item.value?.id === itemId
   )
+  // The answer is about this sale too. Once the page holds another one, or none, it changes nothing.
+  const answerCounts = () => actionIsCurrent() && undoableSale.value === confirmedAt
   uni.showModal({
     title: t('profile.undoSoldTitle'),
     content: t('profile.undoSoldHint'),
     confirmText: t('profile.undoSoldConfirm'),
     success: async (res) => {
-      if (!res.confirm || !actionIsCurrent()) return
+      if (!res.confirm || undoing || !actionIsCurrent()) return
+      undoing = true
       try {
         const listing = await undoItemSale(itemId, confirmedAt, { accountToken })
-        if (!isAccountRequestCurrent(accountToken)) return
-        // A rating half written was about the sale that is gone, also when the page shows something else by now.
+        if (!answerCounts()) return
+        // A rating half written was about the sale that is gone.
         writeKept(accountToken, `rating:${itemId}`, null)
-        if (!actionIsCurrent()) return
         if (item.value) item.value.status = listing.status
         forgetSale()
         uni.showToast({ title: t('profile.soldUndone'), icon: 'success' })
       } catch (error: any) {
-        if (!actionIsCurrent()) return
+        if (!answerCounts()) return
         reportActionFailure('detail.undo_item_sale', error)
         uni.showToast({
           title: friendlyErrorMessage(error, lang.value as 'en' | 'zh') || t('profile.markFail'),
@@ -1484,6 +1490,8 @@ async function onUndoSold() {
           void loadUndoEntry(itemId, accountToken, actionIsCurrent)
           void loadRatingEntry(itemId, accountToken, actionIsCurrent)
         }
+      } finally {
+        undoing = false
       }
     },
   })

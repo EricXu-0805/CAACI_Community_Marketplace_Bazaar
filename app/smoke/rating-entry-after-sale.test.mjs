@@ -165,6 +165,7 @@ function listingPage({ candidates = [CANDIDATE], eligibility, reread = 'active',
     showRating: ref(false),
     saleEpoch: 1,
     undoableSale: ref(''),
+    undoing: false,
     undoableItemSale: undoable,
     undoItemSale: async (id, confirmedAt) => {
       undos.push(confirmedAt)
@@ -196,7 +197,7 @@ function listingPage({ candidates = [CANDIDATE], eligibility, reread = 'active',
   }
   const onMarkSold = pageFunction('onMarkSold', scope)
   return {
-    scope, toasts, reports, writes, eligibilityReads, undos,
+    scope, toasts, reports, modals, writes, eligibilityReads, undos,
     undoShown: () => undoEntryShown({
       item: scope.item.value,
       undoableSale: scope.undoableSale.value,
@@ -592,35 +593,59 @@ test('when the listing was sold again elsewhere the page forgets the old sale an
   }
 })
 
+/* The rating sheet as the page runs it: Vue's own refs, and the page's own watcher that keeps every change. */
+function ratingSheet(page) {
+  const kept = new Map(), sent = [], { scope } = page
+  Object.assign(scope, {
+    showRating: vue.ref(false), ratingStars: vue.ref(0), ratingComment: vue.ref(''), ratingSubmitting: vue.ref(false),
+    ratingKeepToken: null, ratingReturnFocus: null, nextTick: vue.nextTick, requireAuth: () => true,
+    readKept: (token, id) => kept.get(id) || null,
+    writeKept: (token, id, input) => { input ? kept.set(id, input) : kept.delete(id) },
+    submitRating: async ({ rateeId, stars, comment }) => { sent.push({ rateeId, stars, comment }) },
+  })
+  pageWatch('[ratingStars, ratingComment]', scope)
+  return {
+    sent,
+    async write(words) {
+      await pageFunction('openRating', scope)()
+      scope.ratingStars.value = 4
+      scope.ratingComment.value = words
+      await settled()
+    },
+    state: () => ({
+      open: scope.showRating.value, stars: scope.ratingStars.value, words: scope.ratingComment.value, kept: Object.fromEntries(kept),
+    }),
+  }
+}
+const WORDS = 'Kind and on time'
+const begun = rateeId => ({ open: true, stars: 4, words: WORDS, kept: { 'rating:item-1': { text: WORDS, stars: 4, rateeId } } })
+const EMPTY = { open: false, stars: 0, words: '', kept: {} }
+/* Everything the seller sees of the sale: the listing, whom to rate, the sheet, and what the page has said so far. */
+const picture = (page, sheet) => ({
+  status: page.scope.item.value.status, undo: page.scope.undoableSale.value, rate: page.scope.canRate.value,
+  whom: page.scope.ratingTargetId.value, ...sheet.state(), toasts: page.toasts.length, reports: page.reports.length,
+})
+const saleChanged = () => Object.assign(new Error('sale_undo_changed'), { code: 'P0001' })
+
 /*
  * The undo is on its way, so the listing is still shown as sold and still offers to rate the buyer.
  * The sheet is opened, the seller writes about the first buyer, and then the undo is answered.
  */
 for (const [ending, answered, afterwards] of [
-  ['the listing was sold again elsewhere', undo => undo.reject(Object.assign(new Error('sale_undo_changed'), { code: 'P0001' })), canRateSecondBuyer],
+  ['the listing was sold again elsewhere', undo => undo.reject(saleChanged()), canRateSecondBuyer],
   ['the sale is taken back', undo => undo.resolve(), NOT_ELIGIBLE],
 ]) {
   test(`${ending}: a rating sheet opened meanwhile closes, and its words are neither sent nor kept`, { timeout: 3000 }, async () => {
-    const undo = deferred(), answers = [canRateBuyer, afterwards], kept = new Map(), sent = []
+    const undo = deferred(), answers = [canRateBuyer, afterwards]
     const page = listingPage({ eligibility: async () => answers.shift(), undoable: async () => SALE, undo: () => undo.promise })
-    Object.assign(page.scope, {
-      showRating: vue.ref(false), ratingStars: vue.ref(0), ratingComment: vue.ref(''), ratingSubmitting: vue.ref(false),
-      ratingKeepToken: null, ratingReturnFocus: null, nextTick: vue.nextTick, requireAuth: () => true,
-      readKept: (token, id) => kept.get(id) || null,
-      writeKept: (token, id, input) => { input ? kept.set(id, input) : kept.delete(id) },
-      submitRating: async ({ rateeId, stars, comment }) => { sent.push({ rateeId, stars, comment }) },
-    })
-    pageWatch('[ratingStars, ratingComment]', page.scope)
+    const sheet = ratingSheet(page)
     await page.confirmSale()
     await settled()
     const undoing = page.undo()
     await settled()
     assert.deepEqual(page.undos, [SALE], 'the undo is on its way')
-    await pageFunction('openRating', page.scope)()
-    page.scope.ratingStars.value = 4
-    page.scope.ratingComment.value = 'Kind and on time'
-    await settled()
-    assert.deepEqual([page.scope.showRating.value, kept.get('rating:item-1')], [true, { text: 'Kind and on time', stars: 4, rateeId: BUYER }])
+    await sheet.write(WORDS)
+    assert.deepEqual(sheet.state(), begun(BUYER))
 
     answered(undo)
     await undoing
@@ -629,33 +654,100 @@ for (const [ending, answered, afterwards] of [
     if (page.scope.showRating.value) page.scope.ratingComment.value += '!'
     await settled()
     await pageFunction('onSubmitRating', page.scope)()
-    assert.deepEqual({
-      open: page.scope.showRating.value, stars: page.scope.ratingStars.value, words: page.scope.ratingComment.value, sent, kept: [...kept.values()],
-    }, { open: false, stars: 0, words: '', sent: [], kept: [] })
+    assert.deepEqual({ ...sheet.state(), sent: sheet.sent }, { ...EMPTY, sent: [] })
     assert.equal(page.scope.ratingTargetId.value, afterwards.ratee_id || '')
   })
 }
 
 test('an undo that is refused for the sale on the page leaves an open rating sheet alone', { timeout: 3000 }, async () => {
-  const undo = deferred(), kept = new Map()
+  const undo = deferred()
   const page = listingPage({ eligibility: async () => canRateBuyer, undoable: async () => SALE, undo: () => undo.promise })
-  Object.assign(page.scope, {
-    showRating: ref(false), ratingStars: ref(0), ratingComment: ref(''), ratingKeepToken: null, ratingReturnFocus: null,
-    nextTick: () => {}, requireAuth: () => true, readKept: () => null,
-    writeKept: (token, id, input) => { input ? kept.set(id, input) : kept.delete(id) },
-  })
+  const sheet = ratingSheet(page)
   await page.confirmSale()
   await settled()
   const undoing = page.undo()
   await settled()
-  await pageFunction('openRating', page.scope)()
-  page.scope.ratingStars.value = 4
-  kept.set('rating:item-1', { text: '', stars: 4, rateeId: BUYER })
+  await sheet.write(WORDS)
   undo.reject(Object.assign(new Error('sale_undo_expired'), { code: '55000' }))
   await undoing
   await settled()
-  assert.deepEqual([page.scope.showRating.value, page.scope.ratingStars.value, page.scope.ratingTargetId.value, kept.size], [true, 4, BUYER, 1])
+  assert.deepEqual(sheet.state(), begun(BUYER))
+  assert.equal(page.scope.ratingTargetId.value, BUYER)
 })
+
+/*
+ * The page shows the listing as sold until the undo is answered, so the seller asks for it a second time. Then the first
+ * answer comes, the listing goes to somebody else, and the seller begins to rate that buyer.
+ */
+function twiceUndone() {
+  const out = [deferred(), deferred()], sales = [SALE, LATER_SALE], buyers = [canRateBuyer, canRateSecondBuyer]
+  const page = listingPage({
+    eligibility: async () => buyers.shift(), undoable: async () => sales.shift(), undo: () => out[page.undos.length - 1].promise,
+  })
+  const sheet = ratingSheet(page)
+  return {
+    out, page, sheet,
+    /* Sold, and the undo is out: `answered` ends once the page has dealt with its answer. */
+    async firstUndo() {
+      await page.confirmSale()
+      await settled()
+      const answered = page.undo()
+      await settled()
+      return { answered }
+    },
+    async soldAgain() {
+      assert.equal(page.scope.item.value.status, 'active')
+      await page.confirm(() => page.markSold())
+      await settled()
+      await sheet.write(WORDS)
+      assert.deepEqual(picture(page, sheet), {
+        status: 'sold', undo: LATER_SALE, rate: true, whom: SECOND_BUYER, ...begun(SECOND_BUYER), toasts: 3, reports: 0,
+      })
+    },
+  }
+}
+
+test('while an undo is on its way the button answers nothing, and the next sale can be taken back again', { timeout: 3000 }, async () => {
+  const { out, page, firstUndo, soldAgain } = twiceUndone()
+  const { answered } = await firstUndo()
+  const asked = page.modals.length
+  await pageFunction('onUndoSold', page.scope)()
+  assert.equal(page.modals.length, asked, 'nothing is put to the seller a second time')
+  assert.deepEqual(page.undos, [SALE])
+  out[0].resolve()
+  await answered
+  await soldAgain()
+
+  out[1].resolve()
+  await page.undo()
+  assert.deepEqual(page.undos, [SALE, LATER_SALE])
+  assert.equal(page.scope.item.value.status, 'active')
+})
+
+for (const [what, answer] of [
+  ['that the listing is on sale', undo => undo.resolve()],
+  ['that the sale has changed', undo => undo.reject(saleChanged())],
+  ['that the connection broke', undo => undo.reject(new TypeError('Load failed'))],
+]) {
+  test(`a second undo of the first sale hears ${what}: the next sale and its rating stay as they are`, { timeout: 3000 }, async () => {
+    const { out, page, sheet, firstUndo, soldAgain } = twiceUndone()
+    const { answered } = await firstUndo()
+    // Past the lock that keeps the page from sending it.
+    page.scope.undoing = false
+    const second = page.undo()
+    await settled()
+    assert.deepEqual(page.undos, [SALE, SALE])
+    out[0].resolve()
+    await answered
+    await soldAgain()
+
+    const before = picture(page, sheet)
+    answer(out[1])
+    await second
+    await settled()
+    assert.deepEqual(picture(page, sheet), before)
+  })
+}
 
 test('a rating half written opens only for the person it was written for', async () => {
   const opened = async (kept, ratee) => {

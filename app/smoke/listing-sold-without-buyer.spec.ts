@@ -30,8 +30,9 @@ async function seedListing(page: Page, lang: Lang, theme: Theme = 'light') {
     /** Who can be sold to, as an accepted offer of each. */
     buyers: [] as typeof FIRST_BUYER[],
     loseUndoAnswer: false,
-    /** The undo waits for this before the server looks at it. */
+    /** The server looks at an undo after `beforeUndo`. Its answer leaves after `afterUndo`. */
     beforeUndo: Promise.resolve(),
+    afterUndo: Promise.resolve(),
     sell(buyer?: typeof FIRST_BUYER) {
       sales += 1
       f.item.status = 'sold'
@@ -92,7 +93,8 @@ async function seedListing(page: Page, lang: Lang, theme: Theme = 'light') {
       item.status = 'active'
       f.sale = null
       if (f.loseUndoAnswer) return route.abort()
-      body = item
+      body = { ...item }
+      await f.afterUndo
     } else if (url.pathname.endsWith('/rpc/get_transaction_rating_eligibility')) {
       const buyer = f.sale?.buyer
       body = { eligible: !!buyer, ratee_id: buyer?.id ?? null, ratee_nickname: buyer?.name ?? null, already_rated: false }
@@ -371,3 +373,78 @@ for (const [ending, soldAgain] of [['the sale is taken back', false], ['the list
     await expect(sheet.locator('[role="radio"][aria-checked="true"]')).toHaveCount(0)
   })
 }
+
+/*
+ * Until the undo is answered the listing still shows as sold. Pressing again asks nothing and sends nothing: a second
+ * answer could come when the listing is sold to somebody else.
+ */
+for (const which of ['detail', 'profile'] as const) {
+  test(`${which}: an undo on its way is not asked for again, and the next sale can be taken back like the first`, async ({ page }) => {
+    const f = await seedListing(page, 'en')
+    const copy = messages.en!
+    const dialog = page.getByRole('dialog', { name: copy['profile.undoSoldTitle'], exact: true })
+    const confirm = button(dialog, copy['profile.undoSoldConfirm'])
+    f.buyers = [FIRST_BUYER]
+    await open(page, which)
+    await sell(page, which, 'en')
+    const sales = [f.sale!.confirmedAt]
+    let answer = () => {}
+    f.beforeUndo = new Promise<void>(resolve => { answer = resolve })
+    const entry = await undoEntry(page, which, 'en')
+    await entry.click()
+    await confirm.click()
+    await expect.poll(() => f.undos.length).toBe(1)
+    await expect(dialog).toBeHidden()
+
+    await entry.click()
+    answer()
+    await expect(toast(page)).toHaveText(copy['profile.soldUndone'])
+    // A dialog of the second press would still be waiting for its answer.
+    await expect(dialog).toBeHidden()
+    expect(f.undos).toHaveLength(1)
+
+    f.buyers = [NEXT_BUYER]
+    if (which === 'profile') await page.getByRole('tab', { name: copy['profile.tabActive'] }).click()
+    await sell(page, which, 'en')
+    sales.push(f.sale!.confirmedAt)
+    await (await undoEntry(page, which, 'en')).click()
+    await confirm.click()
+    await expect(toast(page)).toHaveText(copy['profile.soldUndone'])
+    expect(f.undos.map(undo => undo.confirmed_at_in)).toEqual(sales)
+  })
+}
+
+test('an undo answered after its page was left does not delete what is written about the next buyer', async ({ page }) => {
+  const f = await seedListing(page, 'en')
+  const copy = messages.en!
+  const WORDS = 'Kind and on time'
+  const sheet = page.locator('.rating-sheet')
+  const rate = button(page, copy['rating.rateCounterparty'])
+  f.sell(FIRST_BUYER)
+  let answer = () => {}
+  f.afterUndo = new Promise<void>(resolve => { answer = resolve })
+  await open(page, 'profile')
+  await page.getByRole('tab', { name: copy['profile.tabSold'] }).click()
+  await page.locator('.horz-card').click()
+  await (await undoEntry(page, 'detail', 'en')).click()
+  await button(page.getByRole('dialog', { name: copy['profile.undoSoldTitle'], exact: true }), copy['profile.undoSoldConfirm']).click()
+  await expect.poll(() => f.item.status).toBe('active')
+
+  await page.goBack()
+  await expect(page.locator('.horz-card')).toBeVisible()
+  await page.locator('.horz-card').click()
+  f.buyers = [NEXT_BUYER]
+  await sell(page, 'detail', 'en')
+  await rate.click()
+  await expect(sheet).toContainText(NEXT_BUYER.name)
+  await sheet.locator('[role="radio"]').nth(3).click()
+  await sheet.locator('textarea').fill(WORDS)
+  const answered = page.waitForResponse(result => result.url().endsWith('/rpc/undo_item_sale'))
+  answer()
+  await (await answered).finished()
+  await button(sheet, copy['a11y.close']).click()
+  await expect(sheet).toHaveCount(0)
+  await rate.click()
+  await expect(sheet.locator('textarea')).toHaveValue(WORDS)
+  await expect(sheet.locator('[role="radio"][aria-checked="true"]')).toHaveCount(1)
+})
