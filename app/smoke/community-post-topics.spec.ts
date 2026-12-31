@@ -798,7 +798,6 @@ for (const [meanwhile, change, comesBack] of [
     await openEditor(page)
     await editBoard(page, 'local-deals').click()
     await editBox(page).fill('Found one, thank you')
-    // At once: the box hands on what was typed a moment later.
     await page.goBack()
     await expect(page).toHaveURL(/pages\/plaza\/index/)
     change(f)
@@ -815,6 +814,31 @@ for (const [meanwhile, change, comesBack] of [
       await expect(topicText(page)).toHaveText(f.topic.content)
       await expect(editor(page)).toHaveCount(0)
       expect(await announced(page)).not.toContain(en['publish.draftRestored'])
+    }
+  })
+}
+
+// uni hands on what is typed at most every 100ms: the page has not been told of the last letters when the press comes.
+for (const way of ['Save', 'Cancel', "the browser's back"] as const) {
+  test(`what was typed a moment before ${way} is not lost`, async ({ page }) => {
+    await installTopicFixture(page, { user: AUTHOR })
+    await openTopicFromList(page, OWN.title)
+    await openEditor(page)
+    await page.evaluate(([text, way]) => {
+      const box = document.querySelector<HTMLTextAreaElement>('.topic-editor textarea')!
+      for (const value of [box.value, text]) {
+        box.value = value
+        box.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      if (way === "the browser's back") history.back()
+      else document.querySelector<HTMLElement>(way === 'Save' ? '.editor-btn.primary' : '.editor-btn')!.click()
+    }, ['Found one, thank you', way] as const)
+    if (way === 'Save') await expect(topicText(page)).toHaveText('Found one, thank you')
+    else if (way === 'Cancel') await expect(question(page)).toContainText(en['edit.leaveTitle'])
+    else {
+      await expect(page).toHaveURL(/pages\/plaza\/index/)
+      await page.getByRole('heading', { name: OWN.title }).click()
+      await expect(editBox(page)).toHaveValue('Found one, thank you')
     }
   })
 }
@@ -1000,11 +1024,17 @@ test('while a topic is edited, More asks about deleting it, and does not answer 
   expect(f.edits).toHaveLength(1)
   expect(f.edits[0].category_in).toBeNull()
 
-  // A deleted topic has nothing to save: the page leaves without a question.
+  // A deleted topic has nothing to save: its editor is gone while the page still says so, and nothing is asked.
   await openEditor(page)
   await editBox(page).fill('Never mind')
   await moreButton(page).click()
+  const openWhenDeleted = page.evaluate(said => new Promise<number>(resolve => {
+    const look = () => requestAnimationFrame(() => document.querySelector('uni-toast')?.textContent?.includes(said)
+      ? resolve(document.querySelectorAll('.topic-editor').length) : look())
+    look()
+  }), en['profile.deleted'])
   await page.locator('.uni-modal__btn_primary').click()
+  expect(await openWhenDeleted).toBe(0)
   await expect(page).toHaveURL(/pages\/plaza\/index/)
   await expect(question(page)).toBeHidden()
 })
