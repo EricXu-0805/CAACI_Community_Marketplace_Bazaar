@@ -33,7 +33,7 @@ const CAP = 'VERIFY_20261125004742_community_event_sync_cap.sql'
 const VERIFY_D = 'VERIFY_20261207155104_community_campus_manual.sql'
 // What the campus checks release sends, pinned when it was reviewed: [file SHA-256, sent SQL SHA-256].
 const FROZEN = {
-  '20270101010000_undo_sale_and_unarchive.sql': ['fee3978aa1a8653340bc59e1e3646e915052772b6da42da80e3f019f33c0611f', '82ec2b841c7e8ce53997cf43786e0b9eb4ea8a58a857dcaad285d7aa47abf01c'],
+  '20270101010000_undo_sale_and_unarchive.sql': ['642e79d87b1b10551827f7ad11c3579831b69bed5fd916382cc8905d2a5b1a64', '2871c3258f5da6bb60fb9ccbbf93c5c3f0b3aff22ca17a20dc49b18d280a9b67'],
   'PRECHECK_20270101010000_undo_sale_and_unarchive.sql': ['73245657ae8727d12706619b086ecabf615a17dae32e28cd1fa2f018fe124661', '935c9463cda41defcb25aee4936e83bcabfe0510ead1183720a7ca5a05b79468'],
   'VERIFY_20270101010000_undo_sale_and_unarchive.sql': ['ad7641d5d9048dd0166848c04ac1ff1a895c28bd7568919100ff3995eeabd919', 'bdef40d17ea31f46429beb472d67e7ca88f88adb804c1e1ef13500ed336e34e0'],
   'REGRESSION_20270101010000_undo_sale_and_unarchive.sql': ['cb8979580760d176b4db5571e617a3ad1cbb5ef37d7a0f725a5a45557bae09b3', '683875f8c97dcab69dfe1348dda19ac886931e1a717a3b8014265ee5060c9418'],

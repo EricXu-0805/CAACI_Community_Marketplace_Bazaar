@@ -2405,7 +2405,7 @@ difference or any failed step is a mismatch: stop and wait for the owner.
 
 | Migration file | File SHA-256 | BEGIN line | COMMIT line | Sent SQL SHA-256 |
 |---|---|---:|---:|---|
-| `20270101010000_undo_sale_and_unarchive.sql` | `fee3978aa1a8653340bc59e1e3646e915052772b6da42da80e3f019f33c0611f` | 5 | 255 | `82ec2b841c7e8ce53997cf43786e0b9eb4ea8a58a857dcaad285d7aa47abf01c` |
+| `20270101010000_undo_sale_and_unarchive.sql` | `642e79d87b1b10551827f7ad11c3579831b69bed5fd916382cc8905d2a5b1a64` | 5 | 258 | `2871c3258f5da6bb60fb9ccbbf93c5c3f0b3aff22ca17a20dc49b18d280a9b67` |
 
 #### SQL client directives
 

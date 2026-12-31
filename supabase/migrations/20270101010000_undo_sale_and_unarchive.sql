@@ -92,6 +92,9 @@ GRANT EXECUTE ON FUNCTION public.undoable_item_sale(uuid, uuid)
 -- The item row is locked first and with the lock of the status change itself, as in mark_item_sold_without_buyer: a
 -- rating, a sale, an offer, an answer to an offer and a removal by a moderator all lock that row before they write, so
 -- each of them happens wholly before the undo or wholly after it. No offer is locked, because none is changed.
+-- The account row of the buyer is not covered. A deletion of that account holds it and goes on to the notice and the
+-- ledger row deleted here, while the notice written here needs it: if the two meet in between, PostgreSQL ends one of
+-- them with 40P01. That one leaves nothing behind and can be sent again.
 CREATE FUNCTION public.undo_item_sale(
   p_item_id uuid,
   confirmed_at_in timestamptz,
