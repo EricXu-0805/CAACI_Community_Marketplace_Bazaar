@@ -142,7 +142,9 @@ test('a question of single characters brings the topic about them, not thirty ne
 test('another spelling, an irregular plural and a word with a sign find what the word in the lists finds', async () => {
   for (const [query, wanted] of [
     ['driving licence', '驾照路考经验'], ['adaptor', 'MacBook adapter 60W'], ['bookshelves', 'IKEA Billy bookshelf'], ['knives', 'Kitchen knife set'], ['freshmen', 'Freshman orientation tips'],
-    ['theatre', 'Movie theater near campus'], ['wi-fi', 'TP-Link router'],
+    ['theatre', 'Movie theater near campus'], ['wi-fi', 'TP-Link router'], ['part-time job', '找兼职'], ['check-in', '报到流程'], ['flu-shot', '流感疫苗在哪打'], ['late-night food', '夜宵推荐'],
+    ['class canceled', '明天停课吗'], ['classes canceled', '明天停课吗'], ['airplane ticket', '飞机票什么时候买'], ['dependant', 'Dependent visa'], ['practise', 'Practice room'], ['refrigerated', 'Mini refrigerator'],
+    ['猫可以养吗', '养猫需要给房东押金吗'], ['床可以退吗', '退床垫'],
   ]) {
     const h = community({ rows: [post(1, wanted), post(2, 'Piano to give away')] })
     await h.fetchPosts({ search: query, reset: true })
@@ -477,7 +479,8 @@ test('whatever is typed, the addresses stay short and the reader sees no error',
     for (const { address } of h.calls) assert.ok(address.length <= 5000, `${name}: ${address.length}`)
     kinds = Math.max(kinds, paths(h).filter(path => path === 'posts').length)
   }
-  assert.equal(kinds, 5)
+  // A text with question words at an end is read as it stands and without them.
+  assert.equal(kinds, 6)
 })
 
 // ---- where the page asks the server's function ---------------------------------------------------------------------
@@ -548,6 +551,14 @@ test('an error in the code of the page is reported by its name alone, and the fu
     await h.fetchPosts({ ...asked, reset: true })
     assert.deepEqual([titles(h).length, h.fetchError.value, h.reports], [20, '', reports], String(error))
   }
+})
+
+test('an error where the words of the line are chosen costs the line, not the topics', async () => {
+  const error = new TypeError('swiming pool is not a function'), rows = [post(1, POOL)]
+  const h = community({ found, file: async () => ({ searchCommunity: () => async () => ({ rows, more: false, meant() { throw error } }) }) })
+  await h.fetchPosts({ ...asked, reset: true })
+  assert.deepEqual([titles(h), h.meant.value, h.fetchError.value, h.calls.length], [[POOL], [], '', 0])
+  assert.deepEqual(h.reports, [[{ name: 'TypeError' }, { tags: { source: 'plaza.search_direct' }, level: 'warning' }]])
 })
 
 test('a file of the search that fails while it starts is reported by its name alone, one that did not come is not', async () => {

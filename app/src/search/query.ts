@@ -33,7 +33,7 @@ export interface SearchQuery {
   said: string
   /** The whole query as fold() leaves it. */
   text: string
-  /** The same without the question words at its two ends. */
+  /** The same without the question words at its two ends; all of it where single characters are asked about. */
   asked: string
   /** Words that `text` spells otherwise (traditional characters, accents), as typed: a few rows are written so too. */
   typed: string[]
@@ -87,6 +87,8 @@ export function fold(text: string): string {
 }
 /** "2 月 13 日" as "2月13日": whether a space stands between Chinese and anything else is a matter of taste. */
 export const tight = (text: string) => text.replace(/([\u4e00-\u9fff]) +(?=[a-z0-9])|([a-z0-9]) +(?=[\u4e00-\u9fff])/g, '$1$2')
+/** Without the signs of a sentence around it: nobody repeats the "?" of a question in a title. */
+export const unmarked = (text: string) => text.replace(/^[\s"'(]+|[\s"')?!.,;:\u2026\u3001\u3002]+$/g, '')
 /** Never half of a character that takes two places. */
 const shortened = (text: string) => text.slice(0, MOST_CHARACTERS).replace(/[\ud800-\udbff]$/, '')
 /** What was typed, no longer than anybody needs, without what a server refuses: control characters and halves of a pair. */
@@ -230,7 +232,9 @@ function meant(word: string, all: Known): string | undefined {
 // What a question is made of besides the thing it asks about. The first two end a word wherever they stand, unless a
 // known word holds them; the verbs only leave the ends of what is left: "想买冬天穿" asks for "冬天穿", but "佳能" is a word.
 const ASKING = '在哪儿 去哪儿 多长时间 什么时候 可不可以 怎么样 怎么办 怎么走 怎么去 能不能 有没有 是不是 要不要 行不行 好不好 为什么 问一下 怎么 怎样 如何 哪里 哪儿 哪家 哪个 哪些 哪天 在哪 去哪 什么 多久 多少 几点 几号 可以 没有 请问 求问 求购 出售 附近 一下 推荐 需要 应该 想要 有人 知道 一个 一台 一辆 一张 便宜 比较 好的 如果 或者 还是'.split(' ')
-const QUESTIONS = new RegExp(ASKING.join('|'), 'g')
+// Of these only the words that ask how, where, what, why and when leave a question about single characters. The others
+// stand in phrases that are meant as they are: "一个人", "多少钱". "可以" asks where one character is on either side: "猫可以养吗".
+const QUESTIONS = /^(.)可以(?=.吗)|在哪儿|去哪儿|怎么[样办走去]?|为什么|什么时候|怎样|如何|哪里|哪儿|在哪|去哪|什么/g
 const LITTLE = /([的了吗呢吧啊着过还也都就很太和与跟我你谁那这哪])/
 const VERBS = '给到在去来找想要求办买卖出收用带能会可有是个台张辆'
 // These say where, how or how much. Beside a known word they are no part of it, and alone they ask for nothing.
@@ -277,11 +281,12 @@ function soundsLike(run: string, all: Known): string[] {
 function cutChinese(text: string, all: Known): Piece[] {
   const pieces: Piece[] = []
   const add = (word: string) => pieces.push({ own: [word], same: all.other.get(word)!, near: [] })
-  // A little word stays with a single character beside it that is no word: "哪吒", "成都". Else it is cut.
+  // A little word stays with a single character beside it that is no word: "哪吒", "成都". Else it is cut, as is one that
+  // ends a question: "养吗".
   const runsOf = (loose: string) => {
     const parts = loose.split(LITTLE), runs = [''], lone = (run: string) => run.length === 1 && !all.other.has(run) && !ASIDE.includes(run)
     parts.forEach((part, i) => {
-      const before = i % 2 === 1 && lone(parts[i - 1]), behind = i % 2 === 1 && lone(parts[i + 1])
+      const before = i % 2 === 1 && !/[吗呢吧啊]/.test(part) && lone(parts[i - 1]), behind = i % 2 === 1 && lone(parts[i + 1])
       if (i % 2 === 1 && !before) runs.push('')
       if (i % 2 === 0 || before || behind) runs[runs.length - 1] += part
       if (before && !behind) runs.push('')
@@ -361,13 +366,14 @@ function cutLatin(text: string, all: Known): Piece[] {
   // stem() leaves an s behind i and u ("tennis", "campus"): "taxis" is known by the word in the lists.
   const tokens = (text.match(TOKEN) ?? []).map(token => (/[iu]s$/.test(token) && isListed(token.slice(0, -1)) ? token.slice(0, -1) : token))
   const pieces: Piece[] = [], small = (token: string) => SMALL.has(token.replace(/'s$/, ''))
-  // Every token as the lists would spell it.
+  // Every token as the lists would spell it. A hyphen that they do not have may stand for a space: "part-time job".
+  const readings = (token: string) => [stem(token), stem(unsigned(token)), stems(token.replace(/-/g, ' '))]
   const fixed = tokens.map(token => {
-    const word = stem(token), bare = stem(unsigned(token))
+    const [word, bare, apart] = readings(token)
     if (small(token) || isKnown(word)) return word
-    return isKnown(bare) ? bare : LETTERS.test(word) ? meant(word, all) ?? word : word
+    return isKnown(bare) ? bare : LETTERS.test(word) ? meant(word, all) ?? word : apart
   })
-  const spelt = tokens.map((token, i) => fixed[i] === stem(token) || fixed[i] === stem(unsigned(token)))
+  const spelt = tokens.map((token, i) => readings(token).includes(fixed[i]))
   for (let i = 0; i < tokens.length;) {
     // A subject and its number are one course ("math 221", "cs 225"), and one letter belongs to the word behind it ("h mart").
     if (i + 1 < tokens.length && !small(tokens[i]) && /^[a-z]{2,4} \d{2,3}$|^[a-z] [a-z]{3,}$/.test(`${tokens[i]} ${tokens[i + 1]}`)) {
@@ -377,7 +383,7 @@ function cutLatin(text: string, all: Known): Piece[] {
     while (length > 0 && !all.other.has(fixed.slice(i, i + length).join(' '))) length--
     const typed = tokens.slice(i, i + length).join(' '), key = fixed.slice(i, i + length).join(' ')
     if (length && spelt.slice(i, i + length).every(Boolean)) {
-      const parts = length > 1 ? tokens.slice(i, i + length).filter(token => token.length > 2 && !small(token)).flatMap(looked) : []
+      const parts = key.includes(' ') ? typed.split(/[ -]/).filter(token => token.length > 2 && !small(token)).flatMap(looked) : []
       const bare: Piece['bare'] = stems(typed) === key ? undefined : [typed, key]
       pieces.push({ own: length > 1 ? unique([typed, key]) : bare ? unique(looked(typed).flatMap(word => written(word, true))) : looked(typed), same: all.other.get(key)!, near: [], parts, bare })
     }
@@ -444,18 +450,24 @@ export function readQuery(query: string): SearchQuery {
     const beside = (text.match(/[\u4e00-\u9fff]+/g) ?? []).map(part => without(TRAILING, without(LEADING, part))).filter(Boolean)
     pieces = beside.length ? [...pieces, ...beside.map(word => ({ own: [word], same: all.other.get(word) ?? [], near: [] }))] : [{ own: [text], same: [], near: [] }]
   }
+  let asked = ''
   if (!pieces.length && text) {
-    // "税怎么报" asks about single characters. A pair of them would hold a part of the question word, which every
-    // question has. Nothing but small words ("不在", "how much", "怎么办"): ask for them as they stand.
-    const left = text.replace(QUESTIONS, ' '), single = left === text ? [] : Array.from(left).filter(c => HAN.test(c) && !LITTLE.test(c) && !ASIDE.includes(c))
-    pieces = single.length ? single.map(c => ({ own: [c], same: all.other.get(c) ?? [], near: [] }))
-      : [/[^\u4e00-\u9fff]/.test(left) ? { own: [text], same: [], near: [] } : runOf(text)]
+    // "税怎么报" asks about single characters, with their number if they have one ("3路"). A pair of them would hold a part
+    // of the question word, which every question has. "人" and "钱" alone are in too many topics. Nothing but small words
+    // ("不在", "how much", "怎么办"): ask for them as they stand.
+    const whole = unmarked(tight(text)) || text, left = whole.replace(QUESTIONS, '$1 ')
+    const single = left === whole ? [] : (left.match(/\d*[\u4e00-\u9fff]/g) ?? []).filter(c => !LITTLE.test(c) && !ASIDE.includes(c.slice(-1)))
+    if (single.length && !/^[人钱]$/.test(single.join(''))) {
+      pieces = single.map(c => ({ own: [c], same: all.other.get(c) ?? [], near: [] }))
+      asked = whole
+    }
+    else pieces = [/[^\u4e00-\u9fff]/.test(whole) || (left !== whole && !single.length) ? { own: [whole], same: [], near: [] } : runOf(whole)]
   }
   pieces = pieces.filter((p, i) => pieces.findIndex(o => o.own[0] === p.own[0] && o.near[0] === p.near[0]) === i).slice(0, MOST_PIECES)
   if (pieces.length > 1) for (const piece of pieces) if (ALONE.has(piece.own[0])) piece.same = []
   const typed = said.trim().toLowerCase(), [first] = pieces
   return {
-    said, text, pieces, asked: askedIn(tight(text), pieces), typed: unique(typed.split(/\s+/).filter(word => fold(word) !== word)),
+    said, text, pieces, asked: asked || askedIn(tight(text), pieces), typed: unique(typed.split(/\s+/).filter(word => fold(word) !== word)),
     plain: !first || (pieces.length < 2 && typed === text && first.own.length < 2 && first.own[0] === text && !first.near.length
       && (HAN.test(text) || !first.same.length || SEARCH_SYNONYMS.some(([key]) => key.toLowerCase() === text))),
   }

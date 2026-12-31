@@ -1,7 +1,7 @@
 /*
  * The rows that came back: which pieces of the query none of them holds, and the best first.
  */
-import { expression, nickname } from './terms'
+import { expression, nickname, wholeText } from './terms'
 import { asTyped, calledBesides, fold, looked, tight, type Piece, type SearchQuery } from './query'
 
 export interface RowText { title: string; body: string; name?: string; pinned?: boolean }
@@ -18,11 +18,10 @@ function share(run: string, text: string): number {
   const part = there.filter(Boolean).length / run.length
   return part >= 0.5 ? part : 0
 }
+const holds = (expressed: RegExp): Share => text => (expressed.test(text) ? 1 : 0)
 /** Whether a text holds any of the words. */
-function holding(words: string[], listed = false): Share {
-  const any = new RegExp(words.map(word => expression(word, listed)).join('|'))
-  return text => (words.length && any.test(text) ? 1 : 0)
-}
+const holding = (words: string[], listed = false): Share =>
+  words.length ? holds(new RegExp(words.map(word => expression(word, listed)).join('|'))) : () => 0
 /** Whether an author has the nickname that was typed. */
 function naming(query: SearchQuery): (name?: string) => boolean {
   const typed = nickname(query), author = typed && new RegExp(typed)
@@ -68,7 +67,7 @@ export function orderRows<T>(rows: T[], query: SearchQuery, textOf: (row: T) => 
   const named = naming(query)
   const texts = rows.map(row => {
     const { title, body, name, pinned } = textOf(row)
-    return { title: read(title), body: read(body), named: named(name), pinned: !!pinned }
+    return { title: read(title), body: read(body), name: read(name ?? ''), named: named(name), pinned: !!pinned }
   })
   const place = (measure: Share) => texts.map(t => Math.max(measure(t.title), 0.5 * measure(t.body)))
   const hits = query.pieces.map(({ own, run, same, parts = [], partsSame = [] }) => {
@@ -81,19 +80,21 @@ export function orderRows<T>(rows: T[], query: SearchQuery, textOf: (row: T) => 
   // The fewer rows hold a piece, the more it says. One that nobody holds says nothing about the others.
   const weights = hits.map(h => h.filter(Boolean).length).map(count => (count ? Math.log(1 + Math.max(rows.length, 20) / (1 + count)) : 0))
   const total = weights.reduce((a, b) => a + b, 0) || 1
-  // Everything as typed in the title, question words too, comes before all else.
+  // The text as typed, question words too, comes before all else: in the title, then in the body or the nickname.
+  const whole = wholeText(query), exact = whole ? holds(new RegExp(whole)) : () => 0
+  const typed = texts.map(t => exact(t.title) * 2 || exact(t.body) || Number(t.named && exact(t.name)))
+  // Then every word of it in the title, then all that is asked for side by side anywhere, before what holds parts.
   const words = tight(query.text).split(' ')
-  // Then comes what holds all of it side by side anywhere, before what holds parts.
-  const asked = query.pieces.length > 1 ? flat(query.asked) : ''
+  const asked = query.pieces.length > 1 || query.asked !== query.pieces[0]?.own[0] ? flat(query.asked) : ''
   // A number alone is no answer: "iphone 13" does not ask for everything on the 13th. That of a form is one: "8843表".
   const number = query.pieces.map(piece => /^(?:\d{1,3}|20\d\d)$/.test(piece.own[0])), numbers = number.every(Boolean)
   const scored = rows.map((row, i) => ({
-    row, i, pinned: texts[i].pinned, whole: words.every(word => texts[i].title.includes(word)),
+    row, i, pinned: texts[i].pinned, typed: typed[i], whole: words.every(word => texts[i].title.includes(word)),
     together: !!asked && [texts[i].title, texts[i].body].some(text => flat(text).includes(asked)), counts: numbers || hits.some((h, p) => h[i] && !number[p]),
     score: Math.round(hits.reduce((sum, h, p) => sum + h[i] * weights[p], 0) / total * 20) / 20,
   }))
   const least = 0.25 * Math.max(0, ...scored.map(r => r.score))
-  return scored.filter(r => !cut || (r.counts && r.score > 0 && r.score >= least))
-    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || Number(b.whole) - Number(a.whole) || Number(b.together) - Number(a.together) || b.score - a.score || a.i - b.i)
+  return scored.filter(r => !cut || r.typed || (r.counts && r.score > 0 && r.score >= least))
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.typed - a.typed || Number(b.whole) - Number(a.whole) || Number(b.together) - Number(a.together) || b.score - a.score || a.i - b.i)
     .map(r => r.row)
 }

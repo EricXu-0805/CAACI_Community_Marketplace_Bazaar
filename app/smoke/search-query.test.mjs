@@ -191,6 +191,16 @@ test('a question of single characters asks for them, and never for its question 
   }
   // A single character brings its other words, as anywhere.
   assert.ok(readQuery('车怎么修').pieces[0].same.includes('car'))
+  // The question itself is asked for besides, as it stands, without the sign at its end.
+  for (const query of ['税怎么报', '課怎麼選？', '3路在哪']) assert.equal(readQuery(query).asked, fold(query).replace('?', ''), query)
+  // A number stays with its character, and 吗 leaves the one before it alone.
+  for (const [query, ...wanted] of [['3路在哪', '3路'], ['2号怎么走', '2号'], ['猫可以养吗', '猫', '养'], ['床可以退吗', '床'], ['哪吒', fold('哪吒')]]) {
+    assert.deepEqual(readQuery(query).pieces.map(piece => piece.own[0]), wanted, query)
+  }
+  // No question of these kinds: the phrase is asked for as it is, two characters by two. Nor does anybody ask for 人 or 钱.
+  for (const query of ['一个人', '有没有人', '多少钱', '一个月', '推荐人', '没有网', '几号楼', '好不好吃', '人怎么去', '钱怎么办']) {
+    assert.deepEqual(readQuery(query).pieces.map(piece => piece.run ?? piece.own[0]), [query], query)
+  }
   // Little words without a question are asked for in pairs, and a question word alone as it stands.
   assert.deepEqual(readQuery('不在').pieces.map(piece => piece.own), [['不在']])
   assert.deepEqual(readQuery('怎么办').pieces.map(piece => piece.own), [['怎么办']])
@@ -205,6 +215,20 @@ test('a word with a sign in it that no list has is looked up without the sign', 
   // One that is known with its sign stays as it is, and so does one that no list knows without it.
   assert.ok(asks('driver\'s license', '驾照'))
   assert.deepEqual(read('node.js').map(piece => piece.same), [[]])
+})
+
+test('a hyphen between two words brings what a space brings', () => {
+  const words = query => readQuery(query).pieces.map(({ same, parts, partsSame }) => ({ same, parts, partsSame }))
+  const phrases = WORDS.split(/[\n|]/).filter(word => /^[a-z]+(?: [a-z]+)+$/.test(word))
+  assert.ok(phrases.length > 100)
+  // "i-card" and "hot-pot" are listed in one word too, which is what a sign between them stands for first.
+  for (const phrase of [...phrases, 'late night food']) {
+    const joined = phrase.replace(' ', '-')
+    if (readQuery(phrase.replace(' ', '')).pieces.some(piece => piece.same.length)) continue
+    assert.deepEqual(words(joined), words(phrase), joined)
+    for (const term of marketTerms(readQuery(phrase))) if (term !== phrase) assert.ok(marketTerms(readQuery(joined)).some(sent => sent === term) || marketTerms(readQuery(joined)).length === 12, `${joined}: ${term}`)
+  }
+  assert.deepEqual(readQuery('check-in').pieces[0].own, ['check\u0001in', 'checkin'])
 })
 
 test('right words of campus life are no slips, and are found in the other language', () => {
@@ -376,7 +400,7 @@ test('the text as typed is asked for without the question words around it', () =
   assert.equal(readQuery('\u54ea\u91cc\u53ef\u4ee5\u653e\u98ce\u7b5d').asked, '\u653e\u98ce\u7b5d')
   assert.equal(readQuery('where can I buy a telescope near campus').asked, 'telescope near campus')
   assert.equal(readQuery('Pool party').asked, 'pool party')
-  const name = '\u5b66\u751f\u4f1a\u62db\u65b0', [, text] = /title\.imatch\."([^"]*)"/.exec(typedText(readQuery(name)))
+  const name = '\u5b66\u751f\u4f1a\u62db\u65b0', [, text] = /title\.imatch\."([^"]*)"/.exec(typedText(readQuery(name))[0])
   assert.match(`${name}\u901a\u77e5`, new RegExp(text))
   assert.doesNotMatch('\u5b66\u751f\u7684\u95ee\u9898', new RegExp(text))
   // Of rows that share two characters with the name, none is an answer beside the row that has it.
@@ -390,7 +414,7 @@ test('whatever is typed: short addresses, whole expressions, terms the server ta
     assert.ok(query.pieces.length <= 12 && query.text.length <= 100, name)
     assert.ok(terms.length <= 8, name)
     const again = adopted(query, query.pieces.filter(piece => piece.near.length))
-    const conditions = [anyTerm(query, terms), anyTerm(query, terms, ['title']), twoPieces(query), typedText(query), anyTerm(again, forumTerms(again)), anyTerm(query, [...forumTerms(again), oneStepFrom(query, 'planatarium')])]
+    const conditions = [anyTerm(query, terms), anyTerm(query, terms, ['title']), twoPieces(query), ...typedText(query), anyTerm(again, forumTerms(again)), anyTerm(query, [...forumTerms(again), oneStepFrom(query, 'planatarium')])]
     for (const condition of terms.length ? conditions : []) {
       assert.ok(encodeURIComponent(condition).length <= 4000, name)
       // One expression a column and what joins them: nothing typed stands outside the quotes, and no quote inside.

@@ -136,7 +136,7 @@ export function searchCommunity<T extends Row>(text: string, reads: CommunityRea
       const guessable = query.pieces.filter(piece => piece.near.length || isUnknown(piece))
       const unsure = { ...query, pieces: unheld([...found, ...named], query, textOf, guessable) }
       const third = single || !unsure.pieces.length ? anyTerm(query, terms, ['title']) : anyTerm(unsure, forumTerms(unsure))
-      const further = full ? unique([twoPieces(query), third, typedText(query)]).filter(condition => condition && condition !== any) : []
+      const further = full ? unique([twoPieces(query), third, ...typedText(query)]).filter(condition => condition && condition !== any) : []
       const all = [...found, ...(await Promise.all(further.map(condition => read(condition)))).flat(), ...named]
       // One word goes on through the older rows. Of several, the best have come.
       older = { ...older, condition: any, over: !full || !single }

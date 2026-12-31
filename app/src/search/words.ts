@@ -135,7 +135,7 @@ export const WORDS = `
 公交|公车|大巴|巴士|bus|shuttle|mtd
 火车|train|amtrak
 地铁|捷运|subway|metro
-飞机|航班|机票|flight|plane ticket
+飞机|航班|机票|flight|plane ticket|airplane ticket
 行李|行李箱|箱子|luggage|baggage|suitcase
 打车|出租车|计程车|的士|taxi|uber|lyft
 拼车|carpool|rideshare
@@ -275,7 +275,7 @@ u盘|优盘|usb drive|flash drive
 雪靴|雪地靴:xuedixue|snow boots|winter boots
 龙卷风|tornado
 天气|weather
-停课|class cancelled|classes cancelled|snow day
+停课|class cancelled|class canceled|snow day
 停电|power outage
 寒假|winter break
 春假|spring break
@@ -341,7 +341,7 @@ export const USUAL = `
  * Made by program, not from memory: every entry of the word list american-english (Debian, wamerican) of five letters
  * or more went through readQuery() without this list, names and places too. Of those that got a guess only the ones
  * hardly anybody here would type were struck by hand, and those that are another spelling or form of a word of the
- * lists ("licence", "freshmen"): there the guess is what was meant. Then come words of seven letters or
+ * lists ("licence", "canceled"): there the guess is what was meant. Then come words of seven letters or
  * more that are one step from another word by oneStepFrom(), found by program and the most usual picked by hand, so
  * that a topic about a desert is no answer to "dessert", and a few names from here. Each stands as stem() leaves it, which covers its plural.
  * After a change to the lists above that brings new English words, do the same again.
@@ -352,53 +352,53 @@ allison alumna ambience ample another apply apron arrange assistance assisting a
 barbed barker barter batter battle beard bearing belly bender benton berber bernie better bidder biked biker bikini
 bitter blackjack bland blank bleak blended blunder blush bobble bolster boost boosted booth bottled braid brain branch
 brandi brando brandt brandy bread breathe brice brink brisk britt brock brook brother brushing bubbly budge buick bully
-bumble bunch burning butter buttery cabled calculate calculated calculation campaign camper camus canadian canceled
-cannon canoe canton canyon capture carey carle carrie carried carry carter cartier carve carver casino caster chain
-champ champagne champion chance chang changed chapter charge charged chatter checkout cheek chicano chick chile chili
-chill chipping choir choker christen christie christina christine chuck civil clair clamp clare clash clasp classy
-cleaner cleansing clearing close closed closer closest cloth clotting coach coalition coarse coast cognition college
-commuter compare compete complain complete compute computed concept concern concerto conch concrete condensation
-conditional conditioned conduction conjugate connector conservation conserve consolation constant construct consular
-contained content contest contradict contrary contrast controlled convection convenient converge convergence conversion
-convert converted converter conviction convolution cooke cooked cookery cooking cooler cooper costume counter country
-covert cramp cramping crane crater crave craze create creating creation crete cristina cropping crucible culture curate
-curled current curse cursing danced dancer dante dated dealt debut decal defendant defended defender defensive delia
-deliver delivered denial dependant dependence dependency depending depressing derive dessert device diplomat dipper
-director displace distance distributing distributive distributor doable donner doubled dressed dressy driven drove
-duress earring eclectic economic educating educator electron electronic elemental emergence emulation entrance epsom
-equation eternal excus excuse exercised exhibitor exorcist expansion expensive expertise express extensive fairy father
-feather feature feeder fiction fight filler finale finance financing finder fitting flair flame flashy flesh flood
-florida flush folded foosball former framed framer freud fried fright fringe fully gallery gamer garbage generate
-georgia goggle grace graded grader graduated grady grand grant grape graphing graphite grate grave graze greed greek
-greene greer greet grocer grout hairy handball hanged hardy haunting header heading headrest headstone healer healing
-healthy heard hearing hearth heated heath heather hester highlighted hoard horse hospitable hostel hotpoint housework
-hunger hurting hydra imitation import include indication inherent initiation inspect instance instruction insulate
-insulator insulted integrate intensity inter interact interest internal internist interpret intersect intranet
-irritation jennifer johnson kindly knitting landry later latex latte latter learning leased leash least leather lecture
-lengthy lesion lessor lester licensed licensee lighting lister liszt literary loave locale location logan louie louisa
-louise loyal maintain manager manic manor marching marcus marius marked marker markup martel martin masher massage
-mastery match matching maternal matter matthew mayor mckinney mechanism medicaid medicare medicinal medieval mejia
-message metal michael michelle middle military milky millet miner minister missy mister model monet monkey monster monty
-mooney moose morning morse mounting mouss mousse moved muller nation national navel negotiate network nixon nobel
-officer organize organized outrage packaged packer packing paddle paine painter painting panty parental parity parka
-parked parse parser parsing parting partly pastry pasty patent patty pavement penney peony phillip physician picture
-pilate place plagiarize plain planet plank plantation plated plato playing plushy poang pocket point pointer pointing
-policy polite poole position pottery practical practiced practise pregnant present pressure prevent primary printed
-pristine private proactive probable process processed procession product profession proficient project projected
-projection promotion prone prong prosecutor protect protector protestor provide pubic pudding puddle puffed pulse puree
-purge pursue quality quantity queer quiet quill radon ranger reality rectal referred refrigerate refrigerated
-refrigeration registrar registry reheat remake removable renal renee renewable repaid repeal require residency resident
-resilience resistor respect reuter reversal rider ridge rocket rocky roomy roster route saddle salmon saloon sanding
-scaled scanned scare scary scatter scheduled scheduler score scratch sealer seated seating section securing sedation
-sentence service settle severity shade shake shaker shale shame shane shape shared shari shark sharp sharpe shave shaved
-sheep sheer shell shift shire shiver shoot shooter shore short shortage shout shove shower shown signatory silence
-silicone simmer singing sister sitting situation skate skimming skipping slate sleet slimming slipping snare snitch
-snore snort snowy sociable societal sofia spaced spade spanner spare specialize spice spoke spoof spool spore sporty
-sprint stage stake stale stallion starch stare stated staten statue stephen steven stitch stole stone stopping stored
-storey stork storm story stove strange stranger stretch stuart sturdy subset subtle sumner supple swatch sweater sweet
-talking tapping taster teacher temper tempura tenth threaten threw thrifty thrown ticked ticker timed timer timex tithe
-titled toasted topping towed tractor trail trailer trained trainee trait transcribe transform transient transmit tripe
-tripping trowel tudor tumble tumor turning tutorial twain twitter unite urban vacating vaccinate valuation variation
-vegetation village virginia vista vocation waiving walking wanting warning washed wasting watching wedding weigh whistle
-whiting window winger winner wired wishing witch withdrawn withdrew working wright
+bumble bunch burning butter buttery cabled calculate calculated calculation campaign camper camus canadian cannon canoe
+canton canyon capture carey carle carrie carried carry carter cartier carve carver casino caster chain champ champagne
+champion chance chang changed chapter charge charged chatter checkout cheek chicano chick chile chili chill chipping
+choir choker christen christie christina christine chuck civil clair clamp clare clash clasp classy cleaner cleansing
+clearing close closed closer closest cloth clotting coach coalition coarse coast cognition college commuter compare
+compete complain complete compute computed concept concern concerto conch concrete condensation conditional conditioned
+conduction conjugate connector conservation conserve consolation constant construct consular contained content contest
+contradict contrary contrast controlled convection convenient converge convergence conversion convert converted
+converter conviction convolution cooke cooked cookery cooking cooler cooper costume counter country covert cramp
+cramping crane crater crave craze create creating creation crete cristina cropping crucible culture curate curled
+current curse cursing danced dancer dante dated dealt debut decal defendant defended defender defensive delia deliver
+delivered denial dependence dependency depending depressing derive dessert device diplomat dipper director displace
+distance distributing distributive distributor doable donner doubled dressed dressy driven drove duress earring
+eclectic economic educating educator electron electronic elemental emergence emulation entrance epsom equation eternal
+excus excuse exercised exhibitor exorcist expansion expensive expertise express extensive fairy father feather feature
+feeder fiction fight filler finale finance financing finder fitting flair flame flashy flesh flood florida flush folded
+foosball former framed framer freud fried fright fringe fully gallery gamer garbage generate georgia goggle grace
+graded grader graduated grady grand grant grape graphing graphite grate grave graze greed greek greene greer greet
+grocer grout hairy handball hanged hardy haunting header heading headrest headstone healer healing healthy heard
+hearing hearth heated heath heather hester highlighted hoard horse hospitable hostel hotpoint housework hunger hurting
+hydra imitation import include indication inherent initiation inspect instance instruction insulate insulator insulted
+integrate intensity inter interact interest internal internist interpret intersect intranet irritation jennifer johnson
+kindly knitting landry later latex latte latter learning leased leash least leather lecture lengthy lesion lessor
+lester licensed licensee lighting lister liszt literary loave locale location logan louie louisa louise loyal maintain
+manager manic manor marching marcus marius marked marker markup martel martin masher massage mastery match matching
+maternal matter matthew mayor mckinney mechanism medicaid medicare medicinal medieval mejia message metal michael
+michelle middle military milky millet miner minister missy mister model monet monkey monster monty mooney moose morning
+morse mounting mouss mousse moved muller nation national navel negotiate network nixon nobel officer organize organized
+outrage packaged packer packing paddle paine painter painting panty parental parity parka parked parse parser parsing
+parting partly pastry pasty patent patty pavement penney peony phillip physician picture pilate place plagiarize plain
+planet plank plantation plated plato playing plushy poang pocket point pointer pointing policy polite poole position
+pottery practical practiced pregnant present pressure prevent primary printed pristine private proactive probable
+process processed procession product profession proficient project projected projection promotion prone prong
+prosecutor protect protector protestor provide pubic pudding puddle puffed pulse puree purge pursue quality quantity
+queer quiet quill radon ranger reality rectal referred refrigerate refrigeration registrar registry reheat remake
+removable renal renee renewable repaid repeal require residency resident resilience resistor respect reuter reversal
+rider ridge rocket rocky roomy roster route saddle salmon saloon sanding scaled scanned scare scary scatter scheduled
+scheduler score scratch sealer seated seating section securing sedation sentence service settle severity shade shake
+shaker shale shame shane shape shared shari shark sharp sharpe shave shaved sheep sheer shell shift shire shiver shoot
+shooter shore short shortage shout shove shower shown signatory silence silicone simmer singing sister sitting
+situation skate skimming skipping slate sleet slimming slipping snare snitch snore snort snowy sociable societal sofia
+spaced spade spanner spare specialize spice spoke spoof spool spore sporty sprint stage stake stale stallion starch
+stare stated staten statue stephen steven stitch stole stone stopping stored storey stork storm story stove strange
+stranger stretch stuart sturdy subset subtle sumner supple swatch sweater sweet talking tapping taster teacher temper
+tempura tenth threaten threw thrifty thrown ticked ticker timed timer timex tithe titled toasted topping towed tractor
+trail trailer trained trainee trait transcribe transform transient transmit tripe tripping trowel tudor tumble tumor
+turning tutorial twain twitter unite urban vacating vaccinate valuation variation vegetation village virginia vista
+vocation waiving walking wanting warning washed wasting watching wedding weigh whistle whiting window winger winner
+wired wishing witch withdrawn withdrew working wright
 `

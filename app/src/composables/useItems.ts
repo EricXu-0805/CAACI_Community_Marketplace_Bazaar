@@ -657,7 +657,15 @@ export function useItems() {
           : rows
         // #ifdef H5
         // The line above the listings is about those the reader sees.
-        if (page === 0) meant.value = found?.meant?.(filtered.filter(item => !hiddenIds.value.has(item.id))) ?? []
+        if (page === 0) {
+          try {
+            meant.value = found?.meant?.(filtered.filter(item => !hiddenIds.value.has(item.id))) ?? []
+          } catch (error: any) {
+            // The listings are here and stay; only the line is missing.
+            meant.value = []
+            captureException({ name: error.name }, { tags: { source: 'items.search_direct' }, level: 'warning' })
+          }
+        }
         // #endif
 
         if (reset) {

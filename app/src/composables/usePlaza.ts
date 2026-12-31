@@ -654,7 +654,15 @@ export function usePlaza() {
       }
       // #ifdef H5
       // The words of the line above the rows are chosen from what is left: none that only blocked people wrote.
-      if (page === 0) meant.value = choose?.(result) ?? []
+      if (page === 0) {
+        try {
+          meant.value = choose?.(result) ?? []
+        } catch (err: any) {
+          // The topics are here and stay; only the line is missing.
+          meant.value = []
+          captureException({ name: err.name }, { tags: { source: 'plaza.search_direct' }, level: 'warning' })
+        }
+      }
       // #endif
 
       if (currentUser.value && result.length > 0) {

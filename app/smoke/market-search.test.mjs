@@ -121,7 +121,7 @@ test('a right word that no listing holds brings nothing that is a step away, aft
 test('another spelling, an irregular plural and a word with a sign find what the word in the lists finds', async () => {
   for (const [query, wanted] of [
     ['driving licence', '驾照路考经验'], ['adaptor', 'MacBook adapter 60W'], ['bookshelves', 'IKEA Billy bookshelf'], ['knives', 'Kitchen knife set'], ['freshmen', 'Freshman orientation tips'],
-    ['theatre', 'Movie theater near campus'], ['wi-fi', 'TP-Link router'],
+    ['theatre', 'Movie theater near campus'], ['wi-fi', 'TP-Link router'], ['part-time job', '找兼职'], ['check-in', '报到流程'], ['class canceled', '停课'], ['airplane ticket', '飞机票'],
   ]) {
     const h = market({ answer: from([item(1, wanted), item(2, 'Garden chair')]) })
     await h.fetchItems({ search: query, reset: true })
@@ -274,6 +274,14 @@ test('an error in the code of the search is reported by its name alone, and the 
     await h.fetchItems({ search: 'telescope', reset: true })
     assert.deepEqual([h.items.value.length, !!h.fetchError.value, h.reports, h.calls.length], [0, true, [], 1])
   }
+})
+
+test('an error where the words of the line are chosen costs the line, not the listings', async () => {
+  const error = new TypeError('telescope is not a function'), rows = [item(1, 'Telescope')]
+  const h = market({ file: async () => ({ searchListings: () => async () => ({ rows, more: false, meant() { throw error } }) }) })
+  await h.fetchItems({ search: 'telescope', reset: true })
+  assert.deepEqual([titles(h), h.meant.value, h.fetchError.value, h.calls.length], [['Telescope'], [], '', 0])
+  assert.deepEqual(h.reports, [[{ name: 'TypeError' }, { tags: { source: 'items.search_direct' }, level: 'warning' }]])
 })
 
 test('an error of the function reaches the reader as before, after one call', async () => {

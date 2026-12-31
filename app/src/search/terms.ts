@@ -8,7 +8,7 @@
  * The market calls search_items_fuzzy_v2, which takes twelve terms ready for LIKE.
  */
 import { expandSearch } from '../utils'
-import { fillGaps, GAP, HAN, simplified, strays, tight, turns, underMainName, unique, type SearchQuery } from './query'
+import { fillGaps, GAP, HAN, simplified, strays, tight, turns, underMainName, unique, unmarked, type SearchQuery } from './query'
 
 /** An address of 8,000 characters is refused somewhere on the way. What stands beside the condition takes 1,000. */
 const LONGEST_CONDITION = 4000, LONGEST_TERM = 40, LONGEST_NICKNAME = 40
@@ -49,6 +49,16 @@ export function expression(term: string, listed = false): string {
   const end = !/[a-z0-9]/.test(last) ? '' : ends ? /^[a-z]{2,3}$/.test(word) ? `${/(?:[sxz]|[cs]h)$/.test(word) ? '(e?s)?' : 's?'}($|[^a-z])` : '($|[^a-z0-9])' : /\d/.test(last) ? '($|[^0-9])' : ''
   const text = PHRASE.test(word) ? word.split(' ').map(one => `${anywhere(one)}('?s)?`).join('[^a-z0-9]?') : anywhere(word)
   return start + text + end
+}
+
+/**
+ * The text as it was typed and nothing else, as whole words: "car" is neither in "scar" nor in "cars". A number may
+ * stand behind two or three letters here too. Accents may be there or not. Empty for signs alone.
+ */
+export function wholeText({ text, said, typed }: SearchQuery): string {
+  const ways = unique([text, ...(typed.some(word => !HAN.test(word)) ? [said.toLowerCase()] : [])].map(way => unmarked(tight(way)))), [word] = ways
+  const end = /^[a-z]{2,3}$/.test(word) ? '($|[^a-z])' : /[a-z0-9]$/.test(word) ? '($|[^a-z0-9])' : ''
+  return word && `${/^[a-z0-9]/.test(word) ? '(^|[^a-z0-9])' : ''}(${ways.map(way => anywhere(way.replace(/'/g, GAP))).join('|')})${end}`
 }
 
 /** What a nickname has to match to be the one that was typed: from the start of a word, or anywhere from four letters on. */
@@ -102,10 +112,14 @@ export function oneStepFrom(query: SearchQuery, word: string): string {
   const expressed = `(^|[^a-z0-9])(${unique([...ways.flat(), `${word}[a-z]`]).join('|')})s?($|[^a-z0-9])`
   return fits(holdsAny(columnsFor(query), [expressed])) ? expressed : ''
 }
-/** Rows that hold the text as it was typed, so that an old row with exactly these words is among the first. */
-export function typedText(query: SearchQuery): string {
-  const condition = query.asked ? holdsAny(columnsFor(query), [expression(query.asked)]) : ''
-  return fits(condition) ? condition : ''
+/**
+ * Rows that hold the text as it was typed, and rows that hold it without its question words, so that an old row with
+ * exactly these words is among the first. Two conditions: many newer rows with the second would hide one with the first.
+ * Of several pieces that are all of the text the second would only add what twoPieces() asks for.
+ */
+export function typedText(query: SearchQuery): string[] {
+  const more = query.pieces.length < 2 || query.asked !== unmarked(tight(query.text))
+  return [wholeText(query), more && query.asked ? expression(query.asked) : ''].filter(Boolean).map(asked => holdsAny(columnsFor(query), [asked])).filter(fits)
 }
 /** Rows that hold two pieces of the query, whichever; empty if it has only one. */
 export function twoPieces(query: SearchQuery): string {
