@@ -56,7 +56,7 @@ test('topic input keeps legacy updates nullable and rejects incomplete/invalid m
 })
 
 let sequence = 0
-async function loadPlaza({ postError = null, attachmentError = null, switchAccountAfterInsert = false, switchAccountAfterModeration = false, suspectedAd = false, editAnswer = null } = {}) {
+async function loadPlaza({ postError = null, attachmentError = null, switchAccountAfterInsert = false, switchAccountAfterModeration = false, suspectedAd = false, flagged = false, editAnswer = null } = {}) {
   const writes = [], cleared = [], moderated = [], query = [], rpc = [], gated = []
   const scopeUrl = compile(`${source('composables/accountScope.ts')}\n// fixture ${++sequence}`)
   const scope = await import(scopeUrl)
@@ -86,6 +86,7 @@ async function loadPlaza({ postError = null, attachmentError = null, switchAccou
         rpc.push([name, args])
         if (name !== 'edit_my_topic') return { data: [], error: null }
         if (switchAccountAfterInsert) scope.transitionAccount('user-b')
+        if (editAnswer instanceof Error) throw editAnswer
         return editAnswer ?? { data: { content: args.content_in, category: args.category_in ?? 'campus-life', source_lang: args.source_lang_in, edited_at: EDITED_AT }, error: null }
       },
     },
@@ -106,7 +107,7 @@ async function loadPlaza({ postError = null, attachmentError = null, switchAccou
     '../utils/contentSafety': `export const checkContent=text=>({ok:!text.includes('forbidden'),category:'sensitive_word'}),
       clearLocalDuplicate=(token,kind,text)=>globalThis.__communityTopicTest.cleared.push(text),
       isLocalDuplicate=()=>false,
-      remoteModerate=async(text)=>{globalThis.__communityTopicTest.moderated.push(text);return {flagged:false,categories:${JSON.stringify(suspectedAd ? ['spam_ad'] : [])}}}`,
+      remoteModerate=async(text)=>{globalThis.__communityTopicTest.moderated.push(text);return {flagged:${flagged},categories:${JSON.stringify(flagged ? ['hate'] : suspectedAd ? ['spam_ad'] : [])}}}`,
     './useWechatSecCheck': 'export const mpTextGate=async(...args)=>globalThis.__communityTopicTest.moderationGate(...args)',
     '../utils/sentry': 'export const addBreadcrumb=()=>{}, captureException=()=>{}',
     // D-74: the file of the search, which the web page loads with the first one, did not come.
@@ -227,8 +228,11 @@ test('an edit sends its text, the board only when it was chosen, and the time of
 })
 
 test('the checks of a new topic look at an edited text, and a change of the board alone needs none', async () => {
-  for (const [content, error] of [['  ', /post_topic_body_required/], ['x'.repeat(2001), /content_too_long/], ['forbidden words', /moderation_block:sensitive_word/]]) {
-    const h = await loadPlaza()
+  for (const [content, error, options] of [
+    ['  ', /post_topic_body_required/], ['x'.repeat(2001), /content_too_long/], ['forbidden words', /moderation_block:sensitive_word/],
+    ['Meet at the Union', /moderation_block:sensitive_word:ai\(hate\)/, { flagged: true }],
+  ]) {
+    const h = await loadPlaza(options)
     await assert.rejects(editWith(h, content), error)
     assert.deepEqual(h.rpc, [], content.slice(0, 20))
     assert.deepEqual(h.plaza.posts.value[0], OWN)
@@ -268,6 +272,11 @@ test('an account change before an edit is sent sends nothing, and the answer to 
     assert.equal(h.rpc.length, requests)
     assert.equal(h.editedTopic.value, null)
   }
+  // A change of the board alone waits for no check: whose it is has to be asked before it is sent.
+  const h = await loadPlaza(), accountToken = h.scope.captureActiveAccountRequest()
+  h.scope.transitionAccount('user-b')
+  await assert.rejects(editWith(h, OWN.content, 'living-rides', { accountToken }), error => error.mutationCommitState === 'not_committed')
+  assert.equal(h.rpc.length, 0)
 })
 
 test('an edit the server refuses changes nothing here, and an answer without the topic is unknown', async () => {
@@ -275,6 +284,7 @@ test('an edit the server refuses changes nothing here, and an answer without the
     [{ data: null, error: { code: '42501', message: 'topic_not_editable' } }, 'not_committed', 0],
     [{ data: null, error: { code: '', message: 'TypeError: Failed to fetch' } }, 'unknown', 1],
     [{ data: null, error: null }, 'unknown', 1],
+    [new Error('connection lost'), 'unknown', 1],
   ]) {
     const h = await loadPlaza({ editAnswer }), unanswered = []
     await assert.rejects(editWith(h, 'Meet at the Union', null, { unanswered }), error => error.mutationCommitState === state)
@@ -424,6 +434,11 @@ test('the seller page shows an edited topic, also when an older reading of its l
   await settled()
   assert.deepEqual(page.texts(), ['Meet at the Union'])
   assert.equal(page.postsLoading.value, false)
+
+  // A list nobody has opened is not read for an edit.
+  page = await seller()
+  await page.edit()
+  assert.equal(page.asked.length, 0)
 })
 
 test('an event shows the edited text of its discussion, also when an older reading of it answers later', async () => {
@@ -447,6 +462,18 @@ test('an event shows the edited text of its discussion, also when an older readi
   await settled()
   assert.equal(page.summary.value, 'Meet at the Union')
   detail.asked[0].answer({ content: OWN.content, content_i18n: { en: 'The old translation' } })
+  await settled()
+  assert.equal(page.summary.value, 'Meet at the Union')
+
+  // A translation that is shown stays while its text does, and goes with it.
+  open({ id: 'event-1' })
+  await settled()
+  detail.asked[1].answer({ content: OWN.content, content_i18n: { en: 'The translation' } })
+  await settled()
+  editedTopic.value = { ...SAVED, content: OWN.content }
+  await settled()
+  assert.equal(page.summary.value, 'The translation')
+  editedTopic.value = { ...SAVED }
   await settled()
   assert.equal(page.summary.value, 'Meet at the Union')
 })
@@ -520,7 +547,8 @@ test('after a refused edit the editor says what the author can do next', async (
   const fixed = Object.assign(new Error('topic_board_fixed'), { code: '23514' })
   const failed = new Error('Failed to fetch')
   for (const [refusal, read, said, shown] of [
-    [conflict, { ...SAVED, title: OWN.title, category: OWN.category }, 'topic_edit_conflict', 'Meet at the Union'],
+    // A newer text comes with its own translation.
+    [conflict, { ...SAVED, title: OWN.title, category: OWN.category, content_i18n: { zh: 'At the Union' } }, 'topic_edit_conflict', 'Meet at the Union'],
     // The next press would be refused like this one: there is nothing newer to put the text on.
     [conflict, failed, 'Failed to fetch', OWN.content],
     [conflict, null, 'topic_not_editable', OWN.content],
@@ -541,6 +569,7 @@ test('after a refused edit the editor says what the author can do next', async (
     assert.equal(page.edit.value.text, 'My version')
     assert.equal(page.edit.value.category, refusal === fixed ? OWN.category : 'living-rides')
     assert.equal(page.post.value.content, shown)
+    assert.deepEqual(page.post.value.content_i18n, read?.content_i18n ?? OWN.content_i18n)
   }
 })
 
