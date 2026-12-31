@@ -86,6 +86,8 @@ test.describe('password reset return', () => {
     const login = page.url()
     await emailBox(page, lang).fill(SIGN_IN_EMAIL)
     await passwordBox(page, lang).fill('Synthetic-pass-1')
+    await page.getByRole('button', { name: say(lang, 'a11y.passwordToggle'), exact: true }).click()
+    await expect(passwordBox(page, lang)).toHaveAttribute('type', 'text')
     await page.route('**/auth/v1/token?grant_type=password', route => route.fulfill({
       status: 400, contentType: 'application/json',
       body: JSON.stringify({ code: 400, error_code: 'invalid_credentials', msg: 'Invalid login credentials' }),
@@ -121,6 +123,7 @@ test.describe('password reset return', () => {
       await returnToLogin(page, lang, way)
       await expect(emailBox(page, lang)).toHaveValue(SIGN_IN_EMAIL)
       await expect(passwordBox(page, lang)).toHaveValue('')
+      await expect(passwordBox(page, lang)).toHaveAttribute('type', 'password')
       await expect(page.locator('.field-error, .form-error')).toHaveCount(0)
       await expect(page).toHaveURL(login)
       await passwordBox(page, lang).fill(PASSWORD)
