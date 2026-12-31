@@ -161,6 +161,8 @@ async function chats(page: Page) {
       if (url.searchParams.get('id')?.startsWith('gt.')) data = []
       else if (eq('id')) data = [conversation(eq('id')!)]
       else if (eq('is_direct') === 'true') data = [conversation(DIRECT)]
+      // The listing's contact button looks its conversation up by listing.
+      else if (eq('item_id')) data = eq('item_id') === ITEM ? [conversation(LISTING)] : []
       // In id order, as the keyset read of the conversation list expects.
       else data = [conversation(LISTING), conversation(DIRECT)]
     } else if (path.endsWith('/messages')) {
@@ -587,6 +589,19 @@ test('a conversation marked unread, covered before it has opened, is read once t
   await expect.poll(() => state.receipts(LISTING)).toBe(1)
   await receiptsSettled(page, LISTING)
   expect(state.receipts(LISTING)).toBe(1)
+})
+
+test('contact on a listing opened from its chat goes back to that chat, with its draft', async ({ page }) => {
+  await chats(page)
+  await page.goto(`/#/pages/chat/index?id=${LISTING}`)
+  await expect(shown(page, '.message-list')).toContainText('Listing message 24')
+  await shown(page, '.msg-input textarea').fill('A draft for the listing chat')
+  await openListingPage(page)
+
+  await page.getByRole('button', { name: en['detail.chat'], exact: true }).filter({ visible: true }).click()
+  await expect(page).toHaveURL(new RegExp(`pages/chat/index\\?id=${LISTING}`))
+  await expect.poll(() => openPages(page), 'the chat was opened a second time').toBe(1)
+  await expect(shown(page, '.msg-input textarea')).toHaveValue('A draft for the listing chat')
 })
 
 test('a history that does not load on opening is reported as not loaded', async ({ page }) => {

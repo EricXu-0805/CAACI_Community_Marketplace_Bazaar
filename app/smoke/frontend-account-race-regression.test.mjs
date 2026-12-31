@@ -79,7 +79,7 @@ test('detail and seller actions reject late results from a replaced account/page
   assert.ok(contact.indexOf('contactingSeller.value = true') < contact.indexOf('await awaitAuthReady()'))
   assert.match(contact, /const accountToken = captureAccountRequest\(buyerId\)/)
   assert.match(contact, /const entryDetailEpoch = detailLoadEpoch/)
-  assert.match(contact, /const conversation = await getOrCreateConversation[^]*?if \(!actionIsCurrent\(\)\) return[^]*?uni\.navigateTo/)
+  assert.match(contact, /const conversation = await getOrCreateConversation[^]*?if \(!actionIsCurrent\(\)\) return[^]*?openConversationPage/)
   assert.match(contact, /catch \(error\) \{\s*if \(!actionIsCurrent\(\)\) return/)
 
   const ownerStatus = functionBlock(detail, 'async function updateOwnedItemStatus', 'function onMarkReserved')

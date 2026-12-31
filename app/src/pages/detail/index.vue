@@ -438,7 +438,7 @@ import { useItems } from '../../composables/useItems'
 import { useHistory } from '../../composables/useHistory'
 import { useSupabase } from '../../composables/useSupabase'
 import { useAuth } from '../../composables/useAuth'
-import { useMessages } from '../../composables/useMessages'
+import { useMessages, openConversationPage } from '../../composables/useMessages'
 import { useFavorites } from '../../composables/useFavorites'
 import { useI18n } from '../../composables/useI18n'
 import { stopIfRestricted } from '../../composables/useRestriction'
@@ -1432,8 +1432,7 @@ async function contactSeller() {
     const conversation = await getOrCreateConversation(itemId, buyerId, sellerId)
     if (!actionIsCurrent()) return
     const prefillKey = listingType === 'wanted' ? 'chat.prefillHave' : 'chat.prefillInterest'
-    const prefill = encodeURIComponent(t(prefillKey, { title: itemTitle }))
-    uni.navigateTo({ url: `/pages/chat/index?id=${conversation.id}&prefill=${prefill}` })
+    openConversationPage(conversation.id, t(prefillKey, { title: itemTitle }))
   } catch (error) {
     if (!actionIsCurrent()) return
     reportActionFailure('detail.contact_seller', error)
