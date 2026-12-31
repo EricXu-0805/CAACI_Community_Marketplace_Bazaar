@@ -234,6 +234,7 @@ import ListingPreview from '../../components/ListingPreview.vue'
 import ListingCategoryFields from '../../components/ListingCategoryFields.vue'
 import { emptyListingDetailForm, hasCategoryDetails, listingDetailsFromForm, listingDetailsError, listingDetailFormFromValue, departureError } from '../../utils/listingDetails'
 import PickupLocationField from '../../components/PickupLocationField.vue'
+import { leaveForm, takeLeftForm } from '../../composables/keptInput'
 import {
   captureAccountRequest,
   isAccountRequestCurrent,
@@ -720,6 +721,13 @@ async function prepareEditPage(itemId: string) {
       return dim && dim.w > 0 && dim.h > 0 ? dim : { w: 0, h: 0 }
     })
     openedForm = formState()
+    const left = takeLeftForm<LeftEditForm>(accountToken, `edit:${itemId}`)
+    if (left?.openedForm === openedForm) {
+      Object.assign(form, left.form)
+      imageList.value = left.imageList
+      imageDimensions.value = left.imageDimensions
+      uni.showToast({ title: t('publish.draftRestored'), icon: 'none' })
+    }
     editReady.value = true
   } catch (err) {
     if (
@@ -750,10 +758,18 @@ const stopAccountTransitionListener = onAccountTransition(() => {
   }
 })
 
+/* A changed form left by browser Back, a swipe or the sidebar, which cannot be stopped. */
+type LeftEditForm = { openedForm: string; form: typeof form; imageList: string[]; imageDimensions: ImageDim[] }
+
 function destroyEditPage() {
   cancelDetection()
   if (editPageDestroyed) return
   editPageDestroyed = true
+  if (editReady.value && formState() !== openedForm) {
+    leaveForm(editPageAccountToken, `edit:${editId.value}`, {
+      ...JSON.parse(formState()), openedForm, imageDimensions: [...imageDimensions.value],
+    })
+  }
   // uni-app can defer Vue unmount after the native page has already left the
   // stack. Invalidate every pending fetch/timer in onUnload itself so an old
   // edit page cannot navigateBack from whatever route is now visible.

@@ -217,6 +217,16 @@ for (const lang of ['en', 'zh'] as const) {
     await expect(bioBox(page)).toHaveValue(PROFILE.bio)
   })
 
+  test(`leaving the profile editor by browser Back opens it again with its changes (${lang})`, async ({ page }) => {
+    await seed(page, { storageFails: false })
+    await openEditorFromProfile(page, lang)
+    await bioBox(page).fill('Rides to Chicago most weekends')
+    await page.goBack()
+    await expect(page).toHaveURL(opener)
+    await openEditor(page)
+    await expect(bioBox(page)).toHaveValue('Rides to Chicago most weekends')
+    await expect(page.locator('uni-toast')).toContainText(say(lang, 'publish.draftRestored'))
+  })
 }
 
 test('leaving the profile editor during an avatar upload keeps its fields and saves them as typed', async ({ page }) => {

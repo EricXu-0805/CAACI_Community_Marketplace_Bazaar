@@ -241,6 +241,14 @@ for(const lang of ['en','zh'] as const){
   await openEditor(page,lang)
   await expect(editTitle(page)).toHaveValue(base.title)
  })
+ test(`leaving the listing editor by browser Back opens it again with its changes (${lang})`,async({page})=>{
+  const title=await openEditorFromListing(page,lang)
+  await title.fill('Desk lamp with a new bulb')
+  await page.goBack();await expect(page).toHaveURL(onListing)
+  await openEditor(page,lang)
+  await expect(editTitle(page)).toHaveValue('Desk lamp with a new bulb')
+  await expect(page.locator('uni-toast')).toContainText(say(lang,'publish.draftRestored'))
+ })
 }
 for(const change of ['nothing','a change undone','a save'] as const)test(`leaving the listing editor after ${change} does not ask`,async({page})=>{
  // uni hands a field's value to the page at most once every 100 ms.

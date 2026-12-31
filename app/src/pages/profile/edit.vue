@@ -103,6 +103,7 @@ import {
   type AccountRequestToken,
 } from '../../composables/accountScope'
 import UIcon from '../../components/UIcon.vue'
+import { leaveForm, takeLeftForm } from '../../composables/keptInput'
 
 const { t, lang } = useI18n()
 const { isDark } = useTheme()
@@ -214,6 +215,11 @@ async function prepareProfileEditPage() {
   pageAccountToken = accountToken
   hydrateFormFromProfile()
   openedForm = formState()
+  const left = takeLeftForm<LeftProfileForm>(accountToken, 'profile')
+  if (left?.openedForm === openedForm) {
+    [nickname.value, bio.value, location.value, avatarUrl.value, statusText.value, statusEmoji.value] = left.fields
+    uni.showToast({ title: t('publish.draftRestored'), icon: 'none' })
+  }
   profileEditReady.value = true
 }
 
@@ -227,9 +233,15 @@ const stopAccountTransitionListener = onAccountTransition(() => {
   })
 })
 
+/* A changed form left by browser Back, a swipe or the sidebar, which cannot be stopped. */
+type LeftProfileForm = { openedForm: string; fields: string[] }
+
 function destroyProfileEditPage() {
   if (profileEditDestroyed) return
   profileEditDestroyed = true
+  if (profileEditReady.value && formState() !== openedForm) {
+    leaveForm(pageAccountToken, 'profile', { openedForm, fields: JSON.parse(formState()) })
+  }
   // onUnload is the page-stack boundary; Vue's unmount hook can run later.
   // Close the render gate and invalidate all A-owned callbacks immediately.
   profileEditMounted = false
