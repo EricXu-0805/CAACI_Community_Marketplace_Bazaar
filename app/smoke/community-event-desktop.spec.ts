@@ -29,6 +29,16 @@ async function fixture(page: Page, options: { lang?: 'zh' | 'en' | null; theme?:
 const header = (page: Page) => page.locator('.ev-desktop-header:visible .cx-hdr')
 const eventsNav = (page: Page) => header(page).locator('[data-test="nav-events"]')
 const stackSize = (page: Page) => page.evaluate(() => getCurrentPages().length)
+/** The search placeholder's text, set in the input's own font, fits the input's content box. */
+const placeholderFits = (page: Page) => page.locator('.cx-hdr:visible .cx-search').evaluate((search) => {
+  const input = search.querySelector('input')!
+  const words = search.querySelector('.uni-input-placeholder')?.textContent?.trim() || ''
+  const style = getComputedStyle(input)
+  const context = document.createElement('canvas').getContext('2d')!
+  context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+  const content = input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+  return words.length > 0 && context.measureText(words).width <= content
+})
 
 for (const width of [390, 768, 1280]) {
   test.describe(`event chrome at ${width}px`, () => {
@@ -96,6 +106,7 @@ test.describe('desktop event navigation', () => {
       await expect(choice).toHaveCount(1)
       const controls = await Promise.all(['.cx-search', '.cx-compose'].map(async selector => (await chrome.locator(selector).boundingBox())!.height))
       expect((await choice.boundingBox())!.height).toBeLessThanOrEqual(Math.max(...controls))
+      expect(await placeholderFits(page)).toBe(true)
       await expect(chrome.locator('[data-test="nav-events"]')).toHaveText(text('nav.events'))
       await choice.click()
       await expect(chrome.locator('[data-test="nav-events"]')).toHaveText(zh['nav.events'])
@@ -103,6 +114,7 @@ test.describe('desktop event navigation', () => {
       await page.reload({ waitUntil: 'networkidle' })
       await expect(chrome.locator('[data-test="nav-events"]')).toHaveText(zh['nav.events'])
       await expect(choice).toHaveCount(1)
+      expect(await placeholderFits(page)).toBe(true)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     })
 
