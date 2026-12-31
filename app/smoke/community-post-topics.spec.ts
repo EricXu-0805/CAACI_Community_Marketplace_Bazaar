@@ -818,6 +818,39 @@ for (const [meanwhile, change, comesBack] of [
   })
 }
 
+// The author typed on after a save whose answer was lost. Over that save the text comes back, over anybody else's it does not.
+for (const [meanwhile, change, comesBack] of [
+  ['that save is what is stored', () => {}, true],
+  ['another text was stored elsewhere since', (f: any) => { Object.assign(f.topic, { content: 'From my phone', edited_at: nextEditedAt() }) }, false],
+  ['the first text was stored again elsewhere', (f: any) => { Object.assign(f.topic, { content: OWN.content, edited_at: nextEditedAt() }) }, false],
+] as const) {
+  test(`what was typed after a save without an answer ${comesBack ? 'is there again' : 'is dropped'} when ${meanwhile}`, async ({ page }) => {
+    const f = await installTopicFixture(page, { user: AUTHOR })
+    await openTopicFromList(page, OWN.title)
+    await openEditor(page)
+    await editBox(page).fill('Found one, thank you')
+    f.loseEdits = 1
+    await pressInEditor(page, 'publish.update')
+    await expect(editor(page).getByRole('alert')).toBeVisible()
+    await editBox(page).fill('Found two, thank you both')
+    await page.goBack()
+    await expect(page).toHaveURL(/pages\/plaza\/index/)
+    change(f)
+    await page.getByRole('heading', { name: OWN.title }).click()
+    await expect(page.locator('.cs-empty')).toBeVisible()
+    if (comesBack) {
+      await expect(editBox(page)).toHaveValue('Found two, thank you both')
+      await pressInEditor(page, 'publish.update')
+      await expect(topicText(page)).toHaveText('Found two, thank you both')
+      expect(f.topic.content).toBe('Found two, thank you both')
+    } else {
+      await expect(topicText(page)).toHaveText(String(f.topic.content))
+      await expect(editor(page)).toHaveCount(0)
+    }
+    expect(f.edits).toHaveLength(comesBack ? 2 : 1)
+  })
+}
+
 // uni hands on what is typed at most every 100ms: the page has not been told of the last letters when the press comes.
 for (const way of ['Save', 'Cancel', "the browser's back"] as const) {
   test(`what was typed a moment before ${way} is not lost`, async ({ page }) => {
@@ -1059,7 +1092,8 @@ test('a topic open below another page of itself shows what was saved there', asy
   await pressInEditor(page, 'publish.update')
   await expect(topicText(page)).toHaveText('Found one, thank you')
   await page.goBack()
-  await expect(page.locator('.sp-card')).toContainText(OWN.title)
+  await expect(page.locator('.sp-card .sp-content')).toHaveText('Found one, thank you')
+  await expect(page.locator('.sp-card .sp-board')).toHaveText(en['plaza.category.local-deals'])
   await page.goBack()
   await expect(page).toHaveURL(/pages\/post\/index/)
   await expect(topicText(page)).toHaveText('Found one, thank you')
@@ -1238,7 +1272,7 @@ for (const [list, way] of [
   })
 }
 
-test('the home is read once more when an edit that was given up turns out to be stored', async ({ page }) => {
+test('the home is read once more when an edit that was given up turns out to be stored, and after one made while it was hidden', async ({ page }) => {
   const h = await fixture(page)
   await page.goto('about:blank')
   await page.goto('/#/pages/plaza/index')
@@ -1259,4 +1293,15 @@ test('the home is read once more when an edit that was given up turns out to be 
   arrive()
   await expect(inCard('alumni-career')).toBeVisible()
   await expect(inCard('campus-life')).toHaveCount(0)
+
+  // One that was answered while the home was out of sight is there when it is shown again.
+  Object.assign(h.behavior, { loseEdit: false, holdTopic: null })
+  await inCard('alumni-career').click()
+  await openEditor(page)
+  await editBoard(page, 'campus-life').click()
+  await pressInEditor(page, 'publish.update')
+  await expect(page.locator('.post-board')).toHaveText(en['plaza.category.campus-life'])
+  await page.goBack()
+  await expect(inCard('campus-life')).toBeVisible()
+  await expect(inCard('alumni-career')).toHaveCount(0)
 })
