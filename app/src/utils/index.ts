@@ -1158,6 +1158,7 @@ export function listingPriceLabel(
 export async function shareListing(
   data: { title: string; text: string; url: string },
   t: (key: string) => string,
+  copiedKey = 'detail.shareCopied',
 ): Promise<void> {
   // #ifdef H5
   if (navigator.share) {
@@ -1172,7 +1173,7 @@ export async function shareListing(
   uni.setClipboardData({
     data: `${data.text}\n${data.url}`,
     showToast: false,
-    success: () => uni.showToast({ title: t('detail.shareCopied'), icon: 'none' }),
+    success: () => uni.showToast({ title: t(copiedKey), icon: 'none' }),
     fail: () => uni.showToast({ title: t('error.actionFailed'), icon: 'none' }),
   })
 }

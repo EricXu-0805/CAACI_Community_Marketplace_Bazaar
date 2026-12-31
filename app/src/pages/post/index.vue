@@ -432,7 +432,7 @@ import {
   onAccountTransition,
 } from '../../composables/accountScope'
 import { mutationCommitState } from '../../api/mutationCommit'
-import { formatTime, friendlyErrorMessage, navigateBackOr, quickTranslate, thumbUrl, listingPriceLabel } from '../../utils'
+import { formatTime, friendlyErrorMessage, navigateBackOr, quickTranslate, thumbUrl, listingPriceLabel, shareListing } from '../../utils'
 import { DIALOG_DANGER, DIALOG_INK } from '../../utils/dialogColors'
 import { isSuspensionActive } from '../../utils/suspension'
 import { captureException } from '../../utils/sentry'
@@ -1147,11 +1147,11 @@ function onShare() {
   const url = `${origin}/share-post/${post.value.id}`
   // An update that is only photos or linked items has one space for its text, so there may be
   // nothing to quote: the line then falls back the way the share titles above do.
-  const preview = (post.value.title || post.value.content).trim().slice(0, 60).replace(/\n/g, ' ') || t('share.plaza')
-  uni.setClipboardData({
-    data: `${preview}…\n${url}`,
-    success: () => uni.showToast({ title: t('plaza.contentCopied'), icon: 'success' }),
-  })
+  const words = (post.value.title || post.value.content).trim()
+  const preview = (words.slice(0, 60).replace(/\n/g, ' ') || t('share.plaza')) + (words.length > 60 ? '\u2026' : '')
+  // The phone's share sheet where there is one, else the line and the link are copied. Nothing is
+  // awaited first: the browser opens the sheet only straight from the tap.
+  void shareListing({ title: preview, text: preview, url }, t, 'plaza.contentCopied')
 }
 
 function previewImage(urls: string[], idx: number) {

@@ -795,7 +795,7 @@ import { readAccountPrivateStorage, writeAccountPrivateStorage, removeAccountPri
 import type { Post, PostComment, Item } from '../../types'
 import { POST_CATEGORIES, POST_TITLE_MAX, normalizePostTopic, type PostCategory } from '../../utils/communityPost'
 import { safeItemMediaUrls } from '../../utils/publicResource'
-import { debounce, formatTime, formatPrice, compressImage, friendlyErrorMessage, quickTranslate, thumbUrl, listingPriceLabel } from '../../utils'
+import { debounce, formatTime, formatPrice, compressImage, friendlyErrorMessage, quickTranslate, thumbUrl, listingPriceLabel, shareListing } from '../../utils'
 import { DIALOG_DANGER, DIALOG_WARN } from '../../utils/dialogColors'
 import { isSuspensionActive } from '../../utils/suspension'
 import { dimsToAspectStyle, readNaturalDims } from '../../utils/imgStyle'
@@ -2372,11 +2372,10 @@ function onSharePost(post: Post) {
   const url = `${origin}/share-post/${post.id}`
   // An update that is only photos or linked items has one space for its text, so there may be
   // nothing to quote: the line then names the community, as the topic page's does.
-  const preview = (post.title || post.content).trim().slice(0, 60).replace(/\n/g, ' ') || t('share.plaza')
-  uni.setClipboardData({
-    data: `${preview}…\n${url}`,
-    success: () => uni.showToast({ title: t('plaza.contentCopied'), icon: 'success' }),
-  })
+  const words = (post.title || post.content).trim()
+  const preview = (words.slice(0, 60).replace(/\n/g, ' ') || t('share.plaza')) + (words.length > 60 ? '\u2026' : '')
+  // As on the topic page: the share sheet, else a copy; nothing awaited before it.
+  void shareListing({ title: preview, text: preview, url }, t, 'plaza.contentCopied')
 }
 
 // D-70 V4: the reply a returning reader was answering, from the opening of their sheet until its
