@@ -10,6 +10,10 @@
     <view class="header">
       <view class="back-btn" role="button" :aria-label="t('a11y.back')" @click="goBack"><UIcon name="chevron-left" size="xs" color="accent-primary" /></view>
       <text class="header-title" role="heading" aria-level="1">{{ seller?.nickname || t('app.user') }}</text>
+      <!-- #ifdef H5 -->
+      <!-- D-73 item 5: a signed-out reader changes the language here. From 768px the sidebar has the button. -->
+      <LanguageToggle v-if="authState === 'anonymous'" class="header-language" />
+      <!-- #endif -->
     </view>
 
     <view v-if="blocked" class="blocked-state">
@@ -218,6 +222,7 @@
 import { useDomKeydown } from '../../composables/useDomKeydown'
 // #ifdef H5
 import AppSidebar from '../../components/AppSidebar.vue'
+import LanguageToggle from '../../components/LanguageToggle.vue'
 // #endif
 import { mpChromeVars, mpThemeClass } from '../../composables/useMpChrome'
 const mpChrome = mpChromeVars()
@@ -229,6 +234,7 @@ import { onLoad, onHide, onShareAppMessage, onShareTimeline } from '@dcloudio/un
 import { useSupabase } from '../../composables/useSupabase'
 import { useI18n } from '../../composables/useI18n'
 import { useModeration } from '../../composables/useModeration'
+import { askReportNote } from '../../utils/reportNote'
 import { useTheme } from '../../composables/useTheme'
 import { useAuth } from '../../composables/useAuth'
 import { useMessages, openConversationPage } from '../../composables/useMessages'
@@ -259,7 +265,7 @@ const defaultAvatarSrc = computed(() =>
 )
 const { supabase } = useSupabase()
 const { ensureLoaded, isBlocked, blockedIds, reportTarget, blockUser } = useModeration()
-const { currentUser, requireAuth, awaitAuthReady } = useAuth()
+const { currentUser, authState, requireAuth, awaitAuthReady } = useAuth()
 const { getOrCreateDirectConversation } = useMessages()
 const { isFollowing, toggleFollow, loadMyFollowing } = useFollow()
 
@@ -387,9 +393,11 @@ function promptReportUser() {
     success: async (res) => {
       if (!actionIsCurrent()) return
       const reason = reasons[res.tapIndex]
+      const note = await askReportNote(t)
+      if (!isAccountRequestCurrent(accountToken)) return
       const loadingOwner = reportLoading.show(t('report.submitting') || t('login.wait'))
       try {
-        await reportTarget('user', targetUserId, reason)
+        await reportTarget('user', targetUserId, reason, note)
         reportLoading.hide(loadingOwner)
         if (!actionIsCurrent()) return
         uni.showToast({ title: t('report.thanks'), icon: 'none', duration: 2500 })
@@ -683,7 +691,13 @@ function goDetail(id: string) { uni.navigateTo({ url: `/pages/detail/index?id=${
   background: var(--bg-elev-1); border-bottom: 0.5px solid var(--line-hair);
 }
 .back-btn { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
-.header-title { font-size: 17px; font-weight: 600; color: var(--text-primary); }
+.header-title { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 17px; font-weight: 600; color: var(--text-primary); }
+/* #ifdef H5 */
+.header .header-language { padding: 0; margin: -6px 0; }
+@media (min-width: 768px) {
+  .header .header-language { display: none; }
+}
+/* #endif */
 
 .seller-section {
   background: var(--bg-elev-1); padding: 24px 16px; display: flex;
@@ -691,7 +705,7 @@ function goDetail(id: string) { uni.navigateTo({ url: `/pages/detail/index?id=${
 }
 .avatar { width: 64px; height: 64px; border-radius: 50%; background: var(--bg-subtle); }
 .name-row { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
-.nickname { font-size: 18px; font-weight: 700; color: var(--text-primary); }
+.nickname { min-width: 0; overflow-wrap: anywhere; font-size: 18px; font-weight: 700; color: var(--text-primary); }
 /* illini badge → components/UBadge.vue (variant illini). */
 .bio { font-size: 13px; color: var(--text-muted); text-align: center; max-width: 280px; }
 .user-status {

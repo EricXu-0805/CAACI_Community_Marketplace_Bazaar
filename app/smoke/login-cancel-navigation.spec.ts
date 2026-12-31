@@ -122,6 +122,12 @@ test.describe('the trip to Google', () => {
   const showPage = (page: Page, persisted: boolean) => page.evaluate(persisted => {
     window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted }))
   }, persisted)
+  const hidePage = (page: Page) => page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+  })
+  // The page's timers run on this clock. When the page starts to leave after time has been run,
+  // Playwright's clock moves it on by that time, and not the date; so waits that span a trip use it.
+  const pageTime = (page: Page) => page.evaluate(() => performance.now())
 
   for (const lang of ['zh', 'en'] as const) for (const mode of ['login', 'signup'] as const) {
     test(`${lang}: without an answer the ${mode === 'login' ? 'sign-in' : 'sign-up'} tab is usable again after ten seconds, as it was left and with a message`, async ({ page }) => {
@@ -247,6 +253,50 @@ test.describe('the trip to Google', () => {
     await page.clock.runFor(1_000)
     await expect(emailBox(page, 'en')).toHaveValue(SIGN_IN_EMAIL)
     await expect(passwordBox(page)).toHaveValue(PASSWORD)
+  })
+
+  test('a page left after the ten seconds keeps what was typed for the way back', async ({ page }) => {
+    const google = await typeInto(page, 'en', 'login')
+    await page.unroute(AUTHORIZE)
+    await page.route(AUTHORIZE, route => { google.trips++; return route.abort('aborted') })
+    google.answer()
+    await tapGoogle(page)
+    await expect.poll(() => google.trips).toBe(1)
+    await page.clock.runFor(11_000)
+    await expectForm(page, 'en', 'usable')
+    await emailBox(page, 'en').fill(SIGN_IN_EMAIL)
+    await passwordBox(page).fill(PASSWORD)
+
+    await hidePage(page)
+    await expectForm(page, 'en', 'locked')
+    await expect(passwordBox(page)).toBeEditable({ editable: false })
+    await showPage(page, true)
+    await expectForm(page, 'en', 'usable')
+    await expect(passwordBox(page)).toBeEditable()
+    await page.clock.runFor(1_000)
+    await expect(emailBox(page, 'en')).toHaveValue(SIGN_IN_EMAIL)
+    await expect(passwordBox(page)).toHaveValue(PASSWORD)
+  })
+
+  test('a second trip keeps the form locked for ten seconds of its own', async ({ page }) => {
+    const google = await typeInto(page, 'en', 'login')
+    await page.unroute(AUTHORIZE)
+    await page.route(AUTHORIZE, route => { google.trips++; return route.abort('aborted') })
+    google.answer()
+    const first = await pageTime(page)
+    await tapGoogle(page)
+    await expect.poll(() => google.trips).toBe(1)
+    await page.clock.runFor(5_000)
+    await showPage(page, true)
+    await expectForm(page, 'en', 'usable')
+
+    const second = await pageTime(page)
+    await tapGoogle(page)
+    await expect.poll(() => google.trips).toBe(2)
+    await page.clock.runFor(first + 11_000 - await pageTime(page))
+    await expectForm(page, 'en', 'locked')
+    await page.clock.runFor(second + 11_000 - await pageTime(page))
+    await expectForm(page, 'en', 'usable')
   })
 
   test("control: an answer takes the browser to Google, under the site's own Content-Security-Policy", async ({ page }) => {

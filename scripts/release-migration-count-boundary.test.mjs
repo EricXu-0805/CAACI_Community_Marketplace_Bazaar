@@ -34,11 +34,12 @@ test('README migration inventory matches the repository and names all three prod
   ])
   const sqlCount = migrationEntries.filter(name => name.endsWith('.sql')).length
 
-  assert.equal(sqlCount, 199)
+  assert.equal(sqlCount, 201)
   assert.match(readme, new RegExp(`仓库当前共有 ${sqlCount} 个 migration SQL 文件`))
   assert.match(readme, /38 条候选/)
   assert.match(readme, /145042、152000、161200 三条/)
   assert.match(readme, /20260718140000_retire_wechat_password_credentials\.sql/)
   assert.match(readme, /20260811140018/)
   assert.match(readme, /20260811143207/)
+  assert.match(readme, /20261230202314/)
 })

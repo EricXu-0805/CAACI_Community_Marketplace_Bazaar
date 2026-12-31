@@ -483,6 +483,7 @@ import { useItems } from '../composables/useItems'
 import { useUnread, setOpenConversation } from '../composables/useUnread'
 import { useI18n } from '../composables/useI18n'
 import { useModeration } from '../composables/useModeration'
+import { askReportNote } from '../utils/reportNote'
 import { useLongPress } from '../composables/useLongPress'
 import { useKeyboardHeight } from '../composables/useKeyboardHeight'
 import { useDomKeydown } from '../composables/useDomKeydown'
@@ -1884,6 +1885,7 @@ function doReport(targetType: 'user' | 'message' = 'user', targetId?: string) {
   const resolvedTargetId = targetId || (targetType === 'user' ? otherUserId.value : '')
   if (!resolvedTargetId) return
   const actionEpoch = threadEpoch
+  const accountToken = captureActiveAccountRequest()
   const reasons = [
     t('report.reasonSpam'),
     t('report.reasonAbuse'),
@@ -1895,9 +1897,11 @@ function doReport(targetType: 'user' | 'message' = 'user', targetId?: string) {
     success: async (res) => {
       if (!isThreadEpochCurrent(actionEpoch)) return
       const reason = reasons[res.tapIndex]
+      const note = await askReportNote(t)
+      if (!isAccountRequestCurrent(accountToken)) return
       const loadingOwner = reportLoading.show(t('report.submitting') || t('login.wait'))
       try {
-        await reportTarget(targetType, resolvedTargetId, reason)
+        await reportTarget(targetType, resolvedTargetId, reason, note)
         reportLoading.hide(loadingOwner)
         if (!isThreadEpochCurrent(actionEpoch)) return
         uni.showToast({ title: t('report.thanks'), icon: 'none', duration: 2500 })

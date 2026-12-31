@@ -111,7 +111,7 @@
         <text class="fm-seg-label">{{ t('home.tabWanted') }}</text>
       </view>
     </view>
-    <view class="feed-publish u-press" role="button" :aria-label="t(listingType === 'wanted' ? 'home.publishWanted' : 'home.publishSell')" @click="goPublish">
+    <view class="feed-publish u-press" role="button" :aria-label="t(listingType === 'wanted' ? 'home.publishWanted' : 'home.publishSell')" @click="goPublish()">
       <UIcon name="plus" size="xs" color="ink-inverse" />
       <text>{{ t(listingType === 'wanted' ? 'home.publishWanted' : 'home.publishSell') }}</text>
     </view>
@@ -499,6 +499,14 @@
         <view class="empty-btn" role="button" :aria-label="t('home.retry')" @click="retryFeed">{{ t('home.retry') }}</view>
       </view>
 
+      <!-- A category alone with nothing in it: ask for one, or look at the other kind of listing there. -->
+      <view v-else-if="!loading && !initialLoading && filteredItems.length === 0 && emptyCategory" class="empty">
+        <UEmptyArt name="bag" />
+        <text class="empty-title empty-title-category">{{ t(listingType === 'wanted' ? 'home.categoryEmptyWanted' : 'home.categoryEmptySell', { category: t('cat.' + selectedCategory) }) }}</text>
+        <view class="empty-btn empty-btn-search" role="button" :aria-label="t('home.publishWanted')" @click="goPublish('wanted')">{{ t('home.publishWanted') }}</view>
+        <view class="empty-btn empty-btn-search empty-btn-quiet" role="button" :aria-label="t(listingType === 'wanted' ? 'home.seeForSale' : 'home.seeRequests')" @click="setListingType(listingType === 'wanted' ? 'sell' : 'wanted')">{{ t(listingType === 'wanted' ? 'home.seeForSale' : 'home.seeRequests') }}</view>
+      </view>
+
       <view v-else-if="!loading && !initialLoading && filteredItems.length === 0" class="empty">
         <UEmptyArt :name="searchText ? 'search' : 'bag'" />
         <text class="empty-title">{{ activeFilterCount > 0 || selectedCategory ? t('home.filteredEmpty') : searchText ? t('home.noResults') : (listingType === 'wanted' ? t('home.emptyWantedTitle') : t('home.emptyTitle')) }}</text>
@@ -507,8 +515,13 @@
         <template v-else-if="searchText">
           <view class="empty-btn empty-btn-search" role="button" :aria-label="t('home.notifyWhenPosted')" @click="goSavedSearch">{{ t('home.notifyWhenPosted') }}</view>
           <view class="empty-btn empty-btn-search empty-btn-quiet" role="button" :aria-label="t('home.clearSearch')" @click="searchText = ''; onSearch()">{{ t('home.clearSearch') }}</view>
+          <!-- No aria-label: the text is its name, and an error report names a tapped element by its label, which would carry the words. -->
+          <view class="empty-link" role="button" @click="openCommunity('all', searchText)">
+            <text class="empty-link-text">{{ t('home.searchCommunity', { q: searchText.trim() }) }}</text>
+            <UIcon name="chevron-right" size="sm" color="ink-soft" />
+          </view>
         </template>
-        <view v-else class="empty-btn" role="button" :aria-label="t('home.postItem')" @click="goPublish">{{ t('home.postItem') }}</view>
+        <view v-else class="empty-btn" role="button" :aria-label="t('home.postItem')" @click="goPublish()">{{ t('home.postItem') }}</view>
       </view>
     </scroll-view>
 
@@ -547,6 +560,7 @@ import { useDomKeydown } from '../../composables/useDomKeydown'
 import { interestCategories, nearbyArea } from '../../utils/discovery'
 import PermissionDeniedModal from '../../components/PermissionDeniedModal.vue'
 import { useModeration } from '../../composables/useModeration'
+import { askReportNote } from '../../utils/reportNote'
 import { useSemester } from '../../composables/useSemester'
 import { useLongPress } from '../../composables/useLongPress'
 import { createOwnedLoading } from '../../composables/ownedLoading'
@@ -582,6 +596,7 @@ import {
   writeAccountPrivateStorage,
 } from '../../api/accountLocalPrivacy'
 import { consumeHomeNavigationIntent, stagePublishNavigationIntent, stageSavedSearchNavigationIntent } from '../../api/navigationIntent'
+import { openCommunity } from '../../api/communityNavigation'
 
 const { bottomInset: filterBottomInset, visibleHeight: filterVisibleHeight } = useVisualViewportBounds()
 const filterViewportStyle = computed(() => ({
@@ -862,6 +877,7 @@ const activeFilterCount = computed(() => {
   if (!searchText.value.trim() && sortBy.value !== 'latest') c++
   return c
 })
+const emptyCategory = computed(() => !!selectedCategory.value && !searchText.value && activeFilterCount.value === 0)
 
 const displayItems = computed(() => items.value)
 
@@ -1355,9 +1371,11 @@ async function promptReportItem(itemId: string) {
     success: async (res) => {
       if (!actionIsCurrent()) return
       const reason = reasons[res.tapIndex]
+      const note = await askReportNote(t)
+      if (!isAccountRequestCurrent(accountToken)) return
       const loadingOwner = reportLoading.show(t('report.submitting') || t('login.wait'))
       try {
-        await reportTarget('item', itemId, reason)
+        await reportTarget('item', itemId, reason, note)
         reportLoading.hide(loadingOwner)
         if (!actionIsCurrent()) return
         uni.showToast({ title: t('report.thanks'), icon: 'none', duration: 2500 })
@@ -1524,8 +1542,8 @@ async function goSavedSearch() {
   uni.navigateTo({ url: target })
 }
 
-async function goPublish() {
-  const intent = { listingType: listingType.value, category: selectedCategory.value || '' } as const
+async function goPublish(type: 'sell' | 'wanted' = listingType.value) {
+  const intent = { listingType: type, category: selectedCategory.value || '' } as const
   await awaitAuthReady()
   const target = `/pages/publish/index?listingType=${intent.listingType}${intent.category ? `&category=${intent.category}` : ''}`
   if (!requireAuth(target) || stopIfRestricted()) return
@@ -1693,7 +1711,7 @@ async function goPublish() {
   /* Inset cream fill, not white — on the white header a white field
      vanished and read as empty space. The 1-step-deeper surface makes
      it read as a tappable search slot. */
-  flex: 1; display: flex; align-items: center;
+  flex: 1; min-width: 0; display: flex; align-items: center;
   background: var(--surface-alt);
   border: 0.5px solid var(--border-hair);
   border-radius: var(--radius-md);
@@ -2196,6 +2214,7 @@ async function goPublish() {
 }
 .empty-title { font-size: 16px; color: var(--ink); font-weight: 600; }
 .empty-sub { font-size: 13px; color: var(--ink-quiet); text-align: center; padding: 0 32px; }
+.empty-title-category { text-align: center; padding: 0 32px; }
 .empty-btn {
   margin-top: 18px; padding: 11px 32px;
   background: var(--accent-primary); color: var(--ink-inverse); border-radius: 22px;
@@ -2207,6 +2226,12 @@ async function goPublish() {
   display: flex; align-items: center; justify-content: center;
 }
 .empty-btn-quiet { margin-top: 0; background: var(--paper-2); color: var(--ink); }
+.empty-link {
+  display: flex; align-items: center; justify-content: center; gap: 2px;
+  max-width: calc(100% - 64px); min-height: 44px; box-sizing: border-box;
+  color: var(--ink-soft); font-size: 14px; cursor: pointer;
+}
+.empty-link-text { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .back-top {
   position: fixed; right: 16px; bottom: calc(116px + env(safe-area-inset-bottom, 0px));

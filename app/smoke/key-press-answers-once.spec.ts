@@ -257,9 +257,80 @@ test('a reply can be reported with the keyboard alone', async ({ page }) => {
     await page.keyboard.press('ArrowDown')
     expect(await focused(page)).toBe(text(reason))
   }
+  await pressToOpen(page, 'Enter', () => expect(dialog(page).locator('.uni-modal__textarea')).toBeFocused())
+  await page.keyboard.press('Tab')
+  await expect(dialog(page).getByRole('button', { name: text('welcome.skip'), exact: true })).toBeFocused()
   await page.keyboard.press('Enter', PRESS)
   await expect.poll(() => writes).toEqual([`report: ${text('report.reasonOther')}`])
 })
+
+test('a report note keeps focus, line breaks and composition until answered', async ({ page }) => {
+  const writes = await topicWithReply(page, AUTHOR, true)
+  const reports: unknown[] = []
+  await page.route('**/rest/v1/reports**', route => {
+    if (route.request().method() === 'POST') reports.push(route.request().postDataJSON())
+    return answer(route, [], 201)
+  })
+  await page.locator('.cs-item').first().focus()
+  await page.keyboard.down('Shift')
+  await pressToOpen(page, 'F10', waitForFocus(page, text('plaza.reportComment')))
+  await page.keyboard.up('Shift')
+  await pressToOpen(page, 'Enter', waitForFocus(page, text('report.reasonSpam')))
+  const field = dialog(page).locator('.uni-modal__textarea')
+  await pressToOpen(page, 'Enter', () => expect(field).toBeFocused())
+  await expect(field).toHaveValue('')
+  await expect(field).toHaveAccessibleName(text('report.noteTitle'))
+  await page.keyboard.type('First line')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('Second line')
+  await expect(field).toHaveValue('First line\nSecond line')
+  for (const composition of [{ isComposing: true }, { keyCode: 229 }]) {
+    for (const key of ['Escape', 'Enter']) {
+      await field.dispatchEvent('keydown', { key, ...composition, bubbles: true })
+      await field.dispatchEvent('keyup', { key, bubbles: true })
+      await expect(field).toBeVisible()
+      await expect(field).toHaveValue('First line\nSecond line')
+    }
+  }
+  await page.keyboard.press('Tab')
+  await expect(dialog(page).getByRole('button', { name: text('welcome.skip'), exact: true })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(dialog(page).getByRole('button', { name: text('report.submit'), exact: true })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(field).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(dialog(page).locator('.uni-modal__btn_primary')).toBeFocused()
+  await page.keyboard.press('Tab')
+  const sent = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/reports'))
+  await page.keyboard.press('Escape')
+  await sent
+  expect(reports).toEqual([{
+    reporter_id: READER, target_type: 'comment', target_id: REPLY,
+    reason: text('report.reasonSpam'), note: '',
+  }])
+  expect(writes).toEqual([])
+})
+
+for (const composition of ['isComposing', 'keyCode'] as const) {
+  test(`report note composition with ${composition} waits for an answer`, async ({ page }) => {
+    await installTopicFixture(page)
+    await page.goto(topicUrl())
+    await page.clock.install()
+    await showDialog(page, { title: 'Optional note', editable: true })
+    const field = dialog(page).locator('.uni-modal__textarea')
+    await field.fill('Keep this sentence.')
+    await field.focus()
+    await field.dispatchEvent('keydown', {
+      key: 'Escape', bubbles: true, ...(composition === 'isComposing' ? { isComposing: true } : { keyCode: 229 }),
+    })
+    await field.dispatchEvent('keyup', { key: 'Escape', bubbles: true })
+    await page.clock.runFor(500)
+    await expect(dialog(page)).toBeVisible()
+    await expect(field).toHaveValue('Keep this sentence.')
+    await page.keyboard.press('Escape')
+    await expect(dialog(page)).toBeHidden()
+  })
+}
 
 test('a key held on Report does not choose the reason too', async ({ page }) => {
   // In a closed topic Report is the first item, in the very place where the first reason comes up.

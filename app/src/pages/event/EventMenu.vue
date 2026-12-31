@@ -11,6 +11,7 @@ import UIcon from '../../components/UIcon.vue'
 import { useAuth } from '../../composables/useAuth'
 import { useI18n } from '../../composables/useI18n'
 import { useModeration } from '../../composables/useModeration'
+import { askReportNote } from '../../utils/reportNote'
 import { useMemberEventWrites, memberEventErrorKey } from './useMemberEventWrites'
 import { captureAccountRequest, isAccountRequestCurrent, type AccountRequestToken } from '../../composables/accountScope'
 import { BASE_URL } from '../../config/runtime'
@@ -43,9 +44,11 @@ function report(row: CommunityEvent, token: AccountRequestToken) {
     success: async ({ tapIndex }) => {
       const reason = reasons[tapIndex]
       if (!current() || reason === undefined) return
+      const note = await askReportNote(t)
+      if (!isAccountRequestCurrent(token)) return
       working.value = true
       try {
-        await reportTarget('post', target, reason)
+        await reportTarget('post', target, reason, note)
         if (current()) uni.showToast({ title: t('report.thanksCommunity'), icon: 'none', duration: 2500 })
       } catch (error) {
         if (!(error instanceof Error) && !(error && typeof error === 'object' && 'message' in error && typeof error.message === 'string')) throw error

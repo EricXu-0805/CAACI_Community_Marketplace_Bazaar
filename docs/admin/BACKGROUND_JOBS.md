@@ -93,6 +93,14 @@ runs; never reset every failed row or grant clients private-table access. A
 row that fails six more times needs its text or the provider looked at, not
 another reset.
 
+When `REPORT_ALERT_TO` is set, each run first mails the people on duty about
+what was reported for the first time in the last 15 minutes (one mail each for
+the two newest, or one for all when more than ten), counts the accepted
+requests in `report_alerts`, and never fails the run for it: a mail that does
+not go out raises the Sentry alert `report alert failed`. After the mail for
+all has gone out, once fewer than eleven targets are left, the mails go out per
+target again.
+
 A post or comment of more than 400 characters is normally translated in parts
 that are requested at the same time, and one failed part fails the whole try.
 Each failed try logs one fixed reason, also returned as `public_translation_reason`:
