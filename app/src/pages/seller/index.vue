@@ -96,6 +96,10 @@
     <view v-else-if="notFound" class="load-error seller-unavailable" role="status">
       <view class="le-icon"></view>
       <text class="le-title">{{ t('seller.notFound') }}</text>
+      <view class="seller-browse" role="button" tabindex="0"
+        @click="goBrowse" @keydown.enter.prevent="goBrowse" @keydown.space.prevent="goBrowse">
+        <text class="le-retry-label">{{ t('detail.backHome') }}</text>
+      </view>
     </view>
 
     <view v-else-if="loadError" class="load-error" role="alert" aria-live="assertive" aria-atomic="true">
@@ -698,6 +702,7 @@ onLoad(async (options) => {
 })
 
 function goBack() { navigateBackOr(() => uni.switchTab({ url: '/pages/index/index' })) }
+function goBrowse() { uni.switchTab({ url: '/pages/index/index' }) }
 function goDetail(id: string) { uni.navigateTo({ url: `/pages/detail/index?id=${id}` }) }
 </script>
 
@@ -895,7 +900,7 @@ function goDetail(id: string) { uni.navigateTo({ url: `/pages/detail/index?id=${
   &::after { top: auto; bottom: 18%; height: 2.5px; width: 2.5px; border-radius: 50%; }
 }
 .le-title { font-size: 14px; color: var(--text-muted); }
-.le-retry, .blocked-unblock {
+.le-retry, .blocked-unblock, .seller-browse {
   padding: 8px 24px; border-radius: 20px;
   background: var(--accent-action); cursor: pointer;
   transition: transform 0.12s;
