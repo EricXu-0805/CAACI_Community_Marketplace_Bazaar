@@ -19,7 +19,11 @@
     <view v-if="blocked" class="blocked-state">
       <view class="blocked-icon"></view>
       <text class="blocked-title">{{ t('seller.blockedTitle') }}</text>
-      <text class="blocked-sub">{{ t('seller.blockedSub') }}</text>
+      <text class="blocked-sub">{{ t('seller.blockedHere') }}</text>
+      <view class="blocked-unblock" role="button" tabindex="0" :aria-disabled="unblocking ? 'true' : 'false'"
+        @click="onUnblock" @keydown.enter.prevent="onUnblock" @keydown.space.prevent="onUnblock">
+        <text class="le-retry-label">{{ t('plaza.unblock') }}</text>
+      </view>
     </view>
 
     <view v-else-if="loading" class="seller-section">
@@ -263,7 +267,7 @@ const defaultAvatarSrc = computed(() =>
   isDark.value ? '/static/default-avatar-dark.svg' : '/static/default-avatar.svg'
 )
 const { supabase } = useSupabase()
-const { ensureLoaded, isBlocked, blockedIds, reportTarget, blockUser } = useModeration()
+const { ensureLoaded, isBlocked, blockedIds, reportTarget, blockUser, unblockUser } = useModeration()
 const { currentUser, authState, requireAuth, awaitAuthReady } = useAuth()
 const { getOrCreateDirectConversation } = useMessages()
 const { isFollowing, toggleFollow, loadMyFollowing } = useFollow()
@@ -519,6 +523,24 @@ function sellerRequestIsCurrent(accountToken: AccountRequestToken | null, reques
   return sellerPageMounted
     && requestEpoch === sellerLoadEpoch
     && (!accountToken || isAccountRequestCurrent(accountToken))
+}
+
+const unblocking = ref(false)
+async function onUnblock() {
+  if (unblocking.value || !currentUser.value || !blocked.value) return
+  const accountToken = captureAccountRequest(currentUser.value.id)
+  const requestEpoch = sellerLoadEpoch
+  const targetSellerId = sellerId.value
+  const actionIsCurrent = () => sellerRequestIsCurrent(accountToken, requestEpoch) && sellerId.value === targetSellerId
+  unblocking.value = true
+  try {
+    await unblockUser(targetSellerId)
+    if (actionIsCurrent()) await loadSellerWithModerationGate()
+  } catch {
+    if (actionIsCurrent()) uni.showToast({ title: t('blocked.unblockFailed'), icon: 'none' })
+  } finally {
+    unblocking.value = false
+  }
 }
 
 async function loadSellerData(accountToken: AccountRequestToken | null, requestEpoch: number) {
@@ -873,7 +895,7 @@ function goDetail(id: string) { uni.navigateTo({ url: `/pages/detail/index?id=${
   &::after { top: auto; bottom: 18%; height: 2.5px; width: 2.5px; border-radius: 50%; }
 }
 .le-title { font-size: 14px; color: var(--text-muted); }
-.le-retry {
+.le-retry, .blocked-unblock {
   padding: 8px 24px; border-radius: 20px;
   background: var(--accent-action); cursor: pointer;
   transition: transform 0.12s;

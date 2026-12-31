@@ -19,8 +19,9 @@ const profile = { id: ME, nickname: 'Demo buyer', avatar_url: null, bio: '', loc
 const peer = { ...profile, id: PEER, nickname: 'Demo seller' }
 const item = { id: ITEM, user_id: PEER, title: 'Study desk', description: 'Desk with adjustable legs. Pickup after class.', price: 35, category: 'furniture', listing_type: 'sell', condition: 'good', status: 'active', images: [], image_dimensions: [], location: 'UIUC', created_at: '2026-09-01T00:00:00Z', profile: peer, view_count: 1, favorite_count: 0 }
 
-async function fixture(page: Page, options: { anonymous?: boolean; blocked?: boolean; race?: boolean; theme?: string; postContent?: string; pinned?: boolean; lang?: 'en' | 'zh' } = {}) {
+async function fixture(page: Page, options: { anonymous?: boolean; blocked?: boolean; refuseUnblock?: boolean; race?: boolean; theme?: string; postContent?: string; pinned?: boolean; lang?: 'en' | 'zh' } = {}) {
   const writes: { path: string; data: any }[] = []
+  const deletes: string[] = []
   const conversations: any[] = []
   const messages: any[] = []
   let blocked = options.blocked ?? false
@@ -43,6 +44,11 @@ async function fixture(page: Page, options: { anonymous?: boolean; blocked?: boo
     if (path.endsWith('/profiles')) return send([profile, peer].filter(p => !eq('id') || p.id === eq('id')))
     if (path.endsWith('/blocks')) {
       if (req.method() === 'POST') blocked = true
+      if (req.method() === 'DELETE') {
+        deletes.push(path)
+        if (options.refuseUnblock) return send({ message: 'unavailable' }, 503)
+        blocked = false
+      }
       return send(blocked ? [{ blocker_id: ME, blocked_id: PEER }] : [])
     }
     if (path.endsWith('/conversations')) {
@@ -63,7 +69,7 @@ async function fixture(page: Page, options: { anonymous?: boolean; blocked?: boo
     if (path.endsWith('/posts')) return send([{ id: POST, user_id: PEER, content: options.postContent ?? 'A quiet afternoon on campus.', is_pinned: options.pinned ?? false, images: [], profile: peer, created_at: item.created_at, like_count: 0, comment_count: 0, status: 'active', post_items: [] }])
     return send([])
   })
-  return { writes, conversations, messages }
+  return { writes, deletes, conversations, messages }
 }
 
 // Counts the menus and dialogs the page asks for from here on: a closed one stays in the page.
@@ -144,6 +150,29 @@ test.describe('profile moderation', () => {
       expect(f.writes.filter(write => write.path.endsWith('/blocks')).map(write => write.data))
         .toEqual([{ blocker_id: ME, blocked_id: PEER }])
       await expect(page).toHaveURL(new RegExp(`pages/seller/index\\?id=${PEER}`))
+      const unblock = page.locator('.blocked-state').getByRole('button', { name: words['plaza.unblock'], exact: true })
+      await expect(unblock).toBeVisible()
+      const removed = page.waitForResponse(response => response.request().method() === 'DELETE' && new URL(response.url()).pathname.endsWith('/blocks'))
+      await unblock.click()
+      await removed
+      await expect(page.locator('.seller-section .nickname')).toHaveText(peer.nickname)
+      await expect(page.locator('.gi-title')).toHaveText(item.title)
+      await expect(page.locator('.blocked-state')).toHaveCount(0)
+      expect(f.deletes).toHaveLength(1)
+    })
+
+    test(`a profile stays blocked after an unsuccessful unblock in ${lang}`, async ({ page }) => {
+      const f = await fixture(page, { lang, blocked: true, refuseUnblock: true })
+      await page.goto(`/#/pages/seller/index?id=${PEER}`)
+      const unblock = page.locator('.blocked-state').getByRole('button', { name: words['plaza.unblock'], exact: true })
+      await expect(unblock).toBeVisible()
+      const removed = page.waitForResponse(response => response.request().method() === 'DELETE' && new URL(response.url()).pathname.endsWith('/blocks'))
+      await unblock.click()
+      await removed
+      await expect(page.locator('.uni-simple-toast__text')).toHaveText(words['blocked.unblockFailed'])
+      await expect(page.locator('.blocked-state')).toBeVisible()
+      await expect(page.locator('.seller-actions')).toHaveCount(0)
+      expect(f.deletes).toHaveLength(1)
     })
   }
 
@@ -256,7 +285,38 @@ test.describe('profile moderation', () => {
     await expect(page.locator('.blocked-state')).toBeVisible()
     await page.locator('.secondary-page--seller .back-btn').click()
     await expect(page.locator('.cu-title')).toHaveText(en['seller.blockedTitle'])
+    await expect(page.locator('.cu-sub')).toHaveText(en['seller.blockedSub'])
     await expect(page.locator('.msg-input textarea')).toHaveCount(0)
+  })
+
+  test('a mounted chat resumes after its profile is unblocked', async ({ page }) => {
+    const f = await fixture(page)
+    f.conversations.push({ id: CONV, buyer_id: ME, seller_id: PEER, buyer: profile, seller: peer, item: null, is_direct: true })
+    await page.goto(`/#/pages/chat/index?id=${CONV}`)
+    await expect(page.locator('.msg-input textarea')).toBeVisible()
+    await page.evaluate(id => (window as any).uni.navigateTo({ url: `/pages/seller/index?id=${id}` }), PEER)
+    await page.locator('.seller-actions').getByRole('button', { name: en['a11y.more'], exact: true }).click()
+    await page.getByText(en['chat.blockUser'], { exact: true }).click()
+    await page.locator('.uni-modal__btn_primary').click()
+    const unblock = page.locator('.blocked-state').getByRole('button', { name: en['plaza.unblock'], exact: true })
+    await expect(unblock).toBeVisible()
+    let release!: () => void
+    const held = new Promise<void>(resolve => { release = resolve })
+    await page.route('**/rest/v1/blocks?**', async route => {
+      if (route.request().method() === 'DELETE') await held
+      await route.fallback()
+    })
+    const requested = page.waitForRequest(request => request.method() === 'DELETE' && new URL(request.url()).pathname.endsWith('/blocks'))
+    await unblock.click()
+    await requested
+    await expect(unblock).toHaveAttribute('aria-disabled', 'true')
+    await unblock.dispatchEvent('click')
+    release()
+    await expect(page.locator('.seller-section .nickname')).toBeVisible()
+    expect(f.deletes).toHaveLength(1)
+    await page.locator('.secondary-page--seller .back-btn').click()
+    await expect(page.locator('.msg-input textarea')).toBeVisible()
+    await expect(page.locator('.chat-unavailable')).toHaveCount(0)
   })
 
   test('a mounted chat follows the shared block state', async ({ page }) => {

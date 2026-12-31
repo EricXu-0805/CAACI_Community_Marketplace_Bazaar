@@ -885,6 +885,7 @@ const zh: Record<string, string> = {
   'seller.tabPosts': '动态',
   'seller.blockedTitle': '用户已屏蔽',
   'seller.blockedSub': '你已屏蔽该用户。在设置中解除屏蔽以查看其主页。',
+  'seller.blockedHere': '你已屏蔽该用户。取消屏蔽后就能查看 Ta 的主页。',
   'seller.active': '在售',
   'seller.sold': '已售',
   'seller.joined': '加入',
