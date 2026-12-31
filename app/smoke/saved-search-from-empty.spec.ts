@@ -427,6 +427,23 @@ test('saved words are kept with one plain space between them', async ({ page }) 
   expect(f.created[0].keyword).toBe('\u81ea\u884c\u8f66 \u4e8c\u624b')
 })
 
+const outline = (page: Page) => page.locator('.empty .empty-btn-quiet').evaluate(button => getComputedStyle(button).boxShadow)
+
+test('the quiet button of an empty search has an outline', async ({ page }) => {
+  const f = await seedSearchRequest(page)
+  await searchForRequest(page)
+  await expect(page.locator('.empty .empty-btn-quiet')).toHaveText(f.copy['home.clearSearch'])
+  expect(await outline(page)).not.toBe('none')
+})
+
+test('the quiet button of an empty category has an outline', async ({ page }) => {
+  const f = await seedSearchRequest(page)
+  await page.goto('/#/pages/index/index')
+  await page.locator('.cat-bar').getByRole('button', { name: f.copy['cat.rideshare'], exact: true }).click()
+  await expect(page.locator('.empty .empty-btn-quiet')).toHaveText(f.copy['home.seeRequests'])
+  expect(await outline(page)).not.toBe('none')
+})
+
 test('control: an empty feed without words offers listing creation', async ({ page }) => {
   const f = await seedSearchRequest(page)
   await page.goto('/#/pages/index/index')

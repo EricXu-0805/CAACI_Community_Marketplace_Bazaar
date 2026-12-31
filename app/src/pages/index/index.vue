@@ -2232,7 +2232,7 @@ async function goPublish(type: 'sell' | 'wanted' = listingType.value) {
   min-height: 44px; box-sizing: border-box;
   display: flex; align-items: center; justify-content: center;
 }
-.empty-btn-quiet { margin-top: 0; background: var(--paper-2); color: var(--ink); }
+.empty-btn-quiet { margin-top: 0; background: var(--paper-2); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-bold); }
 .empty-link {
   display: flex; align-items: center; justify-content: center; gap: 2px;
   max-width: calc(100% - 64px); min-height: 44px; box-sizing: border-box;
