@@ -30,13 +30,15 @@ async function seedListing(page: Page, lang: Lang, theme: Theme = 'light') {
     /** Who can be sold to, as an accepted offer of each. */
     buyers: [] as typeof FIRST_BUYER[],
     loseUndoAnswer: false,
+    /** The undo waits for this before the server looks at it. */
+    beforeUndo: Promise.resolve(),
+    sell(buyer?: typeof FIRST_BUYER) {
+      sales += 1
+      f.item.status = 'sold'
+      f.sale = { confirmedAt: `2026-12-22T19:00:0${sales}.123456+00:00`, buyer }
+    },
   }
   let sales = 0
-  const sell = (buyer?: typeof FIRST_BUYER) => {
-    sales += 1
-    f.item.status = 'sold'
-    f.sale = { confirmedAt: `2026-12-22T19:00:0${sales}.123456+00:00`, buyer }
-  }
   await page.addInitScript(({ ref, uid, lang, theme }) => {
     localStorage.setItem('welcomed', '1')
     localStorage.setItem('lang', lang)
@@ -67,7 +69,7 @@ async function seedListing(page: Page, lang: Lang, theme: Theme = 'light') {
     if (url.pathname.endsWith('/rpc/get_my_profile')) body = PROFILE
     else if (url.pathname.endsWith('/rpc/mark_item_sold_without_buyer')) {
       writes.push(request.postDataJSON())
-      sell()
+      f.sell()
       body = item
     } else if (url.pathname.endsWith('/rpc/get_item_sale_candidates')) {
       body = f.buyers.map(buyer => ({
@@ -75,12 +77,13 @@ async function seedListing(page: Page, lang: Lang, theme: Theme = 'light') {
       }))
     } else if (url.pathname.endsWith('/rpc/mark_item_sold')) {
       const { p_offer_id: offer } = request.postDataJSON()
-      sell(f.buyers.find(buyer => offer === `offer-of-${buyer.id}`))
+      f.sell(f.buyers.find(buyer => offer === `offer-of-${buyer.id}`))
       body = item
     } else if (url.pathname.endsWith('/rpc/undoable_item_sale')) {
       body = item.status === 'sold' && f.sale ? f.sale.confirmedAt : null
     } else if (url.pathname.endsWith('/rpc/undo_item_sale')) {
       f.undos.push(request.postDataJSON())
+      await f.beforeUndo
       if (item.status === 'sold' && request.postDataJSON().confirmed_at_in !== f.sale?.confirmedAt) {
         return route.fulfill({
           status: 400, contentType: 'application/json', body: JSON.stringify({ code: 'P0001', message: 'sale_undo_changed' }),
@@ -159,7 +162,7 @@ const open = (page: Page, which: 'detail' | 'profile') => (
   page.goto(`/#/pages/${which}/index${which === 'detail' ? `?id=${ITEM}` : ''}`)
 )
 const button = (page: Page | Locator, name: string) => page.getByRole('button', { name, exact: true })
-const toast = (page: Page) => page.locator('.uni-toast__content')
+const toast = (page: Page) => page.locator('.uni-toast__content, .uni-simple-toast__text')
 
 /** Confirms the sale from the page's own entry. */
 async function sell(page: Page, which: 'detail' | 'profile', lang: Lang) {
@@ -171,6 +174,8 @@ async function sell(page: Page, which: 'detail' | 'profile', lang: Lang) {
   const dialog = page.getByRole('dialog', { name: copy['profile.markSoldTitle'], exact: true })
   await button(dialog, copy['profile.markSoldConfirm']).click()
   await expect(toast(page)).toHaveText(copy['profile.markedSold'])
+  // uni never closes a dialog that opened while this one was fading out and is answered at once.
+  await expect(dialog).toBeHidden()
 }
 
 /** What asks to take the sale back: a button of the listing's bar, or the menu of the sold card. */
@@ -327,3 +332,42 @@ test('half a rating of one buyer is not shown under the next one', async ({ page
   await expect(sheet.locator('textarea')).toHaveValue('')
   await expect(sheet.locator('[role="radio"][aria-checked="true"]')).toHaveCount(0)
 })
+
+/*
+ * While the undo is on its way the listing still shows as sold, and its buyer can still be rated.
+ * What is written then is about that buyer, and goes with the sale it is about.
+ */
+for (const [ending, soldAgain] of [['the sale is taken back', false], ['the listing was sold again in another window', true]] as const) {
+  test(`a rating begun during an undo is closed and forgotten when ${ending}`, async ({ page }) => {
+    const f = await seedListing(page, 'en')
+    const copy = messages.en!
+    const WORDS = 'Kind and on time'
+    const kept = () => page.evaluate(() => localStorage.getItem('kept_input_v1') || '')
+    const sheet = page.locator('.rating-sheet')
+    const rate = button(page, copy['rating.rateCounterparty'])
+    f.buyers = [FIRST_BUYER]
+    await open(page, 'detail')
+    await sell(page, 'detail', 'en')
+    let answer = () => {}
+    f.beforeUndo = new Promise<void>(resolve => { answer = resolve })
+    await (await undoEntry(page, 'detail', 'en')).click()
+    await button(page.getByRole('dialog', { name: copy['profile.undoSoldTitle'], exact: true }), copy['profile.undoSoldConfirm']).click()
+    await expect.poll(() => f.undos.length).toBe(1)
+    await rate.click()
+    await expect(sheet).toContainText(FIRST_BUYER.name)
+    await sheet.locator('[role="radio"]').nth(3).click()
+    await sheet.locator('textarea').fill(WORDS)
+    await expect.poll(kept).toContain(WORDS)
+
+    if (soldAgain) f.sell(NEXT_BUYER)
+    answer()
+    await expect(toast(page)).toHaveText(copy[soldAgain ? 'error.sale_undo_changed' : 'profile.soldUndone'])
+    await expect(sheet).toHaveCount(0)
+    expect(await kept()).not.toContain(WORDS)
+    if (!soldAgain) return expect(rate).toHaveCount(0)
+    await rate.click()
+    await expect(sheet).toContainText(NEXT_BUYER.name)
+    await expect(sheet.locator('textarea')).toHaveValue('')
+    await expect(sheet.locator('[role="radio"][aria-checked="true"]')).toHaveCount(0)
+  })
+}
