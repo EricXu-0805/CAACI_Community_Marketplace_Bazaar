@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { loadSearchModule } from '../app/smoke/search-fixture.mjs'
 import { postgresBinDir } from './_postgres-bin.mjs'
 
 /*
@@ -140,7 +141,7 @@ function backend(sql, viewer) {
 }
 
 // The listing feed of one viewer. An account with a blocked seller reads through browse_listing_ids.
-function feed(sql, { viewer = null, blocked = [] } = {}) {
+function feed(sql, { viewer = null, blocked = [], searchFile = null } = {}) {
   const ref = value => ({ value })
   const h = backend(sql, viewer)
   const { searchItemsWithCompatibility } = run('api/searchItems.ts', 'searchItemsWithCompatibility', { matchesListingLocation: () => true })
@@ -152,6 +153,7 @@ function feed(sql, { viewer = null, blocked = [] } = {}) {
     useI18n: () => ({ t: key => key, lang: ref('en') }),
     onAccountTransition: () => {}, getActiveAccountId: () => viewer,
     friendlyErrorMessage: error => String(error?.message || error), expandSearch: words => [words],
+    loadSearch: async () => searchFile,
     sanitizeItemResources: item => item,
   }).useItems())
   return h
@@ -330,9 +332,12 @@ test('plain feeds leave out rides that have left and rentals that have ended, an
         const plain = (await readAll(feed(sql, viewer), {})).ids
         for (const [words, title] of [['shuttle', 'airport shuttle'], ['sublet', 'sublet finished']]) {
           assert.equal(plain.includes(idOf(title)), false, `${title} is in the plain list`)
-          const found = feed(sql, viewer)
-          await found.fetchItems({ search: words, reset: true })
-          assert.ok(found.items.value.some(item => item.id === idOf(title)), `${title} is not found: ${found.fetchError.value}`)
+          // With the search of the web page (D-74), and as the page asks where its file did not come.
+          for (const searchFile of [loadSearchModule()('search'), null]) {
+            const found = feed(sql, { ...viewer, searchFile })
+            await found.fetchItems({ search: words, reset: true })
+            assert.ok(found.items.value.some(item => item.id === idOf(title)), `${title} is not found: ${found.fetchError.value}`)
+          }
         }
       }
     })

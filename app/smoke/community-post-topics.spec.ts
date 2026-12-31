@@ -3,6 +3,7 @@ import { supabaseRefForBuild } from './supabase-ref'
 import { CURRENT_CONSENT_VERSION } from '../src/legal'
 import en from '../src/composables/i18n/messages/en'
 import zh from '../src/composables/i18n/messages/zh'
+import { readPosts, searchesPosts, withSearch } from './posts-table.mjs'
 
 // Mocked HTTP sessions must never reach the hosted Realtime service.
 test.beforeEach(async ({ page }) => {
@@ -65,14 +66,10 @@ const TOPIC = { ...LEGACY, id: '33333333-3333-4333-8333-333333333333', title: 'Q
 // A second tab of the same account passes the first tab's writes and posts, so both see one table.
 async function fixture(page: Page, lang: 'en' | 'zh' = 'en', shared = { writes: [] as Record<string, unknown>[], posts: [TOPIC, LEGACY] }) {
   const { writes, posts } = shared
-  const searches: Record<string, unknown>[] = []
+  const searches: URL[] = []
   const behavior = { failPublish: false, failRecovery: false, persistOnFailure: true, holdPublish: null as Promise<void> | null, suspectedAd: false }
   await openPlazaComposer(page, async () => {
     await page.route(/\/api\/(moderate|translate)(?:\?|$)/, route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ flagged: false, categories: behavior.suspectedAd ? ['spam_ad'] : [] }) }))
-    await page.route('**/rest/v1/rpc/search_community_posts', route => {
-      const query = route.request().postDataJSON(); searches.push(query)
-      return route.fulfill({ contentType: 'application/json', body: JSON.stringify(posts.filter(post => post.category === query.category_in && post.title?.includes('Quantum'))) })
-    })
     await page.route('**/rest/v1/posts?**', async route => {
       const request = route.request(), url = new URL(request.url())
       let body: unknown
@@ -92,6 +89,9 @@ async function fixture(page: Page, lang: 'en' | 'zh' = 'en', shared = { writes: 
         body = posts.find(post => `eq.${post.id}` === url.searchParams.get('id'))
       } else if (url.searchParams.has('id')) {
         body = posts.filter(post => `eq.${post.id}` === url.searchParams.get('id'))
+      } else if (searchesPosts(url.href)) {
+        searches.push(url)
+        body = readPosts(posts.map(post => ({ region: 'cu', ...post })), url.href)
       } else {
         body = url.searchParams.has('category') ? posts.filter(post => `eq.${post.category}` === url.searchParams.get('category')) : posts
       }
@@ -195,9 +195,10 @@ for (const width of [390, 1280]) {
     await expect(page.getByText('Legacy campus update', { exact: true })).toHaveCount(0)
     // All discussions searches from the top bar on phones and from the page header on desktop (HOME.3).
     const search = page.locator(width < 1024 ? '.sb-input input' : '.cx-search input')
+    await withSearch(page)
     await search.fill('Quantum')
     await expect.poll(() => h.searches.length).toBeGreaterThan(0)
-    expect(h.searches.at(-1)?.category_in).toBe('campus-life')
+    expect(h.searches.map(url => url.searchParams.get('category')).filter(board => board !== 'eq.campus-life')).toEqual([])
     await page.getByRole('heading', { name: TOPIC.title }).click()
     await expect(page).toHaveURL(new RegExp(`pages/post/index.*id=${TOPIC.id}`))
     await expect(page.locator('.post-topic-title')).toHaveText(TOPIC.title)

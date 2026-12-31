@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import ts from 'typescript'
 import { postgrestDouble } from './postgrest-double.mjs'
+import { loadSearchModule } from './search-fixture.mjs'
 
 /*
  * D-69 U7: which synonyms a search sets off, and what the two search boxes send.
@@ -33,6 +34,8 @@ function load(path) {
   return module.exports
 }
 const { expandSearch } = load('utils/index.ts')
+const web = loadSearchModule()
+const { readQuery, fold } = web('search/query'), { forumTerms, marketTerms, expression } = web('search/terms'), { orderRows } = web('search/order')
 
 // A composable or an API module as the H5 build sees it, with what it imports handed in.
 function run(path, names, mocks) {
@@ -48,6 +51,9 @@ const shared = {
   ref, useI18n: () => ({ t: key => key, lang: ref('en') }), onAccountTransition: () => {},
   useModeration: () => ({ blockedIds: ref(new Set()), ensureLoaded: async () => ({ ok: true }) }),
   friendlyErrorMessage: () => 'failed', expandSearch,
+  // The words go out like this from the mini-program, and from the web page when its own search cannot run (D-74).
+  // What the web page makes of the same queries otherwise stands beside each of them below.
+  loadSearch: async () => null,
 }
 
 // What the listing search asks the server for.
@@ -208,6 +214,25 @@ for (const [queries, posts, listings = [], inside = []] of [
       for (const title of EVERYDAY) {
         if (inside.some(word => title.toLowerCase().includes(word))) continue
         assert.ok(!taken(terms.slice(typed.length), title), `${query} brings "${title}": ${terms.join(' | ')}`)
+      }
+    })
+
+    test(`"${query}" finds the same through the search of the web page, and brings nothing else`, () => {
+      const read = readQuery(query), reads = forumTerms(read), sells = marketTerms(read)
+      const asked = (expressions, title) => expressions.some(term => new RegExp(term).test(fold(title)))
+      for (const title of posts) {
+        assert.ok(asked(reads, title), `${query} reads "${title}": ${reads.join(' | ')}`)
+        assert.deepEqual(orderRows([title], read, text => ({ title: text, body: '' }), true), [title], `${query} keeps "${title}"`)
+      }
+      for (const title of [...posts, ...listings]) assert.ok(taken(sells, title), `${query} finds "${title}": ${sells.join(' | ')}`)
+      // As above: the words as typed go out as typed, and only what is added to them is held against everyday titles.
+      const typed = read.pieces.flatMap(piece => [...piece.own, ...(piece.parts ?? [])])
+      const added = reads.filter(term => !typed.some(word => expression(word) === term))
+      const sold = sells.filter(term => ![query.toLowerCase(), ...typed, ...read.typed].includes(term))
+      for (const title of EVERYDAY) {
+        if (inside.some(word => title.toLowerCase().includes(word))) continue
+        assert.ok(!asked(added, title), `${query} reads "${title}": ${added.join(' | ')}`)
+        assert.ok(!taken(sold, title), `${query} brings "${title}": ${sold.join(' | ')}`)
       }
     })
   }

@@ -1702,8 +1702,11 @@ onLaunch((launchOptions) => {
     }
     // Vue catches async route failures, so they need not become unhandled
     // rejections. Vite emits this event before handing the failure to Vue.
+    // Whoever gets on without the file marks the failure right after that
+    // (search/load.ts), so look at it a moment later.
     window.addEventListener('vite:preloadError', (e) => {
-      recoverChunk((e as Event & { payload?: unknown }).payload)
+      const { payload } = e as Event & { payload?: { survived?: boolean } }
+      setTimeout(() => { if (!payload?.survived) recoverChunk(payload) })
     })
     window.addEventListener('unhandledrejection', (e) => {
       if (recoverChunk(e.reason)) e.preventDefault()

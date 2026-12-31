@@ -1,4 +1,4 @@
-import { test, expect, type Request } from '@playwright/test'
+import { test, expect, type Page, type Request } from '@playwright/test'
 import { serveSignIn, signInWithPassword } from './sign-in-fixture'
 import { SEARCH_READER, SEARCH_WORDS, seedSearchRequest, searchForRequest } from './saved-search-request-fixture'
 
@@ -36,6 +36,8 @@ for (const lang of ['zh', 'en'] as const) {
     const wantedRead = page.waitForResponse(response => namesWords(response.request(), [SEARCH_WORDS, 'wanted']))
     await page.getByRole('tab', { name: f.copy['home.tabWanted'], exact: true }).click()
     await wantedRead
+    // 50 ms after a tab is chosen the page goes back to its top. A tap that is on its way then lands beside the button.
+    await page.evaluate(() => new Promise(done => setTimeout(done, 60)))
     await expect(page.locator('.empty .empty-btn')).toHaveCount(2)
     const notify = page.locator('.empty .empty-btn').first()
     await expect(notify).toHaveAttribute('aria-label', f.copy['home.notifyWhenPosted'])
@@ -128,6 +130,8 @@ for (const lang of ['zh', 'en'] as const) {
     await expect(buttons.nth(0)).toHaveText(f.copy['home.publishWanted'])
     await expect(buttons.nth(1)).toHaveText(f.copy['home.seeForSale'])
     await expect(pill).toHaveAttribute('aria-pressed', 'true')
+    // The list goes back to its top within 50 ms of a change of tab; a tap in that moment lands beside the button.
+    await page.evaluate(() => new Promise(done => setTimeout(done, 60)))
     await buttons.nth(1).click()
     await expect(page.getByRole('tab', { name: f.copy['home.tabOnSale'], exact: true })).toHaveAttribute('aria-selected', 'true')
     await expect(page.locator('.empty .empty-title')).toHaveText(f.copy['home.categoryEmptySell'].replace('{category}', category))
@@ -141,6 +145,7 @@ for (const lang of ['zh', 'en'] as const) {
     await searchForRequest(page, 'desk lamp')
     const line = page.locator('.empty .empty-link')
     await expect(line).toBeVisible()
+    await expect(page.locator('.search-next-steps')).toHaveCount(0)
     await expect(line).toHaveText(f.copy['home.searchCommunity'].replace('{q}', 'desk lamp'))
     const searched = page.waitForRequest(request => namesWords(request, ['desk', 'lamp']))
     await line.click()
@@ -196,23 +201,101 @@ test('an empty search goes on in all boards and the latest activity of the commu
   expect(addresses.filter(address => /desk|lamp/.test(decodeURIComponent(address)))).toEqual([])
 })
 
-test('control: a search with results offers no community line', async ({ page }) => {
-  await seedSearchRequest(page)
-  // Whatever the market's search is called, the read that names the words gets one listing.
-  await page.route('**/*.supabase.co/**', route => namesWords(route.request(), ['desk', 'lamp']) ? route.fulfill({
-    contentType: 'application/json', headers: { 'content-range': '0-0/1' },
-    body: JSON.stringify([{
-      id: 'lamp-1', user_id: 'seller', title: 'Desk lamp', description: '', price: 12, category: 'furniture',
-      condition: 'good', status: 'active', listing_type: 'sell', location: 'Champaign', location_verified: false,
-      images: [], view_count: 0, created_at: '2026-11-20T00:00:00Z', updated_at: '2026-11-20T00:00:00Z',
-    }]),
-  }) : route.fallback())
+/** A search for words of which the one listing holds a part only. The list ends with it, so the next steps stand below. */
+async function searchWithPart(page: Page, words = 'ipad pro') {
+  const reads: string[] = []
+  await page.route('**/rest/v1/rpc/search_items_fuzzy*', route => {
+    reads.push(route.request().postData() || '')
+    return route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify([{
+        id: 'pods-1', user_id: 'seller', title: 'AirPods Pro', description: '', price: 90, category: 'electronics',
+        condition: 'good', status: 'active', listing_type: 'sell', location: 'Champaign', location_verified: false,
+        images: [], view_count: 0, created_at: '2026-11-20T00:00:00Z', updated_at: '2026-11-20T00:00:00Z',
+      }]),
+    })
+  })
   await page.goto('/#/pages/search/index')
   const input = page.locator('.sf-input input')
-  await input.fill('desk lamp')
+  await input.fill(words)
+  // The home page asks for the words a moment after it has opened; until then the rows are those of the list before.
+  const answered = page.waitForResponse(response => response.url().includes('/rpc/search_items_fuzzy'))
   await input.press('Enter')
-  await expect(page.locator('.card').filter({ hasText: 'Desk lamp' }).first()).toBeVisible()
-  await expect(page.locator('.empty-link')).toHaveCount(0)
+  await answered
+  await expect(page.locator('.card').filter({ hasText: 'AirPods Pro' })).toHaveCount(1)
+  return reads
+}
+
+for (const lang of ['zh', 'en'] as const) {
+  test(`a search that found a part of its words ends with the request form in ${lang}`, async ({ page }) => {
+    const f = await seedSearchRequest(page, { lang })
+    await searchWithPart(page)
+    const steps = page.locator('.search-next-steps')
+    await expect(steps.getByRole('button')).toHaveCount(2)
+    await expect(page.locator('.empty')).toHaveCount(0)
+    await steps.getByRole('button', { name: f.copy['home.notifyWhenPosted'], exact: true }).click()
+    await expect(page).toHaveURL(/#\/pages\/saved-searches\/index$/)
+    const form = page.getByRole('dialog')
+    await expect(form.locator('.fs-input input')).toHaveValue('ipad pro')
+    const saved = page.waitForResponse(response => response.url().includes('/saved_searches')
+      && response.request().method() === 'POST')
+    await form.locator('.fs-save').click()
+    expect((await saved).ok()).toBe(true)
+    expect(f.created).toHaveLength(1)
+    expect(f.created[0]).toMatchObject({ keyword: 'ipad pro', listing_type: 'sell', category: null })
+  })
+
+  test(`a search that found a part of its words returns to the request form after sign-in in ${lang}`, async ({ page }) => {
+    const f = await seedSearchRequest(page, { lang, signedIn: false })
+    await serveSignIn(page, { user: SEARCH_READER })
+    await searchWithPart(page)
+    await page.locator('.search-next-steps').getByRole('button', { name: f.copy['home.notifyWhenPosted'], exact: true }).click()
+    await expect(page).toHaveURL(/pages\/login\/index\?intent=[A-Za-z0-9_-]{12,80}$/)
+    await signInWithPassword(page, key => f.copy[key])
+    await expect(page).toHaveURL(/#\/pages\/saved-searches\/index$/)
+    await expect(page.getByRole('dialog').locator('.fs-input input')).toHaveValue('ipad pro')
+    expect(f.created).toEqual([])
+  })
+
+  test(`a search that found a part of its words goes on in the community in ${lang}`, async ({ page }) => {
+    const f = await seedSearchRequest(page, { lang })
+    const addresses: string[] = []
+    page.on('framenavigated', frame => { if (frame === page.mainFrame()) addresses.push(frame.url()) })
+    // A slip stays as it was typed: the community guesses for itself.
+    await searchWithPart(page, 'ipda pro')
+    const line = page.locator('.search-next-steps').getByRole('button', { name: f.copy['home.searchCommunity'].replace('{q}', 'ipda pro'), exact: true })
+    await line.click()
+    await expect(page).toHaveURL(/#\/pages\/plaza\/index\?view=all$/)
+    await expect(page.locator('.search-bar .sb-input input')).toHaveValue('ipda pro')
+    expect(addresses.filter(address => /ipda/.test(decodeURIComponent(address)))).toEqual([])
+  })
+}
+
+test('the next steps below a result go with a category, a filter and the words', async ({ page }) => {
+  const f = await seedSearchRequest(page)
+  const reads = await searchWithPart(page)
+  const steps = page.locator('.search-next-steps'), card = page.locator('.card').filter({ hasText: 'AirPods Pro' })
+  await expect(steps).toBeVisible()
+  const pill = page.locator('.cat-bar').getByRole('button', { name: f.copy['cat.electronics'], exact: true })
+  const again = (count: number) => expect.poll(() => reads.length).toBeGreaterThan(count)
+  let before = reads.length
+  await pill.click()
+  await again(before)
+  await expect(page.locator('.result-count')).toBeVisible()
+  await expect(card).toHaveCount(1)
+  await expect(steps).toHaveCount(0)
+  before = reads.length
+  await page.locator('.cat-bar').getByRole('button', { name: f.copy['cat.all'], exact: true }).click()
+  await again(before)
+  await expect(steps).toBeVisible()
+  before = reads.length
+  await page.locator('.filter-btn:visible').click()
+  await page.getByRole('spinbutton', { name: f.copy['filter.priceMin'], exact: true }).fill('10')
+  await page.locator('.fs-apply').click()
+  await again(before)
+  await expect(page.locator('.result-count')).toBeVisible()
+  await expect(card).toHaveCount(1)
+  await expect(steps).toHaveCount(0)
 })
 
 test('a request form stays closed after closing and returning to the page', async ({ page }) => {
