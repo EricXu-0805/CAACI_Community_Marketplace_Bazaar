@@ -5597,6 +5597,12 @@ Eric 答复待定项：在 PR #369 或 V5 草稿 PR 留言「D-xx：选 A（补�
      - ⑦ takes what was cut, the "Not here" points worth keeping, the limit of item 2 g, the items of ruling 9 with their reasons, and the open ⑦ points of batch 27, and of 28 if D-74 is on main by then.
      - When all three PRs have a CI conclusion, stop and report.
 
+- **D-74：更宽容的搜索（第二十八批，supervisor 自己做，PR #426）**（2026-12-31 CT，supervisor 按 D-43 写入）
+  1. 发布负责人 2026-12-25 定要做，2026-12-31 定：接受网页版社区搜索的词写在请求地址里、随地址在数据库服务商的请求日志里留约 7 天。隐私说明 2.g 中英文各补一句，版本不变，不请会员重新同意。
+  2. 只改网页版，没有迁移，小程序照旧。`app/src/search/` 先读懂输入：错字、拼音、繁体、常见的别名、整句提问。市场仍用 `search_items_fuzzy_v2`；社区用一条正则直接读 `posts`，读不成时退回 `search_community_posts`。
+  3. 没有一条内容带着原样的词时，用最相近的已知词去搜，结果上方写一行「没有找到“…”，下面是“…”的结果」。原样的词一直排在前面。
+  4. 哪天改成在数据库里做：话题到 2,000 条左右，或一周里真实搜索有 5% 慢过 800 ms，或第一次有搜索撞上 3 秒的上限。
+
 ## 待定
 
 ### D-28 轮值伙伴与四项职责的小时数
