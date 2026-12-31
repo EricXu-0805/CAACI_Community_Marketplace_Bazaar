@@ -460,17 +460,32 @@ function onBack() {
   if (submitting.value) return
   if (!editReady.value || formState() === openedForm) { goBack(); return }
   const accountToken = editPageAccountToken
+  leaveDialogOpen = true
   uni.showModal({
     title: t('edit.leaveTitle'),
     confirmText: t('edit.leave'),
     cancelText: t('filter.cancel'),
     confirmColor: DIALOG_DANGER,
     success: (r) => {
+      leaveDialogOpen = false
       if (!r.confirm || !accountToken || editPageAccountToken !== accountToken || !isAccountRequestCurrent(accountToken)) return
       openedForm = formState()
       goBack()
     },
+    fail: () => { leaveDialogOpen = false },
   })
+}
+
+// uni-h5 shows the dialog outside the page, so a page left by browser Back or a swipe would leave
+// it standing over the next one. The page closes its own dialog, never another page's.
+let leaveDialogOpen = false
+function closeLeaveDialog() {
+  if (!leaveDialogOpen) return
+  leaveDialogOpen = false
+  // #ifdef H5
+  const hideModal = (uni as unknown as { hideModal?: () => void }).hideModal
+  hideModal?.()
+  // #endif
 }
 
 /*
@@ -752,6 +767,7 @@ async function prepareEditPage(itemId: string) {
 
 const stopAccountTransitionListener = onAccountTransition(() => {
   resetEditPrivateState()
+  closeLeaveDialog()
   // Anonymous settlement must resume the auth gate too, after invalidating
   // the old preparation, so an expired session reaches login instead of hanging.
   if (editPageVisible && routeEditId) {
@@ -771,6 +787,7 @@ function destroyEditPage() {
   cancelDetection()
   if (editPageDestroyed) return
   editPageDestroyed = true
+  closeLeaveDialog()
   if (editReady.value && formState() !== openedForm) {
     leaveForm(editPageAccountToken, `edit:${editId.value}`, {
       ...JSON.parse(formState()), openedForm, imageDimensions: [...imageDimensions.value],

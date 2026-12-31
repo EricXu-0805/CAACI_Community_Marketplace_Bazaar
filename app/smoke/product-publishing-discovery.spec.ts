@@ -268,6 +268,16 @@ test('leaving the listing editor by browser Back keeps a checked address and its
  await expect.poll(()=>requests.filter(r=>r.method==='PATCH'&&r.url.pathname==='/rest/v1/items').length).toBe(1)
  expect(requests.find(r=>r.method==='PATCH'&&r.url.pathname==='/rest/v1/items')!.body.location_check_token).toBe(token)
 })
+test('the leave dialog closes with the listing editor left by browser Back, and the form is kept',async({page})=>{
+ const title=await openEditorFromListing(page,'en')
+ await title.fill('Desk lamp with a new bulb')
+ await page.locator('.back-btn').click()
+ await expect(page.locator('uni-modal .uni-modal__title')).toHaveText(say('en','edit.leaveTitle'))
+ await page.goBack();await expect(page).toHaveURL(onListing)
+ await expect(page.locator('.uni-modal')).toBeHidden()
+ await openEditor(page,'en')
+ await expect(editTitle(page)).toHaveValue('Desk lamp with a new bulb')
+})
 for(const change of ['nothing','a change undone','a save'] as const)test(`leaving the listing editor after ${change} does not ask`,async({page})=>{
  // uni hands a field's value to the page at most once every 100 ms.
  if(change==='a change undone')await page.clock.install()
