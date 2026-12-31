@@ -1561,6 +1561,9 @@ const commentSubmitting = ref(false)
 // it was written after all.
 const replyFailed = ref(false)
 let failedReply: FailedReply | null = null
+// The reply that failed send was kept as answering: that send may have gone to the update itself
+// while the reply was still to be looked up, and a retry is for the box as it was then.
+let failedReplyTarget: string | null = null
 watch(commentText, typed => {
   // The line belongs to the text that failed, not to whatever is typed next.
   if (replyFailed.value && typed !== failedReply?.typed) replyFailed.value = false
@@ -2657,7 +2660,7 @@ function onCommentKeydown(e: KeyboardEvent) {
 async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
   await awaitAuthReady()
   if (retry && (failedReply !== retry || !isAccountRequestCurrent(retry.token)
-    || commentText.value !== retry.typed || (replyTo.value?.id ?? null) !== retry.replyToId)) return
+    || commentText.value !== retry.typed || (replyTo.value?.id || returnedReplyTo.value?.id || null) !== failedReplyTarget)) return
   if (!requireAuth({
     kind: 'reply', postId: commentingPost.value?.id ?? '', text: commentText.value, replyToId: replyTo.value?.id ?? null,
   }) || !currentUser.value) return
@@ -2668,6 +2671,8 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
   // looked up once this sheet's replies have been read. They are still on their way: sent now, the
   // text would go to the update itself. If they cannot be read, it is sent as it stands.
   if (replyTargetPending.value) return
+  // The reply the text answers, also one still to be looked up: a send that fails keeps it.
+  const keptReplyToId = replyTo.value?.id || returnedReplyTo.value?.id || null
   // A send starts here. Whatever it carries, the returned draft no longer waits for that reply: a
   // later read of the replies must not hold the next send, nor put the reply on the next text.
   returnedReplyTo.value = null
@@ -2734,7 +2739,7 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
     if (!isAccountRequestCurrent(commentAccountToken)) return
     // Also when the sheet was closed meanwhile, unless something newer is kept for the update by now.
     if (!readKept(commentAccountToken, `reply:${postId}`)) {
-      writeKept(commentAccountToken, `reply:${postId}`, { text: rawText, replyToId: replyToId ?? null })
+      writeKept(commentAccountToken, `reply:${postId}`, { text: rawText, replyToId: keptReplyToId })
     }
     if (sheetEpoch !== commentSheetEpoch) return
     const i = comments.value.findIndex(x => x.id === tempId)
@@ -2749,6 +2754,8 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
     if (restored) {
       commentText.value = rawText
       replyTo.value = reply
+      // The reply still to be looked up comes back with the text.
+      if (!reply && keptReplyToId) returnedReplyTo.value = { id: keptReplyToId, sheet: sheetEpoch }
     }
     if (restored && mutationCommitState(err) === 'unknown') {
       // The request went out and no answer says what became of it: a dropped
@@ -2759,6 +2766,7 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
         text: text.trim(), typed: rawText, token: commentAccountToken,
         replyToId: replyToId ?? null, parentId: parentId ?? null, knownIds,
       }
+      failedReplyTarget = keptReplyToId
       replyFailed.value = true
     } else {
       uni.showToast({

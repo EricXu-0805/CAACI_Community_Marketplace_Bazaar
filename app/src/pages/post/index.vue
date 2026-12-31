@@ -703,6 +703,9 @@ const submitting = ref(false)
 // whether it was written after all.
 const replyFailed = ref(false)
 let failedReply: FailedReply | null = null
+// The reply that failed send was kept as answering: that send may have gone to the topic itself
+// while the reply was still to be looked up, and a retry is for the box as it was then.
+let failedReplyTarget: string | null = null
 watch(commentText, typed => {
   // The line belongs to the text that failed, not to whatever is typed next.
   if (replyFailed.value && typed !== failedReply?.typed) replyFailed.value = false
@@ -1425,7 +1428,7 @@ function promptReport(targetType: 'post' | 'user' | 'item' | 'comment', targetId
 async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
   await awaitAuthReady()
   if (retry && (failedReply !== retry || !isAccountRequestCurrent(retry.token)
-    || commentText.value !== retry.typed || (replyTo.value?.id ?? null) !== retry.replyToId)) return
+    || commentText.value !== retry.typed || (replyTo.value?.id || returnedReplyToId.value || null) !== failedReplyTarget)) return
   if (!requireAuth(undefined, 'navigateTo', {
     kind: 'reply', postId: post.value?.id ?? '', text: commentText.value, replyToId: replyTo.value?.id ?? null,
   }) || !currentUser.value) return
@@ -1436,6 +1439,8 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
   // looked up once the replies have been read. They are still on their way: sent now, the text
   // would go to the topic itself. If they cannot be read, it is sent as it stands.
   if (replyTargetPending.value) return
+  // The reply the text answers, also one still to be looked up: a send that fails keeps it.
+  const keptReplyToId = replyTo.value?.id || returnedReplyToId.value || null
   // A send starts here. Whatever it carries, the returned draft no longer waits for that reply: a
   // later read of the replies must not hold the next send, nor put the reply on the next text.
   returnedReplyToId.value = ''
@@ -1479,7 +1484,11 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
     if (!isAccountRequestCurrent(commentAccountToken)) return
     // Also when the page was left meanwhile, unless something newer is kept for the topic by now.
     if (!readKept(commentAccountToken, keptReplyId())) {
-      writeKept(commentAccountToken, keptReplyId(), { text: submittedText, replyToId: submittedReply?.id ?? null })
+      writeKept(commentAccountToken, keptReplyId(), { text: submittedText, replyToId: keptReplyToId })
+    }
+    // The reply still to be looked up comes back with the text, while the box holds that text.
+    if (!submittedReply && keptReplyToId && !replyTo.value && !returnedReplyToId.value && commentText.value === submittedText) {
+      returnedReplyToId.value = keptReplyToId
     }
     // The topic was closed after this page loaded: show the closed notice from now on.
     if (post.value && String(err?.message || '').includes('post_locked')) post.value.locked_at = new Date().toISOString()
@@ -1493,6 +1502,7 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
         parentId: submittedReply ? (submittedReply.parent_comment_id ?? submittedReply.id) : null,
         knownIds,
       }
+      failedReplyTarget = keptReplyToId
       replyFailed.value = true
     } else {
       uni.showToast({
