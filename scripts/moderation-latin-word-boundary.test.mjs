@@ -15,13 +15,17 @@ import { uniqueTitles } from './verify-staging-write-path.mjs'
  * The cluster is a throwaway PostgreSQL 17 one, booted like the cluster of moderation-contact-and-ad-policy.test.mjs.
  * Unlike that test, which installs the thirty keyword rows its corpora can reach, this one runs the moderation half
  * of the migration chain, so the keyword table is every row the chain seeds and switches off. Every sentence is
- * judged twice: on the chain as 20260916222000 left it, and after every later migration that issues the function
- * again. On a tree without migration I the second reading equals the first and the sentences that must be allowed
- * are still refused.
+ * judged on the chain as 20260916222000 left it and after migration I, the state its three _ops files belong to.
+ * On a tree without migration I the second reading equals the first and the sentences that must be allowed are
+ * still refused. The sentences are judged once more, at the end, after the next definition of the function.
  */
 
 const STEM = '20261223014705_moderation_latin_word_start'
 const MIGRATION_I = `${STEM}.sql`
+// The next definition of the keyword filter, and the word list it was written against.
+const NEXT_STEM = '20261231120000_everyday_phrases'
+const NEXT = `${NEXT_STEM}.sql`
+const WORDS = '20261230202314_everyday_words.sql'
 const PATTERNS = '20260916222000_precompute_moderation_patterns.sql'
 const CHECK = 'public.content_moderation_check'
 const NORMALIZE = 'public.content_moderation_normalize'
@@ -111,6 +115,11 @@ const FRAMES = {
   'letters spaced': word => [...word.replaceAll(' ', '')].join(' '),
 }
 const SPACED_ALLOWED = ['forex', 'heroin']
+// The long Latin keywords WORDS switches off.
+const EVERYDAY_WORDS = ['adrenaline', 'adult', 'amateur', 'escort', 'hardcore', 'suicide']
+// A row NEXT switches off, and rows it adds: as listed, in traditional characters, and one listed in simplified ones only.
+const LISTED_WORD = '\u6709\u610f\u8005'
+const ADDED_WORDS = ['\u4ee3\u529e\u6bd5\u4e1a\u8bc1', '\u7562\u696d\u8b49\u6210\u7e3e\u55ae\u5b9a\u5236', '\u4ee3\u8fa6\u7562\u696d\u8b49']
 // The two listing titles the staging write-path check sends, as it sends them.
 const STAGING_TITLES = uniqueTitles('1756400000000')
 
@@ -132,8 +141,8 @@ describe('a long Latin keyword is confirmed at a word start (migration I)', { sk
   let env = null
   const corpora = frozenCorpora()
   const later = laterDefinitions()
-  // What those migrations hold; with migration I alone, its text.
-  const issued = () => later.map(readMigration).join('\n')
+  const own = later.filter(name => name === MIGRATION_I)
+  const issued = () => own.map(readMigration).join('\n')
   // The sentences judged in every reading: [group, name, text].
   const sentences = []
   const state = {}
@@ -146,9 +155,9 @@ describe('a long Latin keyword is confirmed at a word start (migration I)', { sk
   const attempt = sql => {
     try { psql(sql); return null } catch (error) { return /ERROR:\s+(.*)/.exec(String(error.stderr))?.[1] ?? String(error.message) }
   }
-  // One of the three _ops files of the migration as psql is handed it: its first error and its notices.
-  const ops = prefix => {
-    const result = spawnSync(path.join(bin, 'psql'), psqlArgs, { input: readOps(`${prefix}_${STEM}.sql`), encoding: 'utf8', env, maxBuffer: 16 * 1024 * 1024 })
+  // One of the three _ops files of a migration as psql is handed it: its first error and its notices.
+  const ops = (prefix, stem = STEM) => {
+    const result = spawnSync(path.join(bin, 'psql'), psqlArgs, { input: readOps(`${prefix}_${stem}.sql`), encoding: 'utf8', env, maxBuffer: 16 * 1024 * 1024 })
     const output = `${result.stdout}\n${result.stderr}`
     return {
       error: /ERROR:\s+(.*)/.exec(output)?.[1] ?? (result.status === 0 ? null : `psql exited ${result.status}`),
@@ -188,7 +197,8 @@ describe('a long Latin keyword is confirmed at a word start (migration I)', { sk
     regression: ops('REGRESSION'),
   })
   const switchOff = (words, active) => psql(`UPDATE public.moderation_keywords SET active = ${active} WHERE keyword IN (${words.map(word => `'${word}'`).join(', ')});`)
-  const applyLater = () => later.map(name => attempt(readMigration(name))).filter(Boolean)
+  const apply = names => names.map(name => attempt(readMigration(name))).filter(Boolean)
+  const applyOwn = () => apply(own)
   // The database as it was before the migration: the earlier body back, the new column gone.
   const putBack = () => attempt(`${functionSql(readMigration(PATTERNS), CHECK)}\nALTER TABLE public.moderation_keywords DROP COLUMN ${COLUMN};`)
 
@@ -233,18 +243,18 @@ describe('a long Latin keyword is confirmed at a word start (migration I)', { sk
     switchOff(['forex', 'adult'], true)
     state.fixedAfterSwitching = fixed()
 
-    state.applyErrors = applyLater()
+    state.applyErrors = applyOwn()
     state.after = reading()
     // Nor does the verification, and the regression does not judge a refusal whose keyword is switched off.
     switchOff(['forex', 'casino', 'whore'], false)
     state.switchedOff = { verify: ops('VERIFY'), regression: ops('REGRESSION') }
     switchOff(['forex', 'casino', 'whore'], true)
 
-    state.againErrors = applyLater()
+    state.againErrors = applyOwn()
     state.again = reading()
     state.putBackError = putBack()
     state.restored = reading()
-    state.reapplyErrors = applyLater()
+    state.reapplyErrors = applyOwn()
     state.reapplied = reading()
   })
 
@@ -261,8 +271,8 @@ describe('a long Latin keyword is confirmed at a word start (migration I)', { sk
     groups.includes(group) ? [[`${group}: ${name === text ? text : `${name} (${text})`}`, state.before.verdicts[index], state.after.verdicts[index]]] : [])
   const named = (rows, pick) => rows.filter(pick).map(([name]) => name)
 
-  it('migration I is the one later definition of the keyword filter', () => {
-    assert.deepEqual(later, [MIGRATION_I])
+  it('migration I is the next definition of the keyword filter, and one more follows it', () => {
+    assert.deepEqual(later, [MIGRATION_I, NEXT])
     assert.deepEqual(state.applyErrors, [])
   })
 
@@ -482,9 +492,89 @@ describe('a long Latin keyword is confirmed at a word start (migration I)', { sk
         psql('ALTER TABLE public.moderation_keywords DROP COLUMN drifted;')
         assert.equal(precheckError(), null)
       } finally {
-        assert.deepEqual(applyLater(), [])
+        assert.deepEqual(applyOwn(), [])
       }
       assert.equal(verifyError(), null)
+    })
+  })
+
+  // Last, because nothing after it reads the state of migration I.
+  describe('the next definition adds one condition to that of migration I', () => {
+    before(() => {
+      state.wordErrors = apply([WORDS])
+      // The platform's default privileges give the server's role what this cluster does not.
+      psql(`GRANT EXECUTE ON FUNCTION ${CHECK}(text) TO service_role;`)
+      const checks = () => Object.fromEntries(['PRECHECK', 'VERIFY', 'REGRESSION'].map(prefix => [prefix, ops(prefix, NEXT_STEM)]))
+      state.checksBefore = checks()
+      // What its two guards say, the read-only one and the one inside it, to a word list that is not the reviewed one.
+      const refusal = (change, undo) => {
+        psql(change)
+        const errors = [ops('PRECHECK', NEXT_STEM).error, ...apply([NEXT])]
+        psql(undo)
+        return errors
+      }
+      const switched = active => `UPDATE public.moderation_keywords SET active = ${active} WHERE keyword = '${LISTED_WORD}';`
+      const existing = word => refusal(`INSERT INTO public.moderation_keywords (keyword, category, severity) VALUES ('${word}', 'lexicon', 2);`,
+        `DELETE FROM public.moderation_keywords WHERE keyword = '${word}';`)
+      state.refusals = {
+        off: refusal(switched(false), switched(true)),
+        existing: ADDED_WORDS.map(existing),
+        column: refusal('ALTER TABLE public.moderation_keywords ADD COLUMN drifted text;', 'ALTER TABLE public.moderation_keywords DROP COLUMN drifted;'),
+      }
+      state.nextErrors = apply([NEXT])
+      state.checksAfter = checks()
+      state.next = reading()
+    })
+
+    it('its statement is that of migration I with the condition on ordinary surroundings', () => {
+      const confirmation = 'kw.latin_confirm_pattern IS NULL OR confirm ~ kw.latin_confirm_pattern'
+      const earlier = `          THEN ${confirmation}\n`
+      const added = [
+        `          THEN (${confirmation})`,
+        '            -- An ordinary surrounding is set aside first; the keyword must still be there.',
+        '            AND (kw.ordinary_pattern IS NULL',
+        "              OR regexp_replace(norm, kw.ordinary_pattern, E'\\u2400', 'g') LIKE kw.match_pattern)",
+        '',
+      ].join('\n')
+      const statement = functionSql(issued(), CHECK)
+      assert.equal(statement.split(earlier).length, 2, 'the line the condition is added to')
+      assert.equal(functionSql(readMigration(NEXT), CHECK), statement.replace(earlier, () => added))
+    })
+
+    it('the stored body is the one its VERIFY names, and its guards ask for the body of migration I', () => {
+      assert.deepEqual([...state.wordErrors, ...state.nextErrors], [])
+      assert.equal(state.next.body, md5(bodyOf(functionSql(readMigration(NEXT), CHECK))))
+      assert.ok(readOps(`VERIFY_${NEXT}`).includes(`'${CHECK}(text)', '${state.next.body}'`))
+      for (const guard of [readMigration(NEXT), readOps(`PRECHECK_${NEXT}`)]) {
+        assert.ok(guard.includes(`'${CHECK}(text)', '${state.after.body}'`))
+      }
+    })
+
+    it('its guards refuse a listed row that is off, a new row that exists in either script, and another column', () => {
+      const twice = error => [error, error]
+      assert.deepEqual(state.refusals.off, twice(`everyday_phrases_precheck_missing_or_inactive:${LISTED_WORD}`))
+      assert.deepEqual(state.refusals.existing, ADDED_WORDS.map(word => twice(`everyday_phrases_precheck_existing_phrase:${word}`)))
+      assert.equal(state.refusals.column.length, 2)
+      for (const error of state.refusals.column) {
+        assert.match(error, /^everyday_phrases_precheck_columns:.*latin_confirm_pattern:text:s,drifted:text:$/)
+      }
+    })
+
+    it('every sentence above is judged as after migration I, but for the words switched off since', () => {
+      const changed = sentences.flatMap(([group, name], index) => state.next.verdicts[index] === state.after.verdicts[index] ? [] : [`${group}: ${name}`])
+      assert.deepEqual(changed, EVERYDAY_WORDS.flatMap(word => Object.keys(FRAMES).map(frame => `${frame}: ${word}`)))
+      assert.equal(state.next.regression.error, null)
+      assert.ok(state.next.regression.notices.includes('LATINWS_TOTAL|cases=12|pass=12|fail=0'))
+    })
+
+    it('its own checks pass on their state only, and those of migration I end with it', () => {
+      assert.equal(state.checksBefore.PRECHECK.error, null)
+      assert.equal(state.checksBefore.VERIFY.error, `everyday_phrases_verify_body:${CHECK}(text):${state.after.body}`)
+      assert.match(state.checksBefore.REGRESSION.error, /^everyday_phrases_regression_spelling:/)
+      assert.equal(state.checksAfter.PRECHECK.error, `everyday_phrases_precheck_body:${CHECK}(text)=${state.next.body}`)
+      assert.deepEqual(state.checksAfter.VERIFY, { error: null, notices: ['everyday_phrases_verified'] })
+      assert.deepEqual(state.checksAfter.REGRESSION, { error: null, notices: ['everyday_phrases_regression_pass'] })
+      assert.equal(state.next.verify.error, `moderation_latin_word_start_function_body:${CHECK}(text):${state.next.body}`)
     })
   })
 })
