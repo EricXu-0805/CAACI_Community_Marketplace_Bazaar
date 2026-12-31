@@ -11462,3 +11462,9 @@ REJECTED | anon posts a topic | 42501 | permission denied for table posts
 - 复审里两条 major 说的是 Q 多换了一个函数，那是补充二第 18 项，不改。特殊按摩、adult massage、代发推广按 17 c 的例外留着。
 - 两处小的：README 里迁移 Q 那一条补上话题的英文译文放宽到 8,000 字（c584e7fa，读 README 的测试 34 个过）；#419 的说明开头写清迁移 Q 换两个函数、第二个文件是日常说法的词表。【OMO自决】第 18 项的提交已推出不能改，README 这一句单独一个提交接在后面。
 - 等 D、E 推完、负责人没有新的日常说法后合 main（c2a174e3，含 #424、#425）；门禁 类型检查、H5 构建与验收、小程序构建与 CI 检查、搜索订阅 smoke 112 过 1 跳过 0 红、CI 的 node 一行与 api 全部测试 4165 个 0 失败、全迁移回放（含词表）201 个 0 错误；推送 3：5f8600a1（12-31 06:18Z），推送前 17d 扫描 0 发现。
+
+### L948 · 2026-12-31 01:46 CT · D-75 开工：材料同步、开工背景、两条分支与并行起草
+- task_id: D-75.0；材料分支 `merge --ff-only` c3ce4b0d → fd3ae181（只动 DECISIONS.md，+140 行，写入 D-75）；D-75 逐字存进证据目录（DECISIONS.md:5460–5599，140 行，与提交的新增行逐字一致）。main = 8c2667be（含 D-73 的 D #418）；E #420、Q #419 由 supervisor 今天依次合并，每条分支第一次推送之前并入含两者的 main 一次。T0 = 2026-12-31T07:46:50Z，软限 T0 + 48 h，硬限 T0 + 72 h。
+- 开工背景（D-75 第 0 项，逐字照录）：D-73 is on main; D-74 is not decided yet. This batch comes from a reading of the code on 2026-12-30 and 31: what is still open from earlier reports, and where somebody who looks for a room, a ride or a bicycle, asks a question or answers a message finds typed text gone or no next step. Nothing was tried in a browser, on a phone or in the mini-program. No stored data is repaired.
+- A codex/community-keep-20261231（~/work/illini-keep）、C codex/community-steps-20261231（~/work/illini-steps）都从 8c2667be 建；B codex/community-saved-20261231 等 A、C 各推过一次后从当时的 main 建。并行起草用 ~/work/d75-a1 至 d75-a4、d75-c1 至 d75-c4（本地 wip 分支，不推送），提交由主会话 cherry-pick 到 A、C。依赖从树相同的工作树拷贝（lockfile 与 8c2667be 相同），回执在子任务开工前写好。
+- 分工：A 第 2、27 项一份，第 1（含 7）、32 项一份，第 4、24、26、20 a 项一份，第 3 项一份（3 c 用第 2 项的 keptInput.ts）；C 第 9、19、20 c 项一份，第 8、22、21 项一份，第 25、28、33 项一份，第 29 项一份。续跑提醒只留一个 3600 秒的。下一条: A、C 各自实现
