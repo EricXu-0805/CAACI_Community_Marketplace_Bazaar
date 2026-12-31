@@ -3,7 +3,7 @@ import { CURRENT_CONSENT_VERSION } from '../src/legal'
 import { supabaseRefForBuild } from './supabase-ref'
 test.use({browserName:'webkit'})
 const ME='11111111-1111-4111-8111-111111111111',PEER='22222222-2222-4222-8222-222222222222',CONV='44444444-4444-4444-8444-444444444444'
-async function fixture(page:Page,{lang='en',archived=false,unread=false}={}){
+async function fixture(page:Page,{lang='en',archived=false,unread=false,live=false}={}){
  const profile={id:ME,nickname:'Buyer',avatar_url:null,tos_version:CURRENT_CONSENT_VERSION,suspension_level:0,suspended_until:null}
  const conv={id:CONV,buyer_id:ME,seller_id:PEER,is_direct:true,item_id:null,item:null,buyer:profile,seller:{id:PEER,nickname:'Demo seller',avatar_url:null},created_at:'2026-09-16T10:00:00Z',last_message_at:'2026-09-16T10:00:00Z',is_pinned_buyer:false,is_pinned_seller:false,is_muted_buyer:false,is_muted_seller:false,is_unread_buyer:unread,is_unread_seller:false,latest_messages:[] as any[],unread_messages:[]}
  let rejectPin=false, rejectUnarchive=false
@@ -13,7 +13,17 @@ async function fixture(page:Page,{lang='en',archived=false,unread=false}={}){
   const generation='inbox-actions';localStorage.setItem(`sb-${ref}-auth-token`,JSON.stringify({tag:'caaci-auth-value-v2',generation,value:JSON.stringify({access_token:'stub',refresh_token:'stub',token_type:'bearer',expires_at:Math.floor(Date.now()/1000)+3600,user:{id,email:'test@example.invalid',aud:'authenticated',role:'authenticated'}})}))
   localStorage.setItem(`sb-${ref}-auth-token-auth-boundary-v2`,JSON.stringify({v:2,mode:'allowed',generation}))
  },[supabaseRefForBuild(),ME,lang])
- await page.routeWebSocket(/supabase\.co/,socket=>socket.close())
+ await page.routeWebSocket(/supabase\.co/,socket=>{
+  if(!live)return socket.close()
+  // Every join is acknowledged and nothing is delivered. Without a connection the site reads the inbox anew every few
+  // seconds, and that would hide a read that is missing.
+  socket.onMessage(message=>{
+   if(typeof message!=='string')return
+   const [joinRef,ref,topic,event,payload]=JSON.parse(message)
+   const postgres_changes=(payload.config?.postgres_changes||[]).map((filter:object,index:number)=>({...filter,id:index+1}))
+   socket.send(JSON.stringify([joinRef,ref,topic,'phx_reply',{status:'ok',response:event==='phx_join'?{postgres_changes}:{}}]))
+  })
+ })
  await page.route(url=>url.pathname.startsWith('/api/'),r=>r.fulfill({contentType:'application/json',body:'{"flagged":false,"categories":[],"messages":[],"events":[]}'}))
  await page.route('**/*.supabase.co/**',async route=>{
   const req=route.request(),url=new URL(req.url()),path=url.pathname,body=req.postDataJSON()
@@ -82,7 +92,7 @@ const openTo=(page:Page,px:number)=>expect(row(page)).toHaveCSS('transform',`mat
 /** The class says it at once; an opening strip is still at 0 when its transition starts. */
 const stayedShut=(page:Page)=>expect(page.locator('.conv-row.is-swiped')).toHaveCount(0,{timeout:1})
 async function inbox(page:Page,options:Parameters<typeof fixture>[1]={},filter?:string){
- const state=await fixture(page,options);await page.goto('/#/pages/messages/index')
+ const state=await fixture(page,{live:true,...options});await page.goto('/#/pages/messages/index')
  await expect(tab(page,'All')).toBeVisible()
  if(filter){await tab(page,filter).click();await expect(row(page)).toBeVisible()}
  return state
