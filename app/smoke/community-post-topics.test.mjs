@@ -100,6 +100,8 @@ async function loadPlaza({ postError = null, attachmentError = null, switchAccou
       remoteModerate=async(text)=>{globalThis.__communityTopicTest.moderated.push(text);return {flagged:false,categories:[]}}`,
     './useWechatSecCheck': 'export const mpTextGate=async()=>globalThis.__communityTopicTest.moderationGate()',
     '../utils/sentry': 'export const addBreadcrumb=()=>{}, captureException=()=>{}',
+    // D-74: the file of the search, which the web page loads with the first one, did not come.
+    '../search/load': 'export const loadSearch = async () => null',
     '../utils/publicResource': 'export const assertI18nWrite=()=>{}, assertPublicMediaWrite=()=>{}, sanitizeItemResources=x=>x, sanitizePostResources=x=>x',
   }
   let input = source('composables/usePlaza.ts')
@@ -169,6 +171,8 @@ test('category is applied on the server for ordinary and search pagination', asy
   await h.plaza.fetchPosts({ category: 'campus-life' })
   assert.ok(h.query.some(([key, value]) => key === 'category' && value === 'campus-life'))
   assert.ok(h.query.some(([key, value]) => key === 'region' && value === 'cu'))
+  // The search function, which the mini-program asks, and the web page where its own read of the topics fails
+  // (that one is in community-search.test.mjs).
   await h.plaza.fetchPosts({ category: 'alumni-career', search: 'Quantum', page: 2 })
   assert.equal(h.rpc[0][0], 'search_community_posts')
   assert.equal(h.rpc[0][1].category_in, 'alumni-career')

@@ -72,6 +72,8 @@ async function loadPlaza(insertError) {
     '../utils/contentSafety': 'export const checkContent=()=>({ok:true}), clearLocalDuplicate=()=>{}, isLocalDuplicate=()=>false, remoteModerate=async()=>({flagged:false,categories:[]})',
     './useWechatSecCheck': 'export const mpTextGate=async()=>{}',
     '../utils/sentry': 'export const addBreadcrumb=()=>{}, captureException=(e, ctx)=>globalThis.__likeDriftReported.push(ctx)',
+    // D-74: the file of the search, which the web page loads with the first one. Nothing here depends on it.
+    '../search/load': 'export const loadSearch = async () => null',
     '../utils/publicResource': 'export const assertI18nWrite=()=>{}, assertPublicMediaWrite=()=>{}, sanitizeItemResources=x=>x, sanitizePostResources=x=>x',
     '../api/mutationCommit': 'export const isDefinitiveMutationRejection=()=>false, mutationCommitState=()=>"not_committed", mutationOutcomeError=e=>e, shouldCompensateMutationFailure=()=>false',
     // D-49 write backstop; these tests exercise unrestricted accounts.

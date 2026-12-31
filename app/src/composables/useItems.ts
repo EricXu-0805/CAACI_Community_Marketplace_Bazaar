@@ -22,6 +22,10 @@ import { ownedItemImagePaths, uploadLimitRefusal } from '../utils/itemStorage'
 import { parseSuspensionRefusal, restrictionError } from '../utils/suspension'
 import { assertWritesAllowed } from './useRestriction'
 import { captureException } from '../utils/sentry'
+// #ifdef H5
+import { loadSearch } from '../search/load'
+import type { Meant, Pages } from '../search'
+// #endif
 import {
   assertI18nWrite,
   assertPublicMediaWrite,
@@ -50,6 +54,21 @@ type BrowseId = { id: string; reason: 'interest' | 'recent' }
 // Without this counter a slow earlier request can resolve AFTER a faster
 // later one and overwrite the new tab's data with the old tab's data.
 let latestRequestId = 0
+// #ifdef H5
+// The search on the page. `pages` is null where the server's order stands, as it does in the mini-program. `outside` is
+// the last error that is no fault of the code here: a refusal, a lost network, a search that was replaced.
+let listingSearch: { key: string; pages: Pages<Item> | null; outside?: unknown } | null = null
+/** What the listings shown were found by in the place of words that nothing holds. */
+const meant = ref<Meant>([])
+function stopListingSearch() {
+  listingSearch = null
+  meant.value = []
+}
+/** The terms fetchItems sends where the function answers alone. */
+const sentTerms = (search: string) => expandSearch(search)
+  .map(t => t.replace(/[%_]/g, '\\$&').slice(0, 100))
+  .filter(Boolean)
+// #endif
 // Advance past the last raw row so inserts/deletions above a chronological
 // page cannot shift an offset and duplicate or skip the next listing.
 let latestFeedKey = ''
@@ -260,6 +279,9 @@ function resetItemState() {
   // A request that finishes after A -> B must not repopulate the singleton
   // with A's filtered snapshot or release B's loading/error state.
   latestRequestId += 1
+  // #ifdef H5
+  stopListingSearch()
+  // #endif
   latestFeedKey = ''
   latestFeedToday = ''
   latestFeedCursors.clear()
@@ -277,6 +299,42 @@ export function useItems() {
   const { hiddenIds, loadHiddenItems } = useDiscovery()
   const { t, lang } = useI18n()
   const moderation = useModeration()
+
+  // #ifdef H5
+  /** One page of a search in the order of the page; null where the server's order stands. */
+  async function readSearchPage(options: Parameters<typeof fetchItems>[0] & object, key: string): Promise<Awaited<ReturnType<Pages<Item>>> | null> {
+    const { search = '', page = 0, priceMin, priceMax } = options
+    if (page === 0) listingSearch = { key, pages: null }
+    const run = listingSearch
+    if (run?.key !== key) return null
+    // Three calls may be needed. None is, once the list shows something else.
+    const wanted = () => { if (listingSearch !== run) throw run.outside = new Error('search_replaced') }
+    try {
+      if (page === 0) {
+        const file = await loadSearch()
+        wanted()
+        run.pages = file && file.searchListings<Item>(search, async (terms, limit, offset) => {
+          wanted()
+          const { data } = await searchItemsWithCompatibility(supabase, {
+            ...options,
+            priceMin: priceMin !== undefined && priceMin >= 0 ? priceMin : null,
+            priceMax: priceMax !== undefined && priceMax >= 0 ? priceMax : null,
+            terms, page: offset / limit, pageSize: limit,
+          }).catch(error => { throw run.outside = error })
+          return data
+        }, sentTerms(search))
+      }
+      return run.pages && await run.pages(page, PAGE_SIZE)
+    } catch (error: any) {
+      if (error === run.outside) throw error
+      // The message may hold what was typed.
+      captureException({ name: error.name }, { tags: { source: 'items.search_direct' }, level: 'warning' })
+      if (page > 0) throw error
+      run.pages = null
+      return null
+    }
+  }
+  // #endif
 
   async function fetchItems(options: {
     detailDate?: string
@@ -309,6 +367,9 @@ export function useItems() {
       discoveryStarted = false
       discoveryPreferences = null
       discoveryPending = null
+      // #ifdef H5
+      stopListingSearch()
+      // #endif
       latestFeedCursors.clear()
       latestFeedKey = feedKey
       latestFeedToday = plainList ? campusDateStringNoIntl(new Date()) : ''
@@ -337,6 +398,14 @@ export function useItems() {
       let searchHasMore: boolean | undefined
       let nextCursor: FeedCursor | undefined
 
+      // #ifdef H5
+      const found = search?.trim() ? await readSearchPage(options, feedKey) : null
+      if (requestId !== latestRequestId) return
+      if (found) {
+        data = found.rows
+        searchHasMore = found.more
+      } else
+      // #endif
       if (search && search.trim()) {
         /*
          * Search path → call search_items_fuzzy RPC (migration 038).
@@ -586,6 +655,18 @@ export function useItems() {
         const filtered = moderation.blockedIds.value.size > 0
           ? rows.filter(item => !moderation.blockedIds.value.has(item.user_id))
           : rows
+        // #ifdef H5
+        // The line above the listings is about those the reader sees.
+        if (page === 0) {
+          try {
+            meant.value = found?.meant?.(filtered.filter(item => !hiddenIds.value.has(item.id))) ?? []
+          } catch (error: any) {
+            // The listings are here and stay; only the line is missing.
+            meant.value = []
+            captureException({ name: error.name }, { tags: { source: 'items.search_direct' }, level: 'warning' })
+          }
+        }
+        // #endif
 
         if (reset) {
           items.value = filtered
@@ -1587,5 +1668,8 @@ export function useItems() {
     deleteItem,
     removeOwnedItemImages,
     clearItems,
+    // #ifdef H5
+    meant,
+    // #endif
   }
 }

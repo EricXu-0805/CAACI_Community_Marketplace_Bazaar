@@ -78,8 +78,11 @@ export async function searchForRequest(page: Page, words = SEARCH_WORDS) {
   await page.goto('/#/pages/search/index')
   const input = page.locator('.sf-input input')
   await input.fill(words)
+  // The home page asks for the words a moment after it has opened, and takes the empty state away meanwhile.
+  const answered = page.waitForResponse(response => response.url().includes('/rpc/search_items_fuzzy'))
   await input.press('Enter')
   await expect(page).toHaveURL(/#\/(?:pages\/index\/index)?$/)
   await expect(page.locator('.search-proxy .sf-text:visible')).toHaveText(words.trim())
+  await answered
   await expect(page.locator('.empty .empty-btn').first()).toBeVisible()
 }

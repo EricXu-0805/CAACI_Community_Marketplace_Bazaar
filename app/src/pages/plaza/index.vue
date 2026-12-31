@@ -135,7 +135,7 @@
         </view>
       </view>
 
-      <view v-else class="posts u-stagger" :key="activeTab">
+      <view v-else class="posts u-stagger" :key="activeTab"><!-- #ifdef H5 --><SearchMeant v-if="meant.length && visiblePosts.length && searchText.trim()" :pairs="meant" /><!-- #endif -->
         <template v-for="post in visiblePosts" :key="post.id">
         <!--
           A topic (a post with a title) lists as one row (SPEC 6.3.2). The whole
@@ -811,7 +811,7 @@ import { BASE_URL } from '../../config/runtime'
 import CustomTabBar from '../../components/CustomTabBar.vue'
 import PlazaBannerCarousel from '../../components/PlazaBannerCarousel.vue'
 // #ifdef H5
-import CommunityAbout from '../../components/CommunityAbout.vue'
+import CommunityAbout from '../../components/CommunityAbout.vue'; import SearchMeant from '../../components/SearchMeant.vue'
 // #endif
 import CommunityHeader from '../../components/CommunityHeader.vue'
 import CommunityHome from '../../components/CommunityHome.vue'
@@ -844,7 +844,7 @@ const defaultAvatarSrc = computed(() =>
 )
 const { currentUser, isLoggedIn, authState, requireAuth: requireSignIn, awaitAuthReady } = useAuth()
 const replyRestricted = computed(() => isSuspensionActive(currentUser.value))
-const { posts, loading, hasMore, fetchError, fetchPosts, invalidatePosts, fetchPost, createPost, recoverCreatedPost, deletePost, toggleLike, toggleCommentLike, fetchComments, loadEarlierComments, findComment, rereadCommentsUnder, createComment, deleteComment, fetchMyActiveItems, clearPosts } = usePlaza()
+const { posts, loading, hasMore, fetchError, fetchPosts, invalidatePosts, fetchPost, createPost, recoverCreatedPost, deletePost, toggleLike, toggleCommentLike, fetchComments, loadEarlierComments, findComment, rereadCommentsUnder, createComment, deleteComment, fetchMyActiveItems, clearPosts/* #ifdef H5 */, meant/* #endif */ } = usePlaza()
 const { following, followingLoaded, loadMyFollowing } = useFollow()
 const { blockedIds, ensureLoaded: ensureBlockedLoaded, reportTarget } = useModeration()
 

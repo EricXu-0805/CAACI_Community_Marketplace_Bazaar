@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { installTopicFixture, text } from './community-topic-fixture'
+import { installTopicFixture, text, TOPIC } from './community-topic-fixture'
 
 // This case needs Vite's emitted preload wrapper; a dev-server event mock
 // cannot prove that Vue's handled lazy-route rejection reaches our recovery.
@@ -64,6 +64,32 @@ test('a missing compiled route reloads once and restores the requested journey',
   expect(lifecycle).not.toContain('chunk-fixture:undefined-route-module')
   await expect(page).toHaveURL(/pages\/login\/index\?intent=/)
   await expect(page.getByText('The connection timed out, click the screen to try again.')).toHaveCount(0)
+})
+
+// The search is a file of its own that comes with the first search (src/search/load.ts), and the page can do without.
+test('without the file of the search the page asks the server as before and is not reloaded', async ({ page }) => {
+  await installTopicFixture(page, { user: null })
+  const asked: string[][] = []
+  await page.route('**/rest/v1/rpc/search_community_posts', route => {
+    asked.push(route.request().postDataJSON().terms_in)
+    return route.fulfill({ json: [TOPIC] })
+  })
+  let missing = 0
+  await page.route(/\/assets\/search-index\.[\w-]+\.js$/, route => {
+    missing++
+    return route.fulfill({ status: 404, contentType: 'text/plain', body: 'Previous release chunk unavailable' })
+  })
+  await page.goto('/#/pages/plaza/index?view=all', { waitUntil: 'networkidle' })
+  let reloads = 0
+  page.on('load', () => { reloads++ })
+  await page.locator('.sb-input input, .cx-search input').filter({ visible: true }).fill('desk')
+  await expect.poll(() => asked.at(-1)).toContain('desk')
+  await expect(page.locator('.topic-row').getByRole('heading')).toHaveText(TOPIC.title)
+  // The recovery of a missing page says so at once and reloads half a second later.
+  await page.waitForTimeout(1200)
+  expect(missing).toBeGreaterThan(0)
+  expect(reloads).toBe(0)
+  await expect(page.locator('uni-toast')).toHaveCount(0)
 })
 
 test('a new version is announced until it is answered, never in the place of a question already asked', async ({ page }) => {

@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { installMemberEvents, EVENT_ID, NOW } from './community-member-event-fixture'
 import { text } from './community-topic-fixture'
+import { asksForTitle, searchesPosts, withSearch } from './posts-table.mjs'
 import { visualAudit } from './visual-audit'
 
 async function fixture(page: Page, options: { lang?: 'zh' | 'en'; theme?: 'light' | 'dark'; guest?: boolean; open?: boolean } = {}) {
@@ -171,12 +172,9 @@ test.describe('desktop event search handoff', () => {
     test(`${scenario.route} submits from ${scenario.previousView}${scenario.following ? ' following' : ''}${scenario.query ? '' : ' with empty input'}`, async ({ page }) => {
       await fixture(page, { guest: scenario.route !== 'create' })
       let searchRequests = 0
-      await page.route('**/rest/v1/rpc/search_community_posts', route => route.fulfill({
-        contentType: 'application/json', body: '[]',
-      }))
-      page.on('request', request => {
-        if (new URL(request.url()).pathname === '/rest/v1/rpc/search_community_posts') searchRequests += 1
-      })
+      const isSearch = (address: string) => searchesPosts(address) || new URL(address).pathname === '/rest/v1/rpc/search_community_posts'
+      await page.route(url => isSearch(url.href), route => route.fulfill({ contentType: 'application/json', body: '[]' }))
+      page.on('request', request => { if (isSearch(request.url())) searchRequests += 1 })
       // A query-bearing entry is recreated by switchTab; use the UI to retain this tab's state.
       await page.goto('/#/pages/plaza/index', { waitUntil: 'networkidle' })
       if (scenario.previousView === 'all') {
@@ -219,17 +217,17 @@ test.describe('desktop event search handoff', () => {
         return
       }
       const originalUrl = page.url()
+      await withSearch(page)
       await input.pressSequentially('Synthetic')
       await page.waitForTimeout(600)
       await expect(page).toHaveURL(originalUrl)
       expect(searchRequests).toBe(0)
       await expect(input).toHaveValue('Synthetic')
-      const requestPromise = page.waitForRequest('**/rest/v1/rpc/search_community_posts')
+      const requestPromise = page.waitForRequest(request => searchesPosts(request.url()) && asksForTitle(request.url(), 'Synthetic'))
       await input.press('Enter')
       const request = await requestPromise
       await expect(page).toHaveURL(/pages\/plaza\/index\?view=all$/)
-      const body: unknown = request.postDataJSON()
-      expect(body).toMatchObject({ terms_in: ['synthetic'] })
+      expect(asksForTitle(request.url(), 'Something else')).toBe(false)
       await expect(page.locator('.cx-hdr:visible input')).toHaveValue('Synthetic')
     })
   }
