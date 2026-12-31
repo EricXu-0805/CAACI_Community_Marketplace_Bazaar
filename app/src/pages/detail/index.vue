@@ -252,6 +252,8 @@
               <text v-if="si.listing_type === 'wanted'" class="u-wanted-tag">{{ t('item.wanted') }}</text>
               <text :class="['mc-price', { free: si.listing_type !== 'wanted' && (!si.price || si.price === 0) }]">{{ listingPriceLabel(si, t) }}</text>
             </view>
+            <text class="mc-title">{{ localize(si.title_i18n, si.title) }}</text>
+            <ListingDetailsSummary :item="si" compact />
           </view>
         </view>
       </scroll-view>
@@ -269,6 +271,8 @@
               <text v-if="si.listing_type === 'wanted'" class="u-wanted-tag">{{ t('item.wanted') }}</text>
               <text :class="['mc-price', { free: si.listing_type !== 'wanted' && (!si.price || si.price === 0) }]">{{ listingPriceLabel(si, t) }}</text>
             </view>
+            <text class="mc-title">{{ localize(si.title_i18n, si.title) }}</text>
+            <ListingDetailsSummary :item="si" compact />
           </view>
         </view>
       </scroll-view>
@@ -415,7 +419,8 @@
 
 <script setup lang="ts">
 import ListingDetailsSummary from '../../components/ListingDetailsSummary.vue'
-import { hasCategoryDetails, listingPaymentAdvice, seesPaymentAdvice, validListingDate } from '../../utils/listingDetails'
+import { hasCategoryDetails, listingPastNote, listingPaymentAdvice, notOverConditions, seesPaymentAdvice, validListingDate } from '../../utils/listingDetails'
+import { campusDateStringNoIntl } from '../../utils/campusTime'
 // uni-app forwards the `?id=` route query as a component attribute on H5.
 // This page intentionally has multiple root nodes (sidebar, toast, and the
 // mutually exclusive content/error/loading roots), so Vue cannot inherit that
@@ -1048,6 +1053,9 @@ async function loadDetailForCurrentAccount() {
     favCount.value = Math.max(0, itemData.favorite_count || 0)
 
     const needsRatingEligibility = itemData.status === 'sold' && !!accountToken
+    // Neither row offers a listing that is over: the table leaves out what ended before today,
+    // and listingPastNote below what is over by now.
+    const [rides, rentals] = notOverConditions(campusDateStringNoIntl(new Date()))
 
     const [ratingEligibility, otherItemsRes, simItemsRes, reviewsRes, soldCountRes, respRes] = await Promise.all([
       needsRatingEligibility
@@ -1061,11 +1069,13 @@ async function loadDetailForCurrentAccount() {
       supabase
         .from('items').select('id, title, title_i18n, price, category, listing_details, images, image_dimensions, listing_type')
         .eq('user_id', itemData.user_id).eq('status', 'active')
-        .neq('id', itemData.id).limit(6),
+        .neq('id', itemData.id).or(rides).or(rentals)
+        .order('created_at', { ascending: false }).limit(12),
       supabase
         .from('items').select('id, title, title_i18n, price, category, listing_details, images, image_dimensions, user_id, listing_type')
         .eq('category', itemData.category).eq('status', 'active')
-        .neq('id', itemData.id).neq('user_id', itemData.user_id).limit(12),
+        .neq('id', itemData.id).neq('user_id', itemData.user_id).or(rides).or(rentals)
+        .order('created_at', { ascending: false }).limit(12),
       fetchForUser(itemData.user_id, REVIEW_FETCH).catch((readError) => {
         reportSellerProofFailure('detail.seller_reviews', readError)
         return [] as Rating[]
@@ -1088,10 +1098,15 @@ async function loadDetailForCurrentAccount() {
     if (soldCountRes?.error) reportSellerProofFailure('detail.seller_sold_count', soldCountRes.error)
     if (respRes.error) reportSellerProofFailure('detail.seller_response_rate', respRes.error)
     if (respRes.data) sellerResponse.value = { rate: respRes.data.response_rate || 0, sample: respRes.data.response_sample || 0 }
-    if (otherItemsRes.data) sellerOtherItems.value = otherItemsRes.data as Item[]
+    if (otherItemsRes.data) {
+      sellerOtherItems.value = (otherItemsRes.data as Item[])
+        .filter(i => !listingPastNote(i))
+        .slice(0, 6)
+    }
     if (simItemsRes.data) {
       similarItems.value = (simItemsRes.data as Item[])
         .filter(i => !blockedIds.value.has(i.user_id))
+        .filter(i => !listingPastNote(i))
         .slice(0, 6)
     }
   } catch (error: any) {
@@ -1799,11 +1814,17 @@ async function contactSeller() {
 .more-scroll { white-space: nowrap; }
 .more-list { display: inline-flex; gap: 8px; padding: 0 0 4px; }
 .more-card {
-  width: 100px; flex-shrink: 0; cursor: pointer;
+  width: 132px; flex-shrink: 0; cursor: pointer; white-space: normal;
   &:active { opacity: 0.8; }
 }
-.mc-img { width: 100px; height: 100px; border-radius: 8px; background: var(--bg-subtle); }
+.mc-img { width: 132px; height: 100px; border-radius: 8px; background: var(--bg-subtle); }
 .mc-price-row { display: flex; align-items: center; gap: 4px; margin-top: 4px; flex-wrap: wrap; }
+/* Clamped as .tr-title in plaza. */
+.mc-title {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow: hidden; overflow-wrap: anywhere;
+  margin-top: 4px; font-size: 13px; line-height: 18px; color: var(--ink);
+}
 .mc-price {
   font-family: var(--font-serif);
   font-size: 15px; font-weight: 600;
