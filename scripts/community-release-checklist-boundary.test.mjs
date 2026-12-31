@@ -33,6 +33,10 @@ const CAP = 'VERIFY_20261125004742_community_event_sync_cap.sql'
 const VERIFY_D = 'VERIFY_20261207155104_community_campus_manual.sql'
 // What the campus checks release sends, pinned when it was reviewed: [file SHA-256, sent SQL SHA-256].
 const FROZEN = {
+  '20261231120000_everyday_phrases.sql': ['c5a9a71424d5ec9e33d9f0c5742bcef6483d8d3b7dab4543fc0c284b4ef74acf', '38f8d3274f79a9538b0fd30b8129da8f4942c05cd22b8bc8b3447b075e7b420b'],
+  'PRECHECK_20261231120000_everyday_phrases.sql': ['beaf0c2543507949e21870e12b7051a95b351a31da1d0029ce97c20b7a33f07a', 'eab3646c07e99110f6c2e3d299407b4fa0981ace0aae85d9e6e7d7d97b92357c'],
+  'VERIFY_20261231120000_everyday_phrases.sql': ['138f75ffd4a0b72434a250c67526bb2038b898f480659ee7332bb9a5033899be', '14958421dc053f291aa06de99c4c40ec85c1b7bcc923c81ec5db178eaf66b661'],
+  'REGRESSION_20261231120000_everyday_phrases.sql': ['10ee6baf3523ca21469e73e3bb250e21e6971e16ccdcd7b7546eb0726afb3afd', '558d8814b179284add13086ff3fabb68880baa08e0203552ae1b715ca252fd16'],
   '20261230202314_everyday_words.sql': ['1decacd6a2d18e208e80dc890c3f8141e0b1a7ae7895399be9537dc508edb5aa', '026fa29d9a36346eeb67a4ddd2191d7a44b3fdfd9a9dd73ae0b14fb5cccf4afb'],
   'PRECHECK_20261230202314_everyday_words.sql': ['7c58d0eb6adeb10da1d535b95d9fd41496012a9800b8e2837c7627bed91eba47', '7aa743b9c74d002793ec50aef9024b72a0d20e692637208a1de81f0e5decaca3'],
   'VERIFY_20261230202314_everyday_words.sql': ['97eb517def712196eb2e906de2bef8a24f168e6dac6a2fd4e4906b12f0c860e6', '04ca73c1e99c6a0f5b9814cdcda6ba6a1d1ff5b632c3ac08abc34da13b7cf8f5'],
@@ -845,6 +849,39 @@ test('the everyday word list has its own release after Q', async () => {
   assert.ok(section.includes('SET TRANSACTION READ ONLY'))
 })
 
+test('the everyday phrases have their own release after W', async () => {
+  const migration = '20261231120000_everyday_phrases.sql'
+  const verifyQ = 'VERIFY_20261229171725_saved_search_ride_route.sql'
+  const source = await readFile(new URL('RUNBOOK.md', root), 'utf8')
+  const { section, tables, steps } = await checkRelease(source, {
+    heading: '### Everyday phrases release', files: [migration],
+    rechecks: ['VERIFY_20261230202314_everyday_words.sql', verifyQ, 'VERIFY_20261224165903_email_reminder_switch.sql',
+      'VERIFY_20261223014707_block_boundary_allows_closing.sql',
+      'VERIFY_20261222182610_listing_sold_without_buyer.sql',
+      'VERIFY_20261222180810_community_reply_survives_parent.sql', VERIFY_D, CAP, REPLY],
+    suffix: ' (X).', hashed: true, firstErrors: [['20261231120000', '20261223014705']],
+    switches: { [verifyQ]: 't', [REPLY]: 't' },
+  })
+  const failures = tables[3].split('\n')
+  assert.deepEqual(cells(failures[0]), ['Failure', 'State of the database', 'Next'])
+  assert.deepEqual(failures.slice(2).map(line => cells(line)[0]), [
+    'No answer to a PRECHECK, VERIFY or switch read', 'PRECHECK fails', 'APPLY: committed',
+    'APPLY: absent', 'APPLY: unknown', 'VERIFY of X fails',
+    'Steps 4-' + steps.length + ' or a switch read fail',
+  ])
+  const precheck = await readFile(new URL('supabase/_ops/PRECHECK_' + migration, root), 'utf8')
+  const applied = await readFile(new URL('supabase/migrations/' + migration, root), 'utf8')
+  for (const refusal of ['everyday_phrases_precheck_body', 'everyday_phrases_precheck_columns',
+    'everyday_phrases_precheck_missing_or_inactive', 'everyday_phrases_precheck_existing_phrase']) {
+    assert.ok(cells(failures.find(line => line.startsWith('| PRECHECK fails ')))[1].includes('`' + refusal + '`'))
+    assert.ok(precheck.includes("RAISE EXCEPTION '" + refusal))
+    assert.ok(applied.includes("RAISE EXCEPTION '" + refusal))
+  }
+  const stem = migration.replace(/\.sql$/, '')
+  assert.deepEqual(tables[4].split('\n').slice(2).map(cells), [['`' + stem + '` absent', '1'], [stem, '3']])
+  assert.ok(section.includes('SET TRANSACTION READ ONLY'))
+})
+
 test('neither switch turns on before the campus checks release has passed step 9 on both databases', async () => {
   const source = await readFile(new URL('RUNBOOK.md', root), 'utf8')
   for (const heading of ['## Reply notice switch', '## Member events switch']) {
@@ -862,7 +899,7 @@ test('neither switch turns on before the campus checks release has passed step 9
 })
 
 test('no migration after the released sections is waiting without a release section', async () => {
-  assert.deepEqual((await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH), ['20261222180810_community_reply_survives_parent.sql', '20261222182610_listing_sold_without_buyer.sql', '20261223014705_moderation_latin_word_start.sql', '20261223014707_block_boundary_allows_closing.sql', '20261223073549_write_retries_and_meetup_followups.sql', '20261223172050_post_translation_server_owned.sql', '20261223172052_write_limits_and_moderation.sql', '20261224165903_email_reminder_switch.sql', '20261229171725_saved_search_ride_route.sql', '20261230202314_everyday_words.sql'],
+  assert.deepEqual((await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH), ['20261222180810_community_reply_survives_parent.sql', '20261222182610_listing_sold_without_buyer.sql', '20261223014705_moderation_latin_word_start.sql', '20261223014707_block_boundary_allows_closing.sql', '20261223073549_write_retries_and_meetup_followups.sql', '20261223172050_post_translation_server_owned.sql', '20261223172052_write_limits_and_moderation.sql', '20261224165903_email_reminder_switch.sql', '20261229171725_saved_search_ride_route.sql', '20261230202314_everyday_words.sql', '20261231120000_everyday_phrases.sql'],
     'a migration after F needs its own release section in RUNBOOK.md and in this test')
 })
 
