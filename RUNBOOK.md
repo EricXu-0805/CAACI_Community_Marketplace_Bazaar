@@ -2133,6 +2133,252 @@ it is applied in full. Apply O on both databases before merging S; publish H5 un
 supervision after that merge.
 
 
+### Saved search ride route release
+
+after O: Q on staging, then a read-only comparison with production, then production; a mismatch or a stop waits for the owner; then merge, then supervised H5; a page released first would promise what the job does not do yet; after Q: the word list on staging, then a read-only comparison with production, then production, all before the merge
+
+Run this sequence once for each database, staging first, then production, after the
+Email reminder switch release above has passed step 11 there. One run applies Q
+alone. Migration O (`20261224165903_email_reminder_switch`) is released before Q.
+The release owner applies the reviewed files; this checklist does not authorize an agent to
+apply hosted migrations or merge a PR. Remove only the lines listed below, apply through the
+ledger-aware migrations endpoint under the full filename stem, and send each PRECHECK and
+VERIFY as its own request through the Management API SQL endpoint as the database owner,
+not through a read-only role: steps 3 and 7 call functions that need the owner. Each file
+opens its own read-only transaction. Before sending a PRECHECK or VERIFY, check that it contains
+`SET TRANSACTION READ ONLY`, ends in `ROLLBACK;` and contains no `COMMIT;`. Through it,
+a PRECHECK or VERIFY step passes only when the response is HTTP 200 or 201 and the body is exactly
+the empty JSON array `[]`; any other status, any other body or no response fails the step.
+An APPLY passes only when the migrations endpoint returns HTTP 200 or 201 and a fresh ledger
+read then holds its full filename stem.
+
+The read-only comparison with production comes after staging has passed step 11 and before
+step 1 on production. On production it reads the ledger by name, as under Before every run, and
+runs each VERIFY of steps 4-11 once: they say nothing of Q and pass without it. Between the two
+databases it compares fingerprints of functions, triggers, policies, indexes, columns and tables.
+Take the same fingerprints once before step 1 on staging: the two databases differ in a few older places, mostly comments and spacing. What was different then is no mismatch. The bodies of `public.process_listing_notification_job(integer)` and `private.enforce_public_write_payload_boundary()` are the two differences Q adds; any other new one, or any step that fails, is a mismatch: stop and wait for the owner.
+
+#### Migration bytes
+
+| Migration file | File SHA-256 | BEGIN line | COMMIT line | Sent SQL SHA-256 |
+|---|---|---:|---:|---|
+| `20261229171725_saved_search_ride_route.sql` | `288e0b8722514865db2da2c2447e6cbaf5c6c84ad7c1d8b429e85753ec24f696` | 10 | 357 | `0eaea0e0ff86d4ac7982d5ce8e05070d15ac475245e31139b90dce3c89daeff8` |
+
+#### SQL client directives
+
+| PRECHECK or VERIFY file | Remove line | File SHA-256 | Sent SQL SHA-256 |
+|---|---:|---|---|
+| `PRECHECK_20261229171725_saved_search_ride_route.sql` | 2 | `5d65fc257d0b923ce332669e13f4097224a1fec2f894f9ba1bce4b99d10150ca` | `d05629580487b1d847beea85cb6f760fcbc4d1df954729680d2f576b7f59a4d5` |
+| `VERIFY_20261229171725_saved_search_ride_route.sql` | 6 | `4745bf8b8cc8511e86f1fb17a2aa76843acdafee3bd1e68b9b2a4ff637fc7fa7` | `79b963d6b286c2697998d99d4bfcf37eaf0cb04c2b02ec9ad6f3c7b61fd3d33f` |
+| `VERIFY_20261224165903_email_reminder_switch.sql` | 2 | `3532b9828c75a57486d25b28206ee64c00878f38ebbfd68a41827c11baea90c0` | `eb2cb2f7746572b896c21e8cf65bc6075a1747c31b83716a583abe5f23748ac4` |
+| `VERIFY_20261223014707_block_boundary_allows_closing.sql` | 2 | `b0c980fa1e439c6ccb04d090264e55ec45dd06efc193e369f23025446d33cab3` | `9c46d0517f4fc7763b0be3c54c09c2b006b6522441e84b48cc9b68a59806aba5` |
+| `VERIFY_20261223014705_moderation_latin_word_start.sql` | 2 | `c7b5fdd7aed39023edf24c6c52215e0b36b20886dbb71ee0835a8eeca1ffbf5a` | `53187b830d84d58c319b4d6b82cf8bcca8ba57776da3b1757054cf33c105f585` |
+| `VERIFY_20261222182610_listing_sold_without_buyer.sql` | 2 | `c2cd3f6a95749ff84681645dd36a25c45fe29d238bcccb66980e96b84d849e7d` | `194524e7221d907a1d7acb1e78e0755f2b8af01918a0f82b078ff370a1ac86e1` |
+| `VERIFY_20261222180810_community_reply_survives_parent.sql` | 2 | `ff47cd6404973217b5d858dee8d132db42a6df26611bd79b850967d391048b47` | `e33a1e45c4ded6e5729e7fe06dc9e43e7367669269619cdf4b8ab5aad656f5d1` |
+| `VERIFY_20261207155104_community_campus_manual.sql` | 3 | `2ef9161b8348bda5484bdd48772d119ef9b1ddbe192e038712b7b1c12a3356f8` | `f8c9f71c9fc8a9f93f8f89ee1b75ebe351898d670249641b9a0c4219a736e528` |
+| `VERIFY_20261125004742_community_event_sync_cap.sql` | 3 | `9100124c52d6c9524b4a28ce24a9bf7b67f0dfc460f8e5f458fc2c4729b36f5d` | `f73ce24d57fc8fa638e82ef66de6efe21e163883afa0e51bbfcc95032851d1e7` |
+| `VERIFY_reply_notice_switch.sql` | 19 | `5b07b7308f7c825273af387ad15749eac8fc98947730a4bbeb0d67e5e88caa82` | `201b50abd79e145736d32e2ff3682da2d61578f1fca129ef4c80208b5d8c6ebe` |
+
+#### Before every run
+
+- `COMMUNITY_SYNC_CAMPUS_EVENTS` is not set in any Vercel environment; otherwise stop.
+- A ledger read by name must hold `20261216144317_community_public_content_invisible`, `20261222180810_community_reply_survives_parent`, `20261222182610_listing_sold_without_buyer`, `20261223014705_moderation_latin_word_start`, `20261223014707_block_boundary_allows_closing`, `20261223073549_write_retries_and_meetup_followups`, `20261223172050_post_translation_server_owned`, `20261223172052_write_limits_and_moderation` and `20261224165903_email_reminder_switch`; otherwise stop.
+- `SELECT singleton, enabled FROM private.community_member_event_config;` returns exactly one row with singleton true and enabled true (if the switch is turned off again, change this line and step 3 before running this section); otherwise stop.
+- `SELECT singleton, enabled FROM private.community_reply_notice_config;` returns exactly one row with singleton true and enabled true (if the switch is turned off again, change this line and step 11 before running this section); otherwise stop.
+
+#### Application steps
+
+| Step | Operation | File | Expected NOTICE |
+|---:|---|---|---|
+| 1 | PRECHECK | `PRECHECK_20261229171725_saved_search_ride_route.sql` | none |
+| 2 | APPLY | `20261229171725_saved_search_ride_route.sql` | none |
+| 3 | VERIFY | `VERIFY_20261229171725_saved_search_ride_route.sql` | `community_member_events_switch\|enabled=t` |
+| 4 | VERIFY | `VERIFY_20261224165903_email_reminder_switch.sql` | `email_reminder_switch_verified` |
+| 5 | VERIFY | `VERIFY_20261223014707_block_boundary_allows_closing.sql` | `block_boundary_allows_closing_verified` |
+| 6 | VERIFY | `VERIFY_20261223014705_moderation_latin_word_start.sql` | `moderation_latin_word_start_verified` |
+| 7 | VERIFY | `VERIFY_20261222182610_listing_sold_without_buyer.sql` | `listing_sold_without_buyer_verified` |
+| 8 | VERIFY | `VERIFY_20261222180810_community_reply_survives_parent.sql` | `community_reply_survives_parent_verified` |
+| 9 | VERIFY | `VERIFY_20261207155104_community_campus_manual.sql` | `community_campus_manual_verified` |
+| 10 | VERIFY | `VERIFY_20261125004742_community_event_sync_cap.sql` | `community_event_sync_cap_verified` |
+| 11 | VERIFY | `VERIFY_reply_notice_switch.sql` | `community_reply_notice_switch\|enabled=t` |
+
+In this section the Expected NOTICE column is what each file raises, with each switch notice at the state this
+section requires; a fresh psql replay prints both switches at their default, enabled=f, and the hosted endpoint
+returns no NOTICE, so there each step is judged only by the rule at the top of this section.
+The order is `20261229171725` (Q). After step 11 run the two switch reads above; each
+must still return one row with enabled true. Topics whose translation gave up may then get
+another try, one reviewed row at a time, as docs/admin/BACKGROUND_JOBS.md describes.
+A run on a database goes from its starting
+step through step 11. Steps 4-11 are part of the release, not an optional extra: a run that
+stops after step 3 has not finished. Never run the two databases at the same time.
+Step 2 replaces the bodies of `public.process_listing_notification_job(integer)` and
+`private.enforce_public_write_payload_boundary()` in place; it changes no table, row, index, trigger or
+policy, and no declaration, attribute or grant of a function. A saved search also reads the origin and the
+destination of a ride, and on a ride the words for a ride count. The English text of a topic may be as long
+as that of a reply: 8000 characters and 32000 bytes.
+
+From step 2 on, `VERIFY_20261229171725_saved_search_ride_route.sql` carries every check of
+`VERIFY_20261223172052_write_limits_and_moderation.sql` with the two body fingerprints Q replaces.
+The member switch notice is retained. Wherever the Member events switch and Reply notice switch
+sections below name VERIFY of N, run VERIFY of Q instead. The earlier files remain unchanged;
+the first reported object changes in the following four files. These first errors are expected
+diagnostic results, not release success gates:
+
+- After `20261229171725`, VERIFY_20261223172052:
+  `write_limits_and_moderation_function_body:private.enforce_public_write_payload_boundary():71a374b62c22e38b47394f8db7f4c86f`.
+- After `20261229171725`, VERIFY_20261223172050:
+  `write_retries_and_meetup_followups_function_body:public.process_listing_notification_job(integer):bb876fd95b7a0a0384ab18202a15e787`.
+- After `20261229171725`, VERIFY_20261223073549:
+  `write_retries_and_meetup_followups_function_body:public.process_listing_notification_job(integer):bb876fd95b7a0a0384ab18202a15e787`.
+- After `20261229171725`, VERIFY_20261216144317:
+  `community_public_content_invisible_function_body:private.enforce_public_write_payload_boundary():71a374b62c22e38b47394f8db7f4c86f`.
+
+The two July ACL inventory diagnostics and the two frozen regression exceptions recorded in the
+L section remain in force. In particular, `REGRESSION_20261114015420_restricted_account_writes.sql`
+still has exactly the 30 `B14-post-i18n` cases described there; its other 3360 cases must pass.
+The remaining frozen regression outcomes must stay the same before and after Q.
+`REGRESSION_20261229171725_saved_search_ride_route.sql` writes rollback-only fixtures and is
+for a disposable database only; it is not a step of this hosted sequence.
+
+#### If a step fails
+
+Stop at the first failure. Record the HTTP status and the first line of the error.
+Do not edit the ledger, do not create, replace or drop a function or a trigger and do not grant or revoke
+a privilege by hand, and read the ledger by name before sending any APPLY again.
+
+| Failure | State of the database | Next |
+|---|---|---|
+| No answer to a PRECHECK, VERIFY or switch read | Not judged: there was no response, or the body was neither a result list nor a Postgres error, or the Postgres error was about the connection, the load, a timeout or a shutdown (SQLSTATE classes 08, 40, 53, 57 and 58, and 55P03 and XX000). That request changed nothing, and the ledger says whether Q is applied | Stop. Only with the release owner's approval, run again from the starting step the ledger gives. |
+| PRECHECK fails | This run changed nothing; `saved_search_ride_route_precheck_already_applied` means Q was applied before this run, `saved_search_ride_route_precheck_drift` means a body Q replaces is not the one it was written against (for the write boundary the error goes on with `:private.enforce_public_write_payload_boundary():` and the md5 found), `saved_search_ride_route_precheck_missing_n` and `saved_search_ride_route_precheck_missing_o` mean N or O is not present as required, and `saved_search_ride_route_precheck_column` means the listing details column is not as required | Stop. Fix nothing on the database; the release owner reviews the error. |
+| APPLY: committed | The ledger holds the stem | Continue at the VERIFY step: step 3. |
+| APPLY: absent | The ledger does not hold the stem after repeated reads | Stop. Only with the release owner's approval, rerun from that migration's PRECHECK. |
+| APPLY: unknown | No ledger read succeeded | Send nothing until a ledger read by name succeeds. |
+| VERIFY of Q fails | Q is applied but not as reviewed | Stop. Follow Migration roll-forward. |
+| Steps 4-11 or a switch read fail | Q is applied | Stop. Change no switch. Revise this section and its test first. |
+
+A ledger read by name for `20261229171725_saved_search_ride_route` gives the starting step:
+
+| Ledger holds | Start at step |
+|---|---:|
+| `20261229171725_saved_search_ride_route` absent | 1 |
+| `20261229171725_saved_search_ride_route` | 3 |
+
+Q adds no function, so `scripts/schema-drift-probe.mjs` lists nothing new for it; the probe does not
+compare the replaced bodies, so only the ledger and VERIFY of Q show whether Q is applied in full.
+Apply Q on both databases before merging Q; publish H5 under supervision after that merge.
+
+
+### Everyday words release
+
+after Q: the word list on staging, then a read-only comparison with production, then production, all before the merge
+
+Run this sequence once on staging and then on production, after the Saved search ride route
+release above has passed step 11 there. One run applies W alone. The release owner applies
+the reviewed files. Remove only the lines listed below and apply through the ledger-aware
+migrations endpoint under the full filename stem. Send each PRECHECK and VERIFY separately
+through the Management API SQL endpoint as the database owner. Before sending either,
+check that it contains `SET TRANSACTION READ ONLY`, ends in `ROLLBACK;` and has no `COMMIT;`.
+A PRECHECK or VERIFY passes only on HTTP 200 or 201 with exactly the empty JSON array `[]`;
+any other response or no response fails. An APPLY passes only on HTTP 200 or 201 followed
+by a fresh ledger read holding its full filename stem.
+
+Take fingerprints of functions, triggers, policies, indexes, columns and tables before step 1
+on staging. After step 12 on staging and before step 1 on production, compare those fingerprints
+with production, read its ledger by name and run each VERIFY of steps 4-12 once there.
+Older differences recorded before staging are no mismatch. W turns off thirteen
+lexicon words and twelve words with ordinary meanings, and adds 54 phrases with the category
+and severity of their original word. The fingerprints leave these rows out, so before step 1
+on staging also save, on both databases, the output of these two read-only queries:
+`SELECT category, keyword, severity, active FROM public.moderation_keywords ORDER BY lower(keyword), category;`
+and `SELECT noun, signals, active FROM public.moderation_intent_rules ORDER BY noun;`.
+After step 12 on staging and before step 1 on production, run both again on both databases.
+On staging only the active flag of those 25 rows and the 54 new rows may differ from its
+saved output; production must equal its saved output.
+Any other new difference or any failed step is a mismatch: stop and wait for the owner.
+
+#### Migration bytes
+
+| Migration file | File SHA-256 | BEGIN line | COMMIT line | Sent SQL SHA-256 |
+|---|---|---:|---:|---|
+| `20261230202314_everyday_words.sql` | `1decacd6a2d18e208e80dc890c3f8141e0b1a7ae7895399be9537dc508edb5aa` | 2 | 130 | `026fa29d9a36346eeb67a4ddd2191d7a44b3fdfd9a9dd73ae0b14fb5cccf4afb` |
+
+#### SQL client directives
+
+| PRECHECK or VERIFY file | Remove line | File SHA-256 | Sent SQL SHA-256 |
+|---|---:|---|---|
+| `PRECHECK_20261230202314_everyday_words.sql` | 2 | `7c58d0eb6adeb10da1d535b95d9fd41496012a9800b8e2837c7627bed91eba47` | `7aa743b9c74d002793ec50aef9024b72a0d20e692637208a1de81f0e5decaca3` |
+| `VERIFY_20261230202314_everyday_words.sql` | 2 | `97eb517def712196eb2e906de2bef8a24f168e6dac6a2fd4e4906b12f0c860e6` | `04ca73c1e99c6a0f5b9814cdcda6ba6a1d1ff5b632c3ac08abc34da13b7cf8f5` |
+| `VERIFY_20261229171725_saved_search_ride_route.sql` | 6 | `4745bf8b8cc8511e86f1fb17a2aa76843acdafee3bd1e68b9b2a4ff637fc7fa7` | `79b963d6b286c2697998d99d4bfcf37eaf0cb04c2b02ec9ad6f3c7b61fd3d33f` |
+| `VERIFY_20261224165903_email_reminder_switch.sql` | 2 | `3532b9828c75a57486d25b28206ee64c00878f38ebbfd68a41827c11baea90c0` | `eb2cb2f7746572b896c21e8cf65bc6075a1747c31b83716a583abe5f23748ac4` |
+| `VERIFY_20261223014707_block_boundary_allows_closing.sql` | 2 | `b0c980fa1e439c6ccb04d090264e55ec45dd06efc193e369f23025446d33cab3` | `9c46d0517f4fc7763b0be3c54c09c2b006b6522441e84b48cc9b68a59806aba5` |
+| `VERIFY_20261223014705_moderation_latin_word_start.sql` | 2 | `c7b5fdd7aed39023edf24c6c52215e0b36b20886dbb71ee0835a8eeca1ffbf5a` | `53187b830d84d58c319b4d6b82cf8bcca8ba57776da3b1757054cf33c105f585` |
+| `VERIFY_20261222182610_listing_sold_without_buyer.sql` | 2 | `c2cd3f6a95749ff84681645dd36a25c45fe29d238bcccb66980e96b84d849e7d` | `194524e7221d907a1d7acb1e78e0755f2b8af01918a0f82b078ff370a1ac86e1` |
+| `VERIFY_20261222180810_community_reply_survives_parent.sql` | 2 | `ff47cd6404973217b5d858dee8d132db42a6df26611bd79b850967d391048b47` | `e33a1e45c4ded6e5729e7fe06dc9e43e7367669269619cdf4b8ab5aad656f5d1` |
+| `VERIFY_20261207155104_community_campus_manual.sql` | 3 | `2ef9161b8348bda5484bdd48772d119ef9b1ddbe192e038712b7b1c12a3356f8` | `f8c9f71c9fc8a9f93f8f89ee1b75ebe351898d670249641b9a0c4219a736e528` |
+| `VERIFY_20261125004742_community_event_sync_cap.sql` | 3 | `9100124c52d6c9524b4a28ce24a9bf7b67f0dfc460f8e5f458fc2c4729b36f5d` | `f73ce24d57fc8fa638e82ef66de6efe21e163883afa0e51bbfcc95032851d1e7` |
+| `VERIFY_reply_notice_switch.sql` | 19 | `5b07b7308f7c825273af387ad15749eac8fc98947730a4bbeb0d67e5e88caa82` | `201b50abd79e145736d32e2ff3682da2d61578f1fca129ef4c80208b5d8c6ebe` |
+
+#### Before every run
+
+- `COMMUNITY_SYNC_CAMPUS_EVENTS` is not set in any Vercel environment; otherwise stop.
+- A ledger read by name holds `20261229171725_saved_search_ride_route`, and the release owner holds the result that Q passed step 11 on this database; otherwise stop.
+- `SELECT singleton, enabled FROM private.community_member_event_config;` returns exactly one row with singleton true and enabled true; otherwise stop.
+- `SELECT singleton, enabled FROM private.community_reply_notice_config;` returns exactly one row with singleton true and enabled true; otherwise stop.
+
+#### Application steps
+
+| Step | Operation | File | Expected NOTICE |
+|---:|---|---|---|
+| 1 | PRECHECK | `PRECHECK_20261230202314_everyday_words.sql` | none |
+| 2 | APPLY | `20261230202314_everyday_words.sql` | none |
+| 3 | VERIFY | `VERIFY_20261230202314_everyday_words.sql` | `everyday_words_verified` |
+| 4 | VERIFY | `VERIFY_20261229171725_saved_search_ride_route.sql` | `community_member_events_switch\|enabled=t` |
+| 5 | VERIFY | `VERIFY_20261224165903_email_reminder_switch.sql` | `email_reminder_switch_verified` |
+| 6 | VERIFY | `VERIFY_20261223014707_block_boundary_allows_closing.sql` | `block_boundary_allows_closing_verified` |
+| 7 | VERIFY | `VERIFY_20261223014705_moderation_latin_word_start.sql` | `moderation_latin_word_start_verified` |
+| 8 | VERIFY | `VERIFY_20261222182610_listing_sold_without_buyer.sql` | `listing_sold_without_buyer_verified` |
+| 9 | VERIFY | `VERIFY_20261222180810_community_reply_survives_parent.sql` | `community_reply_survives_parent_verified` |
+| 10 | VERIFY | `VERIFY_20261207155104_community_campus_manual.sql` | `community_campus_manual_verified` |
+| 11 | VERIFY | `VERIFY_20261125004742_community_event_sync_cap.sql` | `community_event_sync_cap_verified` |
+| 12 | VERIFY | `VERIFY_reply_notice_switch.sql` | `community_reply_notice_switch\|enabled=t` |
+
+The order is `20261230202314` (W). Run through step 12, then repeat both switch reads above;
+each still returns one row with enabled true. A run that stops after step 3 has not finished.
+Never run both databases at once. The Expected NOTICE column describes psql; a fresh local
+replay prints the switches at their default, enabled=f. The hosted endpoint returns no NOTICE,
+so its response is judged by the rule above. The branch merges only after step 12 passes on
+production, then receives its supervised H5 release.
+
+W changes no function, trigger, policy or grant. Its 25 original rows are retained, inactive.
+To restore the prior word list, a new migration uses one UPDATE to turn those old rows on
+and one UPDATE to turn the new phrases off; follow Migration roll-forward. The switch sections keep VERIFY of Q. No earlier VERIFY is superseded.
+The frozen diagnostic exceptions recorded in Q's section remain unchanged.
+
+#### If a step fails
+
+Stop at the first failure and record the HTTP status and first error line. Do not edit the ledger
+or repair database objects by hand. Read the ledger by name before sending an APPLY again.
+
+| Failure | State of the database | Next |
+|---|---|---|
+| No answer to a PRECHECK, VERIFY or switch read | Not judged: no response, an unrecognized response body, or a connection, load, timeout or shutdown error (SQLSTATE classes 08, 40, 53, 57 and 58, and 55P03 and XX000). That request changed nothing; the ledger says whether W is applied | Stop. Only with the release owner's approval, start again at the step given by the ledger. |
+| PRECHECK fails | This run changed nothing; `everyday_words_precheck_missing_or_inactive` means a required row is missing or already inactive, including an already applied W; `everyday_words_precheck_existing_phrase` means a replacement phrase already exists | Stop. Fix nothing on the database; the release owner reviews the error. |
+| APPLY: committed | The ledger holds the stem | Continue at step 3. |
+| APPLY: absent | Repeated reads do not hold the stem | Stop. Only with the release owner's approval, start again at PRECHECK. |
+| APPLY: unknown | No ledger read succeeded | Send nothing until a ledger read by name succeeds. |
+| VERIFY of W fails | W is applied but not as reviewed | Stop. Follow Migration roll-forward. |
+| Steps 4-12 or a switch read fail | W is applied | Stop. Change no switch. Revise this section and its test first. |
+
+A ledger read by name for `20261230202314_everyday_words` gives the starting step:
+
+| Ledger holds | Start at step |
+|---|---:|
+| `20261230202314_everyday_words` absent | 1 |
+| `20261230202314_everyday_words` | 3 |
+
+W adds no function. The schema probe does not compare keyword rows; its ledger entry and
+VERIFY establish whether the word list is applied as reviewed.
+
 ## Reply notice switch
 
 > When: migration `20261120100354_community_watch_save_activity` has been
@@ -2197,6 +2443,10 @@ and no script.
      On a database where `20261223172052_write_limits_and_moderation` is applied, run
      `supabase/_ops/VERIFY_20261223172052_write_limits_and_moderation.sql` instead of
      `VERIFY_20261223172050_post_translation_server_owned.sql`: N carries those checks on
+     with its function bodies and prints the same member switch line.
+     On a database where `20261229171725_saved_search_ride_route` is applied, run
+     `supabase/_ops/VERIFY_20261229171725_saved_search_ride_route.sql` instead of
+     `VERIFY_20261223172052_write_limits_and_moderation.sql`: Q carries those checks on
      with its function bodies and prints the same member switch line.
 2. The H5 deployment that reads this database is the P3 release or later. The
    same deployment carries `api/notification-digest.js`, which keeps both keys
@@ -2536,6 +2786,11 @@ On a database where `20261223172052_write_limits_and_moderation` is applied, run
 `supabase/_ops/VERIFY_20261223172052_write_limits_and_moderation.sql` instead of
 `VERIFY_20261223172050_post_translation_server_owned.sql`, in condition 1 and in the sentences
 above: N carries those checks on with its function bodies and prints the same switch line.
+
+On a database where `20261229171725_saved_search_ride_route` is applied, run
+`supabase/_ops/VERIFY_20261229171725_saved_search_ride_route.sql` instead of
+`VERIFY_20261223172052_write_limits_and_moderation.sql`, in condition 1 and in the sentences
+above: Q carries those checks on with its function bodies and prints the same switch line.
 
 ## Hotfix deploy
 

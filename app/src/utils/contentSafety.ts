@@ -130,22 +130,23 @@ export function isReservedNickname(raw: string): boolean {
    carried came off in D-69 (U2). A line in \u escapes is a line changed
    since then: new lines in this file are ASCII. */
 const SENSITIVE_WORDS_ZH = [
-  '代写', '代考', '代课', '代发', '刷单', '刷赞', '刷粉',
+  '\u4ee3\u5199', '\u4ee3\u8003', '\u5237\u5355', '\u5237\u8d5e', '\u5237\u7c89',
   '招嫖', '援交', '一夜情', '约炮',
-  // gambling; betting; "spinach", the homophone betting is written as
-  '\u8d4c\u535a', '\u535a\u5f69', '\u83e0\u83dc',
+  // gambling; betting
+  '\u8d4c\u535a', '\u535a\u5f69',
   // 发票 came off in 20260903023000: it is the word for a receipt, so it
   // refused 带发票 / 有发票吗？ — routine in Chinese secondhand listings.
   '办证', '假证', '假币',
-  '贷款', '套现', '黑户',
+  '\u5957\u73b0', '\u9ed1\u6237',
   // Currency exchange (compliance: unlicensed money transmission / laundering).
   // Conservative multi-char phrases only — never bare 美元/人民币/dollar, which
-  // would block legit price mentions. Mirror of migration 071's seed.
-  '换汇', '外汇', '汇率', '套汇', '炒汇', '换美元', '换美金', '换美刀', '换人民币', '换rmb', '换软妹币',
+  // would block legit price mentions. Migration 071's seed, except the bare
+  // exchange-rate word, which 20261230202314 turned off as an everyday word.
+  '\u6362\u6c47', '\u5916\u6c47', '\u5957\u6c47', '\u7092\u6c47', '\u6362\u7f8e\u5143', '\u6362\u7f8e\u91d1', '\u6362\u7f8e\u5200', '\u6362\u4eba\u6c11\u5e01', '\u6362rmb', '\u6362\u8f6f\u59b9\u5e01',
   '兑换美元', '兑换美金', '兑换人民币', '兑换外汇', '美元换人民币', '人民币换美元', '美金换人民币', '人民币换美金',
   '买美元', '卖美元', '买人民币', '卖人民币', '兑美元', '兑美金', '兑人民币',
-  // cannabis; crystal meth; ecstasy
-  '\u5927\u9ebb', '\u51b0\u6bd2', '\u6447\u5934\u4e38',
+  // crystal meth; ecstasy
+  '\u51b0\u6bd2', '\u6447\u5934\u4e38',
   '枪支', '弹药',
   // crossing a border illegally
   '\u5077\u6e21',
@@ -154,7 +155,7 @@ const SENSITIVE_WORDS_ZH = [
 ]
 
 const SENSITIVE_WORDS_EN = [
-  'escort', 'onlyfans', 'porn',
+  'onlyfans', 'porn',
   // 'weed' is four characters, so it matches on word boundaries and refuses
   // "Weed killer, half bottle" and "Weeding tool". The database does not carry it.
   'cocaine', 'meth',

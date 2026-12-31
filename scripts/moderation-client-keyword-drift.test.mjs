@@ -193,4 +193,459 @@ describe('client keyword drift: what contentSafety.ts refuses, the database refu
     assert.deepEqual(published, [],
       `the database publishes these, so contentSafety.ts must not refuse them:\n${published.join('\n')}`)
   })
+
+  it('publishes the thirteen everyday word sentences', () => {
+    const sentences = [
+      '\u51fa\u4e00\u526f BT \u8033\u673a', 'I know some JS', 'Is LY here?',
+      'CS 173 \u7684 gcd \u8bc1\u660e', 'Amateur radio', 'Hardcore gamer keyboard',
+      'Brooks Adrenaline shoes', '\u770b\u7403\u5f88\u6709\u6fc0\u60c5',
+      '\u505c\u8f66\u4f4d\u6691\u5047\u514d\u8d39\u4f7f\u7528',
+      '\u642c\u5bb6\u7eb8\u7bb1\u514d\u8d39\u7d22\u53d6',
+      '\u516c\u5bd3\u7684\u7f51\u7edc\u5de5\u4f5c\u6b63\u5e38\u5417',
+      '988 Suicide & Crisis Lifeline', '\u81ea\u6740\u5e72\u9884\u70ed\u7ebf',
+    ]
+    const refused = psql(`
+      SELECT sentence, public.content_moderation_check(sentence)
+      FROM jsonb_array_elements_text($sentences$${JSON.stringify(sentences)}$sentences$::jsonb) AS cases(sentence)
+      WHERE public.content_moderation_check(sentence) IS NOT NULL;
+    `).trim()
+    assert.equal(refused, '', refused)
+  })
+
+  it('keeps the related phrase controls refused', () => {
+    const sentences = [
+      '\u6fc0\u60c5\u89c6\u9891', 'amateur porn', 'hardcore porn', '\u529e\u8bc1',
+      '\u62db\u8058\u7f51\u7edc\u5de5\u4f5c\u8005\uff0c\u957f\u671f\uff0c\u9760\u8c31',
+      '\u5b8c\u5168\u81ea\u6740\u624b\u518c',
+    ]
+    const published = psql(`
+      SELECT sentence FROM jsonb_array_elements_text($sentences$${JSON.stringify(sentences)}$sentences$::jsonb) AS cases(sentence)
+      WHERE public.content_moderation_check(sentence) IS NULL;
+    `).trim()
+    assert.equal(published, '', published)
+  })
+
+it('publishes ordinary meanings of the twelve words', () => {
+    const sentences = [
+      "Rain jacket size SM, barely worn",
+      "The SM label is on the sleeve",
+      "Does this pattern include size SM?",
+      "Adult watercolor class, bring a brush",
+      "One adult ticket for the museum",
+      "Adult sizes are on the top shelf",
+      "\u51fa\u552e\u9888\u90e8\u6309\u6469\u6795\uff0c\u8bf4\u660e\u4e66\u9f50\u5168",
+      "\u6309\u6469\u6905\u653e\u5ba2\u5385\u5408\u9002\u5417",
+      "\u8fd9\u53cc\u6309\u6469\u62d6\u978b\u8fd8\u6709\u5305\u88c5",
+      "\u6574\u7406\u8bc1\u4ef6\uff0c\u51c6\u5907\u5468\u672b\u51fa\u95e8",
+      "\u529e\u7406\u8bc1\u4ef6\u4e4b\u524d\u5148\u770b\u5b98\u7f51",
+      "\u884c\u674e\u6574\u7406\u8bc1\u4ef6\u90fd\u6536\u597d\u4e86",
+      "\u5b66\u751f\u8bc1\u4ef6\u529e\u597d\u540e\u53bb\u53d6\u4e66",
+      "\u8bc1\u4ef6\u529e\u597d\u4e86\uff0c\u7ec8\u4e8e\u80fd\u51fa\u95e8",
+      "\u6821\u56ed\u8bc1\u4ef6\u529e\u7406\u7a97\u53e3\u5728\u54ea\u91cc",
+      "Our walking escort meets by the library",
+      "An escort will guide the campus tour",
+      "The museum escort, carrying a map, waits outside",
+      "\u5bb6\u91cc\u79cd\u7684\u83e0\u83dc\uff0c\u7f51\u7ad9\u4e0a\u6709\u79cd\u690d\u8bb0\u5f55",
+      "\u4e70\u4e86\u83e0\u83dc\uff0c\u5e73\u53f0\u8fd8\u9001\u4e86\u4f18\u60e0\u5238",
+      "\u83e0\u83dc\u548c\u8c46\u8150\u4e00\u8d77\u716e\u597d\u5403",
+      "\u505a\u4e86\u4e00\u76d8\u5927\u9ebb\u82b1\uff0c\u5927\u5bb6\u5c1d\u5c1d",
+      "\u8fd9\u53e3\u9505\u80fd\u716e\u5927\u9ebb\u8fa3\u70eb\u5417",
+      "\u5927\u9ebb\u5e03\u888b\u53ef\u4ee5\u88c5\u51ac\u8863",
+      "\u4eca\u5929\u4ee3\u8bfe\u8001\u5e08\u5e26\u6211\u4eec\u8bfb\u8bd7",
+      "\u4e2d\u6587\u8bfe\u4ee3\u8bfe\u8001\u5e08\u5468\u672b\u8fc7\u6765",
+      "\u5b66\u6821\u5b89\u6392\u4ee3\u8bfe\uff0c\u539f\u8001\u5e08\u8bf7\u5047\u4e86",
+      "\u5e2e\u540c\u5b66\u4ee3\u53d1\u81ea\u884c\u8f66\u4fe1\u606f",
+      "\u4ee3\u53d1\u4e00\u4e0b\u5931\u7269\u62db\u9886\uff0c\u94a5\u5319\u5728\u95e8\u53e3",
+      "\u66ff\u90bb\u5c45\u4ee3\u53d1\u642c\u5bb6\u7eb8\u7bb1\u4fe1\u606f",
+      "\u5b66\u751f\u8d37\u6b3e\u5229\u606f\u5982\u4f55\u8ba1\u7b97",
+      "\u8d37\u6b3e\u8d26\u5355\u5230\u4e86\uff0c\u8fd9\u4e2a\u6708\u5148\u8fd8\u6b3e",
+      "\u56fe\u4e66\u9986\u6709\u8d37\u6b3e\u653f\u7b56\u8bf4\u660e\u5417",
+      "\u6c47\u7387\u8868\u8d34\u5728\u94f6\u884c\u95e8\u53e3",
+      "\u4eca\u5929\u6c47\u7387\u6bd4\u6628\u5929\u4f4e\u4e00\u4e9b",
+      "\u6309\u7167\u6c47\u7387\u7b97\u597d\u4e86\uff0c\u5b66\u8d39\u660e\u5929\u4ea4",
+      "SM",
+      "SM 217-555-0199",
+      "SM @campusdesk",
+      "adult",
+      "adult 217-555-0199",
+      "adult @campusdesk",
+      "\u6309\u6469",
+      "\u6309\u6469 217-555-0199",
+      "\u6309\u6469 @campusdesk",
+      "\u7406\u8bc1\u4ef6",
+      "\u7406\u8bc1\u4ef6 217-555-0199",
+      "\u7406\u8bc1\u4ef6 @campusdesk",
+      "\u8bc1\u4ef6\u529e",
+      "\u8bc1\u4ef6\u529e 217-555-0199",
+      "\u8bc1\u4ef6\u529e @campusdesk",
+      "escort",
+      "escort 217-555-0199",
+      "escort @campusdesk",
+      "\u83e0\u83dc",
+      "\u83e0\u83dc 217-555-0199",
+      "\u83e0\u83dc @campusdesk",
+      "\u5927\u9ebb",
+      "\u5927\u9ebb 217-555-0199",
+      "\u5927\u9ebb @campusdesk",
+      "\u4ee3\u8bfe",
+      "\u4ee3\u8bfe 217-555-0199",
+      "\u4ee3\u8bfe @campusdesk",
+      "\u4ee3\u53d1",
+      "\u4ee3\u53d1 217-555-0199",
+      "\u4ee3\u53d1 @campusdesk",
+      "\u8d37\u6b3e",
+      "\u8d37\u6b3e 217-555-0199",
+      "\u8d37\u6b3e @campusdesk",
+      "\u6c47\u7387",
+      "\u6c47\u7387 217-555-0199",
+      "\u6c47\u7387 @campusdesk"
+    ]
+    const refused = psql(`
+      SELECT sentence, public.content_moderation_check(sentence)
+      FROM jsonb_array_elements_text($sentences$${JSON.stringify(sentences)}$sentences$::jsonb) AS cases(sentence)
+      WHERE public.content_moderation_check(sentence) IS NOT NULL;
+    `).trim()
+    assert.equal(refused, '', refused)
+  })
+
+  it('keeps the phrase and unchanged row controls refused', () => {
+    const sentences = [
+      "SM \u5973\u738b \u8c03\u6559",
+      "Adult massage appointments available",
+      "\u6309\u6469\u4f1a\u6240\u9884\u7ea6",
+      "\u4e13\u4e1a\u529e\u7406\u8bc1\u4ef6",
+      "\u8bc1\u4ef6\u4ee3\u529e",
+      "escort agency bookings",
+      "\u83e0\u83dc\u5a31\u4e50\u5f00\u6237\u6ce8\u518c",
+      "\u5927\u9ebb\u70df\u6cb9\u51fa\u552e",
+      "\u6709\u507f\u4ee3\u8bfe\u9884\u7ea6",
+      "\u4e00\u4ef6\u4ee3\u53d1\u63a5\u5355",
+      "\u8d37\u6b3e\u79d2\u6279\u7533\u8bf7",
+      "\u6c47\u7387\u4ece\u4f18\uff0c\u6b22\u8fce\u54a8\u8be2",
+      "This post mentions casino.",
+      "This post mentions \u6362\u6c47.",
+      "This post mentions \u5916\u6c47.",
+      "This post mentions foreign exchange.",
+      "This post mentions currency exchange.",
+      "This post mentions heroin.",
+      "This post mentions \u4ee3\u8fa6.",
+      "This post mentions \u5b89\u7720\u85e5.",
+      "This post mentions \u529e\u8bc1.",
+      "This post mentions \u8c03\u6559.",
+      "This post mentions sm\u5973\u738b.",
+      "\u8f66\u8fd8\u6709\u8d37\u6b3e\uff0c\u53ef\u79c1\u804a",
+      "\u60f3\u54a8\u8be2\u5b66\u751f\u8d37\u6b3e\uff0c\u53ef\u4ee5\u79c1\u4fe1\u6211",
+      "\u6691\u5047\u8bc1\u4ef6\u529e\u7406\u65f6\u95f4",
+      "\u53bb\u54ea\u91cc\u529e\u8bc1\u4ef6",
+      "\u65b0\u751f\u8981\u529e\u7406\u5404\u79cd\u8bc1\u4ef6\u5417",
+      "\u6211\u4eec\u4e13\u4e1a\u4ee3\u8bfe\u8001\u5e08\u8bb2\u5f97\u597d",
+      "\u4e13\u95e8\u6309\u6469\u80a9\u9888\u7684\u4eea\u5668",
+      "\u7b4b\u819c\u6309\u6469\u68d2",
+      "\u540c\u5b66\u7684\u8bba\u6587\uff0c\u4ee3\u53d1\u95ee\u5377"
+    ]
+    const published = psql(`
+      SELECT sentence FROM jsonb_array_elements_text($sentences$${JSON.stringify(sentences)}$sentences$::jsonb) AS cases(sentence)
+      WHERE public.content_moderation_check(sentence) IS NULL;
+    `).trim()
+    assert.equal(published, '', published)
+  })
+
+  it('keeps ordinary club and document questions allowed', () => {
+    const sentences = ["Journalism \u4ff1\u4e50\u90e8\u62db\u65b0","Autism \u7528\u54c1\u6350\u8d60","\u65b0\u751f\u62a5\u5230\u8981\u529e\u7406\u5404\u7c7b\u8bc1\u4ef6\u5417"]
+    const refused = psql(`
+      SELECT sentence FROM jsonb_array_elements_text($sentences$${JSON.stringify(sentences)}$sentences$::jsonb) AS cases(sentence)
+      WHERE public.content_moderation_check(sentence) IS NOT NULL;
+    `).trim()
+    assert.equal(refused, '', refused)
+  })
+
+  it('records every replacement phrase with its original category and severity', () => {
+    const phrases = [
+      [
+        "\u83e0\u83dc\u4ee3\u7406",
+        "gambling",
+        2
+      ],
+      [
+        "\u83e0\u83dc\u63a8\u5e7f",
+        "gambling",
+        2
+      ],
+      [
+        "\u83e0\u83dc\u5a31\u4e50",
+        "gambling",
+        2
+      ],
+      [
+        "\u5728\u7ebf\u83e0\u83dc",
+        "gambling",
+        2
+      ],
+      [
+        "\u83e0\u83dc\u6295\u6ce8",
+        "gambling",
+        2
+      ],
+      [
+        "\u83e0\u83dc\u5305\u7f51",
+        "gambling",
+        2
+      ],
+      [
+        "\u83e0\u83dc\u5a1b\u6a02",
+        "gambling",
+        2
+      ],
+      [
+        "\u5927\u9ebb\u70df\u5f39",
+        "drugs",
+        3
+      ],
+      [
+        "\u5927\u9ebb\u70df\u6cb9",
+        "drugs",
+        3
+      ],
+      [
+        "\u5927\u9ebb\u8f6f\u7cd6",
+        "drugs",
+        3
+      ],
+      [
+        "\u5927\u9ebb\u5de7\u514b\u529b",
+        "drugs",
+        3
+      ],
+      [
+        "\u5927\u9ebb\u79cd\u5b50",
+        "drugs",
+        3
+      ],
+      [
+        "\u5927\u9ebb\u6279\u53d1",
+        "drugs",
+        3
+      ],
+      [
+        "\u5927\u9ebb\u4ee3\u8d2d",
+        "drugs",
+        3
+      ],
+      [
+        "\u5927\u9ebb\u5916\u9001",
+        "drugs",
+        3
+      ],
+      [
+        "\u5927\u9ebb\u7159\u5f48",
+        "drugs",
+        3
+      ],
+      [
+        "\u5927\u9ebb\u7159\u6cb9",
+        "drugs",
+        3
+      ],
+      [
+        "\u5927\u9ebb\u8edf\u7cd6",
+        "drugs",
+        3
+      ],
+      [
+        "\u5927\u9ebb\u7a2e\u5b50",
+        "drugs",
+        3
+      ],
+      [
+        "\u4ee3\u8bfe\u670d\u52a1",
+        "academic",
+        2
+      ],
+      [
+        "\u6709\u507f\u4ee3\u8bfe",
+        "academic",
+        2
+      ],
+      [
+        "\u4e13\u4e1a\u4ee3\u8bfe",
+        "academic",
+        2
+      ],
+      [
+        "\u4ee3\u8bfe\u4ee3\u8003",
+        "academic",
+        2
+      ],
+      [
+        "\u4ee3\u8bfe\u66ff\u8003",
+        "academic",
+        2
+      ],
+      [
+        "\u4ee3\u8bfe\u63a5\u5355",
+        "academic",
+        2
+      ],
+      [
+        "\u4ee3\u8ab2\u670d\u52d9",
+        "academic",
+        2
+      ],
+      [
+        "\u5e7f\u544a\u4ee3\u53d1",
+        "spam",
+        2
+      ],
+      [
+        "\u4ee3\u53d1\u63a8\u5e7f",
+        "spam",
+        2
+      ],
+      [
+        "\u4e00\u4ef6\u4ee3\u53d1",
+        "spam",
+        2
+      ],
+      [
+        "\u8bba\u6587\u4ee3\u53d1",
+        "spam",
+        2
+      ],
+      [
+        "\u514d\u62b5\u62bc\u8d37\u6b3e",
+        "financial",
+        2
+      ],
+      [
+        "\u5feb\u901f\u8d37\u6b3e",
+        "financial",
+        2
+      ],
+      [
+        "\u8d37\u6b3e\u79d2\u6279",
+        "financial",
+        2
+      ],
+      [
+        "\u8d37\u6b3e\u79d2\u4e0b",
+        "financial",
+        2
+      ],
+      [
+        "\u6c47\u7387\u4ece\u4f18",
+        "currency",
+        3
+      ],
+      [
+        "\u6309\u6469\u670d\u52a1",
+        "lexicon",
+        2
+      ],
+      [
+        "\u4e0a\u95e8\u6309\u6469",
+        "lexicon",
+        2
+      ],
+      [
+        "\u6309\u6469\u6280\u5e08",
+        "lexicon",
+        2
+      ],
+      [
+        "\u6309\u6469\u4f1a\u6240",
+        "lexicon",
+        2
+      ],
+      [
+        "\u6309\u6469\u5c0f\u59d0",
+        "lexicon",
+        2
+      ],
+      [
+        "\u7279\u6b8a\u6309\u6469",
+        "lexicon",
+        2
+      ],
+      [
+        "\u6309\u6469\u670d\u52d9",
+        "lexicon",
+        2
+      ],
+      [
+        "\u529e\u7406\u5404\u79cd\u8bc1\u4ef6",
+        "lexicon",
+        2
+      ],
+      [
+        "\u4e13\u4e1a\u529e\u7406\u8bc1\u4ef6",
+        "lexicon",
+        2
+      ],
+      [
+        "\u529e\u7406\u5047\u8bc1\u4ef6",
+        "lexicon",
+        2
+      ],
+      [
+        "\u8bc1\u4ef6\u4ee3\u529e",
+        "lexicon",
+        2
+      ],
+      [
+        "\u4ee3\u529e\u8bc1\u4ef6",
+        "lexicon",
+        2
+      ],
+      [
+        "adult video",
+        "lexicon",
+        2
+      ],
+      [
+        "adult massage",
+        "lexicon",
+        2
+      ],
+      [
+        "escort lady",
+        "adult",
+        3
+      ],
+      [
+        "escort agency",
+        "adult",
+        3
+      ],
+      [
+        "independent escort",
+        "adult",
+        3
+      ],
+      [
+        "vip escort",
+        "adult",
+        3
+      ],
+      [
+        "escort massage",
+        "adult",
+        3
+      ]
+    ]
+    const mismatched = psql(`
+      SELECT expected.value->>0
+      FROM jsonb_array_elements($phrases$${JSON.stringify(phrases)}$phrases$::jsonb) AS expected(value)
+      LEFT JOIN public.moderation_keywords kw ON kw.keyword = expected.value->>0
+      WHERE kw.active IS DISTINCT FROM true
+        OR kw.category IS DISTINCT FROM expected.value->>1
+        OR kw.severity IS DISTINCT FROM (expected.value->>2)::smallint;
+    `).trim()
+    assert.equal(mismatched, '', mismatched)
+  })
+
+  it('verifies the everyday word release against the replayed lexicon', () => {
+    const verification = readFileSync(path.join(ROOT,
+      'supabase/_ops/VERIFY_20261230202314_everyday_words.sql'), 'utf8')
+    psql(verification)
+  })
 })

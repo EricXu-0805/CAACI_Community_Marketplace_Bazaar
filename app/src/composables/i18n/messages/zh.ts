@@ -1312,7 +1312,7 @@ const zh: Record<string, string> = {
   'follow.signInHint': '登录后即可查看你关注的人。',
 
   'savedSearch.title': '订阅搜索',
-  'savedSearch.hint': '新商品的标题或描述里同时出现你写的每个词时，会第一时间通知你。英文商品没有中文翻译，想收到英文商品请用英文词。',
+  'savedSearch.hint': '新商品的标题、描述或拼车路线里同时出现你写的每个词时，会第一时间通知你。多个词用空格隔开。英文商品没有中文翻译，想收到英文商品请用英文词。',
   'savedSearch.empty': '还没订阅,点右下角 + 新建一条。',
   'savedSearch.new': '新建订阅',
   'savedSearch.keyword': '关键词',

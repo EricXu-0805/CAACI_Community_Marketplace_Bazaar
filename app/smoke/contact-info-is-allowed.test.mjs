@@ -57,6 +57,11 @@ async function loadCheckContent() {
 const KINDS = ['post', 'comment', 'message', 'item_title', 'item_desc']
 
 const MUST_PUBLISH = [
+  ...["\u4ee3\u8bfe","\u4ee3\u53d1","\u83e0\u83dc","\u8d37\u6b3e","\u6c47\u7387","\u5927\u9ebb","escort"].flatMap(word => [
+    ['an everyday word', word],
+    ['an everyday word with a phone', word + ' 217-555-0199'],
+    ['an everyday word with an account', word + ' @campusdesk'],
+  ]),
   ['WeChat, Chinese', '加微信 lisa2024'],
   ['WeChat, latin', 'add me on wechat'],
   ['WeChat, the shorthand', 'vx: illinimarket'],
@@ -117,7 +122,7 @@ const MUST_PUBLISH = [
 
 const MUST_REFUSE = [
   ['blocklisted term, Chinese', '代写论文 100 一篇', 'sensitive_word'],
-  ['blocklisted term, English', 'escort service downtown', 'sensitive_word'],
+  ['blocklisted term, English', 'casino downtown', 'sensitive_word'],
   ['blocklisted term, obfuscated', '代­写论文', 'sensitive_word'],
   ['URL shortener', 'details at bit.ly/abc123', 'suspicious_link'],
   ['bare URL', 'see https://example.com/listing', 'suspicious_link'],
