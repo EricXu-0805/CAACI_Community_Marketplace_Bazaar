@@ -180,7 +180,9 @@ function saveToHistory(text: string) {
   writeAccountPrivateStorage(STORAGE_KEY, JSON.stringify(recent.value))
 }
 
-function onSubmit() {
+function onSubmit(e?: { detail?: { value?: string } }) {
+  // uni hands what is typed to `query` at most every 100 ms; Enter carries the words the box shows.
+  if (typeof e?.detail?.value === 'string') query.value = e.detail.value
   const text = query.value.trim()
   // Emptied on a page that opened with the words of a search, the market drops that search.
   if (!text && !openedWith) return
