@@ -446,6 +446,7 @@ import { useCommunityEvents } from '../../composables/useCommunityEvents'
 import { hasVisibleText, type CommunityEvent } from '../../utils/communityEvents'
 import { dimsToAspectStyle, readNaturalDims } from '../../utils/imgStyle'
 import { resolveHtmlElement } from '../../utils/domElement'
+import { keepTextareaInStep } from '../../composables/nativeTextarea'
 import type { ImageDim, Post, PostComment } from '../../types'
 import { BASE_URL } from '../../config/runtime'
 import EventCard from '../../components/EventCard.vue'
@@ -1267,6 +1268,8 @@ watch(commentInputEl, reference => {
   resolveHtmlElement(reference)?.querySelector<HTMLTextAreaElement>('textarea')?.setAttribute('enterkeyhint', 'send')
 }, { flush: 'post' })
 // #endif
+// A box emptied by a send stays empty when the last keys before it are handed over late.
+keepTextareaInStep(commentInputEl, commentText)
 useDomKeydown(commentInputEl, onCommentKeydown)
 
 function onCommentKeydown(e: KeyboardEvent) {
