@@ -134,6 +134,8 @@ function namesWords(request: Request, words: string[]) {
 test('an empty search goes on in all boards and the latest activity of the community', async ({ page }) => {
   const f = await seedSearchRequest(page)
   const board = 'campus-life'
+  const addresses: string[] = []
+  page.on('framenavigated', frame => { if (frame === page.mainFrame()) addresses.push(frame.url()) })
   // Reached by taps: a page opened at an address with a query is drawn anew by the next tab switch.
   await page.goto('/#/pages/plaza/index')
   await page.getByRole('button', { name: f.copy['a11y.search'], exact: true }).click()
@@ -154,11 +156,16 @@ test('an empty search goes on in all boards and the latest activity of the commu
   const asked: string[] = []
   page.on('request', request => { if (namesWords(request, ['desk', 'lamp'])) asked.push(`${decodeURIComponent(request.url())} ${request.postData() || ''}`) })
   await line.click()
+  await expect(page).toHaveURL(/#\/pages\/plaza\/index\?view=all$/)
+  await expect(page.locator('.search-bar .sb-input input')).toHaveValue('desk lamp')
   await expect(page.locator('.board-filters .board-chip.active')).toHaveText(f.copy['plaza.allBoards'])
   await expect(page.getByRole('tab', { name: f.copy['plaza.tab.active'], exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect(page.locator('.empty .state-btn')).toBeVisible()
   expect(asked.length).toBeGreaterThan(0)
   expect(asked.filter(text => text.includes(board))).toEqual([])
+  await page.locator('.empty .state-btn').click()
+  await expect(page.locator('.topic-title-input input')).toHaveValue('desk lamp')
+  expect(addresses.filter(address => /desk|lamp/.test(decodeURIComponent(address)))).toEqual([])
 })
 
 test('control: a search with results offers no community line', async ({ page }) => {
