@@ -488,7 +488,7 @@
         <text class="divider"></text>
         <text>{{ t('home.endOf') }} · {{ filteredItems.length }} {{ tc('home.results', filteredItems.length) }}</text>
         <text class="divider"></text>
-      </view>
+      </view><!-- #ifdef H5 --><SearchNextSteps v-if="stepsOffered && wordsRead === searchText && filteredItems.length && !hasMore && !loading && !initialLoading && !fetchError"><view class="empty-btn empty-btn-search" role="button" :aria-label="t('home.notifyWhenPosted')" @click="goSavedSearch">{{ t('home.notifyWhenPosted') }}</view><view class="empty-link" role="button" @click="openCommunity('all', searchText)"><text>{{ t('home.searchCommunity', { q: searchText.trim() }) }}</text><UIcon name="chevron-right" size="sm" color="ink-soft" /></view></SearchNextSteps><!-- #endif -->
       <!-- Empty -->
       <button v-if="sortBy === 'recommended' && !hasMore && !loading" class="discovery-all" @click="setBrowseMode('latest')">{{ t('discovery.allLatest') }}</button>
       <button v-if="!loading && !filteredItems.length && hiddenIds.size" class="discovery-all" :disabled="discoveryChanging" @click="onRestoreHidden">{{ t('discovery.restoreAll', { count: hiddenIds.size }) }}</button>
@@ -512,7 +512,7 @@
         <text class="empty-title">{{ activeFilterCount > 0 || selectedCategory ? t('home.filteredEmpty') : searchText ? t('home.noResults') : (listingType === 'wanted' ? t('home.emptyWantedTitle') : t('home.emptyTitle')) }}</text>
         <text class="empty-sub">{{ activeFilterCount > 0 || selectedCategory ? t('home.filteredEmptyHint') : searchText ? t('home.tryOther') : (listingType === 'wanted' ? t('home.emptyWantedSub') : t('home.emptySub')) }}</text>
         <view v-if="activeFilterCount > 0 || selectedCategory" class="empty-btn" role="button" :aria-label="t('home.clearFilters')" @click="selectedCategory = null; onClearAllFilters()">{{ t('home.clearFilters') }}</view>
-        <template v-else-if="searchText">
+        <template v-else-if="searchText/* #ifdef H5 */ && stepsOffered/* #endif */">
           <view class="empty-btn empty-btn-search" role="button" :aria-label="t('home.notifyWhenPosted')" @click="goSavedSearch">{{ t('home.notifyWhenPosted') }}</view>
           <view class="empty-btn empty-btn-search empty-btn-quiet" role="button" :aria-label="t('home.clearSearch')" @click="searchText = ''; onSearch()">{{ t('home.clearSearch') }}</view>
           <!-- No aria-label: the text is its name, and an error report names a tapped element by its label, which would carry the words. -->
@@ -575,7 +575,7 @@ import { BASE_URL } from '../../config/runtime'
 // #endif
 import type { ImageDim } from '../../types'
 // #ifdef H5
-import AppSidebar from '../../components/AppSidebar.vue'; import SearchMeant from '../../components/SearchMeant.vue'
+import AppSidebar from '../../components/AppSidebar.vue'; import SearchMeant from '../../components/SearchMeant.vue'; import SearchNextSteps from '../../components/SearchNextSteps.vue'
 // #endif
 import CustomTabBar from '../../components/CustomTabBar.vue'
 import UBadge from '../../components/UBadge.vue'
@@ -877,7 +877,7 @@ const activeFilterCount = computed(() => {
   if (!searchText.value.trim() && sortBy.value !== 'latest') c++
   return c
 })
-const emptyCategory = computed(() => !!selectedCategory.value && !searchText.value && activeFilterCount.value === 0)
+const emptyCategory = computed(() => !!selectedCategory.value && !searchText.value && activeFilterCount.value === 0)/* #ifdef H5 */; const stepsOffered = computed(() => !!searchText.value && !selectedCategory.value && activeFilterCount.value === 0); const wordsRead = ref('') /* the words the rows were read for: a new search stands in the page a moment before its read */ /* #endif */
 
 const displayItems = computed(() => items.value)
 
@@ -903,7 +903,7 @@ async function fetchItems(options: Parameters<typeof readItems>[0] = {}) {
   const loaded = await readItems(options)
   if (request !== feedRequest) return
   if (loaded) {
-    request.ready = true
+    request.ready = true/* #ifdef H5 */; wordsRead.value = options.search || ''/* #endif */
     currentPage.value = request.page
     void fillViewport()
   }

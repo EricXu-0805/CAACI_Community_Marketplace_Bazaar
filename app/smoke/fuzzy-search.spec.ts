@@ -216,7 +216,8 @@ const listing = (n: number, title: string) => ({
   status: 'active', created_at: new Date(Date.now() - n * HOUR).toISOString(), profile: TOPIC.profile,
 })
 type Listing = ReturnType<typeof listing>
-async function market(page: Page, listings: Listing[], options: Look = {}) {
+/** The market over these listings. `refuseMore` turns down every read behind the first hundred rows. */
+async function market(page: Page, listings: Listing[], { refuseMore, ...options }: { refuseMore?: boolean } & Look = {}) {
   await installTopicFixture(page, { user: null, ...options })
   const calls: { terms_in: string[]; limit_in: number; offset_in: number; category_in: string | null }[] = []
   // ILIKE '%term%': a % inside a term is any text, a _ any one character.
@@ -224,6 +225,7 @@ async function market(page: Page, listings: Listing[], options: Look = {}) {
   await page.route('**/rest/v1/rpc/search_items_fuzzy_v2', route => {
     const asked = route.request().postDataJSON() as (typeof calls)[number]
     calls.push(asked)
+    if (refuseMore && asked.offset_in > 0) return route.fulfill({ status: 500, json: { code: '57014', message: 'canceling statement due to statement timeout' } })
     const found = listings.filter(row => asked.terms_in.some(term => like(term).test(row.title)) && (!asked.category_in || row.category === asked.category_in))
     return route.fulfill({ json: found.slice(asked.offset_in, asked.offset_in + asked.limit_in) })
   })
@@ -262,3 +264,103 @@ test('the listings go on to the last one and end there', async ({ page }) => {
   await page.waitForTimeout(400)
   expect(calls).toHaveLength(last)
 })
+
+// ---- the next steps below the last row ------------------------------------------------------------------------------
+const steps = (page: Page) => page.locator('.search-next-steps')
+const keyboards = (count: number) => Array.from({ length: count }, (_, i) => listing(i + 1, `Keyboard ${i + 1}`))
+
+test('the next steps wait for the last page, move nothing, read nothing and go with the words', async ({ page }) => {
+  const calls = await market(page, keyboards(25))
+  await searchFor(page, 'keyboard stand')
+  await expect(cards(page)).toHaveCount(20)
+  await expect(steps(page)).toHaveCount(0)
+  const before = calls.length
+  const place = () => page.locator('.feed').first().evaluate(root => Math.max(...[root, ...root.querySelectorAll('*')].map(el => el.scrollTop)))
+  await scrollToEnd(page, '.feed')
+  const left = await place()
+  expect(left).toBeGreaterThan(0)
+  await expect(cards(page)).toHaveCount(25)
+  await expect(steps(page).getByRole('button')).toHaveCount(2)
+  expect(await place()).toBe(left)
+  // The page looks once more when the scrolling has stopped; a list at its end asks for nothing then.
+  await page.waitForTimeout(400)
+  expect(calls).toHaveLength(before)
+  await page.locator('.sf-clear:visible').click()
+  await expect(steps(page)).toHaveCount(0)
+  await expect(page.locator('.discovery-controls')).toBeVisible()
+  await expect(steps(page)).toHaveCount(0)
+})
+
+test('the next steps never name new words below the rows of the search before', async ({ page }) => {
+  await market(page, [listing(1, 'Keyboard'), listing(2, 'Piano stool')])
+  await searchFor(page, 'keyboard')
+  await expect(steps(page)).toContainText('keyboard')
+  // The new words stand in the page a moment before their read begins: every state in between is looked at.
+  await page.evaluate(() => {
+    const seen: string[] = []
+    ;(window as unknown as { __steps: string[] }).__steps = seen
+    new MutationObserver(() => {
+      const offered = document.querySelector('.search-next-steps')?.textContent
+      if (offered) seen.push(`${offered} below ${document.querySelector('.card .card-title')?.textContent}`)
+    }).observe(document.body, { childList: true, subtree: true, characterData: true })
+  })
+  await searchFor(page, 'piano')
+  await expect(cards(page)).toHaveText(['Piano stool'])
+  await expect(steps(page)).toContainText('piano')
+  const seen = await page.evaluate(() => (window as unknown as { __steps: string[] }).__steps)
+  expect(seen.length).toBeGreaterThan(0)
+  expect(seen.filter(state => state.includes('piano') && state.includes('below Keyboard'))).toEqual([])
+})
+
+test('no next steps where the list has rows but its next page fails', async ({ page }) => {
+  await market(page, keyboards(113), { refuseMore: true })
+  await searchFor(page, 'keyboard stand')
+  const failed = page.locator('.empty[role="alert"]')
+  await expect.poll(async () => { await scrollToEnd(page, '.feed'); return failed.count() }, { timeout: 40_000 }).toBe(1)
+  expect(await cards(page).count()).toBeGreaterThan(0)
+  await expect(steps(page)).toHaveCount(0)
+})
+
+// Sixty characters, once in words and once with a piece that has no place to break.
+const LONG = ['keyboard stand with a lamp and a drawer for the desk at home', `keyboard ${'x'.repeat(51)}`]
+for (const [lang, theme] of [['en', 'light'], ['zh', 'dark'], ['en', 'dark'], ['zh', 'light']] as const) {
+  for (const width of [320, 1280]) {
+    test.describe(`the next steps at ${width}px, ${lang}, ${theme}`, () => {
+      test.use({ viewport: { width, height: 740 }, screen: { width, height: 740 }, isMobile: width < 768 })
+
+      test('are whole, and stand as the width allows', async ({ page }) => {
+        await market(page, [listing(1, 'Keyboard'), listing(2, 'Red keyboard')], { lang, theme })
+        for (const words of LONG) {
+          expect(words).toHaveLength(60)
+          await searchFor(page, words)
+          const buttons = steps(page).getByRole('button')
+          await expect(buttons).toHaveCount(2)
+          await expect(buttons.nth(1)).toContainText(words)
+          await scrollToEnd(page, '.feed')
+          const cut = await steps(page).evaluate(el => [el, ...el.querySelectorAll('*')]
+            .filter(part => part.scrollWidth > part.clientWidth + 1 && getComputedStyle(part).display !== 'inline').map(part => part.className))
+          expect(cut).toEqual([])
+          const [notify, community] = [(await buttons.nth(0).boundingBox())!, (await buttons.nth(1).boundingBox())!]
+          for (const box of [notify, community]) {
+            expect(box.height).toBeGreaterThanOrEqual(44)
+            expect(box.x).toBeGreaterThanOrEqual(0)
+            expect(box.x + box.width).toBeLessThanOrEqual(width)
+          }
+          const end = (await page.locator('.feed .tip').last().boundingBox())!
+          expect(notify.y).toBeGreaterThanOrEqual(end.y + end.height)
+          if (width < 768) {
+            expect(community.y).toBeGreaterThanOrEqual(notify.y + notify.height)
+            expect(notify.width).toBe(community.width)
+            expect(notify.width).toBeGreaterThanOrEqual(width - 32)
+            // Scrolled to the end, the last one stands above the bar of tabs.
+            expect(community.y + community.height).toBeLessThanOrEqual((await page.locator('.tabbar').boundingBox())!.y)
+          } else {
+            expect(community.x).toBeGreaterThanOrEqual(notify.x + notify.width)
+            expect(Math.abs(community.y + community.height / 2 - notify.y - notify.height / 2)).toBeLessThanOrEqual(1)
+          }
+          if (process.env.STEPS_SHOTS) await page.screenshot({ path: `${process.env.STEPS_SHOTS}/${width}-${lang}-${theme}-${LONG.indexOf(words)}.png` })
+        }
+      })
+    })
+  }
+}
