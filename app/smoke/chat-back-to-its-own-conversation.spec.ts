@@ -556,7 +556,7 @@ test('a chat closed by a block opens again when the block is lifted before comin
   await page.getByText(en['chat.blockUser'], { exact: true }).click()
   await page.locator('.uni-modal__btn_primary').click()
   await expect(shown(page, '.blocked-state')).toBeVisible()
-  // The profile has no way to lift a block; the shared block list is what the chat follows.
+  // The block is lifted in the shared block list directly; this test covers only the chat following it.
   await page.evaluate(async (id) => {
     const modulePath = '/src/composables/useModeration.ts'
     const { useModeration } = await import(modulePath)
