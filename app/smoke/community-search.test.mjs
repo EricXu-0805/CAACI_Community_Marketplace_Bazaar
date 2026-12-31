@@ -170,6 +170,16 @@ test('for a word that no list has, a word with another last letter is no guess, 
   }
 })
 
+test('a stationary bike is no stationery, and stationary alone is a slip where no topic holds it', async () => {
+  const bundle = 'New semester stationery bundle with pens pencils and highlighters'
+  const h = community({ rows: [post(1, bundle), post(2, 'Exercise bike')] })
+  await h.fetchPosts({ search: 'stationary bike', reset: true })
+  assert.deepEqual([titles(h), h.meant.value], [['Exercise bike'], []])
+  const slip = community({ rows: [post(1, bundle)] })
+  await slip.fetchPosts({ search: 'stationary', reset: true })
+  assert.deepEqual([titles(slip), slip.meant.value], [[bundle], [{ typed: 'stationary', meant: 'stationery' }]])
+})
+
 test('more pages follow to the last topic, each topic once', async () => {
   // The last ten have it in the title: the read of titles brings them with the first page, the older rows once more.
   const rows = Array.from({ length: 133 }, (_, i) => post(i, i < 123 ? `Topic ${i}` : `Pool ${i}`, { content: 'pool' }))

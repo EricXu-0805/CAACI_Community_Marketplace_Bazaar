@@ -245,7 +245,8 @@ const ASIDE = VERBS + PARTICLES
 // What may stand beside a word with a wrong character: "打役苗".
 const BESIDE_SLIP = ASIDE + '打借换修租约补查'
 // These mean their line only alone or in a phrase of the lists: "break up", "are you free", "show me", "hard drive".
-const ALONE = new Set(['break', 'free', 'show', 'tip', 'hour', 'master', 'drive', 'extension', 'defense'])
+// "stationary" is a slip only alone: a "stationary bike" is no stationery.
+const ALONE = new Set(['break', 'free', 'show', 'tip', 'hour', 'master', 'drive', 'extension', 'defense', 'stationary'])
 const SMALL = new Set('a an the to in on at of for and or with from by is are am be do does did can could i my me we you your it how where what when which who why near best good any some get buy sell need want looking please'.split(' '))
 
 const runOf = (run: string, near: string[] = []): Piece => ({ own: pairsOf(run), same: [], near, typed: run, run: run.length > 2 ? run : undefined })
@@ -378,7 +379,9 @@ function cutLatin(text: string, all: Known): Piece[] {
   const spelt = tokens.map((token, i) => readings(token).includes(fixed[i]))
   for (let i = 0; i < tokens.length;) {
     // A subject and its number are one course ("math 221", "cs 225"), and one letter belongs to the word behind it ("h mart").
-    if (i + 1 < tokens.length && !small(tokens[i]) && /^[a-z]{2,4} \d{2,3}$|^[a-z] [a-z]{3,}$/.test(`${tokens[i]} ${tokens[i + 1]}`)) {
+    // "is" is a subject only where nothing but its number stands beside it, not in "is 100 dollars too much".
+    const subject = !small(tokens[i]) || (tokens.length === 2 && /^is \d{3}$/.test(tokens.join(' ')))
+    if (i + 1 < tokens.length && subject && /^[a-z]{2,4} \d{2,3}$|^[a-z] [a-z]{3,}$/.test(`${tokens[i]} ${tokens[i + 1]}`)) {
       pieces.push({ own: written(tokens[i] + tokens[i + 1]), same: [], near: [] }); i += 2; continue
     }
     let length = Math.min(4, tokens.length - i)
@@ -415,8 +418,10 @@ function askedIn(text: string, pieces: Piece[]): string {
   return without(LEADING, text.slice(0, from)) + text.slice(from, to) + without(TRAILING, text.slice(to))
 }
 
-/** "100路在哪", "8843表": one character between a number and a question word or the end, if it says something. */
-const NUMBER_OF = new RegExp(`(^|[^a-z0-9.,:/_-])(\\d{3,})(?!${LITTLE.source}|[${ASIDE}])([\\u4e00-\\u9fff])(?=[^a-z0-9\\u4e00-\\u9fff]*(?:$|${ASKING.join('|')}))`, 'g')
+/** "100路在哪", "8843表": of what stands behind a number only these make it a name. "100元" and "225课" ask for the number. */
+const NUMBER_OF = new RegExp(`(^|[^a-z0-9.,:/_-])(\\d{3,})([路线号表税])(?=[^a-z0-9\\u4e00-\\u9fff]*(?:$|${ASKING.join('|')}))`, 'g')
+/** A short word and a space before a number may be the subject of a course or the name of a form: "ds 160表". */
+const SUBJECT = /(?:^|[^a-z])[a-z]{2,4} $/
 
 /** "哪吒2": a small number belongs to the word it stands beside, which counts alone where nobody writes both. */
 function numbered(piece: Piece | undefined, before: string, behind: string, text: string) {
@@ -441,7 +446,8 @@ export function readQuery(query: string): SearchQuery {
   }
   // A day stands together in any question: "2月13日", "2月13号".
   rest = rest.replace(/(\d+月\d+)[日号]?/g, (_, day) => { pieces.push({ own: [day], same: [], near: [] }); return ' ' })
-  rest = rest.replace(NUMBER_OF, (_, before, number, _little, one) => {
+  rest = rest.replace(NUMBER_OF, (typed, before, number, one, at, whole) => {
+    if (SUBJECT.test(whole.slice(0, at) + before)) return typed
     pieces.push({ own: [number + one], same: [], near: [], parts: NO_ANSWER.test(number) ? [] : [number] })
     return `${before} `
   })
@@ -473,7 +479,7 @@ export function readQuery(query: string): SearchQuery {
     else pieces = [/[^\u4e00-\u9fff]/.test(whole) || (left !== whole && !single.length) ? { own: [whole], same: [], near: [] } : runOf(whole)]
   }
   pieces = pieces.filter((p, i) => pieces.findIndex(o => o.own[0] === p.own[0] && o.near[0] === p.near[0]) === i).slice(0, MOST_PIECES)
-  if (pieces.length > 1) for (const piece of pieces) if (ALONE.has(piece.own[0])) piece.same = []
+  if (pieces.length > 1) for (const piece of pieces) if (ALONE.has(piece.own[0])) Object.assign(piece, { same: [], near: [], typed: undefined })
   const typed = said.trim().toLowerCase(), [first] = pieces
   return {
     said, text, pieces, asked: asked || askedIn(tight(text), pieces), typed: unique(typed.split(/\s+/).filter(word => fold(word) !== word)),

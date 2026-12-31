@@ -356,8 +356,18 @@ test('three digits or more are asked for by themselves, one or two belong to the
   // One character behind it is one piece with the number where a question word or the end follows, and only there.
   for (const [query, ...wanted] of [
     ['100路在哪', '100路'], ['100路怎么坐', '100路'], ['100路', '100路'], ['100路？', '100路'], ['22路怎么坐', '22路', '坐'], ['1040税怎么报', '1040税'],
+    ['图书馆 100路', '100路', '图书馆'], ['沙发100元', '沙发', '100'], ['转租800元', '转租', '800'], ['2026秋', '2026', '秋'],
     ['100路公交', '100', '路公交'], ['911是什么', '911是什么'], ['100在哪里', '100在哪里'], ['2026年春天', '2026', '年春天'],
   ]) assert.deepEqual(readQuery(query).pieces.map(piece => piece.run ?? piece.own[0]), wanted, query)
+  // The number of a course stays with its subject, whatever stands behind it.
+  for (const subject of ['cs', 'ece', 'math', 'stat', 'chem', 'econ', 'phys', 'is', 'ds']) {
+    for (const course of [`${subject}225`, `${subject} 225`, `${subject} 225 `]) {
+      for (const behind of ['课', '书', '题', '表', '作业', '怎么样', '难吗', '在哪', '']) {
+        assert.ok(readQuery(course + behind).pieces.some(piece => piece.own[0] === `${subject}225`), course + behind)
+      }
+    }
+  }
+  assert.deepEqual(pieces('is 100 dollars too much'), ['100', 'dollar', 'too', 'much'])
   assert.deepEqual(rowsFor('哪吒2', 'Room 2', '哪吒', '哪吒 2 有人看吗'), [2, 1])
   // Where nobody writes the number, the word counts as if it had been typed alone.
   assert.deepEqual(rowsFor('沙发2', 'Sofa', 'Desk 2'), [0])
@@ -368,7 +378,7 @@ test('words of Taiwan and Hong Kong and other names bring what the word they sta
   // An English word is in no list of other names, it only brings them.
   for (const [word, main] of ALIASES) assert.deepEqual(brings(word), new Set([...brings(main), word]), word)
   for (const [one, other] of [['报到', '报道'], ['夜宵', '宵夜'], ['宵夜', '消夜'], ['音箱', '音响'], ['家具', '家居'], ['租房', '住房']]) assert.ok(brings(one).has(other) && brings(other).has(one), one)
-  assert.ok(asks('speaker', '二手音响') && asks('音响', 'Speaker for sale') && asks('stationary', 'Stationery and pens') && asks('家居', 'Used furniture'))
+  assert.ok(asks('speaker', '二手音响') && asks('音响', 'Speaker for sale') && asks('家居', 'Used furniture'))
   const cars = expandSearch('车').slice(1), bikes = new Set(marketTerms(readQuery('自行车')))
   for (const bike of ['脚踏车', '腳踏車']) for (const term of marketTerms(readQuery('自行车')).slice(0, 8)) assert.ok(marketTerms(readQuery(bike)).includes(term), `${bike}: ${term}`)
   assert.ok(bikes.has('bike') && bikes.has('bicycle'))

@@ -88,6 +88,16 @@ test('a guess is asked for only where no listing holds the word, and the page sa
   assert.deepEqual(both.meant.value, [])
 })
 
+test('a stationary bike is no stationery, and stationary alone is a slip where no listing holds it', async () => {
+  const bundle = 'New semester stationery bundle with pens pencils and highlighters'
+  const h = market({ answer: from([item(1, bundle), item(2, 'Exercise bike')]) })
+  await h.fetchItems({ search: 'stationary bike', reset: true })
+  assert.deepEqual([titles(h), h.meant.value], [['Exercise bike'], []])
+  const slip = market({ answer: from([item(1, bundle)]) })
+  await slip.fetchItems({ search: 'stationary', reset: true })
+  assert.deepEqual([titles(slip), slip.meant.value], [[bundle], [{ typed: 'stationary', meant: 'stationery' }]])
+})
+
 test('a short word that no listing holds is right, and brings nothing', async () => {
   const rows = ['Party speaker, all parts', 'Big deal: moving sale', 'Sonos One', 'First time owner', 'Latest iPad, test prep', 'Drinking glasses, rink', 'Rocking chair, rock', 'Wireless mouse, wire', 'Vegan cookbook', 'Shot glass']
   for (const query of ['pants', 'dell', 'sony', 'tire', 'tent', 'ring', 'rack', 'wine', 'vegas', 'shorts']) {

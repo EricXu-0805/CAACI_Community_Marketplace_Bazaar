@@ -153,3 +153,30 @@ test('a sentence is found as it stands with the signs of either width', async t 
     assert.equal(h.posts.value[0].title, title)
   }
 })
+
+// [what is typed, the subject, its number]
+const COURSES = [
+  ['CS 225课怎么样', 'CS', 225], ['cs 225课怎么样', 'CS', 225], ['CS 225课', 'CS', 225], ['cs 225书', 'CS', 225], ['ECE 110课', 'ECE', 110], ['math 221课在哪', 'MATH', 221],
+  ['DS 160表', 'DS', 160], ['math 241课', 'MATH', 241], ['math 241课怎么选', 'MATH', 241], ['math 241 课', 'MATH', 241], ['stat 400书', 'STAT', 400], ['stat 400 课怎么选', 'STAT', 400],
+  ['econ 102题', 'ECON', 102], ['chem 102书', 'CHEM', 102],
+]
+
+test('a course with one character behind its number: rows with the course stand before newer ones with the subject only', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW })
+  const wrong = []
+  for (const [typed, subject, number] of COURSES) {
+    const older = [`${subject} ${number} final`, `${subject}${number} workload?`], others = ['101 study group', 'major advice', '374 homework']
+    for (const count of [25, 60]) {
+      const newer = Array.from({ length: count }, (_, i) => `${subject} ${others[i % 3]}`)
+      const h = community({ rows: [...newer.map((title, i) => post(i, title)), ...older.map((title, i) => post(900 + i, title))] })
+      const m = market({ answer: listed([...newer, ...older].map((title, i) => ({ id: `item-${i}`, user_id: 'seller', title, title_i18n: null, description_i18n: null, images: [], listing_details: null }))) })
+      await h.fetchPosts({ search: typed, reset: true })
+      await m.fetchItems({ search: typed, reset: true })
+      for (const [room, rows] of [['community', h.posts.value], ['market', m.items.value]]) {
+        const first = rows.slice(0, 2).map(row => row.title)
+        if (older.some(title => !first.includes(title))) wrong.push(`${room}, ${count}, ${typed}: ${first}`)
+      }
+    }
+  }
+  assert.deepEqual(wrong, [])
+})
