@@ -163,6 +163,17 @@ test('a saved search replaces the filters chosen on the market before', async ({
   expect((await asked).postDataJSON()).toMatchObject({ price_min_in: null, price_max_in: null, listing_type_in: 'sell', category_in: 'electronics' })
 })
 
+// A search saved with a category the market no longer has opens its words in every category.
+test('a saved search with a category the market no longer has opens every category', async ({ page }) => {
+  await fixture(page, [{ ...search('s-old-category', 'dollar exchange', null, null), category: 'currency_exchange' }])
+  await page.goto('/#/pages/saved-searches/index')
+  const asked = searchFor(page, 'exchange')
+  await savedCard(page, 'dollar exchange').click()
+  await expect(page).toHaveURL(home)
+  await expect(page.locator('.search-proxy .sf-text:visible')).toHaveText('dollar exchange')
+  expect((await asked).postDataJSON()).toMatchObject({ category_in: null, listing_type_in: 'sell' })
+})
+
 test('control: the bin of a saved search opens nothing', async ({ page }) => {
   await fixture(page)
   await page.goto('/#/pages/saved-searches/index')

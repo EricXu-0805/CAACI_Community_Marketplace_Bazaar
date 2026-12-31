@@ -421,7 +421,8 @@ function openSavedSearch(s: SavedSearch) {
   const staged = stageHomeNavigationIntent({
     kind: 'saved-search',
     query: s.keyword,
-    category: s.category,
+    // A category the market no longer has (saved before it was removed) opens every category.
+    category: s.category && BROWSE_CATEGORIES.includes(s.category) ? s.category : null,
     // The market shows one type at a time: a search saved for both opens For sale.
     listingType: s.listing_type === 'wanted' ? 'wanted' : 'sell',
     priceMin: s.price_min,
