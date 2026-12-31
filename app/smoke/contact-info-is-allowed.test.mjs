@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFile } from 'node:fs/promises'
+import { loadCheckContent } from '../../scripts/fixtures/content-safety-client.mjs'
 
 /**
  * Sharing contact details is allowed as of 2026-09-03: a phone number, an
@@ -20,38 +21,6 @@ import { readFile } from 'node:fs/promises'
  */
 
 const SOURCE_URL = new URL('../src/utils/contentSafety.ts', import.meta.url)
-
-/*
- * checkContent and everything it calls are pure functions over strings, but
- * the module's imports (BASE_URL, the account scope) cannot resolve outside a
- * bundler. Lift the pure region out and strip its type annotations, so this
- * exercises the shipped source rather than a copy of it.
- */
-async function loadCheckContent() {
-  const src = await readFile(SOURCE_URL, 'utf8')
-  const start = src.indexOf('const OK: SafetyResult')
-  const end = src.indexOf('/* ---------- Remote AI moderation')
-  assert.ok(start !== -1 && end > start, 'contentSafety.ts no longer exposes checkContent')
-
-  // D-64: checkContent uses communityEvents' class and hasVisibleText; their three lines go in front, as shipped.
-  const shared = (await readFile(new URL('../src/utils/communityEvents.ts', import.meta.url), 'utf8')).split('\n')
-    .filter(line => /^export (const EVENT_SPACE|const EVENT_INVISIBLE|function hasVisibleText)\b/.test(line))
-    .map(line => line.replace(/^export /, '').replace('(value: string): boolean', '(value)'))
-  const js = [...shared, src.slice(start, end)].join('\n')
-    .replace(/export interface CheckOptions \{[\s\S]*?\n\}\n/, '')
-    .replace(/^export /gm, '')
-    .replace(/\(text: string, opts: CheckOptions\): SafetyResult \{/, '(text, opts) {')
-    .replace(/const OK: SafetyResult =/, 'const OK =')
-    .replace(/\((\w+): string\): (?:string|boolean) \{/g, '($1) {')
-    .replace(/\((\w+): string\): \{ hit: boolean; matched: string\[\] \} \{/g, '($1) {')
-    .replace(/const matched: string\[\] = \[\]/g, 'const matched = []')
-
-  // If a future annotation survives the strip, `new Function` throws something
-  // unhelpful about an unexpected token. Say what actually happened instead.
-  assert.equal(/:\s*(string|boolean|SafetyResult|CheckOptions)\b/.test(js), false,
-    'a type annotation survived the strip — teach this loader about it')
-  return new Function(`${js}\nreturn checkContent`)()
-}
 
 /** Every surface that runs the client checker before a write. */
 const KINDS = ['post', 'comment', 'message', 'item_title', 'item_desc']
@@ -199,6 +168,20 @@ test('a link is allowed where the caller says links are allowed', async () => {
   // Control for the test above: it must be reacting to the link rule rather
   // than refusing everything that carries a dot.
   assert.equal(checkContent('see https://example.com/listing', { kind: 'post', allowLinks: true }).ok, true)
+})
+
+test('ordinary campus phrases pass the client contentSafety check', async () => {
+  const checkContent = await loadCheckContent()
+  const cases = JSON.parse(await readFile(new URL('../../scripts/fixtures/everyday-phrases.json', import.meta.url), 'utf8'))
+  const refused = []
+  for (const text of [...cases.measured, ...cases.excused.flatMap(row => row.ordinary),
+    ...cases.replaced.flatMap(row => row.ordinary)]) {
+    for (const value of [text, [...text].join(' '), text.replace(/[!-~]/g, char => String.fromCharCode(char.charCodeAt(0) + 0xfee0))]) {
+      const result = checkContent(value, { kind: 'post', checkLength: false, allowLinks: true })
+      if (!result.ok) refused.push([value, result.category, result.matched])
+    }
+  }
+  assert.deepEqual(refused, [])
 })
 
 test('the corpus keeps both halves, so no constant answer satisfies it', () => {

@@ -6,6 +6,7 @@ import path from 'node:path'
 import { after, before, describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { postgresBinDir } from './_postgres-bin.mjs'
+import { loadCheckContent } from './fixtures/content-safety-client.mjs'
 
 /**
  * contentSafety.ts says of itself that every rule it has must be one
@@ -29,6 +30,7 @@ import { postgresBinDir } from './_postgres-bin.mjs'
 const ROOT = fileURLToPath(new URL('../', import.meta.url))
 const MIGRATIONS = path.join(ROOT, 'supabase/migrations')
 const CLIENT = readFileSync(path.join(ROOT, 'app/src/utils/contentSafety.ts'), 'utf8')
+const EVERYDAY_PHRASES = JSON.parse(readFileSync(path.join(ROOT, 'scripts/fixtures/everyday-phrases.json'), 'utf8'))
 
 /** One of the client's two word lists, evaluated from the shipped source. */
 function clientWords(name) {
@@ -192,6 +194,96 @@ describe('client keyword drift: what contentSafety.ts refuses, the database refu
     `).split('\n').filter(Boolean)
     assert.deepEqual(published, [],
       `the database publishes these, so contentSafety.ts must not refuse them:\n${published.join('\n')}`)
+  })
+
+  // As typed, with spaces between the characters, in full width, and with the traditional characters the database folds.
+  function spellings(texts) {
+    const [traditional, simplified] = psql(`
+      SELECT m[1] || E'\\n' || m[2] FROM pg_proc, regexp_match(prosrc, '''([^'']+)'',\\s*''([^'']+)''\\)') AS m
+      WHERE oid = 'public.content_moderation_fold_han(text)'::regprocedure;
+    `).trim().split('\n').map(line => [...line])
+    assert.ok(traditional.length > 100 && traditional.length === simplified.length, 'the folding table was not read whole')
+    const unfold = new Map(simplified.map((char, index) => [char, traditional[index]]))
+    return texts.flatMap(text => [text, [...text].join(' '),
+      text.replace(/[!-~]/g, char => String.fromCharCode(char.charCodeAt(0) + 0xfee0)),
+      [...text].map(char => unfold.get(char) ?? char).join('')])
+  }
+
+  function answered(texts, answer) {
+    return JSON.parse(psql(`
+      SELECT COALESCE(jsonb_agg(sentence), '[]') FROM jsonb_array_elements_text($sentences$${JSON.stringify(texts)}$sentences$::jsonb) AS cases(sentence)
+      WHERE public.content_moderation_check(sentence) IS ${answer === 'publish' ? '' : 'NOT '}NULL;
+    `))
+  }
+
+  const PHRASE_ROWS = [...EVERYDAY_PHRASES.excused, ...EVERYDAY_PHRASES.replaced]
+
+  it('publishes ordinary campus phrases in every spelling', () => {
+    const sentences = [...EVERYDAY_PHRASES.measured, ...PHRASE_ROWS.flatMap(row => row.ordinary)]
+    assert.deepEqual(answered(spellings(sentences), 'refuse'), [])
+  })
+
+  it('refuses the word itself, also right beside an ordinary surrounding', () => {
+    const sentences = PHRASE_ROWS.flatMap(row => row.refused)
+      .concat(EVERYDAY_PHRASES.replaced.flatMap(row => row.replacements.map(added => added.keyword)))
+    assert.deepEqual(answered(spellings(sentences), 'publish'), [])
+  })
+
+  it('keeps exactly the specified rows excused, switched off and added', () => {
+    const excused = EVERYDAY_PHRASES.excused.flatMap(row => row.stored.map(keyword => [keyword, true, row.pattern]))
+    const added = EVERYDAY_PHRASES.replaced.flatMap(row => row.replacements.map(({ keyword, pattern }) => [keyword, true, pattern ?? null]))
+    const off = EVERYDAY_PHRASES.replaced.flatMap(row => row.stored.map(keyword => [keyword, false, null]))
+    const wanted = [...excused, ...added, ...off]
+    const byKeyword = (a, b) => a[0] < b[0] ? -1 : 1
+    const stored = JSON.parse(psql(`
+      SELECT jsonb_agg(jsonb_build_array(keyword, active, ordinary_pattern)) FROM public.moderation_keywords
+      WHERE ordinary_pattern IS NOT NULL
+         OR keyword IN (SELECT jsonb_array_elements_text($words$${JSON.stringify(wanted.map(row => row[0]))}$words$::jsonb));
+    `))
+    assert.deepEqual(stored.sort(byKeyword), wanted.sort(byKeyword))
+    for (const [keyword, , pattern] of wanted) {
+      if (!pattern) continue
+      assert.doesNotMatch(pattern, /[.*+\\^$]|\(\?[^:]|\((?!\?:)/, `${keyword}: outside the grammar every platform shares`)
+      assert.doesNotThrow(() => new RegExp(pattern, 'g'))
+    }
+  })
+
+  it('asks in both of its guards for every row it changes and every row it adds', () => {
+    const [inside, before] = ['migrations/', '_ops/PRECHECK_'].map(place =>
+      /DO \$precheck\$[\s\S]*?\$precheck\$;/.exec(readFileSync(path.join(ROOT, `supabase/${place}20261231120000_everyday_phrases.sql`), 'utf8'))[0])
+    assert.equal(inside, before)
+    const listed = end => {
+      const text = inside.slice(0, inside.indexOf(end))
+      return [...text.slice(text.lastIndexOf('FROM ')).matchAll(/E'([^']*)'/g)].map(([, word]) => JSON.parse(`"${word}"`)).sort()
+    }
+    assert.deepEqual(listed(') AS expected(category, keyword)'), PHRASE_ROWS.flatMap(row => row.stored).sort())
+    assert.deepEqual(listed(') AS added(keyword)'), EVERYDAY_PHRASES.replaced.flatMap(row => row.replacements.map(added => added.keyword)).sort())
+  })
+
+  it('gives the client the pattern of every excused word it carries', () => {
+    const carried = [...clientWords('SENSITIVE_WORDS_ZH'), ...clientWords('SENSITIVE_WORDS_EN')]
+    const patterns = Object.fromEntries(clientWords('ORDINARY_SURROUNDINGS'))
+    const stored = JSON.parse(psql(`
+      SELECT COALESCE(jsonb_object_agg(keyword, ordinary_pattern), '{}') FROM public.moderation_keywords
+      WHERE active AND ordinary_pattern IS NOT NULL
+        AND keyword IN (SELECT jsonb_array_elements_text($words$${JSON.stringify(carried)}$words$::jsonb));
+    `))
+    assert.ok(Object.keys(stored).length > 0)
+    assert.deepEqual(patterns, stored)
+  })
+
+  it('never refuses on the client what the database publishes', async () => {
+    const checkContent = await loadCheckContent()
+    const patterns = clientWords('ORDINARY_SURROUNDINGS').map(([, pattern]) => pattern).join('')
+    const signs = ['\u00b7', '+', '\u3002', '\ud83d\ude42', '\u200b', '1', 'a']
+    const base = [...EVERYDAY_PHRASES.measured, ...PHRASE_ROWS.flatMap(row => [...row.ordinary, ...row.refused])]
+    const near = PHRASE_ROWS.filter(row => row.stored.some(word => clientWords('SENSITIVE_WORDS_ZH').includes(word)))
+      .flatMap(row => [...row.ordinary, ...row.refused])
+      .flatMap(text => [...text].flatMap((_, place) => signs.map(sign => [...text].toSpliced(place, 0, sign).join(''))))
+    const texts = [...new Set(spellings([...base, ...near]))]
+    const refused = texts.filter(text => checkContent(text, { kind: 'post', checkLength: false, allowLinks: true }).category === 'sensitive_word')
+    assert.ok(patterns && refused.length > 100, 'the client refused too little for this comparison to say anything')
+    assert.deepEqual(answered(refused, 'publish'), [])
   })
 
   it('publishes the thirteen everyday word sentences', () => {

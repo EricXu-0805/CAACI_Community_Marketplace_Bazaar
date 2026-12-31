@@ -214,20 +214,50 @@ function latinConfirmation(word: string): string {
   return `(?:^|[^a-z0-9])(?:${JOINED_ONLY.includes(letters) ? joined : `${joined}|${spaced}`})`
 }
 
+/*
+ * Words that are ordinary as part of longer ones ("contemporary writing" holds
+ * one). Each pattern is moderation_keywords.ordinary_pattern of that word, letter
+ * for letter; the drift test compares them. A hit counts only when the word is
+ * still there after everything its pattern matches is set aside.
+ */
+const ORDINARY_SURROUNDINGS = [
+  ['\u4ee3\u5199', '\u65f6\u4ee3\u5199(?:\u7167|\u771f(?:\u96c6|\u7167|[\u9986\u9928]|\u5c55|[\u6444\u651d]))|\u5e74\u4ee3\u5199(?:[\u5b9e\u5be6](?:[\u5267\u5287]|[\u98ce\u98a8]|\u4e3b|\u5c0f|\u7535|\u7684)|\u771f(?:\u96c6|\u7167|[\u9986\u9928]))|\u73b0\u4ee3\u5199(?:\u4f5c[\u8bfe\u4e2d\u6559\u98ce\u98a8\u624b\u7406\u4e0e\u57fa\u6280\u53f2\u65b9]|\u6cd5|[\u5b9e\u5be6]|\u610f|[\u8bd7\u8a69]|\u5b57|\u771f)|[\u5f53\u53e4]\u4ee3\u5199(?:\u4f5c|\u6cd5|[\u5b9e\u5be6]|\u610f|\u7167|[\u8bd7\u8a69]|\u5b57|\u666f|\u751f|\u771f)|[\u5386\u6b77]\u4ee3\u5199(?:\u6cd5|\u610f|[\u8bd7\u8a69]|\u5b57)|\u8fd1\u4ee3\u5199(?:[\u5b9e\u5be6]\u4e3b|\u610f)|\u66ff\u4ee3\u5199\u6cd5|\u66ff\u4ee3\u5199\u4f5c\u8bfe|(?:\u7b2c|\u65b0|\u4e0a|\u8001)[\u4e00\u4e8c\u4e09]\u4ee3\u5199\u624b'],
+  ['\u4ee3\u8003', '[\u65f6\u5e74]\u4ee3\u8003[\u9a8c\u9a57\u53e4\u5bdf\u8651\u616e\u91cf\u636e\u64da]|[\u5e74\u73b0\u5f53\u53e4\u5386\u6b77]\u4ee3\u8003\u8bc1[\u7684\u636e\u64da\u7814\u5de5\u65b9]|[\u73b0\u5f53\u53e4\u5386\u6b77]\u4ee3\u8003[\u8bd5\u9a8c\u9a57\u53e4\u5bdf\u8651\u616e\u91cf\u6838\u636e\u64da\u5b98\u9898]|\u8fd1\u4ee3\u8003(?:\u53e4|[\u636e\u64da]|\u5b98|\u8bd5\u5236)|\u66ff\u4ee3\u8003[\u8bd5\u6838\u5bdf\u67e5\u8bc4\u8a55\u5b98]|(?:\u7b2c|\u65b0|\u4e0b|\u8001|\u5bcc)[\u4e00\u4e8c\u4e09]\u4ee3\u8003[\u751f\u7814\u9a8c\u9a57]|\u7b2c[\u51e0\u5e7e]\u4ee3\u8003[\u751f\u7814]|\u65b0\u4e00\u4ee3\u8003\u8bd5'],
+]
+// The traditional characters the database folds, for the characters above.
+const FOLDED_FROM = '\u6642\u5beb\u96fb\u73fe\u8ab2\u8207\u7576\u8b49\u8a66\u984c'
+const FOLDED_TO = '\u65f6\u5199\u7535\u73b0\u8bfe\u4e0e\u5f53\u8bc1\u8bd5\u9898'
+
+/* The patterns are written for the database's normalized text: normalize(), then
+   signs between Chinese characters out, one split character joined, traditional
+   characters folded. No look-behind: Safari on iOS 15 has none. */
+function databaseCopy(normalized: string): string {
+  return normalized
+    .replace(/([\u3400-\u4dbf\u4e00-\u9fff])[^0-9a-zA-Z\u3400-\u4dbf\u4e00-\u9fff]+(?=[\u3400-\u4dbf\u4e00-\u9fffa-zA-Z])/g, '$1')
+    .replace(/([a-zA-Z])[^0-9a-zA-Z\u3400-\u4dbf\u4e00-\u9fff]+(?=[\u3400-\u4dbf\u4e00-\u9fff])/g, '$1')
+    .replace(/\u4ebb\u5f0b/g, '\u4ee3')
+    .replace(new RegExp(`[${FOLDED_FROM}]`, 'g'), char => FOLDED_TO.charAt(FOLDED_FROM.indexOf(char)))
+}
+
 const SENSITIVE_WORDS = [
   ...SENSITIVE_WORDS_ZH,
   ...SENSITIVE_WORDS_EN,
-].map(word => ({ normalized: normalize(word), confirm: latinConfirmation(word) })).filter(word => word.normalized)
+].map(word => ({
+  normalized: normalize(word),
+  confirm: latinConfirmation(word),
+  ordinary: ORDINARY_SURROUNDINGS.find(([excused]) => excused === word)?.[1],
+})).filter(word => word.normalized)
 
 function hasSensitiveWord(raw: string): { hit: boolean; matched: string[] } {
   const n = normalize(raw)
   const lower = raw.toLowerCase()
   const folded = fold(raw)
   const matched: string[] = []
-  for (const { normalized: w, confirm } of SENSITIVE_WORDS) {
+  for (const { normalized: w, confirm, ordinary } of SENSITIVE_WORDS) {
     if (SHORT_LATIN.test(w)) {
       if (new RegExp(`\\b${w}\\b`).test(lower)) matched.push(w)
-    } else if (n.includes(w) && (!confirm || new RegExp(confirm).test(folded))) {
+    } else if (n.includes(w) && (!confirm || new RegExp(confirm).test(folded))
+      && (!ordinary || databaseCopy(n).replace(new RegExp(ordinary, 'g'), '\u2400').includes(w))) {
       matched.push(w)
     }
   }
