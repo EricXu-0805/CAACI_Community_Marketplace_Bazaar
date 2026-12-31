@@ -412,6 +412,21 @@ for (const [name, emoji] of Object.entries(WHOLE_AT_THE_LIMIT)) {
   })
 }
 
+test('saved words are kept with one plain space between them', async ({ page }) => {
+  const f = await seedSearchRequest(page)
+  await page.goto('/#/pages/saved-searches/index')
+  await expect(page.locator('.empty .empty-text')).toHaveText(f.copy['savedSearch.empty'])
+  await page.getByRole('button', { name: f.copy['a11y.addSavedSearch'], exact: true }).click()
+  const form = page.getByRole('dialog')
+  await form.locator('.fs-input input').fill('\u81ea\u884c\u8f66\u3000\u4e8c\u624b')
+  const saved = page.waitForResponse(response => response.url().includes('/saved_searches')
+    && response.request().method() === 'POST')
+  await form.locator('.fs-save').click()
+  expect((await saved).ok()).toBe(true)
+  expect(f.created).toHaveLength(1)
+  expect(f.created[0].keyword).toBe('\u81ea\u884c\u8f66 \u4e8c\u624b')
+})
+
 test('control: an empty feed without words offers listing creation', async ({ page }) => {
   const f = await seedSearchRequest(page)
   await page.goto('/#/pages/index/index')
