@@ -238,7 +238,7 @@ async function handleRequest(request) {
     }
     // Alternate the first queue each minute. A slow listing provider must not
     // permanently starve public posts, and vice versa. Keep the same bounded
-    // maximum of one request per queue per run and reserve cleanup time.
+    // maximum of one job per queue per run and reserve cleanup time.
     const translationQueues = Math.floor(Date.now() / 60_000) % 2
       ? ['public', 'listing'] : ['listing', 'public']
     // A translation that failed six times stays failed until its text changes
@@ -255,8 +255,12 @@ async function handleRequest(request) {
       if (deadline - Date.now() > 12_000) {
         const translate = isPublic ? translatePublicContent : translateListing
         const result = await translate({ key: process.env.OPENAI_API_KEY, call, request: serviceCall,
-          timeoutMs: Math.min(8000, deadline-Date.now()-5000) })
+          timeoutMs: Math.min(isPublic ? 10_000 : 8000, deadline-Date.now()-5000) })
         counts[`${prefix}_state`] = result.state
+        if (isPublic && result.reason) {
+          counts.public_translation_reason = result.reason
+          console.warn('[background-jobs] translation try failed', { queue, reason: result.reason })
+        }
       } else if (!topOfHour) continue
       const status = await call(isPublic ? 'public_content_translation_status' : 'listing_translation_status')
       if (!status || !['pending','failed'].every(k => Number.isSafeInteger(status[k]) && status[k]>=0)) throw new Error('backlog_invalid')
