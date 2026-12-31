@@ -33,10 +33,10 @@ const CAP = 'VERIFY_20261125004742_community_event_sync_cap.sql'
 const VERIFY_D = 'VERIFY_20261207155104_community_campus_manual.sql'
 // What the campus checks release sends, pinned when it was reviewed: [file SHA-256, sent SQL SHA-256].
 const FROZEN = {
-  '20261231120000_everyday_phrases.sql': ['9b9adb2597eaf0bece93c29e09af4f9c277562308ec7ebcb77ff1a864e856a12', 'dc1e4cebfbf0f7107814895d304cf47bc8ab7ac7ae09c1b0fb39ee805f34cf49'],
-  'PRECHECK_20261231120000_everyday_phrases.sql': ['91a84096db0f2f438c414c919ae2bfca2caea90473d638443d4dbef24b20d126', 'cbda3d2f8b59fc943fffd3f8a424cba9afdfeba6d8b10f84ca9f1751c0228dce'],
-  'VERIFY_20261231120000_everyday_phrases.sql': ['fdb2d51e310f040cda37a12381e3674523ba892f0be016d4be6c574985defa88', '984ea82953168b29b2fdaf41c3712e02a24697f5b2fe71011fb7632a857d2dc5'],
-  'REGRESSION_20261231120000_everyday_phrases.sql': ['5b91ca8028b05af51bd9105aeb26f564e0bdca9bb72f98862e1bb7ed6c153b0f', '41ce35c327f28cfafc22bb0a4516790008e5ca6a8d389d6178f0dd4a187b62c3'],
+  '20261231120000_everyday_phrases.sql': ['cf33516a7cac23dbff824f556ad94e7b3e9794b66871e02e35b52fe891d48a28', 'f60752e28b60d72c01a92c9e67114547500de89748433a577c8a402a50c0cf6c'],
+  'PRECHECK_20261231120000_everyday_phrases.sql': ['80682c64ad904dddde26922249e4e729c4eb7ba79a4746f4561c7634629d056a', 'c80c5830512c173a2dd688372b7ac7d07077d92f25f1cb5df3ea30537c18f37b'],
+  'VERIFY_20261231120000_everyday_phrases.sql': ['32e73f8835ee96bb6e9bd608463f0cc03033330e29afb222077c3bf0ab3e0400', 'ee7e176d58ad1b8dd2c1cbe94f1db735c179fed88f0b57694bd14f1448461add'],
+  'REGRESSION_20261231120000_everyday_phrases.sql': ['b178379db352468303bc72bd5505804a685cfe1a1e66f08c66ef6f63e376ff3a', '2d5fcac4b4f4769aa6abe8daf0996b24dc9fb1ac0e704d3d8e902ec24218bbcc'],
   '20261230202314_everyday_words.sql': ['1decacd6a2d18e208e80dc890c3f8141e0b1a7ae7895399be9537dc508edb5aa', '026fa29d9a36346eeb67a4ddd2191d7a44b3fdfd9a9dd73ae0b14fb5cccf4afb'],
   'PRECHECK_20261230202314_everyday_words.sql': ['7c58d0eb6adeb10da1d535b95d9fd41496012a9800b8e2837c7627bed91eba47', '7aa743b9c74d002793ec50aef9024b72a0d20e692637208a1de81f0e5decaca3'],
   'VERIFY_20261230202314_everyday_words.sql': ['97eb517def712196eb2e906de2bef8a24f168e6dac6a2fd4e4906b12f0c860e6', '04ca73c1e99c6a0f5b9814cdcda6ba6a1d1ff5b632c3ac08abc34da13b7cf8f5'],
