@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -209,14 +210,31 @@ describe('client keyword drift: what contentSafety.ts refuses, the database refu
       [...text].map(char => unfold.get(char) ?? char).join('')])
   }
 
-  function answered(texts, answer) {
+  /** The texts that get this answer, with the rows as `rows` leaves them for this one question. */
+  function answered(texts, answer, rows = '') {
     return JSON.parse(psql(`
+      BEGIN;
+      ${rows}
       SELECT COALESCE(jsonb_agg(sentence), '[]') FROM jsonb_array_elements_text($sentences$${JSON.stringify(texts)}$sentences$::jsonb) AS cases(sentence)
       WHERE public.content_moderation_check(sentence) IS ${answer === 'publish' ? '' : 'NOT '}NULL;
+      ROLLBACK;
     `))
   }
 
   const PHRASE_ROWS = [...EVERYDAY_PHRASES.excused, ...EVERYDAY_PHRASES.replaced]
+  const ADDED = EVERYDAY_PHRASES.replaced.flatMap(row => row.replacements.map(added => added.keyword))
+  const among = words => `keyword IN (SELECT jsonb_array_elements_text($words$${JSON.stringify(words)}$words$::jsonb))`
+
+  // The word list as it was before 20261231120000: its new rows off, the rows it switched off on, no pattern anywhere.
+  const BEFORE = `
+    UPDATE public.moderation_keywords SET ordinary_pattern = NULL WHERE ordinary_pattern IS NOT NULL;
+    UPDATE public.moderation_keywords SET active = true WHERE ${among(EVERYDAY_PHRASES.replaced.flatMap(row => row.stored))};
+    UPDATE public.moderation_keywords SET active = false WHERE ${among(ADDED)};`
+  // A fake diploma offered or asked for: the only wordings the list refuses for the first time.
+  const FIRST_REFUSED = [
+    '\u529e\u5047\u6587\u51ed', '\u505a\u5047\u6587\u51ed', '\u4e70\u5047\u6587\u51ed',
+    '\u5047\u6587\u51ed\u529e\u7406', '\u5047\u6587\u51ed\u51fa\u552e',
+  ]
 
   it('publishes ordinary campus phrases in every spelling', () => {
     const sentences = [...EVERYDAY_PHRASES.measured, ...PHRASE_ROWS.flatMap(row => row.ordinary)]
@@ -225,8 +243,21 @@ describe('client keyword drift: what contentSafety.ts refuses, the database refu
 
   it('refuses the word itself, also right beside an ordinary surrounding', () => {
     const sentences = PHRASE_ROWS.flatMap(row => row.refused)
-      .concat(EVERYDAY_PHRASES.replaced.flatMap(row => row.replacements.map(added => added.keyword)))
+      .concat(ADDED)
     assert.deepEqual(answered(spellings(sentences), 'publish'), [])
+  })
+
+  // The check looks for a row inside the text. So a new row that holds a word refused before cannot refuse a text that was accepted before.
+  it('adds only rows whose words were refused before, but for the wordings named here', () => {
+    assert.deepEqual(answered(ADDED, 'publish', BEFORE).sort(), [...FIRST_REFUSED].sort())
+  })
+
+  it('refuses nothing in the corpus for the first time, and publishes what was accepted before', () => {
+    const refused = PHRASE_ROWS.flatMap(row => row.refused).filter(text => !FIRST_REFUSED.some(word => text.includes(word)))
+    assert.deepEqual(answered(refused, 'publish', BEFORE), [])
+    const accepted = answered([...EVERYDAY_PHRASES.measured, ...PHRASE_ROWS.flatMap(row => row.ordinary)], 'publish', BEFORE)
+    assert.ok(accepted.length > 20, `${accepted.length} ordinary phrases were accepted before: too few for this comparison`)
+    assert.deepEqual(answered(accepted, 'refuse'), [])
   })
 
   it('keeps exactly the specified rows excused, switched off and added', () => {
@@ -253,11 +284,26 @@ describe('client keyword drift: what contentSafety.ts refuses, the database refu
       /DO \$precheck\$[\s\S]*?\$precheck\$;/.exec(readFileSync(path.join(ROOT, `supabase/${place}20261231120000_everyday_phrases.sql`), 'utf8'))[0])
     assert.equal(inside, before)
     const listed = end => {
+      assert.ok(inside.includes(end), `the guards no longer list ${end}`)
       const text = inside.slice(0, inside.indexOf(end))
-      return [...text.slice(text.lastIndexOf('FROM ')).matchAll(/E'([^']*)'/g)].map(([, word]) => JSON.parse(`"${word}"`)).sort()
+      return text.slice(text.lastIndexOf('FROM ')).replace(/E'([^']*)'/g, (_, word) => `'${JSON.parse(`"${word}"`)}'`)
     }
-    assert.deepEqual(listed(') AS expected(category, keyword)'), PHRASE_ROWS.flatMap(row => row.stored).sort())
-    assert.deepEqual(listed(') AS added(keyword)'), EVERYDAY_PHRASES.replaced.flatMap(row => row.replacements.map(added => added.keyword)).sort())
+    const expected = [...listed(') AS expected(category, keyword, severity)').matchAll(/\('([^']*)', '([^']*)', (\d)\)/g)]
+      .map(([, category, keyword, severity]) => [category, keyword, Number(severity)])
+    const stored = JSON.parse(psql(`
+      SELECT jsonb_agg(jsonb_build_array(category, keyword, severity)) FROM public.moderation_keywords WHERE ${among(PHRASE_ROWS.flatMap(row => row.stored))};
+    `))
+    assert.equal(stored.length, PHRASE_ROWS.flatMap(row => row.stored).length)
+    assert.deepEqual(expected.map(String).sort(), stored.map(String).sort())
+    assert.deepEqual([...listed(') AS added(keyword)').matchAll(/'([^']*)'/g)].map(([, word]) => word).sort(), [...ADDED].sort())
+  })
+
+  it('has VERIFY read the comment of the new column', () => {
+    const [migration, verify] = ['migrations/', '_ops/VERIFY_'].map(place =>
+      readFileSync(path.join(ROOT, `supabase/${place}20261231120000_everyday_phrases.sql`), 'utf8'))
+    const [, comment] = /COMMENT ON COLUMN public\.moderation_keywords\.ordinary_pattern IS\s+'([^']+)';/.exec(migration)
+    const md5 = createHash('md5').update(comment).digest('hex')
+    assert.ok(verify.includes(`pg_catalog.md5(pg_catalog.col_description(a.attrelid, a.attnum)) IS DISTINCT FROM '${md5}'`))
   })
 
   it('gives the client the pattern of every excused word it carries', () => {
@@ -270,6 +316,22 @@ describe('client keyword drift: what contentSafety.ts refuses, the database refu
     `))
     assert.ok(Object.keys(stored).length > 0)
     assert.deepEqual(patterns, stored)
+  })
+
+  it('answers the same on the client and in the database for the words the client carries', async () => {
+    const checkContent = await loadCheckContent()
+    const { words, phrases } = EVERYDAY_PHRASES.client
+    // Only the rows that hold one of those words, and no advertising rule: the part the client answers for.
+    const rows = `
+      UPDATE public.moderation_intent_rules SET active = false;
+      UPDATE public.moderation_keywords SET active = false WHERE NOT EXISTS (
+        SELECT 1 FROM jsonb_array_elements_text($words$${JSON.stringify(words)}$words$::jsonb) AS carried(word) WHERE strpos(lower(keyword), carried.word) > 0);`
+    const corpus = [...EVERYDAY_PHRASES.measured, ...[...PHRASE_ROWS, ...phrases].flatMap(row => [...row.ordinary, ...row.refused])]
+    // Every fourth spelling is the traditional one, which the database alone answers for.
+    const texts = [...new Set(spellings(corpus).filter((_, place) => place % 4 !== 3))]
+    const refused = texts.filter(text => checkContent(text, { kind: 'post', checkLength: false, allowLinks: true }).category === 'sensitive_word')
+    assert.ok(refused.length > 100 && refused.length < texts.length / 2, 'the client gave one answer to nearly everything')
+    assert.deepEqual(answered(texts, 'refuse', rows).sort(), refused.sort())
   })
 
   it('never refuses on the client what the database publishes', async () => {

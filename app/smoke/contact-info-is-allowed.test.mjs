@@ -170,13 +170,40 @@ test('a link is allowed where the caller says links are allowed', async () => {
   assert.equal(checkContent('see https://example.com/listing', { kind: 'post', allowLinks: true }).ok, true)
 })
 
+const EVERYDAY_PHRASES = JSON.parse(await readFile(new URL('../../scripts/fixtures/everyday-phrases.json', import.meta.url), 'utf8'))
+
+/** One text as typed, with spaces between the characters, and in full width. */
+const written = text => [text, [...text].join(' '), text.replace(/[!-~]/g, char => String.fromCharCode(char.charCodeAt(0) + 0xfee0))]
+
+// The fixture names these words on its own. Read from the shipped list, a word that went missing there would go missing here too.
+test('the client carries exactly the words its contract names, and refuses each of them', async () => {
+  const checkContent = await loadCheckContent()
+  const source = await readFile(SOURCE_URL, 'utf8')
+  const shipped = ['SENSITIVE_WORDS_ZH', 'SENSITIVE_WORDS_EN'].flatMap(name =>
+    new Function(`return ${new RegExp(`const ${name} = (\\[[\\s\\S]*?\\n\\])`).exec(source)[1]}`)())
+  const { words } = EVERYDAY_PHRASES.client
+  assert.deepEqual([...shipped].sort(), [...words].sort())
+  const leaked = words.flatMap(word => KINDS.filter(kind => checkContent(word, { kind }).category !== 'sensitive_word').map(kind => [word, kind]))
+  assert.deepEqual(leaked, [])
+})
+
+for (const { word, ordinary, refused } of EVERYDAY_PHRASES.client.phrases) {
+  test(`the client tells ordinary phrases from refused ones: ${word}`, async () => {
+    const checkContent = await loadCheckContent()
+    assert.ok(EVERYDAY_PHRASES.client.words.includes(word) && ordinary.length >= 2 && refused.length >= 2)
+    const answers = texts => texts.flatMap(written).flatMap(text => KINDS.map(kind => [text, kind, checkContent(text, { kind, checkLength: false }).category]))
+    assert.deepEqual(answers(ordinary).filter(([, , category]) => category !== 'ok'), [])
+    assert.deepEqual(answers(refused).filter(([, , category]) => category !== 'sensitive_word'), [])
+  })
+}
+
 test('ordinary campus phrases pass the client contentSafety check', async () => {
   const checkContent = await loadCheckContent()
-  const cases = JSON.parse(await readFile(new URL('../../scripts/fixtures/everyday-phrases.json', import.meta.url), 'utf8'))
+  const cases = EVERYDAY_PHRASES
   const refused = []
   for (const text of [...cases.measured, ...cases.excused.flatMap(row => row.ordinary),
     ...cases.replaced.flatMap(row => row.ordinary)]) {
-    for (const value of [text, [...text].join(' '), text.replace(/[!-~]/g, char => String.fromCharCode(char.charCodeAt(0) + 0xfee0))]) {
+    for (const value of written(text)) {
       const result = checkContent(value, { kind: 'post', checkLength: false, allowLinks: true })
       if (!result.ok) refused.push([value, result.category, result.matched])
     }

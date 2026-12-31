@@ -2396,10 +2396,13 @@ by a fresh ledger read holding its full filename stem.
 X adds the column `ordinary_pattern` to `public.moderation_keywords` and one condition to
 `public.content_moderation_check(text)`, gives listed words the pattern of their ordinary
 surroundings, switches everyday words off, and adds rows: the wording of advertisements in
-their place, and refused phrases that start the way an ordinary surrounding does. It deletes
-no row. ALTER TABLE holds the keyword table until the commit, so posting, messages and
-comments wait for that moment; X stops by itself when it cannot get the lock within five
-seconds.
+their place, and longer refused phrases that share their beginning or end with an ordinary
+surrounding. It deletes no row.
+
+ALTER TABLE needs the keyword table to itself. Posting, messages and comments wait while X
+waits for the lock, at most five seconds, and from the lock to the commit. Apply X when no
+long transaction is open. After a lock timeout, do not repeat the step at once: the failure
+table below applies, and the transaction that held the table has to end first.
 
 Take fingerprints of functions, triggers, policies, indexes, columns and tables before step 1
 on staging. After step 12 on staging and before step 1 on production, compare those fingerprints
@@ -2410,20 +2413,22 @@ also save, on both databases, the output of this read-only query:
 `SELECT category, keyword, severity, active FROM public.moderation_keywords ORDER BY lower(keyword), category;`.
 After step 12 on staging and before step 1 on production, run it again on both databases.
 On staging only rows named in X may differ from its saved output; production must equal its
-saved output. Any other new difference or any failed step is a mismatch: stop and wait for the owner.
+saved output. After step 12 on production, run it there once more: only rows named in X may
+differ from its saved output. Any other new difference or any failed step is a mismatch: stop
+and wait for the owner.
 
 #### Migration bytes
 
 | Migration file | File SHA-256 | BEGIN line | COMMIT line | Sent SQL SHA-256 |
 |---|---|---:|---:|---|
-| `20261231120000_everyday_phrases.sql` | `c5a9a71424d5ec9e33d9f0c5742bcef6483d8d3b7dab4543fc0c284b4ef74acf` | 8 | 470 | `38f8d3274f79a9538b0fd30b8129da8f4942c05cd22b8bc8b3447b075e7b420b` |
+| `20261231120000_everyday_phrases.sql` | `9b9adb2597eaf0bece93c29e09af4f9c277562308ec7ebcb77ff1a864e856a12` | 8 | 745 | `dc1e4cebfbf0f7107814895d304cf47bc8ab7ac7ae09c1b0fb39ee805f34cf49` |
 
 #### SQL client directives
 
 | PRECHECK or VERIFY file | Remove line | File SHA-256 | Sent SQL SHA-256 |
 |---|---:|---|---|
-| `PRECHECK_20261231120000_everyday_phrases.sql` | 2 | `beaf0c2543507949e21870e12b7051a95b351a31da1d0029ce97c20b7a33f07a` | `eab3646c07e99110f6c2e3d299407b4fa0981ace0aae85d9e6e7d7d97b92357c` |
-| `VERIFY_20261231120000_everyday_phrases.sql` | 2 | `138f75ffd4a0b72434a250c67526bb2038b898f480659ee7332bb9a5033899be` | `14958421dc053f291aa06de99c4c40ec85c1b7bcc923c81ec5db178eaf66b661` |
+| `PRECHECK_20261231120000_everyday_phrases.sql` | 2 | `91a84096db0f2f438c414c919ae2bfca2caea90473d638443d4dbef24b20d126` | `cbda3d2f8b59fc943fffd3f8a424cba9afdfeba6d8b10f84ca9f1751c0228dce` |
+| `VERIFY_20261231120000_everyday_phrases.sql` | 2 | `fdb2d51e310f040cda37a12381e3674523ba892f0be016d4be6c574985defa88` | `984ea82953168b29b2fdaf41c3712e02a24697f5b2fe71011fb7632a857d2dc5` |
 | `VERIFY_20261230202314_everyday_words.sql` | 2 | `97eb517def712196eb2e906de2bef8a24f168e6dac6a2fd4e4906b12f0c860e6` | `04ca73c1e99c6a0f5b9814cdcda6ba6a1d1ff5b632c3ac08abc34da13b7cf8f5` |
 | `VERIFY_20261229171725_saved_search_ride_route.sql` | 6 | `4745bf8b8cc8511e86f1fb17a2aa76843acdafee3bd1e68b9b2a4ff637fc7fa7` | `79b963d6b286c2697998d99d4bfcf37eaf0cb04c2b02ec9ad6f3c7b61fd3d33f` |
 | `VERIFY_20261224165903_email_reminder_switch.sql` | 2 | `3532b9828c75a57486d25b28206ee64c00878f38ebbfd68a41827c11baea90c0` | `eb2cb2f7746572b896c21e8cf65bc6075a1747c31b83716a583abe5f23748ac4` |
@@ -2484,7 +2489,7 @@ or repair database objects by hand. Read the ledger by name before sending an AP
 | Failure | State of the database | Next |
 |---|---|---|
 | No answer to a PRECHECK, VERIFY or switch read | Not judged: no response, an unrecognized response body, or a connection, load, timeout or shutdown error (SQLSTATE classes 08, 40, 53, 57 and 58, and 55P03 and XX000). That request changed nothing; the ledger says whether X is applied | Stop. Only with the release owner's approval, start again at the step given by the ledger. |
-| PRECHECK fails | This run changed nothing; `everyday_phrases_precheck_body` means a function differs from the reviewed one, including an already applied X; `everyday_phrases_precheck_columns` means the keyword table has other columns; `everyday_phrases_precheck_missing_or_inactive` means a required row is missing or already inactive; `everyday_phrases_precheck_existing_phrase` means a new row already exists | Stop. Fix nothing on the database; the release owner reviews the error. |
+| PRECHECK fails | This run changed nothing; `everyday_phrases_precheck_body` means a function differs from the reviewed one, including an already applied X; `everyday_phrases_precheck_columns` means the keyword table has other columns; `everyday_phrases_precheck_missing_or_inactive` means a required row is missing or already inactive; `everyday_phrases_precheck_severity` means a required row has another severity than the reviewed one; `everyday_phrases_precheck_existing_phrase` means a new row already exists | Stop. Fix nothing on the database; the release owner reviews the error. |
 | APPLY: committed | The ledger holds the stem | Continue at step 3. |
 | APPLY: absent | Repeated reads do not hold the stem | Stop. Only with the release owner's approval, start again at PRECHECK. |
 | APPLY: unknown | No ledger read succeeded | Send nothing until a ledger read by name succeeds. |

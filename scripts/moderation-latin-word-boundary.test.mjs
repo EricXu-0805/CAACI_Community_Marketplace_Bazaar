@@ -119,7 +119,7 @@ const SPACED_ALLOWED = ['forex', 'heroin']
 const EVERYDAY_WORDS = ['adrenaline', 'adult', 'amateur', 'escort', 'hardcore', 'suicide']
 // A row NEXT switches off, and rows it adds: as listed, in traditional characters, and one listed in simplified ones only.
 const LISTED_WORD = '\u6709\u610f\u8005'
-const ADDED_WORDS = ['\u4ee3\u529e\u6bd5\u4e1a\u8bc1', '\u7562\u696d\u8b49\u6210\u7e3e\u55ae\u5b9a\u5236', '\u4ee3\u8fa6\u7562\u696d\u8b49']
+const ADDED_WORDS = ['\u4ee3\u529e\u6bd5\u4e1a\u8bc1', '\u7562\u696d\u8b49\u6210\u7e3e\u55ae\u5b9a', '\u4ee3\u8fa6\u7562\u696d\u8b49']
 // The two listing titles the staging write-path check sends, as it sends them.
 const STAGING_TITLES = uniqueTitles('1756400000000')
 
@@ -514,10 +514,12 @@ describe('a long Latin keyword is confirmed at a word start (migration I)', { sk
         return errors
       }
       const switched = active => `UPDATE public.moderation_keywords SET active = ${active} WHERE keyword = '${LISTED_WORD}';`
+      const valued = severity => `UPDATE public.moderation_keywords SET severity = ${severity} WHERE keyword = '${LISTED_WORD}';`
       const existing = word => refusal(`INSERT INTO public.moderation_keywords (keyword, category, severity) VALUES ('${word}', 'lexicon', 2);`,
         `DELETE FROM public.moderation_keywords WHERE keyword = '${word}';`)
       state.refusals = {
         off: refusal(switched(false), switched(true)),
+        severity: refusal(valued(3), valued(2)),
         existing: ADDED_WORDS.map(existing),
         column: refusal('ALTER TABLE public.moderation_keywords ADD COLUMN drifted text;', 'ALTER TABLE public.moderation_keywords DROP COLUMN drifted;'),
       }
@@ -550,9 +552,10 @@ describe('a long Latin keyword is confirmed at a word start (migration I)', { sk
       }
     })
 
-    it('its guards refuse a listed row that is off, a new row that exists in either script, and another column', () => {
+    it('its guards refuse a listed row that is off or of another severity, a new row that exists in either script, and another column', () => {
       const twice = error => [error, error]
       assert.deepEqual(state.refusals.off, twice(`everyday_phrases_precheck_missing_or_inactive:${LISTED_WORD}`))
+      assert.deepEqual(state.refusals.severity, twice(`everyday_phrases_precheck_severity:${LISTED_WORD}`))
       assert.deepEqual(state.refusals.existing, ADDED_WORDS.map(word => twice(`everyday_phrases_precheck_existing_phrase:${word}`)))
       assert.equal(state.refusals.column.length, 2)
       for (const error of state.refusals.column) {

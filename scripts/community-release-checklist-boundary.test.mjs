@@ -33,10 +33,10 @@ const CAP = 'VERIFY_20261125004742_community_event_sync_cap.sql'
 const VERIFY_D = 'VERIFY_20261207155104_community_campus_manual.sql'
 // What the campus checks release sends, pinned when it was reviewed: [file SHA-256, sent SQL SHA-256].
 const FROZEN = {
-  '20261231120000_everyday_phrases.sql': ['c5a9a71424d5ec9e33d9f0c5742bcef6483d8d3b7dab4543fc0c284b4ef74acf', '38f8d3274f79a9538b0fd30b8129da8f4942c05cd22b8bc8b3447b075e7b420b'],
-  'PRECHECK_20261231120000_everyday_phrases.sql': ['beaf0c2543507949e21870e12b7051a95b351a31da1d0029ce97c20b7a33f07a', 'eab3646c07e99110f6c2e3d299407b4fa0981ace0aae85d9e6e7d7d97b92357c'],
-  'VERIFY_20261231120000_everyday_phrases.sql': ['138f75ffd4a0b72434a250c67526bb2038b898f480659ee7332bb9a5033899be', '14958421dc053f291aa06de99c4c40ec85c1b7bcc923c81ec5db178eaf66b661'],
-  'REGRESSION_20261231120000_everyday_phrases.sql': ['10ee6baf3523ca21469e73e3bb250e21e6971e16ccdcd7b7546eb0726afb3afd', '558d8814b179284add13086ff3fabb68880baa08e0203552ae1b715ca252fd16'],
+  '20261231120000_everyday_phrases.sql': ['9b9adb2597eaf0bece93c29e09af4f9c277562308ec7ebcb77ff1a864e856a12', 'dc1e4cebfbf0f7107814895d304cf47bc8ab7ac7ae09c1b0fb39ee805f34cf49'],
+  'PRECHECK_20261231120000_everyday_phrases.sql': ['91a84096db0f2f438c414c919ae2bfca2caea90473d638443d4dbef24b20d126', 'cbda3d2f8b59fc943fffd3f8a424cba9afdfeba6d8b10f84ca9f1751c0228dce'],
+  'VERIFY_20261231120000_everyday_phrases.sql': ['fdb2d51e310f040cda37a12381e3674523ba892f0be016d4be6c574985defa88', '984ea82953168b29b2fdaf41c3712e02a24697f5b2fe71011fb7632a857d2dc5'],
+  'REGRESSION_20261231120000_everyday_phrases.sql': ['5b91ca8028b05af51bd9105aeb26f564e0bdca9bb72f98862e1bb7ed6c153b0f', '41ce35c327f28cfafc22bb0a4516790008e5ca6a8d389d6178f0dd4a187b62c3'],
   '20261230202314_everyday_words.sql': ['1decacd6a2d18e208e80dc890c3f8141e0b1a7ae7895399be9537dc508edb5aa', '026fa29d9a36346eeb67a4ddd2191d7a44b3fdfd9a9dd73ae0b14fb5cccf4afb'],
   'PRECHECK_20261230202314_everyday_words.sql': ['7c58d0eb6adeb10da1d535b95d9fd41496012a9800b8e2837c7627bed91eba47', '7aa743b9c74d002793ec50aef9024b72a0d20e692637208a1de81f0e5decaca3'],
   'VERIFY_20261230202314_everyday_words.sql': ['97eb517def712196eb2e906de2bef8a24f168e6dac6a2fd4e4906b12f0c860e6', '04ca73c1e99c6a0f5b9814cdcda6ba6a1d1ff5b632c3ac08abc34da13b7cf8f5'],
@@ -872,7 +872,8 @@ test('the everyday phrases have their own release after W', async () => {
   const precheck = await readFile(new URL('supabase/_ops/PRECHECK_' + migration, root), 'utf8')
   const applied = await readFile(new URL('supabase/migrations/' + migration, root), 'utf8')
   for (const refusal of ['everyday_phrases_precheck_body', 'everyday_phrases_precheck_columns',
-    'everyday_phrases_precheck_missing_or_inactive', 'everyday_phrases_precheck_existing_phrase']) {
+    'everyday_phrases_precheck_missing_or_inactive', 'everyday_phrases_precheck_severity',
+    'everyday_phrases_precheck_existing_phrase']) {
     assert.ok(cells(failures.find(line => line.startsWith('| PRECHECK fails ')))[1].includes('`' + refusal + '`'))
     assert.ok(precheck.includes("RAISE EXCEPTION '" + refusal))
     assert.ok(applied.includes("RAISE EXCEPTION '" + refusal))
@@ -880,6 +881,13 @@ test('the everyday phrases have their own release after W', async () => {
   const stem = migration.replace(/\.sql$/, '')
   assert.deepEqual(tables[4].split('\n').slice(2).map(cells), [['`' + stem + '` absent', '1'], [stem, '3']])
   assert.ok(section.includes('SET TRANSACTION READ ONLY'))
+  const prose = section.replace(/\s+/g, ' ')
+  for (const rule of [
+    'Posting, messages and comments wait while X waits for the lock, at most five seconds, and from the lock to the commit.',
+    'Apply X when no long transaction is open.',
+    'After a lock timeout, do not repeat the step at once',
+    'After step 12 on production, run it there once more: only rows named in X may differ from its saved output.',
+  ]) assert.ok(prose.includes(rule), rule)
 })
 
 test('neither switch turns on before the campus checks release has passed step 9 on both databases', async () => {
