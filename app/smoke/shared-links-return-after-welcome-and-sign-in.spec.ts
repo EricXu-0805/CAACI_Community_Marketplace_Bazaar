@@ -1,4 +1,4 @@
-import { test, expect, devices, type Page, type Route } from '@playwright/test'
+import { test, expect, devices, type Locator, type Page, type Route } from '@playwright/test'
 import en from '../src/composables/i18n/messages/en'
 import zh from '../src/composables/i18n/messages/zh'
 import { notificationDestination } from '../src/api/notifications'
@@ -105,12 +105,12 @@ const FIRST_VISIT_LINKS: readonly OpenedLink[] = [
   },
 ]
 
-async function install(page: Page, link: OpenedLink, lang: Lang) {
+async function install(page: Page, link: OpenedLink, lang: Lang | null, signedIn = false) {
   if (link.path.includes('/pages/event/')) {
-    const events = await installMemberEvents(page, { reader: 'guest', lang })
+    const events = await installMemberEvents(page, { reader: signedIn ? 'member' : 'guest', lang })
     events.rows = [events.member]
   } else {
-    await installTopicFixture(page, { user: null, lang })
+    await installTopicFixture(page, { ...(signedIn ? {} : { user: null }), lang })
   }
   await page.route('**/rest/v1/post_comments?**', route => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify([REPLY]),
@@ -373,5 +373,237 @@ test.describe('a signed-out reader changes the language on the topic page', () =
     await openTopic(page, {})
     await reads(page, 'en')
     await expect(toggle(page)).toHaveCount(0)
+  })
+})
+
+// D-73 item 5: the other pages a shared link opens have the same button on a phone.
+interface LanguagePage extends OpenedLink {
+  /** The part of the page that holds the button. */
+  readonly at: string
+  /** What stands beside the button there. */
+  readonly beside: readonly string[]
+  /** Words of the page's own, in the language it shows. */
+  readonly reads: (page: Page, lang: Lang) => Promise<void>
+}
+const LANGUAGE_BOARD = 'events-social'
+const openedLink = (name: string) => FIRST_VISIT_LINKS.find(link => link.name === name)!
+const LANGUAGE_PAGES: readonly LanguagePage[] = [
+  {
+    ...openedLink('an event'), at: '.header',
+    beside: ['.header .back-btn', '.header .header-title', '.header .ed-more'],
+    reads: (page, lang) => expect(page.locator('.header .header-title')).toHaveText(say(lang, 'nav.events')),
+  },
+  {
+    ...openedLink('a seller'), at: '.header',
+    beside: ['.header .back-btn', '.header .header-title'],
+    reads: (page, lang) => expect(page.locator('.seller-tabs .st-label').first()).toHaveText(say(lang, 'seller.tabItems')),
+  },
+  {
+    ...openedLink('a listing'), at: '.info-card',
+    beside: ['.info-card .price-row', '.info-card .posted-at', '.info-card .title-row .title'],
+    reads: (page, lang) => expect(page.locator('.info-card .tags')).toContainText(say(lang, `cat.${LISTING.category}`)),
+  },
+  {
+    name: 'a board', path: `/pages/plaza/index?board=${LANGUAGE_BOARD}`, at: '.board-head',
+    beside: ['.board-head .bh-name', '.board-head .bh-scope', '.board-head .bh-compose', '.board-head .bh-events'],
+    landed: (page, lang) => expect(
+      page.getByRole('heading', { level: 1, name: say(lang, `plaza.category.${LANGUAGE_BOARD}`), exact: true }),
+    ).toBeVisible(),
+    reads: async (page, lang) => {
+      await expect(page.locator('.board-head .bh-name')).toHaveText(say(lang, `plaza.category.${LANGUAGE_BOARD}`))
+      await expect(page.locator('.board-head .bh-compose')).toHaveText(say(lang, 'plaza.write'))
+    },
+  },
+]
+const languageChoice = (page: Page, shown: LanguagePage) => page.locator(`${shown.at} .language-choice`)
+type Box = { readonly x: number, readonly y: number, readonly width: number, readonly height: number }
+const overlaps = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+/** For its middle, then for a point near each corner: whether the element found there is this one. */
+const ownsItsPoints = (target: Locator) => target.evaluate(element => {
+  const { left, right, top, bottom } = element.getBoundingClientRect()
+  const inset = 4
+  return [
+    [(left + right) / 2, (top + bottom) / 2],
+    [left + inset, top + inset], [right - inset, top + inset], [left + inset, bottom - inset], [right - inset, bottom - inset],
+  ].map(([x, y]) => element.contains(document.elementFromPoint(x, y)))
+})
+
+test.describe('a signed-out reader changes the language where a shared link leads', () => {
+  test.use({ locale: 'en-US' })
+  for (const width of [390, 360]) {
+    for (const shown of LANGUAGE_PAGES) {
+      test(`on ${shown.name} at ${width}px one tap shows the page in Chinese, and a reload keeps it so`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 844 })
+        // No language is saved: the browser's decides until the reader chooses one.
+        await install(page, shown, null)
+        await page.goto(`/#${shown.path}`)
+        await shown.landed(page, 'en')
+        await shown.reads(page, 'en')
+        const button = languageChoice(page, shown).getByRole('button', { name: say('en', 'a11y.langToggle'), exact: true })
+        await expect(button).toBeVisible()
+        await expect(button).toHaveCSS('height', '44px')
+        // Nothing lies over it, and it lies over none of its neighbours.
+        expect(await ownsItsPoints(languageChoice(page, shown))).toEqual([true, true, true, true, true])
+        const box = (await button.boundingBox())!
+        expect(box.x).toBeGreaterThanOrEqual(0)
+        expect(box.x + box.width).toBeLessThanOrEqual(width)
+        for (const part of shown.beside) {
+          const other = page.locator(part)
+          await expect(other).toBeVisible()
+          expect(overlaps(box, (await other.boundingBox())!), part).toBe(false)
+        }
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+        await button.click()
+        await shown.reads(page, 'zh')
+        await page.reload()
+        await shown.landed(page, 'zh')
+        await shown.reads(page, 'zh')
+      })
+    }
+  }
+
+  // The top bar of a board and of all discussions keeps its icons in the window; the region label gives way.
+  for (const width of [360, 375, 390]) {
+    for (const link of LINKS.filter(link => link.path.startsWith('/pages/plaza/'))) {
+      test(`on ${link.name} in English at ${width}px the whole bell is in the window`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 844 })
+        await install(page, link, null)
+        await page.goto(`/#${link.path}`)
+        await link.landed(page, 'en')
+        const bell = page.locator('.cx-m').getByRole('button', { name: say('en', 'notif.title'), exact: true })
+        await expect(bell).toBeVisible()
+        const box = (await bell.boundingBox())!
+        expect(box.x).toBeGreaterThanOrEqual(0)
+        expect(box.x + box.width).toBeLessThanOrEqual(width)
+        expect((await ownsItsPoints(bell))[0]).toBe(true)
+      })
+    }
+  }
+
+  for (const shown of LANGUAGE_PAGES) {
+    test(`a signed-in reader of ${shown.name} has no language button there`, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await install(page, shown, null, true)
+      await page.goto(`/#${shown.path}`)
+      await shown.landed(page, 'en')
+      await shown.reads(page, 'en')
+      // Sign-in has settled: the sidebar of every one of these pages names the fixtures' reader once
+      // the profile is in, and the page counts the reader as signed in from then on.
+      await expect(page.locator('.app-sidebar .asb-me-nm')).toHaveText('Reader')
+      await expect(languageChoice(page, shown)).toHaveCount(0)
+    })
+  }
+})
+
+test.describe('from 768px the pages a shared link leads to leave the language to the sidebar', () => {
+  test.use({ locale: 'en-US', viewport: { width: 1280, height: 800 }, screen: { width: 1280, height: 800 }, isMobile: false, deviceScaleFactor: 1 })
+  for (const shown of LANGUAGE_PAGES) {
+    test(`${shown.name} at 1280px has no language button there`, async ({ page }) => {
+      await install(page, shown, null)
+      await page.goto(`/#${shown.path}`)
+      await shown.landed(page, 'en')
+      await shown.reads(page, 'en')
+      // The page has a button for this signed-out reader, and from 768px it is not shown.
+      await expect(languageChoice(page, shown)).toHaveCount(1)
+      await expect(languageChoice(page, shown)).toHaveCSS('display', 'none')
+    })
+  }
+})
+
+// A price for the whole term with its negotiable mark leaves the least room beside the button.
+const TERM_LISTING = {
+  ...LISTING, title: 'Room for the spring term', category: 'housing', price: 850, negotiable: true,
+  listing_details: { kind: 'housing', available_from: '2027-01-15', available_to: '2027-05-15', price_unit: 'total', room_type: 'private' },
+}
+const termListing: LanguagePage = {
+  ...openedLink('a listing'),
+  serve: page => page.route('**/rest/v1/items?**', serveRows(TERM_LISTING, [])),
+  landed: page => expect(page.getByRole('heading', { level: 1, name: TERM_LISTING.title, exact: true })).toBeVisible(),
+  at: '.info-card', beside: [], reads: async () => {},
+}
+/** How many lines the text of an element takes, or the first `part` of that text. */
+const linesOf = (target: Locator, part?: string) => target.evaluate((element, part) => {
+  const tops: number[] = []
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node.textContent || ''
+    const start = part ? text.indexOf(part) : 0
+    if (start < 0 || !text.trim()) continue
+    const range = document.createRange()
+    range.setStart(node, start)
+    range.setEnd(node, part ? start + part.length : text.length)
+    for (const rect of range.getClientRects()) if (rect.width > 0) tops.push(rect.top)
+  }
+  // Glyphs of two scripts on one line can start a pixel or two apart.
+  tops.sort((a, b) => a - b)
+  return tops.filter((top, index) => index === 0 || top - tops[index - 1] > 8).length
+}, part)
+
+test.describe('a price for the whole term keeps its mark and the language button in place', () => {
+  for (const lang of ['zh', 'en'] as const) {
+    for (const width of [320, 375, 390]) {
+      test(`in ${lang} at ${width}px the price row leaves the button where it is`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 844 })
+        await install(page, termListing, lang)
+        await page.goto(`/#${termListing.path}`)
+        await termListing.landed(page, lang)
+        const price = page.locator('.info-card .price')
+        const mark = page.locator('.info-card .obo')
+        const choice = languageChoice(page, termListing)
+        await expect(mark).toHaveText(say(lang, 'publish.obo'))
+        await expect(choice.getByRole('button')).toHaveCSS('height', '44px')
+
+        // The mark is one line high, and may stand on a row of its own.
+        expect(await linesOf(mark)).toBe(1)
+        // The price breaks only where it does not fit beside the button, and never inside the number.
+        const number = /\$[\d,]+/.exec((await price.textContent()) || '')![0]
+        expect(await linesOf(price, number)).toBe(1)
+        if (lang === 'en' || width >= 375) expect(await linesOf(price)).toBe(1)
+
+        // The button stands at the top right of the card's first row.
+        const top = (await page.locator('.info-card .info-top').boundingBox())!
+        const button = (await choice.boundingBox())!
+        expect(Math.abs(button.x + button.width - (top.x + top.width))).toBeLessThanOrEqual(1)
+        expect(Math.abs(button.y - (top.y - 4))).toBeLessThanOrEqual(1)
+
+        // Nothing overlaps, and nothing leaves the window.
+        const parts = ['.info-card .price', '.info-card .obo', '.info-card .posted-at', '.info-card .title-row .title']
+        const boxes = [button, ...await Promise.all(parts.map(async part => (await page.locator(part).boundingBox())!))]
+        const names = ['button', ...parts]
+        boxes.forEach((box, i) => {
+          expect(box.x, names[i]).toBeGreaterThanOrEqual(0)
+          expect(box.x + box.width, names[i]).toBeLessThanOrEqual(width)
+          boxes.slice(i + 1).forEach((other, j) => expect(overlaps(box, other), `${names[i]} / ${names[i + j + 1]}`).toBe(false))
+        })
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+      })
+    }
+  }
+})
+
+test.describe('the language button of the event page stays where it is while the event loads', () => {
+  test.use({ locale: 'en-US' })
+  test('at 390px the button stands in the same place before and after the event has come', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    const shown = LANGUAGE_PAGES.find(entry => entry.name === 'an event')!
+    await install(page, shown, null)
+    let release!: () => void
+    const held = new Promise<void>(resolve => { release = resolve })
+    await page.route('**/rest/v1/rpc/list_community_events', async route => { await held; await route.fallback() })
+    const asked = page.waitForRequest('**/rest/v1/rpc/list_community_events')
+    await page.goto(`/#${shown.path}`)
+    await asked
+    const button = languageChoice(page, shown).getByRole('button', { name: say('en', 'a11y.langToggle'), exact: true })
+    await expect(button).toBeVisible()
+    await expect(page.locator('.ed-state[aria-busy="true"]')).toBeVisible()
+    const before = (await button.boundingBox())!
+
+    release()
+    await shown.landed(page, 'en')
+    await expect(page.locator('.header .ed-more')).toBeVisible()
+    expect((await button.boundingBox())!).toEqual(before)
+    // A tap where the button stood is a tap on the button, not on the menu.
+    await page.mouse.click(before.x + before.width / 2, before.y + before.height / 2)
+    await shown.reads(page, 'zh')
   })
 })

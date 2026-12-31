@@ -953,6 +953,11 @@ const entries = [
     extra: () => ({ listingType: Vue.ref('sell'), selectedCategory: Vue.ref('') }),
     opened: (s, h) => h.navigations.length === 1,
   },
+  {
+    name: 'home request intent', path: 'pages/index/index.vue', fn: 'goPublish', args: ['wanted'],
+    extra: () => ({ listingType: Vue.ref('sell'), selectedCategory: Vue.ref('') }),
+    opened: (s, h) => h.navigations.length === 1,
+  },
 ]
 let entriesSent = []
 

@@ -16,7 +16,8 @@ const READERS = {
 interface Scenario {
   readonly reader?: keyof typeof READERS
   readonly open?: boolean
-  readonly lang?: 'en' | 'zh'
+  /** null saves no language, as in installTopicFixture. */
+  readonly lang?: 'en' | 'zh' | null
   readonly theme?: 'light' | 'dark'
 }
 
@@ -45,7 +46,7 @@ export async function installMemberEvents(page: Page, scenario: Scenario = {}): 
   await page.clock.setFixedTime(new Date(NOW))
   const topic = await installTopicFixture(page, {
     user: reader.user, level: reader.level, verified: reader.verified,
-    lang: scenario.lang ?? 'en', theme: scenario.theme ?? 'light',
+    lang: scenario.lang === undefined ? 'en' : scenario.lang, theme: scenario.theme ?? 'light',
   })
   const member: CommunityEvent = {
     id: EVENT_ID, source_type: 'member', region: 'cu',

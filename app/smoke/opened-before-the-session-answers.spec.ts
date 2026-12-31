@@ -12,7 +12,7 @@ import { installTopicFixture, text, AUTHOR, TOPIC } from './community-topic-fixt
  * A test that answers requests itself runs without the browser's cache, where the answer comes before
  * the page. So here the session's lock is held until the page is on screen.
  */
-type Held = Window & { __asked?: boolean; __answer?: () => void }
+type Held = Window & { __asked?: boolean; __answer?: () => void; __announced?: boolean }
 
 const holdSession = (page: Page) => page.addInitScript(() => {
   const held = window as Held
@@ -95,3 +95,84 @@ for (const { name, path, landed } of PAGES.slice(0, 4)) {
     expect(reads.filter((url, i) => reads.indexOf(url) !== i)).toEqual([])
   })
 }
+
+/*
+ * The account link page asks the server what it offers as it opens. Here the session is announced while
+ * that question is still out, and the page has to finish checking all the same. useAuth reconciles the
+ * account's stored data right after each announcement: that write tells the test it has happened.
+ */
+const noteAnnouncements = (page: Page) => page.addInitScript(() => {
+  const held = window as Held
+  const { setItem, removeItem } = Storage.prototype
+  Storage.prototype.setItem = function (key: string, value: string) {
+    if (key === 'account_private_storage_owner_v1') held.__announced = true
+    return setItem.call(this, key, value)
+  }
+  Storage.prototype.removeItem = function (key: string) {
+    if (key === 'account_private_storage_owner_v1') held.__announced = true
+    return removeItem.call(this, key)
+  }
+})
+
+for (const member of [false, true]) {
+  test(`the account link page, opened ${member ? 'by a member' : 'signed out'} before the session has answered, finishes checking`, async ({ page }) => {
+    await installTopicFixture(page, member ? {} : { user: null })
+    await holdSession(page)
+    await noteAnnouncements(page)
+    await page.route('**/api/auth/wechat-login', async route => {
+      const { action } = route.request().postDataJSON() as { action: string }
+      await page.waitForFunction(() => !!(window as Held).__announced)
+      return route.fulfill({
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify(action === 'capabilities' ? { login: true, account_link: true } : { linked: false }),
+      })
+    })
+    await page.goto('/#/pages/account-link/index')
+    await pageIsWaiting(page)
+    await sessionAnswers(page)
+    await expect(page.getByRole('button', { name: text(member ? 'wechat.generate' : 'wechat.signin'), exact: true })).toBeVisible()
+    await expect(page.getByText(text('wechat.checking'), { exact: true })).toHaveCount(0)
+  })
+}
+
+// Here the session has answered long before: the member opens the page from inside the app.
+test('the account link page, opened by a member who signs out while it asks, finishes checking', async ({ page }) => {
+  await installTopicFixture(page)
+  await noteAnnouncements(page)
+  let answer!: () => void
+  const answered = new Promise<void>(done => { answer = done })
+  let asked = 0
+  await page.route('**/api/auth/wechat-login', async route => {
+    const { action } = route.request().postDataJSON() as { action: string }
+    if (action === 'capabilities' && ++asked === 1) await answered
+    return route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify(action === 'capabilities' ? { login: true, account_link: true } : { linked: false }),
+    })
+  })
+  await page.goto('/#/pages/settings/index')
+  expect(await page.evaluate(async () => {
+    const modulePath = '/src/composables/useAuth.ts'
+    const { useAuth } = await import(modulePath)
+    const auth = useAuth()
+    await auth.awaitAuthReady()
+    return auth.isLoggedIn.value
+  })).toBe(true)
+  const asking = page.waitForRequest(request => request.url().includes('/api/auth/wechat-login'))
+  await page.evaluate(() => {
+    const api = (window as unknown as { uni: { navigateTo: (value: { url: string }) => void } }).uni
+    api.navigateTo({ url: '/pages/account-link/index' })
+  })
+  await asking
+  await expect(page.getByText(text('wechat.checking'), { exact: true })).toBeVisible()
+  await page.evaluate(async () => {
+    (window as Held).__announced = false
+    const modulePath = '/src/composables/useAuth.ts'
+    const { useAuth } = await import(modulePath)
+    await useAuth().signOut({ redirect: false })
+  })
+  await page.waitForFunction(() => !!(window as Held).__announced)
+  answer()
+  await expect(page.getByRole('button', { name: text('wechat.signin'), exact: true })).toBeVisible()
+  await expect(page.getByText(text('wechat.checking'), { exact: true })).toHaveCount(0)
+})

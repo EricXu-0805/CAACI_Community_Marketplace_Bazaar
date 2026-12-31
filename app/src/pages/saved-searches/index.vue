@@ -309,6 +309,9 @@ async function loadSavedSearchesForCurrentAccount() {
   const state = await awaitAuthReady()
   if (requestEpoch !== pageEpoch || !pageVisible) return
   if (!requireAuth()) {
+    // The reader has been sent away, to sign in or to recovery. Until this page is shown again nothing
+    // here sends them a second time: a refused session is announced twice in a row.
+    pageVisible = false
     if (state === 'authenticated' && !currentUser.value) {
       uni.showToast({ title: t('error.loadFailed'), icon: 'none' })
     }
@@ -357,8 +360,7 @@ onHide(() => {
 
 watch(() => currentUser.value?.id ?? null, (userId, previousUserId) => {
   if (userId === previousUserId || !pageVisible) return
-  if (userId) void loadSavedSearchesForCurrentAccount()
-  else requireAuth()
+  void loadSavedSearchesForCurrentAccount()
 })
 
 async function onSubmit() {
