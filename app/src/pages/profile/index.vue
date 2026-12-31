@@ -942,7 +942,7 @@ async function undoSale(id: string, actionRequest: AccountPageRequest) {
         undoing = true
         try {
           await undoItemSale(id, confirmedAt, { accountToken })
-          // Whatever the seller has begun since, here or on another page, can be about a later sale.
+          // Once this page was left, what the seller has written since can be about a later sale.
           if (!isCurrent()) return
           writeKept(accountToken, `rating:${id}`, null)
           if (!(await loadMine(uid, { forceItems: true })).itemsOk) return
