@@ -3492,6 +3492,9 @@ button::after {
 /* Native confirmations must cover the composer (1100) and its item picker
  * (1200), including the draft decision shown before closing the composer. */
 uni-modal { z-index: 1400; }
+/* So must a toast, which would lie behind the reply sheet (1101) and the photo viewer (1300). Only on a
+ * phone does .page-lock keep the page, with its sheets, below it. */
+uni-toast { z-index: 1350; }
 .uni-modal .uni-modal__textarea {
   height: 86px;
   font-family: inherit;

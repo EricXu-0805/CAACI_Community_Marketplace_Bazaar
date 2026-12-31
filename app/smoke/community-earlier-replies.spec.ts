@@ -707,6 +707,15 @@ const block = (page: Page, person: string) => page.evaluate(async id => {
   const { useModeration } = await import(modulePath)
   await useModeration().blockUser(id)
 }, person)
+// Whether the toast can be read or lies under something. Taps go through a toast, so it takes them for this look.
+const toastInSight = (page: Page) => page.locator('.uni-simple-toast__text').evaluate(toast => {
+  const host = toast.closest<HTMLElement>('uni-toast')!
+  host.style.pointerEvents = 'auto'
+  const box = toast.getBoundingClientRect()
+  const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+  host.style.pointerEvents = ''
+  return toast.contains(top)
+})
 const navigateTo = (page: Page, url: string) => page.evaluate(to => {
   (window as unknown as { uni: { navigateTo(target: { url: string }): void } }).uni.navigateTo({ url: to })
 }, url)
@@ -791,6 +800,7 @@ for (const inSheet of [false, true]) {
     for (const outcome of ['stored, answer lost', 'not stored'] as const) {
       const stored = outcome !== 'not stored'
       test(`a reply that got no answer and was ${stored ? 'stored' : 'not stored'} is ${stored ? 'found' : 'not sent again'} by ${by} once its person is blocked ${during ? 'while it is sent' : 'afterwards'} ${where}`, async ({ page }) => {
+        if (by === 'Enter') await page.setViewportSize({ width: 1280, height: 800 })
         const { server, list, bar, box, send, line } = await openReplies(page, inSheet, postId => byBob(replies(postId, 2), 1),
           () => serveBlockedAuthor(page, BOB, false))
         await list.locator('.cs-item').first().locator('.cs-reply-btn').click()
@@ -825,6 +835,7 @@ for (const inSheet of [false, true]) {
           return
         }
         await expect.poll(() => announced(page)).toEqual([text('plaza.replyTargetBlocked')])
+        expect(await toastInSight(page)).toBe(true)
         await expect(own).toHaveCount(0)
         await expect(box).toHaveValue(TYPED)
         await expect(send).toHaveAttribute('aria-disabled', 'false')
