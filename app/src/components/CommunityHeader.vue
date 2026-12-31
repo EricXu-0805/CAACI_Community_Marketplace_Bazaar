@@ -69,6 +69,7 @@
             :fallback="defaultAvatarSrc" :alt="t('nav.profile')" @click="goTab('/pages/profile/index')" />
         </template>
         <template v-else>
+          <LanguageToggle class="cx-lang" />
           <text class="cx-login" role="button" @click="emit('login')">{{ t('home.signIn') }}</text>
           <text class="cx-join" role="button" @click="emit('login', 'signup')">{{ t('home.join') }}</text>
         </template>
@@ -131,6 +132,7 @@ import { useUnread } from '../composables/useUnread'
 import { POST_CATEGORIES, type PostCategory } from '../utils/communityPost'
 import { REGIONS, regionLabel, showRegionSwitcher } from '../utils/region'
 // #ifdef H5
+import LanguageToggle from './LanguageToggle.vue'
 import { openEventList } from '../api/communityNavigation'
 // #endif
 
@@ -253,6 +255,8 @@ function goTab(url: string) { uni.switchTab({ url }) }
   color: var(--ink-inverse); background: var(--brand);
 }
 .cx-ava { flex: none; width: 32px; height: 32px; border-radius: 50%; overflow: hidden; background: var(--surface-alt); cursor: pointer; }
+.cx-lang { flex: none; padding: 0; }
+.cx-lang :deep(.u-btn) { height: 36px; min-height: 36px; padding: 0 var(--space-2); }
 .cx-login, .cx-join { flex: none; font-size: 14px; line-height: var(--space-7); white-space: nowrap; cursor: pointer; }
 .cx-login { color: var(--ink-soft); }
 .cx-join { padding: 0 var(--space-3); border-radius: var(--radius-sm); color: var(--ink); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-bold); }

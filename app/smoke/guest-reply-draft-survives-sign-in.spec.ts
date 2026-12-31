@@ -54,9 +54,33 @@ async function serveReplies(page: Page) {
 }
 type Replies = Awaited<ReturnType<typeof serveReplies>>
 
-/** The three ways a sign-in ends on the page it started from. */
+/** The ways a sign-in ends on the page it started from. */
 const SIGN_INS: Record<string, (page: Page, signIn: SignInFixture) => Promise<void>> = {
   'a password': page => signInWithPassword(page),
+  'a new password': async page => {
+    const { sessionFor, SIGN_IN_EMAIL } = await import('./sign-in-fixture')
+    const session = sessionFor()
+    session.expires_at = Math.floor(Date.now() / 1000) + 365 * 86_400
+    session.access_token = [{ alg: 'HS256', typ: 'JWT' }, { sub: READER, exp: session.expires_at }, 'synthetic']
+      .map(part => Buffer.from(JSON.stringify(part)).toString('base64url')).join('.')
+    await page.route('**/auth/v1/recover**', route => route.fulfill({ contentType: 'application/json', body: '{}' }))
+    await page.route('**/auth/v1/verify**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify(session) }))
+    await page.route('**/auth/v1/user**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify(session.user) }))
+    await page.getByRole('textbox', { name: text('login.email'), exact: true }).fill(SIGN_IN_EMAIL)
+    await page.locator('.forgot-link').click()
+    await expect(page).toHaveURL(/pages\/reset-password\/index\?email=/)
+    await page.clock.install()
+    await page.getByRole('spinbutton', { name: text('resetPw.code'), exact: true }).fill('123456')
+    for (const key of ['resetPw.newPassword', 'resetPw.confirm']) {
+      await page.getByRole('textbox', { name: text(key), exact: true }).fill('Synthetic-pass-2')
+    }
+    await page.locator('.submit-btn').click()
+    await expect(page.locator('uni-toast')).toContainText(text('resetPw.success'))
+    await page.clock.runFor(1_600)
+    await expect(page).toHaveURL(/pages\/login\/index/)
+    await page.getByRole('textbox', { name: text('login.password'), exact: true }).fill('Synthetic-pass-2')
+    await page.locator('.submit-btn').click()
+  },
   // The provider is another site: the app is loaded again, signed in, when it sends the reader back.
   'a provider that reloads the app': page => returnFromProvider(page),
   // A new account has agreed to nothing yet: the consent page stands between the sign-in and the return.

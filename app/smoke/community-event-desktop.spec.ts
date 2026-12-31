@@ -1,12 +1,13 @@
 import { test, expect, type Page } from '@playwright/test'
 import { installMemberEvents, EVENT_ID, NOW } from './community-member-event-fixture'
-import { text } from './community-topic-fixture'
+import { text, TOPIC } from './community-topic-fixture'
+import zh from '../src/composables/i18n/messages/zh'
 import { asksForTitle, searchesPosts, withSearch } from './posts-table.mjs'
 import { visualAudit } from './visual-audit'
 
-async function fixture(page: Page, options: { lang?: 'zh' | 'en'; theme?: 'light' | 'dark'; guest?: boolean; open?: boolean } = {}) {
+async function fixture(page: Page, options: { lang?: 'zh' | 'en' | null; theme?: 'light' | 'dark'; guest?: boolean; open?: boolean } = {}) {
   const state = await installMemberEvents(page, {
-    reader: options.guest ? 'guest' : 'member', lang: options.lang ?? 'en', theme: options.theme ?? 'light',
+    reader: options.guest ? 'guest' : 'member', lang: options.lang === undefined ? 'en' : options.lang, theme: options.theme ?? 'light',
     open: options.open ?? true,
   })
   state.rows = Array.from({ length: 20 }, (_, index) => ({
@@ -29,6 +30,16 @@ async function fixture(page: Page, options: { lang?: 'zh' | 'en'; theme?: 'light
 const header = (page: Page) => page.locator('.ev-desktop-header:visible .cx-hdr')
 const eventsNav = (page: Page) => header(page).locator('[data-test="nav-events"]')
 const stackSize = (page: Page) => page.evaluate(() => getCurrentPages().length)
+/** The search placeholder's text, set in the input's own font, fits the input's content box. */
+const placeholderFits = (page: Page) => page.locator('.cx-hdr:visible .cx-search').evaluate((search) => {
+  const input = search.querySelector('input')!
+  const words = search.querySelector('.uni-input-placeholder')?.textContent?.trim() || ''
+  const style = getComputedStyle(input)
+  const context = document.createElement('canvas').getContext('2d')!
+  context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+  const content = input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+  return words.length > 0 && context.measureText(words).width <= content
+})
 
 for (const width of [390, 768, 1280]) {
   test.describe(`event chrome at ${width}px`, () => {
@@ -80,7 +91,42 @@ for (const width of [390, 768, 1280]) {
 }
 
 test.describe('desktop event navigation', () => {
-  test.use({ viewport: { width: 1280, height: 800 }, screen: { width: 1280, height: 800 }, isMobile: false, deviceScaleFactor: 1 })
+  test.use({ locale: 'en-US', viewport: { width: 1280, height: 800 }, screen: { width: 1280, height: 800 }, isMobile: false, deviceScaleFactor: 1 })
+
+  for (const width of [1280, 1024]) for (const [name, path] of [
+    ['home', '/pages/plaza/index'],
+    ['board', `/pages/plaza/index?board=${TOPIC.category}`],
+    ['events', '/pages/events/index'],
+  ] as const) {
+    test(`${name} at ${width}px keeps the guest language choice after reload`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 })
+      await fixture(page, { guest: true, lang: null })
+      await page.goto(`/#${path}`, { waitUntil: 'networkidle' })
+      const chrome = page.locator('.cx-hdr:visible')
+      const choice = chrome.locator('.language-choice:visible').getByRole('button')
+      await expect(choice).toHaveCount(1)
+      const controls = await Promise.all(['.cx-search', '.cx-compose'].map(async selector => (await chrome.locator(selector).boundingBox())!.height))
+      expect((await choice.boundingBox())!.height).toBeLessThanOrEqual(Math.max(...controls))
+      expect(await placeholderFits(page)).toBe(true)
+      await expect(chrome.locator('[data-test="nav-events"]')).toHaveText(text('nav.events'))
+      await choice.click()
+      await expect(chrome.locator('[data-test="nav-events"]')).toHaveText(zh['nav.events'])
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+      await page.reload({ waitUntil: 'networkidle' })
+      await expect(chrome.locator('[data-test="nav-events"]')).toHaveText(zh['nav.events'])
+      await expect(choice).toHaveCount(1)
+      expect(await placeholderFits(page)).toBe(true)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    })
+
+    test(`control ${name} at ${width}px leaves the signed-in header without a language choice`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 })
+      await fixture(page, { lang: null })
+      await page.goto(`/#${path}`, { waitUntil: 'networkidle' })
+      await expect(page.locator('.cx-hdr:visible .cx-ava')).toBeVisible()
+      await expect(page.locator('.cx-hdr:visible .language-choice')).toHaveCount(0)
+    })
+  }
 
   test('list header and source filters remain usable at the bottom without a duplicate stack entry', async ({ page }) => {
     await fixture(page)

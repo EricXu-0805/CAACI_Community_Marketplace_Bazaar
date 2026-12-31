@@ -13,12 +13,13 @@ import {
 } from './accountScope'
 import { fetchArchivedConversationIds } from '../api/conversationArchive'
 import { readAllAscendingKeyset } from '../api/paginatedRead'
-import { currentPageAllowsIncomingPrompts } from '../utils/incomingPrompts'
+import { currentPageAllowsIncomingPrompts, currentPageShowsChat } from '../utils/incomingPrompts'
 
 /*
- * The conversation currently on screen, reported by ChatThread — which renders
- * on the phone chat page and inside the desktop two-pane messages layout, so
- * one signal covers both.
+ * The conversation whose ChatThread is mounted, reported by ChatThread, which
+ * renders on the phone chat page and inside the desktop two-pane messages
+ * layout, so one signal covers both. It counts as being read only while the
+ * chat or messages page is in front: a chat left under another page is not.
  *
  * subscribeToUserInbox filters on sender_id=neq.<me> and nothing else, so the
  * handler below fires for every incoming message in every conversation,
@@ -362,7 +363,7 @@ export function useUnread() {
         // warm — suppress the toast for a blocked sender (B12).
         const fromBlocked = newMsg?.sender_id && blockedIds.value.has(newMsg.sender_id)
         // Reading the thread is not the same as being interrupted about it.
-        const reading = !!convId && convId === openConversationId
+        const reading = !!convId && convId === openConversationId && currentPageShowsChat()
         if (convId && !reading && !mutedSet.has(convId) && !fromBlocked && currentPageAllowsIncomingPrompts()) {
           uni.showToast({ title: t('msg.newMessage'), icon: 'none', duration: 2000 })
         }

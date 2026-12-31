@@ -206,6 +206,88 @@ for (const endpoint of ['share.js', 'share-post.js']) {
     assert.equal(calls, 2)
   })
 
+  test(`${endpoint} keeps public caching for completed primary reads`, async () => {
+    const { default: handler } = await load(endpoint)
+    const url = `https://preview.example.test/api/${route}?id=${id}`
+    for (const rows of [
+      [],
+      [null],
+      [0],
+      [''],
+      [{ id, title: 'Desk lamp', content: 'Campus update', price: 15, images: [] }],
+    ]) {
+      globalThis.fetch = async () => json(rows)
+      const getResponse = await handler(new Request(url))
+      const headResponse = await handler(new Request(url, { method: 'HEAD' }))
+      assert.equal(getResponse.headers.get('cache-control'), 'public, max-age=60, s-maxage=300')
+      await assertHeadMatchesGet(getResponse, headResponse)
+    }
+  })
+
+  test(`${endpoint} keeps public caching for completed secondary reads`, async () => {
+    const { default: handler } = await load(endpoint)
+    const url = `https://preview.example.test/api/${route}?id=${id}`
+    for (const rows of [
+      [],
+      [null],
+      [0],
+      [''],
+      [{ listing_details: { kind: 'housing', price_unit: 'month' }, nickname: 'Reader' }],
+    ]) {
+      const reads = []
+      globalThis.fetch = async input => {
+        const path = new URL(String(input)).pathname
+        reads.push(path)
+        return path.endsWith('_visible')
+          ? json([{ id, title: 'Room', content: 'Campus update', price: 15, category: 'housing', user_id: USER_ID }])
+          : json(rows)
+      }
+      const getResponse = await handler(new Request(url))
+      const headResponse = await handler(new Request(url, { method: 'HEAD' }))
+      assert.equal(getResponse.headers.get('cache-control'), 'public, max-age=60, s-maxage=300')
+      await assertHeadMatchesGet(getResponse, headResponse)
+      const paths = endpoint === 'share.js'
+        ? ['/rest/v1/items_visible', '/rest/v1/items']
+        : ['/rest/v1/posts_visible', '/rest/v1/profiles']
+      assert.deepEqual(reads, [...paths, ...paths])
+    }
+  })
+
+  for (const [failure, answer] of [
+    ['an unavailable response', () => json({ message: 'unavailable' }, 503)],
+    ['a non-JSON body', () => new Response('{not-json')],
+    ['a declared oversized body', () => new Response(null, { headers: { 'Content-Length': String(64 * 1024 + 1) } })],
+    ['a streamed oversized body', () => json([{ content: 'x'.repeat(64 * 1024) }])],
+    ['a non-array body', () => json({ message: 'not rows' })],
+  ]) {
+    for (const stage of ['primary', 'secondary']) {
+      test(`${endpoint} uses no-store for ${failure} in the ${stage} read`, async () => {
+        const { default: handler } = await load(endpoint)
+        const reads = []
+        globalThis.fetch = async input => {
+          const path = new URL(String(input)).pathname
+          reads.push(path)
+          if (stage === 'secondary' && path.endsWith('_visible')) {
+            return json([{ id, title: 'Room', content: 'Campus update', price: 15, category: 'housing', user_id: USER_ID }])
+          }
+          return answer()
+        }
+        const url = `https://preview.example.test/api/${route}?id=${id}`
+        const getResponse = await handler(new Request(url))
+        const headResponse = await handler(new Request(url, { method: 'HEAD' }))
+        assert.equal(getResponse.status, 200)
+        assertHardenedHeaders(getResponse)
+        await assertHeadMatchesGet(getResponse, headResponse)
+        const paths = endpoint === 'share.js'
+          ? ['/rest/v1/items_visible', '/rest/v1/items']
+          : ['/rest/v1/posts_visible', '/rest/v1/profiles']
+        const expected = stage === 'primary' ? paths.slice(0, 1) : paths
+        assert.deepEqual(reads, [...expected, ...expected])
+        assert.equal(getResponse.headers.get('cache-control'), 'no-store, max-age=0')
+      })
+    }
+  }
+
   test(`${endpoint} rejects unsupported methods before database work`, async () => {
     globalThis.fetch = async () => { throw new Error('must not fetch') }
     const { default: handler } = await load(endpoint)

@@ -88,7 +88,7 @@ import {
 } from './recoveryPassword'
 import { useI18n } from '../../composables/useI18n'
 import { useTheme } from '../../composables/useTheme'
-import { passwordRules, passwordValid, friendlyErrorMessage } from '../../utils'
+import { passwordRules, passwordValid, friendlyErrorMessage, navigateBackOr } from '../../utils'
 import { captureAuthFailure } from '../../utils/sentry'
 import UCodeInput from '../../components/UCodeInput.vue'
 import UIcon from '../../components/UIcon.vue'
@@ -111,6 +111,7 @@ function localizedPasswordPolicyError(error: unknown) {
 const logoSrc = computed(() => (isDark.value ? '/static/logo-mark-dark.svg' : '/static/logo-mark.svg'))
 
 const email = ref('')
+let openedEmail = ''
 const code = ref('')
 const newPassword = ref('')
 const confirmPw = ref('')
@@ -127,6 +128,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 onLoad((options) => {
   const e = (options as any)?.email
   if (e) { try { email.value = decodeURIComponent(e) } catch { email.value = String(e) } }
+  openedEmail = email.value.trim().toLowerCase()
 })
 
 const resendCooldown = ref(0)
@@ -246,7 +248,7 @@ async function onSave() {
     // account (or falsely assuming the recovered account is persisted).
     redirectTimer = setTimeout(() => {
       redirectTimer = null
-      if (mounted) uni.reLaunch({ url: '/pages/login/index' })
+      if (mounted) returnToLogin()
     }, 1500)
   } catch (err: any) {
     captureAuthFailure(err, 'reset-save')
@@ -255,10 +257,21 @@ async function onSave() {
   }
 }
 
+function returnToLogin() {
+  const pages = getCurrentPages()
+  const fallback = () => uni.reLaunch({ url: '/pages/login/index' })
+  if (pages[pages.length - 2]?.route === 'pages/login/index'
+    && email.value.trim().toLowerCase() === openedEmail) {
+    navigateBackOr(fallback)
+  } else {
+    fallback()
+  }
+}
+
 function goLogin() {
   if (saving.value || resending.value) return
   uni.hideToast()
-  uni.reLaunch({ url: '/pages/login/index' })
+  returnToLogin()
 }
 </script>
 

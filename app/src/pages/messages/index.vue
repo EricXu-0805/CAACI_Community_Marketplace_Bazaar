@@ -91,6 +91,14 @@
       <UEmptyArt name="messages" />
       <text class="empty-title">{{ t('msg.empty') }}</text>
       <text class="empty-sub">{{ t('msg.emptySub') }}</text>
+      <view
+        class="empty-btn"
+        role="button"
+        tabindex="0"
+        :aria-label="t('discovery.browse')"
+        @click="goBrowse"
+        @keydown="onPageActionKeydown($event, 'browse')"
+      >{{ t('discovery.browse') }}</view>
     </view>
 
     <view v-else id="msg-conv-panel" role="tabpanel" class="conv-list u-stagger" :key="msgFilter">
@@ -407,9 +415,12 @@ function keyboardActivation(event: KeyboardEvent): boolean {
   return true
 }
 
-function onPageActionKeydown(event: KeyboardEvent, action: 'login' | 'retry') {
+function goBrowse() { uni.switchTab({ url: '/pages/index/index' }) }
+
+function onPageActionKeydown(event: KeyboardEvent, action: 'login' | 'retry' | 'browse') {
   if (!keyboardActivation(event)) return
   if (action === 'login') goLogin()
+  else if (action === 'browse') goBrowse()
   else void retryConversations()
 }
 

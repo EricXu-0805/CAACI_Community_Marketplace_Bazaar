@@ -93,7 +93,7 @@
       scroll-x
       class="quick-replies"
     >
-      <view class="qr-chip" role="button" :aria-label="t('chat.qrLowerPrice')" @click="sendQuickReply(t('chat.qrLowerPrice'))">{{ t('chat.qrLowerPrice') }}</view>
+      <view v-if="itemInfo.listing_type !== 'wanted'" class="qr-chip" role="button" :aria-label="t('chat.qrLowerPrice')" @click="sendQuickReply(t('chat.qrLowerPrice'))">{{ t('chat.qrLowerPrice') }}</view>
       <view class="qr-chip" role="button" :aria-label="t('chat.qrWhenMeet')" @click="sendQuickReply(t('chat.qrWhenMeet'))">{{ t('chat.qrWhenMeet') }}</view>
       <view class="qr-chip" role="button" :aria-label="t('chat.qrMoreDetails')" @click="sendQuickReply(t('chat.qrMoreDetails'))">{{ t('chat.qrMoreDetails') }}</view>
     </scroll-view>
@@ -2656,6 +2656,7 @@ function scrollToBottom() {
 }
 .quick-replies {
   white-space: nowrap; padding: 8px 12px 4px;
+  box-sizing: border-box;
 }
 .qr-chip {
   display: inline-block; padding: 7px 14px; margin-right: 8px;

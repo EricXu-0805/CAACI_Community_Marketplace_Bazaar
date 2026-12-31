@@ -152,6 +152,19 @@ test.describe('at 390px', () => {
   }
 
   for (const lang of ['zh', 'en'] as const) {
+    for (const field of ['email', 'password', 'nickname'] as const) {
+      test(`${lang}: validation focuses the ${field} input`, async ({ page }) => {
+        await openSignedOut(page, LOGIN, lang)
+        if (field === 'nickname') await tab(page, 'login.signUp', lang).click()
+        if (field !== 'email') await emailBox(page, lang).fill(SIGN_IN_EMAIL)
+        if (field === 'nickname') {
+          await page.getByRole('textbox', { name: say(lang, 'login.password'), exact: true }).fill('Synthetic-pass-1')
+        }
+        await submit(page).click()
+        await expect(page.getByRole('textbox', { name: say(lang, `login.${field}`), exact: true })).toBeFocused()
+      })
+    }
+
     test(`${lang}: the sign-up tab shows the campus note whole, before and after a campus address is typed`, async ({ page }) => {
       await openSignedOut(page, LOGIN, lang)
       await tab(page, 'login.signUp', lang).click()
