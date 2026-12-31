@@ -37,7 +37,8 @@
       </view>
       <view v-else class="u-stagger">
         <view v-for="s in items" :key="s.id" class="ss-card">
-          <view class="ss-main">
+          <!-- No aria-label: the row is named by what it shows. -->
+          <view class="ss-main" role="button" tabindex="0" @click="openSavedSearch(s)">
             <text class="ss-kw">{{ s.keyword }}</text>
             <view class="ss-meta">
               <text v-if="s.listing_type && s.listing_type !== 'both'" class="ss-chip">{{ t('savedSearch.type_' + s.listing_type) }}</text>
@@ -47,6 +48,7 @@
                 {{ '$' + (s.price_min ?? 0) + '\u2013$' + (s.price_max ?? '\u221e') }}
               </text>
             </view>
+            <UIcon class="ss-go" name="chevron-right" size="xs" color="ink-faint" aria-hidden="true" />
           </view>
           <view class="ss-del" role="button" :aria-label="t('a11y.delete')" @click="onDelete(s.id)">
             <view class="trash-ico"></view>
@@ -154,8 +156,8 @@ import { ref, nextTick, watch, onUnmounted } from 'vue'
 import { onShow, onHide } from '@dcloudio/uni-app'
 import { useI18n } from '../../composables/useI18n'
 import { useAuth } from '../../composables/useAuth'
-import { useSavedSearch, type SavedSearchListingType } from './useSavedSearch'
-import { consumeLoginReturnAction, consumeSavedSearchNavigationIntent } from '../../api/navigationIntent'
+import { useSavedSearch, type SavedSearch, type SavedSearchListingType } from './useSavedSearch'
+import { consumeLoginReturnAction, consumeSavedSearchNavigationIntent, stageHomeNavigationIntent } from '../../api/navigationIntent'
 import { friendlyErrorMessage, BROWSE_CATEGORIES, navigateBackOr } from '../../utils'
 import type { ItemCategory } from '../../types'
 import UIcon from '../../components/UIcon.vue'
@@ -412,6 +414,22 @@ async function onSubmit() {
   }
 }
 
+// A saved search opens the market as it is now, with its words, category, type and prices.
+function openSavedSearch(s: SavedSearch) {
+  const userId = currentUser.value?.id
+  if (!userId) return
+  const staged = stageHomeNavigationIntent({
+    kind: 'saved-search',
+    query: s.keyword,
+    category: s.category,
+    // The market shows one type at a time: a search saved for both opens For sale.
+    listingType: s.listing_type === 'wanted' ? 'wanted' : 'sell',
+    priceMin: s.price_min,
+    priceMax: s.price_max,
+  }, { userId, identityGeneration: captureAccountIdentityGeneration() })
+  if (staged) uni.switchTab({ url: '/pages/index/index' })
+}
+
 async function onDelete(id: string) {
   const userId = currentUser.value?.id
   if (!userId) return
@@ -478,7 +496,12 @@ function goBack() { navigateBackOr(() => uni.switchTab({ url: '/pages/profile/in
 .ss-skel-chips { display: flex; gap: 6px; }
 .ss-skel-chip { width: 64px; height: 18px; border-radius: 10px; }
 .ss-skel-del { width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0; }
-.ss-main { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+/* The words and their chips on the left; the chevron at the right end, beside both. */
+.ss-main {
+  flex: 1; min-width: 0; cursor: pointer;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; row-gap: 6px; align-items: center;
+}
+.ss-go { grid-column: 2; grid-row: 1 / span 2; }
 .ss-kw { font-size: 15px; font-weight: 600; color: var(--text-primary); }
 .ss-meta { display: flex; gap: 6px; flex-wrap: wrap; }
 .ss-chip {

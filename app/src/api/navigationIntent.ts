@@ -19,6 +19,15 @@ export interface NavigationIntentOwner {
 export type HomeNavigationIntent =
   | { readonly kind: 'query'; readonly query: string }
   | { readonly kind: 'category'; readonly category: ItemCategoryIntent }
+  // A saved search opens the market with what it was saved with. A price left empty is null.
+  | {
+    readonly kind: 'saved-search'
+    readonly query: string
+    readonly category: ItemCategoryIntent | null
+    readonly listingType: 'sell' | 'wanted'
+    readonly priceMin: number | null
+    readonly priceMax: number | null
+  }
 
 type ItemCategoryIntent =
   | 'electronics'
@@ -272,10 +281,33 @@ export function stageHomeNavigationIntent(
     if (query) normalized = { kind: 'query', query }
   } else if (value?.kind === 'category' && ITEM_CATEGORIES.has(value.category)) {
     normalized = { kind: 'category', category: value.category }
+  } else if (value?.kind === 'saved-search') {
+    const query = typeof value.query === 'string' ? value.query.trim() : ''
+    if (
+      query
+      && query.length <= 120
+      && (value.category === null || ITEM_CATEGORIES.has(value.category))
+      && (value.listingType === 'sell' || value.listingType === 'wanted')
+      && isPriceOrNull(value.priceMin)
+      && isPriceOrNull(value.priceMax)
+    ) {
+      normalized = {
+        kind: 'saved-search',
+        query,
+        category: value.category,
+        listingType: value.listingType,
+        priceMin: value.priceMin,
+        priceMax: value.priceMax,
+      }
+    }
   }
   if (!normalized) return false
   pendingHomeNavigationIntent = { owner: cleanOwner(owner), value: normalized }
   return true
+}
+
+function isPriceOrNull(value: unknown): value is number | null {
+  return value === null || (typeof value === 'number' && Number.isFinite(value) && value >= 0)
 }
 
 export function consumeHomeNavigationIntent(

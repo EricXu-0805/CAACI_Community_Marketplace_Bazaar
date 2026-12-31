@@ -70,6 +70,35 @@ test('home intents fail closed across account identity generations', () => {
   assert.equal(intent.consumeHomeNavigationIntent(accountAOwner), null, 'stale intent is discarded')
 })
 
+// D-75 item 12: a saved search opens the market with what it was saved with, for its own account.
+const SAVED_SEARCH = {
+  kind: 'saved-search', query: ' mini fridge ', category: 'electronics', listingType: 'wanted', priceMin: 0, priceMax: 40,
+}
+
+test('a saved search reaches the market of its own account once, as it was saved', () => {
+  intent.clearHomeNavigationIntent()
+  assert.equal(intent.stageHomeNavigationIntent(SAVED_SEARCH, accountAOwner), true)
+  assert.equal(intent.consumeHomeNavigationIntent(accountBOwner), null, 'another account gets nothing')
+  assert.equal(intent.consumeHomeNavigationIntent(accountAOwner), null, 'and nothing is left for later')
+  assert.equal(intent.stageHomeNavigationIntent(SAVED_SEARCH, accountAOwner), true)
+  assert.deepEqual(intent.consumeHomeNavigationIntent(accountAOwner), { ...SAVED_SEARCH, query: 'mini fridge' })
+  assert.equal(intent.consumeHomeNavigationIntent(accountAOwner), null)
+  const open = { ...SAVED_SEARCH, category: null, listingType: 'sell', priceMin: null, priceMax: null }
+  assert.equal(intent.stageHomeNavigationIntent(open, accountAOwner), true)
+  assert.deepEqual(intent.consumeHomeNavigationIntent(accountAOwner), { ...open, query: 'mini fridge' })
+})
+
+test('a saved search with a price below zero, an unknown category or type, or unusable words is refused', () => {
+  for (const change of [
+    { priceMin: -1 }, { priceMax: -1 }, { priceMax: Number.POSITIVE_INFINITY }, { priceMin: Number.NaN }, { priceMin: '5' },
+    { category: 'unknown' }, { category: '' }, { listingType: 'both' }, { query: '   ' }, { query: 'a'.repeat(121) }, { query: 5 },
+  ]) {
+    intent.clearHomeNavigationIntent()
+    assert.equal(intent.stageHomeNavigationIntent({ ...SAVED_SEARCH, ...change }, accountAOwner), false, JSON.stringify(change))
+    assert.equal(intent.consumeHomeNavigationIntent(accountAOwner), null, JSON.stringify(change))
+  }
+})
+
 test('search handoff no longer depends on private storage writes', () => {
   const submitBlock = searchSource.slice(
     searchSource.indexOf('function onSubmit'),

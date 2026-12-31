@@ -676,7 +676,8 @@ const { ensureLoaded: ensureBlockedLoaded, reportTarget } = useModeration()
 const initialLoading = ref(true)
 let homeAccountEpoch = 0
 // The first list of a fresh page, or of a changed account, is still to be asked for. It takes the
-// words of a search with it, so a search that arrives before it starts no read of its own.
+// words of a search (and the filters of a saved one) with it, so a search that arrives before it
+// starts no read of its own.
 let firstReadAhead = true
 const reportLoading = createOwnedLoading()
 
@@ -1253,6 +1254,19 @@ function consumePendingSearch() {
       // Searching refines the visible feed. Preserve its category just as we
       // preserve price/location, so date and rent-unit chips remain effective.
       searchText.value = intent.query
+      if (firstReadAhead) saveSearch(intent.query)
+      else onSearch()
+      return
+    }
+    if (intent?.kind === 'saved-search') {
+      // A saved search opens on its own filters alone: what was chosen here before goes.
+      resetFilters()
+      selectedCategory.value = intent.category as ItemCategory | null
+      listingType.value = intent.listingType
+      searchText.value = intent.query
+      // An end left empty is no limit; a price of 0 is one.
+      filterPriceMin.value = intent.priceMin === null ? '' : String(intent.priceMin)
+      filterPriceMax.value = intent.priceMax === null ? '' : String(intent.priceMax)
       if (firstReadAhead) saveSearch(intent.query)
       else onSearch()
       return
