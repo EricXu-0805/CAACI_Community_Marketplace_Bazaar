@@ -265,6 +265,8 @@
                 <view :class="['mini-btn', { disabled: topicBusy(p) }]" role="button" :tabindex="topicBusy(p) ? -1 : 0" :aria-disabled="topicBusy(p) ? 'true' : 'false'" @click="onOfficialTopic(p)">{{ t(p.is_official ? 'admin.unsetOfficial' : 'admin.setOfficial') }}</view>
                 <view :class="['mini-btn', { disabled: topicBusy(p) || !p.is_official }]" role="button" :tabindex="topicBusy(p) || !p.is_official ? -1 : 0" :aria-disabled="topicBusy(p) || !p.is_official ? 'true' : 'false'" @click="onFeatureTopic(p)">{{ t(p.is_featured ? 'admin.unfeature' : 'admin.feature') }}</view>
               </template>
+              <view :class="['mini-btn', 'danger', { disabled: topicBusy(p) }]" role="button" :tabindex="topicBusy(p) ? -1 : 0" :aria-disabled="topicBusy(p) ? 'true' : 'false'" @click="onTakedownContent({ target_type: 'post', target_id: p.id, title: topicLine(p) })">{{ t('admin.takedownContent') }}</view>
+              <view v-if="!p.is_official" :class="['mini-btn', 'danger', { disabled: banMutationBusy(p.author_id) }]" role="button" :tabindex="banMutationBusy(p.author_id) ? -1 : 0" :aria-disabled="banMutationBusy(p.author_id) ? 'true' : 'false'" @click="onBanPrompt(p.author_id, p.author_nickname)">{{ t('admin.banAuthor') }}</view>
             </template>
           </view>
           <text v-if="canMarkOfficial && p.status === 'active' && !p.is_official" class="card-meta">{{ t('admin.featureOfficialOnly') }}</text>
@@ -850,7 +852,7 @@
       v-if="detailOpen"
       ref="detailDialogEl"
       class="detail-sheet open"
-      :class="{ 'detail-sheet-reports': detailReports.length > 1 }"
+      :class="{ 'detail-sheet-reports': detailReports.length > 1 || detailSnapshotFields.length > 0 }"
       role="dialog"
       aria-modal="true"
       aria-labelledby="admin-detail-title"
@@ -874,16 +876,19 @@
           <view v-if="detailSnapshotFields.length" class="report-snapshot">
             <text class="d-row d-key">{{ t('admin.reportSnapshot') }}</text>
             <view v-for="field in detailSnapshotFields" :key="field.name" :data-snapshot-field="field.name" class="d-row">
-              <text class="d-key">{{ t(field.name === 'title' ? 'publish.titleLabel' : 'publish.descriptionLabel') }}</text>
+              <text class="d-key">{{ t(field.label) }}</text>
               <text class="snapshot-original">{{ field.original }}</text>
               <text v-for="translation in field.translations" :key="translation.language" class="snapshot-translation" :data-language="translation.language">{{ translation.language }}: {{ translation.text }}</text>
             </view>
+            <view v-if="detailSnapshotImages.length" class="snapshot-images">
+              <image v-for="(url, index) in detailSnapshotImages" :key="index" :src="url" :alt="snapshotImageLabel(index)" :aria-label="snapshotImageLabel(index)" class="d-thumb" mode="aspectFill" role="button" tabindex="0" @click="previewThumb(url, detailSnapshotImages)" />
+            </view>
           </view>
-          <text v-if="detailRow.target_preview" class="d-row d-preview">&ldquo;{{ detailRow.target_preview }}&rdquo;</text>
+          <text v-if="detailRow.target_preview && !detailSnapshotMedia" class="d-row d-preview">&ldquo;{{ detailRow.target_preview }}&rdquo;</text>
           <!-- uni compiles <image> to a custom element, so alt is not an
                accessible name; role="button" then has nothing to fall back to.
                Mirrored into aria-label exactly as UAvatar does. -->
-          <image v-if="detailRow.target_image" :src="detailRow.target_image" :alt="t('a11y.previewImage')" :aria-label="t('a11y.previewImage')" class="d-thumb" mode="aspectFill" role="button" tabindex="0" @click="previewThumb(detailRow.target_image)" />
+          <image v-if="detailRow.target_image && !detailSnapshotImages.includes(detailRow.target_image)" :src="detailRow.target_image" :alt="t('a11y.previewImage')" :aria-label="t('a11y.previewImage')" class="d-thumb" mode="aspectFill" role="button" tabindex="0" @click="previewThumb(detailRow.target_image)" />
           <text class="d-row"><text class="d-key">{{ t('admin.dReason') }}</text>{{ detailRow.reason }}</text>
           <text v-if="detailRow.note" class="d-row"><text class="d-key">{{ t('admin.dNote') }}</text>{{ detailRow.note }}</text>
           <text v-if="detailReportsError" class="d-row report-list-error" role="status">{{ t('admin.reportListFailed') }}</text>
@@ -2928,19 +2933,45 @@ const detailRow = ref<any>(null)
 const detailError = ref(false)
 const detailReports = ref<TargetReportRow[]>([])
 const detailReportsError = ref(false)
+// The content stored with a report, as far as the API passes it on for its kind.
+const detailSnapshot = computed(() => {
+  const snapshot = detailRow.value?.target_snapshot
+  return snapshot && typeof snapshot === 'object' ? snapshot : null
+})
+// A photo or video message stores the path of its file, which is never printed.
+const detailSnapshotMedia = computed(() =>
+  detailRow.value?.target_type === 'message' && ['image', 'video'].includes(detailSnapshot.value?.message_type))
+const SNAPSHOT_FIELD_LABELS: Record<string, string> = {
+  title: 'publish.titleLabel', description: 'publish.descriptionLabel', content: 'admin.snapshotContent',
+}
 const detailSnapshotFields = computed(() => {
-  const snapshot = detailRow.value?.target_type === 'item' ? detailRow.value.target_snapshot : null
+  const snapshot = detailSnapshot.value
+  const kind = detailRow.value?.target_type
   if (!snapshot) return []
-  return (['title', 'description'] as const).map(name => {
-    const original = typeof snapshot[name] === 'string' ? snapshot[name] : ''
+  const names = kind === 'item' ? ['title', 'description']
+    : kind === 'post' ? (snapshot.title ? ['title', 'content'] : ['content'])
+    : kind === 'comment' || kind === 'message' ? ['content'] : []
+  return names.map(name => {
+    const original = name === 'content' && detailSnapshotMedia.value
+      ? t(snapshot.message_type === 'image' ? 'chat.photo' : 'chat.video')
+      : typeof snapshot[name] === 'string' ? snapshot[name] : ''
     return {
       name,
+      label: SNAPSHOT_FIELD_LABELS[name],
       original,
       translations: Object.entries(snapshot[`${name}_i18n`] || {}).flatMap(([language, value]) =>
         typeof value === 'string' && value !== original ? [{ language, text: value }] : []),
     }
   })
 })
+const detailSnapshotImages = computed<string[]>(() => {
+  const images = detailSnapshot.value?.images
+  return Array.isArray(images) ? images.filter((url): url is string => typeof url === 'string' && url !== '') : []
+})
+function snapshotImageLabel(index: number): string {
+  const count = detailSnapshotImages.value.length
+  return count > 1 ? `${t('a11y.previewImage')} ${index + 1}/${count}` : t('a11y.previewImage')
+}
 const detailReportsTotal = computed(() => detailReports.value[0]?.total_count || 0)
 const detailReportReasons = computed(() => {
   const counts = new Map<string, number>()
@@ -4543,7 +4574,9 @@ function reportWait(g: ReportGroup) {
 // putting it under "Start here" are the owner's; the database checks that again.
 const canMarkOfficial = computed(() => whoami.value?.role === 'owner')
 const topicMutationKey = (p: CommunityPostRow) => `topic:${p.id}`
+// Removing a topic from its card shares the lock of a removal from its report.
 const topicBusy = (p: CommunityPostRow) => moderationMutationBusy(topicMutationKey(p))
+  || takedownMutationBusy({ target_type: 'post', target_id: p.id })
 // A topic's title, or the first words of an update.
 const topicLine = (p: CommunityPostRow) => Array.from((p.title || p.content).trim()).slice(0, 60).join('')
 // SPEC 6.11: the start of the body; the list read cuts it at 200 characters. An update has no title,
@@ -4969,9 +5002,9 @@ function canOpenTarget(row: any): boolean {
   return false
 }
 
-function previewThumb(url: string) {
+function previewThumb(url: string, urls: string[] = [url]) {
   if (!url) return
-  uni.previewImage({ urls: [url], current: url })
+  uni.previewImage({ urls, current: url })
 }
 
 function openTarget(row: any) {
@@ -5007,7 +5040,8 @@ function onTakedownContent(row: any) {
   if (!owner || moderationMutationBusy(mutationKey)) return
   showModerationReason({
     title: t('admin.takedownConfirmTitle'),
-    content: t('admin.takedownConfirmBody', {
+    // In a list of cards an id alone does not say which one is meant.
+    content: (row.title ? `${row.title}\n` : '') + t('admin.takedownConfirmBody', {
       type: boundedAuditField(row.target_type) || '—',
       id: boundedAuditField(row.target_id) || '—',
     }),
@@ -5565,6 +5599,8 @@ function isExpired(endsAt: string | null): boolean {
 .d-key { color: var(--text-secondary); font-weight: 600; }
 .d-preview { background: var(--bg-subtle); padding: 8px 10px; border-radius: 6px; margin: 8px 0; font-style: italic; }
 .d-thumb { width: 120px; height: 120px; border-radius: 8px; margin: 4px 0 10px; background: var(--bg-inset); cursor: pointer; }
+.snapshot-images { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; }
+.snapshot-images .d-thumb { margin: 0; }
 .d-appeal { background: var(--warning-soft); padding: 10px; border-radius: 6px; border-left: 3px solid var(--accent-warn); margin: 10px 0; }
 .d-actions { margin-top: 14px; display: flex; gap: 8px; flex-wrap: wrap; }
 

@@ -607,6 +607,14 @@ const MANAGED_BANNER_PUBLIC_PATH_PATTERN = /^\/storage\/v1\/object\/public\/bann
 const REPORT_STATUSES = new Set(['pending', 'reviewed', 'resolved', 'dismissed'])
 const BULK_REPORT_STATUSES = new Set(['reviewed', 'resolved', 'dismissed'])
 const REPORT_TARGET_TYPES = new Set(['item', 'user', 'message', 'post', 'comment'])
+// What the console shows of the content stored with a report, by kind; every other stored field
+// stays in the database. A reported person has nothing shown here.
+const REPORT_SNAPSHOT_FIELDS = new Map([
+  ['item', ['title', 'description', 'title_i18n', 'description_i18n', 'images']],
+  ['post', ['title', 'content', 'images']],
+  ['comment', ['content']],
+  ['message', ['content', 'message_type']],
+])
 const TAKEDOWN_TARGET_TYPES = new Set(['item', 'post', 'comment'])
 // P3.5. Only a topic or a reply can be hidden and brought back; a listing is closed, not hidden.
 const RESTORE_TARGET_TYPES = new Set(['post', 'comment'])
@@ -1508,7 +1516,8 @@ async function handleGet(request, auth) {
     const data = await rpc('admin_get_report_detail', { report_id_in: id })
     const detail = Array.isArray(data) ? data[0] : data
     if (!detail || typeof detail !== 'object') return json({ error: 'admin_detail_not_found' }, 404)
-    if (detail.target_type === 'item') {
+    const snapshotFields = REPORT_SNAPSHOT_FIELDS.get(detail.target_type)
+    if (snapshotFields) {
       const { response: r, text } = await adminFetch(
         `${SUPABASE_URL}/rest/v1/reports?id=eq.${id}&select=target_snapshot&limit=1`,
         { headers: supabaseHeaders(SERVICE_KEY) },
@@ -1521,7 +1530,7 @@ async function handleGet(request, auth) {
         throw codedError('admin_upstream_malformed')
       }
       detail.target_snapshot = snapshot === null ? null : Object.fromEntries(
-        ['title', 'description', 'title_i18n', 'description_i18n']
+        snapshotFields
           .filter(key => Object.prototype.hasOwnProperty.call(snapshot, key))
           .map(key => [key, snapshot[key]]),
       )

@@ -130,6 +130,7 @@ test.describe('profile moderation', () => {
       await page.getByText(words['report.reportUser'], { exact: true }).click()
       const sent = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/reports'))
       await page.getByText(words['report.reasonAbuse'], { exact: true }).click()
+      await page.getByRole('button', { name: words['welcome.skip'], exact: true }).click()
       await sent
       expect(f.writes.filter(write => write.path.endsWith('/reports')).map(write => write.data))
         .toEqual([{ reporter_id: ME, target_type: 'user', target_id: PEER, reason: words['report.reasonAbuse'], note: '' }])
