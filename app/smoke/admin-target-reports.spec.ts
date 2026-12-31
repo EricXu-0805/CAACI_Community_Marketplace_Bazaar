@@ -171,6 +171,7 @@ test('content somebody else has just removed says so, closes the detail and leav
   await expect(page.locator('.detail-sheet')).toHaveCount(0)
   await expect(page.locator('.card:has(.pill-count)')).toHaveCount(2)
   // One write and one new read of the list, also after a moment in which another could have gone out.
+  await expect.poll(() => seen.length).toBe(2)
   await page.waitForTimeout(300)
   expect(seen).toEqual(['takedown_content', 'report_queue'])
 })

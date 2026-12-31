@@ -821,6 +821,7 @@ for (const inSheet of [false, true]) {
           await expect.poll(() => announced(page)).toEqual([text('plaza.commented')])
           await expect(own).toHaveCount(1)
           await expect(box).toHaveValue('')
+          expect(server.writes).toHaveLength(1)
           return
         }
         await expect.poll(() => announced(page)).toEqual([text('plaza.replyTargetBlocked')])
@@ -828,9 +829,9 @@ for (const inSheet of [false, true]) {
         await expect(box).toHaveValue(TYPED)
         await expect(send).toHaveAttribute('aria-disabled', 'false')
         await send.click()
+        await expect.poll(() => server.writes.length).toBe(2)
         await expect(own).toHaveCount(1)
         await expect(box).toHaveValue('')
-        expect(server.writes).toHaveLength(2)
         expect(server.writes[1]).toMatchObject({ content: TYPED, parent_comment_id: null, reply_to_comment_id: null })
       })
     }

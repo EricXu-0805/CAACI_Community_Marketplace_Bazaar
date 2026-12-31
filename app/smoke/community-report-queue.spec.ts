@@ -241,6 +241,9 @@ test('a topic somebody else has just removed says so and leaves the list', async
   const kept = topic({ id: uuid(4), title: 'A topic that stays' })
   let removed = false
   await openConsole(page, { topics: () => (removed ? [kept] : [gone, kept]) }, 'operator')
+  await page.getByRole('tab', { name: text('admin.tabTopics'), exact: true }).click()
+  const card = page.locator(`.card[data-topic-id="${gone.id}"]`)
+  await expect(card).toBeVisible()
   const seen: string[] = []
   await page.route(url => url.pathname.startsWith('/api/'), route => {
     const request = route.request()
@@ -252,8 +255,6 @@ test('a topic somebody else has just removed says so and leaves the list', async
     removed = true
     return route.fulfill({ status: 404, json: { error: 'admin_mutation_not_found' } })
   })
-  await page.getByRole('tab', { name: text('admin.tabTopics'), exact: true }).click()
-  const card = page.locator(`.card[data-topic-id="${gone.id}"]`)
   await card.getByRole('button', { name: text('admin.takedownContent'), exact: true }).click()
   await page.locator('#admin-reason-input textarea').fill(REASON)
   await page.locator('.reason-confirm').click()
@@ -262,7 +263,7 @@ test('a topic somebody else has just removed says so and leaves the list', async
   await expect(page.locator(`.card[data-topic-id="${kept.id}"]`)).toBeVisible()
   // One write and one new read of the list, also after a moment in which another could have gone out.
   await page.waitForTimeout(300)
-  expect(seen).toEqual(['community_posts', 'takedown_content', 'community_posts'])
+  expect(seen).toEqual(['takedown_content', 'community_posts'])
 })
 
 for (const role of ['operator', 'owner'] as const) {
