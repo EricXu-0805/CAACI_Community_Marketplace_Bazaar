@@ -186,6 +186,7 @@ test('control: with two listings the attach picker is only as tall as its conten
     }
   })
   // The title bar, the two rows and the list's space above (8px) and below them (16px), nothing more.
+  // 8px and 16px are the vertical padding .as-list had before this change, so this is today's height.
   expect(sizes.sheet).toBeLessThanOrEqual(sizes.header + sizes.rows + 8 + 16 + 1)
 })
 

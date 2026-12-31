@@ -1833,7 +1833,7 @@ async function retryReply() {
   /* Grows up to 4 lines (20px x 4 + 20px padding), then scrolls inside, as the reply sheet's box.
      word-break: uni ships `uni-textarea { word-break: break-all }`, which splits English words. */
   max-height: 100px; overflow-y: auto;
-  background: var(--bg-subtle); border-radius: 20px; box-sizing: border-box;
+  background: var(--bg-subtle); border-radius: 18px; box-sizing: border-box;
   padding: 10px 14px; line-height: 20px; font-size: 14px; color: var(--text-primary);
   word-break: normal; overflow-wrap: break-word;
 }
