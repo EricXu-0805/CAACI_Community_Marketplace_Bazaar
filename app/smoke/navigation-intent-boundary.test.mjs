@@ -118,6 +118,30 @@ test('search handoff no longer depends on private storage writes', () => {
   assert.match(consumeBlock, /selectCategory\(intent\.category/)
 })
 
+// D-75 item 17: the search page opens with the words searched for, and an emptied search clears it.
+test('an emptied search reaches the market as a search for nothing', () => {
+  intent.clearHomeNavigationIntent()
+  assert.equal(intent.stageHomeNavigationIntent({ kind: 'query', query: '   ' }, accountAOwner), true)
+  assert.deepEqual(intent.consumeHomeNavigationIntent(accountAOwner), { kind: 'query', query: '' })
+})
+
+test('the words searched for reach the search page of their own account once', () => {
+  intent.stageSearchWords('desk lamp', accountAOwner)
+  assert.equal(intent.consumeSearchWords(accountBOwner), null, 'another account gets nothing')
+  assert.equal(intent.consumeSearchWords(accountAOwner), null, 'and nothing is left for later')
+  intent.stageSearchWords('desk lamp', accountAOwner)
+  assert.equal(intent.consumeSearchWords(accountAOwner), 'desk lamp')
+  assert.equal(intent.consumeSearchWords(accountAOwner), null)
+  // No words, or more than the market searches for, leave nothing staged.
+  for (const words of ['', '   ', 'a'.repeat(121)]) {
+    intent.stageSearchWords('desk lamp', accountAOwner)
+    intent.stageSearchWords(words, accountAOwner)
+    assert.equal(intent.consumeSearchWords(accountAOwner), null, JSON.stringify(words))
+  }
+  intent.stageSearchWords('a'.repeat(120), accountAOwner)
+  assert.equal(intent.consumeSearchWords(accountAOwner), 'a'.repeat(120))
+})
+
 test('welcome launch capture restores canonical product and post deep links', () => {
   const product = intent.welcomeRouteFromLaunch(
     { path: 'pages/detail/index', query: { id: 'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA' } },

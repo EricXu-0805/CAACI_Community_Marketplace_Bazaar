@@ -485,3 +485,61 @@ test('control: a read error offers retry', async ({ page }) => {
   await page.goto('/#/pages/index/index')
   await expect(page.locator('.empty .empty-btn')).toHaveAttribute('aria-label', f.copy['home.retry'])
 })
+
+// D-75 item 17: the search page opens with the words the market searches for, the caret after them.
+test('the search page opens with the words searched for, and an emptied search clears them', async ({ page }) => {
+  const f = await seedSearchRequest(page)
+  const addresses: string[] = []
+  page.on('framenavigated', frame => { if (frame === page.mainFrame()) addresses.push(decodeURIComponent(frame.url())) })
+  await searchForRequest(page)
+  await page.locator('.search-proxy:visible').click()
+  await expect(page).toHaveURL(/#\/pages\/search\/index$/)
+  const input = page.locator('.sf-input input')
+  await expect(input).toHaveValue(SEARCH_WORDS)
+  await expect(input).toBeFocused()
+  await expect.poll(() => input.evaluate(field => (field as HTMLInputElement).selectionStart)).toBe(SEARCH_WORDS.length)
+  // uni hands what is typed to the page at most every 100 ms: one more word, typed at a person's pace.
+  await input.pressSequentially(' lamp', { delay: 150 })
+  await expect(input).toHaveValue(`${SEARCH_WORDS} lamp`)
+  const both = page.waitForRequest(request => request.url().includes('/rpc/search_items_fuzzy') && namesWords(request, ['lamp']))
+  await input.press('Enter')
+  await expect(page.locator('.search-proxy .sf-text:visible')).toHaveText(`${SEARCH_WORDS} lamp`)
+  await both
+  await page.locator('.search-proxy:visible').click()
+  await expect(input).toHaveValue(`${SEARCH_WORDS} lamp`)
+  await input.fill('')
+  await input.press('Enter')
+  await expect(page).toHaveURL(/#\/(?:pages\/index\/index)?$/)
+  await expect(page.locator('.search-proxy .sf-text')).toHaveCount(0)
+  await expect(page.locator('.empty .empty-btn').first()).toHaveAttribute('aria-label', f.copy['home.postItem'])
+  expect(addresses.filter(address => address.includes('lamp') || address.includes(SEARCH_WORDS))).toEqual([])
+})
+
+test('control: the search page opens empty when the market has no search', async ({ page }) => {
+  await seedSearchRequest(page)
+  await page.goto('/#/pages/index/index')
+  await page.locator('.search-proxy:visible').click()
+  await expect(page).toHaveURL(/#\/pages\/search\/index$/)
+  const input = page.locator('.sf-input input')
+  await expect(input).toBeFocused()
+  await expect(input).toHaveValue('')
+})
+
+test('control: the search page opens empty for another account', async ({ page }) => {
+  const f = await seedSearchRequest(page)
+  await searchForRequest(page)
+  await page.evaluate(async () => {
+    const modulePath = '/src/composables/useAuth.ts'
+    const { useAuth } = await import(modulePath)
+    await useAuth().signOut({ redirect: false })
+    const api = (window as unknown as { uni: { navigateTo: (value: { url: string }) => void } }).uni
+    api.navigateTo({ url: '/pages/login/index' })
+  })
+  await expect(page).toHaveURL(/pages\/login\/index/)
+  await serveSignIn(page, { user: '22222222-2222-4222-8222-222222222222' })
+  await signInWithPassword(page, key => f.copy[key])
+  await expect(page).toHaveURL(/#\/(?:pages\/index\/index)?$/)
+  await page.locator('.search-proxy:visible').click()
+  await expect(page).toHaveURL(/#\/pages\/search\/index$/)
+  await expect(page.locator('.sf-input input')).toHaveValue('')
+})

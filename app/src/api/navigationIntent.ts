@@ -104,6 +104,21 @@ export function consumeSavedSearchNavigationIntent(owner: NavigationIntentOwner)
   return pending && sameOwner(pending.owner, cleanOwner(owner)) ? pending.value : null
 }
 
+/** The words the market is searching for, for the search page its search field opens. */
+let pendingSearchWords: { owner: NavigationIntentOwner; value: string } | null = null
+
+export function stageSearchWords(words: string, owner: NavigationIntentOwner): void {
+  // The market searches for at most 120 characters (stageHomeNavigationIntent). No words stage nothing.
+  const valid = typeof words === 'string' && !!words.trim() && words.length <= 120
+  pendingSearchWords = valid ? { owner: cleanOwner(owner), value: words } : null
+}
+
+export function consumeSearchWords(owner: NavigationIntentOwner): string | null {
+  const pending = pendingSearchWords
+  pendingSearchWords = null
+  return pending && sameOwner(pending.owner, cleanOwner(owner)) ? pending.value : null
+}
+
 /**
  * What a signed-out visitor was doing when the sign-in page opened. It travels on the login-return
  * record and is handed over once, to the page that return opens, for the account that signed in.
@@ -277,8 +292,8 @@ export function stageHomeNavigationIntent(
 ): boolean {
   let normalized: HomeNavigationIntent | null = null
   if (value?.kind === 'query') {
-    const query = String(value.query || '').trim().slice(0, 120)
-    if (query) normalized = { kind: 'query', query }
+    // An empty query is a search emptied on the search page: the market drops it.
+    normalized = { kind: 'query', query: String(value.query || '').trim().slice(0, 120) }
   } else if (value?.kind === 'category' && ITEM_CATEGORIES.has(value.category)) {
     normalized = { kind: 'category', category: value.category }
   } else if (value?.kind === 'saved-search') {

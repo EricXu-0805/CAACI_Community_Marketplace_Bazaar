@@ -595,7 +595,7 @@ import {
   removeAccountPrivateStorage,
   writeAccountPrivateStorage,
 } from '../../api/accountLocalPrivacy'
-import { consumeHomeNavigationIntent, stagePublishNavigationIntent, stageSavedSearchNavigationIntent } from '../../api/navigationIntent'
+import { consumeHomeNavigationIntent, stagePublishNavigationIntent, stageSavedSearchNavigationIntent, stageSearchWords } from '../../api/navigationIntent'
 import { openCommunity } from '../../api/communityNavigation'
 
 const { bottomInset: filterBottomInset, visibleHeight: filterVisibleHeight } = useVisualViewportBounds()
@@ -1238,6 +1238,11 @@ function selectCategory(category: ItemCategory | null) {
  * one-shot navigation intent does not.
  */
 function goToSearch() {
+  // The search page opens with the words searched for, beside the address and never in it.
+  // Without a search this clears whatever was staged.
+  stageSearchWords(searchText.value, {
+    userId: getActiveAccountId(), identityGeneration: captureAccountIdentityGeneration(),
+  })
   uni.navigateTo({ url: '/pages/search/index' })
 }
 

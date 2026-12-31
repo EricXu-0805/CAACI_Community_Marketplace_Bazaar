@@ -101,12 +101,17 @@ import {
   removeAccountPrivateStorage,
   writeAccountPrivateStorage,
 } from '../../api/accountLocalPrivacy'
-import { stageHomeNavigationIntent } from '../../api/navigationIntent'
+import { consumeSearchWords, stageHomeNavigationIntent } from '../../api/navigationIntent'
 
 const { t } = useI18n()
 const { awaitAuthReady } = useAuth()
 
-const query = ref('')
+// The words the market is searching for, handed over once by its search field, or none.
+const openedWith = consumeSearchWords({
+  userId: getActiveAccountId(),
+  identityGeneration: captureAccountIdentityGeneration(),
+}) ?? ''
+const query = ref(openedWith)
 const recent = ref<string[]>([])
 let pageMounted = true
 
@@ -177,7 +182,8 @@ function saveToHistory(text: string) {
 
 function onSubmit() {
   const text = query.value.trim()
-  if (!text) return
+  // Emptied on a page that opened with the words of a search, the market drops that search.
+  if (!text && !openedWith) return
   saveToHistory(text)
   stageHomeNavigationIntent(
     { kind: 'query', query: text },
