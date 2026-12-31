@@ -117,7 +117,7 @@ const pinyinOf = (word: string) => (hears ? Array.from(word, soundOf).join('') :
 // ---- known words ---------------------------------------------------------------------------------------------------
 // "drivers license", "driver's license", "sim cards": one form for the word in the list and the word as typed.
 // Without their s these are another word or none: "tips" are advice, a "tip" may be money.
-const KEEPS_S = new Set('news lens gas canvas atlas christmas texas kansas physics mathematics economics series species always perhaps tips'.split(' '))
+const KEEPS_S = new Set('news lens gas canvas atlas christmas texas kansas vegas physics mathematics economics series species always perhaps tips goods customs aids glasses'.split(' '))
 // Their singular ends with -ie, that of all others with -y.
 const IES = /^(?:[dlpt]|mov|cook|hood|bean|brown|smooth|self|zomb|calor|rook|vegg|food)ies$/
 export function stem(typed: string): string {
@@ -204,13 +204,17 @@ function steps(one: string, two: string): number {
 }
 /**
  * The known word that was meant: one step away, or two from eight letters on. An ending that both have does not count,
- * or "parenting" would be as near to "printing" as a slip is, and a word that only goes on is another word.
+ * or "parenting" would be as near to "printing" as a slip is, and a word that only goes on is another word. Of up to four
+ * letters, an s not counted, too many right words are a step apart: "pants" and "part", "dell" and "deal".
+ * Nor is the word without the s that belongs to another a slip for it: "customer" and "customs".
  */
 function meant(word: string, all: Known): string | undefined {
+  if (word.replace(/s$/, '').length < 5) return undefined
   let best: string | undefined, least = 3
   for (const other of all.latin) {
     const ending = /(?:ing|ed|er|s)$/.exec(word)?.[0] ?? '', cut = ending && other.endsWith(ending) ? -ending.length : undefined
     const one = word.slice(0, cut), two = other.slice(0, cut), apart = Math.abs(one.length - two.length)
+    if (KEEPS_S.has(other) && word.startsWith(other.slice(0, -1))) continue
     if (one[0] !== two[0] || Math.min(one.length, two.length) < 4 || apart > 2 || (apart > 1 && (one.startsWith(two) || two.startsWith(one)))) continue
     const wrong = steps(one, two)
     if (wrong < least && wrong <= (one.length < 8 ? 1 : 2)) { best = other; least = wrong }
@@ -346,7 +350,9 @@ const TOKEN = new RegExp([
 ].join('|'), 'g')
 
 function cutLatin(text: string, all: Known): Piece[] {
-  const pieces: Piece[] = [], tokens: string[] = text.match(TOKEN) ?? [], small = (token: string) => SMALL.has(token.replace(/'s$/, ''))
+  // stem() leaves an s behind i and u ("tennis", "campus"): "taxis" is known by the word in the lists.
+  const tokens = (text.match(TOKEN) ?? []).map(token => (/[iu]s$/.test(token) && all.latin.has(token.slice(0, -1)) ? token.slice(0, -1) : token))
+  const pieces: Piece[] = [], small = (token: string) => SMALL.has(token.replace(/'s$/, ''))
   // Every token as the lists would spell it.
   const fixed = tokens.map(token => {
     const word = stem(token)

@@ -3,8 +3,8 @@
  * nobody else pays for the lists in it; the mini-program does not have it.
  */
 import { captureException, recordSearch } from '../utils/sentry'
-import { meantBy, orderRows, unheld, wordsLike, type RowText } from './order'
-import { adopted, isUnknown, readQuery, strays, unique, type Piece } from './query'
+import { heldIn, meantBy, orderRows, unheld, wordsLike, type RowText } from './order'
+import { adopted, HAN, isUnknown, readQuery, strays, unique, type Piece } from './query'
 import { anyTerm, forumTerms, leftOver, marketPairs, marketTerms, nickname, oneStepFrom, twoPieces, typedText } from './terms'
 
 /** What was typed, where nothing holds it, and the word the rows were found by. */
@@ -81,11 +81,14 @@ const FORUM_ROWS = 50
 /** The most the function gives at once. What it repeats of the rows shown is gone through in half the calls. */
 const FORUM_ROWS_LATER = 100
 
+const postText = (english: boolean) => (post: any): RowText => ({
+  title: post.title ?? '', body: lines(post.content, english && post.content_i18n?.en), name: post.profile?.nickname, pinned: post.is_pinned,
+})
+/** What the line may still say where the page shows only these of the posts. */
+export const meantIn = (meant: Meant, posts: Row[]): Meant => heldIn(meant, posts, postText(true))
+
 export function searchCommunity<T extends Row>(text: string, reads: CommunityReads<T>): Pages<T> {
-  const typed = readQuery(text), author = nickname(typed), english = /[a-z]{2}/.test(typed.text), without = strays(typed)
-  const textOf = (post: any): RowText => ({
-    title: post.title ?? '', body: lines(post.content, english && post.content_i18n?.en), name: post.profile?.nickname, pinned: post.is_pinned,
-  })
+  const typed = readQuery(text), author = nickname(typed), textOf = postText(/[a-z]{2}/.test(typed.text)), without = strays(typed)
   const startedAt = Date.now(), fresh = firstTime<T>(), ends: number[] = []
   let query = typed, missing: Piece[] = [], rows: T[] = [], calls = 0, late = false, begun: Promise<void> | null = null
   let older = { condition: '', offset: FORUM_ROWS, over: true }
@@ -181,6 +184,8 @@ const MARKET_ROWS = 100, MARKET_TERMS = 12
 /** `sent`: the terms the page has always sent for this text. */
 export function searchListings<T extends Row>(text: string, askMarket: AskMarket<T>, sent: string[]): Pages<T> {
   const query = readQuery(text), out = strays(query)
+  // The function finds a word inside others too: a guess of four letters ("shot") would bring anything.
+  for (const piece of query.pieces) piece.near = piece.near.filter(word => HAN.test(word) || word.length > 4)
   let terms = marketTerms(query), missing: Piece[] = []
   sent = [...sent, ...leftOver(query, terms)].filter(term => !out.has(term)).slice(0, MARKET_TERMS)
   // The function gives both languages of the description, not the plain one.

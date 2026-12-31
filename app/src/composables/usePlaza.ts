@@ -14,7 +14,7 @@ import { mpTextGate } from './useWechatSecCheck'
 import { addBreadcrumb, captureException } from '../utils/sentry'
 // #ifdef H5
 import { loadSearch } from '../search/load'
-import type { Meant, Pages } from '../search'
+import type { Meant, meantIn, Pages } from '../search'
 // #endif
 import {
   assertI18nWrite,
@@ -68,7 +68,7 @@ const DIRECT_SEARCH = true
 const DIRECT_SEARCH_TIMEOUT_MS = 10_000
 // The search on the page. `pages` is null as soon as it goes on through the server's function. `ahead`: how many pages
 // the first one of the list took besides its own, which the list does not know of.
-let directSearch: { key: string; pages: Pages<Post> | null; calls: AbortController; ahead: number } | null = null
+let directSearch: { key: string; pages: Pages<Post> | null; meantIn?: typeof meantIn; calls: AbortController; ahead: number } | null = null
 /** What the topics shown were found by in the place of words that nothing holds. */
 const meant = ref<Meant>([])
 function stopDirectSearch() {
@@ -478,6 +478,7 @@ export function usePlaza() {
           if (error) throw error
           return data as Post[]
         }
+        search.meantIn = file.meantIn
         search.pages = file.searchCommunity<Post>(text, {
           read: (condition, limit, offset) => run(searchQuery(POST_SELECT, category, sort, q => q.or(condition)).range(offset, offset + limit - 1)),
           by: (expression, limit) => run(searchQuery(POST_SELECT_BY_AUTHOR, category, sort, q => q.filter('profile.nickname', 'imatch', expression)).limit(limit)),
@@ -555,7 +556,7 @@ export function usePlaza() {
       // #ifdef H5
       let found = searching && DIRECT_SEARCH ? await readSearchPage(search!, page, category, sort) : null
       if (requestId !== latestRequestId) return
-      if (page === 0) meant.value = found?.meant ?? []
+      const said = found?.meant ?? []
       // Rows of blocked people only: nothing to show while the function is late, so this page waits for it.
       while (page === 0 && found?.late && found.rows.every(row => moderation.blockedIds.value.has(row.user_id))) {
         found = await readSearchPage(search!, 1, category, sort)
@@ -649,6 +650,10 @@ export function usePlaza() {
       if (moderation.blockedIds.value.size > 0) {
         result = result.filter(p => !moderation.blockedIds.value.has(p.user_id))
       }
+      // #ifdef H5
+      // The line above the rows names no word that only blocked people wrote.
+      if (page === 0) meant.value = said.length ? directSearch?.meantIn?.(said, result) ?? [] : []
+      // #endif
 
       if (currentUser.value && result.length > 0) {
         const postIds = result.map(p => p.id)

@@ -36,7 +36,8 @@ const anywhere = (term: string) =>
 /** English words with a space between them: "part time job" is also written "Part-time job", "driver license" "Driver's license". */
 const PHRASE = /^[a-z]+(?: [a-z]+)+$/
 /**
- * A word as it counts in a text. It has to begin where a word begins, and one of up to three letters has to end there.
+ * A word as it counts in a text. It has to begin where a word begins, and one of up to three letters has to end there,
+ * but for a plural: "cars", and "taxes" where an -s cannot follow.
  * A word of the lists may stand up to two letters into another: they have "irport" and "one plan" on purpose. Where
  * they have a space before or behind a word (" lease", "rides "), the word begins or ends there.
  */
@@ -44,7 +45,7 @@ export function expression(term: string, listed = false): string {
   const word = term.trim(), short = word.length < 4, last = word.slice(-1)
   const begins = !listed || short || term.startsWith(' '), ends = short || (listed && term.endsWith(' '))
   const start = /^[a-z0-9]/.test(word) ? `(^|[^a-z0-9])${begins ? '' : '[a-z0-9]{0,2}'}` : ''
-  const end = !/[a-z0-9]/.test(last) ? '' : ends ? `${/^[a-z]{2,3}$/.test(word) ? 's?' : ''}($|[^a-z0-9])` : /\d/.test(last) ? '($|[^0-9])' : ''
+  const end = !/[a-z0-9]/.test(last) ? '' : ends ? `${/^[a-z]{2}[sxz]$/.test(word) ? '(e?s)?' : /^[a-z]{2,3}$/.test(word) ? 's?' : ''}($|[^a-z0-9])` : /\d/.test(last) ? '($|[^0-9])' : ''
   const text = PHRASE.test(word) ? word.split(' ').map(one => `${anywhere(one)}('?s)?`).join('[^a-z0-9]?') : anywhere(word)
   return start + text + end
 }

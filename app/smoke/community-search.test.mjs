@@ -94,6 +94,17 @@ test('the board and the sort tab decide which topics a search shows, and in whic
   assert.equal(await search({ sort: 'recent', category: 'housing' }), 'C')
 })
 
+test('a topic with the plural of a word of three letters in its title stands before thirty newer ones without it', async () => {
+  for (const [query, title, other] of [
+    ['taxes', 'How do I file my taxes', 'Tax return question'], ['tax', 'How do I file my taxes', '报税问题'],
+    ['boxes', 'Free boxes for moving', 'Lost box'], ['buses', 'Are buses running today', 'Bus 22 is late'],
+  ]) {
+    const h = community({ rows: [...Array.from({ length: 30 }, (_, i) => post(i, `${other}, ${i}`)), post(900, title)] })
+    await h.fetchPosts({ search: query, reset: true })
+    assert.deepEqual([titles(h)[0], h.posts.value.length], [title, 20], query)
+  }
+})
+
 test('more pages follow to the last topic, each topic once', async () => {
   // The last ten have it in the title: the read of titles brings them with the first page, the older rows once more.
   const rows = Array.from({ length: 133 }, (_, i) => post(i, i < 123 ? `Topic ${i}` : `Pool ${i}`, { content: 'pool' }))
@@ -350,6 +361,23 @@ test('a nickname finds the topics of its author', async () => {
   const h = community({ rows: [post(1, POOL), mango] })
   await h.fetchPosts({ search: 'mango', reset: true })
   assert.deepEqual(titles(h), ['Piano lessons'])
+})
+
+test('the line above the topics names no word that only blocked people wrote', async () => {
+  const pool = post(1, 'Pool on campus'), blocked = title => post(2, title, { user_id: 'blocked' })
+  const search = async (query, ...rows) => {
+    const h = community({ rows, blocked: ['blocked'], user: 'reader' })
+    await h.fetchPosts({ search: query, reset: true })
+    return [titles(h), h.meant.value]
+  }
+  // A word that comes from the topics themselves, and one of the lists.
+  assert.deepEqual(await search('pool zanzibaz', pool, blocked('Zanzibars tonight')), [['Pool on campus'], []])
+  assert.deepEqual(await search('pool libarry', pool, blocked('The library')), [['Pool on campus'], []])
+  // Somebody else wrote it too, in other characters.
+  assert.deepEqual((await search('pool zanzibaz', pool, blocked('Zanzibars tonight'), post(3, 'ZANZIBAR trip')))[1], [{ typed: 'zanzibaz', meant: 'zanzibar' }])
+  assert.deepEqual((await search('食糖几点开', blocked('食堂'), post(3, '食堂幾點關門')))[1], [{ typed: '食糖', meant: '食堂' }])
+  // Of two words the one that is left.
+  assert.deepEqual((await search('zanzibaz libarry', blocked('Zanzibars tonight'), post(3, 'The library')))[1], [{ typed: 'libarry', meant: 'library' }])
 })
 
 test('topics of a blocked author stay away, and the pages behind them still come', async () => {

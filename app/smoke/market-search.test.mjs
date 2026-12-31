@@ -88,6 +88,23 @@ test('a guess is asked for only where no listing holds the word, and the page sa
   assert.deepEqual(both.meant.value, [])
 })
 
+test('a short word that no listing holds is right, and brings nothing', async () => {
+  const rows = ['Party speaker, all parts', 'Big deal: moving sale', 'Sonos One', 'First time owner', 'Latest iPad, test prep', 'Drinking glasses, rink', 'Rocking chair, rock', 'Wireless mouse, wire', 'Vegan cookbook', 'Shot glass']
+  for (const query of ['pants', 'dell', 'sony', 'tire', 'tent', 'ring', 'rack', 'wine', 'vegas', 'shorts']) {
+    const h = market({ answer: from(rows.map((title, i) => item(i, title)).filter(row => !row.title.toLowerCase().includes(query))) })
+    await h.fetchItems({ search: query, reset: true })
+    assert.deepEqual([titles(h), h.meant.value, h.calls.length], [[], [], 1], query)
+  }
+  for (const [slip, meant] of [
+    ['swiming', 'swimming'], ['calender', 'calendar'], ['appartment', 'apartment'], ['sublase', 'sublease'], ['krannart', 'krannert'], ['walmat', 'walmart'],
+    ['labtop', 'laptop'], ['moniter', 'monitor'], ['matress', 'mattress'],
+  ]) {
+    const h = market({ answer: from([item(1, `The ${meant}`)]) })
+    await h.fetchItems({ search: slip, reset: true })
+    assert.deepEqual([titles(h), h.meant.value], [[`The ${meant}`], [{ typed: slip, meant }]], slip)
+  }
+})
+
 test('a nickname is no slip: the things of the seller come first, after one call', async () => {
   const by = (nickname, n, title) => item(n, title, { profile: { nickname } })
   const cards = Array.from({ length: 30 }, (_, i) => item(100 + i, `Gift card ${i}`))
@@ -149,6 +166,8 @@ test('another name of a thing asks for what its main name asks for, but for the 
     for (const car of ['honda', 'toyota']) assert.equal(asked.has(car), false, `${word}: ${car}`)
   }
   assert.ok((await askedFor(h, '單車')).has('bike'))
+  // The whole words, as they are typed there.
+  for (const [word, main] of [['冷氣機', '空调'], ['影印機', '打印机'], ['列印機', '打印机'], ['滑鼠墊', '鼠标垫'], ['履歷', '简历'], ['外送', '外卖']]) assert.ok((await askedFor(h, word)).has(main), word)
 })
 
 test('a used car is found by its make alone', async () => {

@@ -8,10 +8,10 @@ import { HOSTILE, loadSearchModule } from './search-fixture.mjs'
  * alike was tried on version 17 (they use nothing but classes, bounds, | and groups).
  */
 const load = loadSearchModule()
-const { adopted, readQuery, fold, stem } = load('search/query')
+const { adopted, isUnknown, readQuery, fold, stem } = load('search/query')
 const { expression, forumTerms, anyTerm, oneStepFrom, twoPieces, typedText, marketTerms, marketPairs, nickname } = load('search/terms')
 const { meantBy, orderRows, unheld } = load('search/order')
-const { expandSearch } = load('utils')
+const { expandSearch, SEARCH_SYNONYMS } = load('utils'), { ALIASES, WORDS } = load('search/words')
 
 /** Whether the server would give a text for a query, letters of either size alike. */
 const asks = (query, text) => forumTerms(readQuery(query)).some(term => new RegExp(term, 'i').test(text))
@@ -122,7 +122,7 @@ test('an English word is read as another one that is a step away, or two from ei
     ['resturant', 'restaurant'], ['hangar', 'hanger'], ['chang', 'change'],
   ]) assert.deepEqual(near(slip), [meant], slip)
   // The same ending says nothing, the first letter is right, and a word that goes on for two letters is another one.
-  for (const right of ['parenting', 'vomiting', 'hiding', 'scamming', 'coursera', 'aprking', 'river', 'bridge', 'learning', 'password', 'shopping', 'james', 'olivia']) {
+  for (const right of ['parenting', 'vomiting', 'hiding', 'scamming', 'coursera', 'aprking', 'river', 'bridge', 'learning', 'password', 'shopping', 'james', 'olivia', 'custom', 'customer', 'glass']) {
     assert.deepEqual(near(right), [], right)
   }
 })
@@ -130,7 +130,7 @@ test('an English word is read as another one that is a step away, or two from ei
 test('a plural is read as its word, and an s that is no plural stays', () => {
   for (const pair of (
     // The word without the s is another one, or none.
-    'news lens gas bus plus class chess canvas campus tennis physics mathematics economics series species atlas always perhaps tips glass boss virus '
+    'news lens gas vegas bus plus class chess canvas campus tennis physics mathematics economics series species atlas always perhaps tips glass boss virus goods customs aids glasses '
     + 'movies:movie cookies:cookie hoodies:hoodie brownies:brownie pies:pie ties:tie '
     + 'buses:bus gases:gas lenses:lens classes:class campuses:campus canvases:canvas viruses:virus bosses:boss '
     + 'boxes:box taxes:tax dishes:dish brushes:brush watches:watch couches:couch quizzes:quiz waltzes:waltz sizes:size prizes:prize '
@@ -140,23 +140,39 @@ test('a plural is read as its word, and an s that is no plural stays', () => {
   ).split(' ')) {
     const [word, one = word] = pair.split(':')
     assert.equal(stem(word), one, word)
+    assert.ok(asks(word, `about ${word} here`), `${word} is not found as typed`)
   }
   // What a topic holds is asked for, also where the plural is spelt otherwise.
   for (const [query, text, found] of [
     ['news', 'new phone for sale', false], ['news', 'campus news', true], ['lens', 'length of a lease', false], ['movies', 'movie night friday', true], ['movies', '电影院推荐', true],
     ['movies', 'need help to move a sofa', false], ['buses', 'the bus is late', true], ['quizzes', 'a quiz in class', true], ['sizes', 'a size too small', true],
     ['parties', 'a party tonight', true], ['puppies', 'puppy found', true],
+    ['box', 'free boxes', true], ['gas', 'greenhouse gases', true], ['tax', 'the taxi is late', false], ['oar', 'oares', false],
+    ['goods', 'a good dentist', false], ['customs', 'custom keyboard', false], ['customs', '海关检查电脑吗', true], ['aids', 'first aid class', false],
+    ['glasses', 'glass door broken', false], ['glasses', '配眼镜哪里便宜', true], ['眼镜', 'lost my glasses', true], ['taxis', 'a taxi to the airport', true], ['vegas', 'vegan food', false],
   ]) assert.equal(asks(query, text), found, `${query}: ${text}`)
   assert.deepEqual(near('movies'), [])
 })
 
+test('no English word of the lists is a slip, however short, nor is its plural', () => {
+  const lines = WORDS.trim().split('\n').flatMap(line => line.split('|').map(word => word.split(':')[0]))
+  const listed = [...SEARCH_SYNONYMS.flatMap(([key, list]) => [key, ...list]), ...lines].map(word => word.trim().toLowerCase())
+  const words = new Set([...listed, ...listed.flatMap(word => word.split(' '))].filter(word => /^[a-z]+(?: [a-z]+)*$/.test(word)))
+  assert.ok(words.size > 500)
+  const guessed = [...words].flatMap(word => (word.endsWith('s') ? [word] : [word, `${word}s`]))
+    .filter(word => readQuery(word).pieces.some(piece => piece.near.length || isUnknown(piece)))
+  assert.deepEqual(guessed, [])
+})
+
 test('right words of campus life are no slips, and are found in the other language', () => {
   for (const [query, text] of [['sushi', '寿司店推荐'], ['dance class', '哪里可以学跳舞'], ['peoria charter', '包车去机场'], ['walmart', '沃尔玛几点关门'], ['planetarium', '天文馆门票'], ['calculus', '微积分作业'], ['apostille', '海牙认证怎么办'],
+    ['christian fellowship', '周五团契'], ['bible study', '基督教活动'], ['mouse pad', '鼠标垫'],
     ['舞蹈', 'dance practice'], ['寿司', 'sushi for two']]) {
     assert.deepEqual(near(query), [], query)
     if (/[a-z]/.test(query)) assert.ok(asks(query, text), `${query}: ${text}`)
   }
-  for (const [query, text] of [['滑鼠', '鼠标坏了'], ['螢幕', '显示器推荐'], ['印表機', '打印机没墨'], ['軟體', '软件下载'], ['雪櫃', '二手冰箱'], ['泊車', '停车问题'], ['隨身碟', '捡到一个 U盘'], ['bycicle', 'bicycle repair']]) assert.ok(asks(query, fold(text)), `${query}: ${text}`)
+  for (const [query, text] of [['滑鼠', '鼠标坏了'], ['螢幕', '显示器推荐'], ['印表機', '打印机没墨'], ['軟體', '软件下载'], ['雪櫃', '二手冰箱'], ['泊車', '停车问题'], ['隨身碟', '捡到一个 U盘'], ['bycicle', 'bicycle repair'],
+    ['冷氣機', '空调坏了'], ['影印機', '打印机没墨'], ['列印機', '打印机没墨'], ['滑鼠墊', '鼠标垫团购'], ['履歷', '简历修改'], ['外送推薦', '外卖推荐']]) assert.ok(asks(query, fold(text)), `${query}: ${text}`)
 })
 
 test('a Chinese word is read as another one that sounds alike, shares a character in its place and leaves nothing over', () => {
@@ -273,7 +289,6 @@ test('three digits or more are asked for by themselves, one or two belong to the
 })
 
 test('words of Taiwan and Hong Kong and other names bring what the word they stand for brings', () => {
-  const { ALIASES } = load('search/words')
   const brings = word => new Set([word, ...readQuery(word).pieces[0].same])
   // An English word is in no list of other names, it only brings them.
   for (const [word, main] of ALIASES) assert.deepEqual(brings(word), new Set([...brings(main), word]), word)

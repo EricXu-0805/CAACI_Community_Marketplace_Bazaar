@@ -261,6 +261,7 @@ u盘|优盘|usb drive|flash drive
 托福|toefl
 雅思|ielts
 教堂|church
+基督教|团契|christian|bible study
 酒吧|bar
 网吧|internet cafe
 太极拳|太极|tai chi
@@ -300,6 +301,7 @@ u盘|优盘|usb drive|flash drive
 地毯:ditan|rug|carpet
 日用品|household
 二手店|旧货店|thrift store|goodwill
+鼠标垫|mouse pad
 手机卡|电话卡|手机套餐|sim card|phone plan|esim
 密码|password
 购物|逛街|shopping
@@ -317,6 +319,7 @@ export const ALIASES = [
   ['超商', '便利店'], ['便当', '盒饭'], ['影印', '打印'], ['列印', '打印'], ['笔电', '电脑'], ['租屋', '租房'], ['健保', '医保'],
   ['报道', '报到'], ['宵夜', '夜宵'], ['消夜', '夜宵'], ['音响', '音箱'], ['家居', '家具'], ['住房', '租房'], ['stationary', '文具'],
   ['单车', '自行车'], ['滑鼠', '鼠标'], ['萤幕', '显示器'], ['印表机', '打印机'], ['软体', '软件'], ['雪柜', '冰箱'], ['泊车', '停车'], ['随身碟', 'u盘'], ['bycicle', 'bicycle'],
+  ['冷气机', '空调'], ['影印机', '打印机'], ['列印机', '打印机'], ['滑鼠垫', '鼠标垫'], ['履历', '简历'], ['外送', '外卖'],
 ]
 
 /** Usual words with a character in them that is a little word elsewhere ("过", "着", "都"). Each is asked for whole. */
