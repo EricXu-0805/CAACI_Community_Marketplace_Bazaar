@@ -308,6 +308,7 @@ u盘|优盘|usb drive|flash drive
 棒球|baseball
 
 research park
+cozad
 `
 
 /** Words that bring what SEARCH_SYNONYMS has for a shorter one inside them. */
@@ -331,4 +332,63 @@ export const USUAL = `
 还款 还书 还钱 还债 还原 还价 归还 退还 偿还 就医 就读 就餐 就职 就诊 就近 成就 将就 迁就
 跟踪 跟团 跟拍 跟随 高跟鞋 脚后跟 目的 目的地 打的 的确 标的 了解 除了 为了 了断 了结 明了 了不起
 参与 与会 赠与 与众不同 哪吒 我的世界 自我 吧台 贴吧 呢子 吗啡 啤酒 要求 外带
+`
+
+/**
+ * English words that are typed right and stand a step or two from a word of the lists above: "stove" is no slip for
+ * "store". They get no guess and bring nothing besides, so that a search for a thing nobody has stays empty.
+ *
+ * Made by program, not from memory: every entry of the word list american-english (Debian, wamerican) of five letters
+ * or more went through readQuery() without this list, names and places too. Of those that got a guess only the ones
+ * hardly anybody here would type were struck by hand. Each stands as stem() leaves it, which covers its plural.
+ * After a change to the lists above that brings new English words, do the same again.
+ */
+export const RIGHT = `
+aaron absentee academia accountant adapted adaptor adore adviser advisory airliner airplane akron alignment allergen
+allergic alumna ambience ample apply apron assistance assisting audio backspace baker balanced barbed barker barter
+batter battle beard belly bender benton berber bernie bidder biked biker bikini blackjack bland blank bleak blended
+blunder blush bobble bolster bookshelve boost boosted booth bottled braid brain branch brandi brando brandt brandy
+bread brice brink brisk britt brock brook bubbly budge buick bully bumble bunch buttery cabled calculate calculated
+calculation campaign camper camus canadian canceled cannon canoe canton canyon carey carrie carried carry carter
+cartier carve carver casino caster chain champ champagne champion chance chang changed chapter charge charged chatter
+checkout cheek chicano chick chile chili chill chipping choir choker christen christie christina christine chuck civil
+clair clamp clare clash clasp classy cleansing clearing close closed closer closest cloth clotting coach coalition
+coarse coast cognition commuter compute computed concept concern concerto conch concrete condensation conditional
+conditioned conduction conjugate conservation conserve consolation constant construct consular contained contradict
+contrary contrast controlled convection convenient converge convergence conversion convert converted converter
+conviction convolution cooke cooked cookery cooler cooper covert cramp cramping crane crater crave craze create
+creating creation crete cristina cropping crucible curate curled curse cursing danced dancer dante dated dealt debut
+decal defendant defended defender defensive delia deliver delivered denial dependant dependence dependency depending
+depressing derive diplomat dipper displace distributing distributive distributor doable donner doubled dressed dressy
+driven drove duress eclectic economic educating educator electron electronic elemental emergence emulation enrol epsom
+equation eternal excus excuse exercised exhibitor exorcist expansion expensive expertise extensive fairy feeder fight
+filler finale financing finder flair flame flashy flesh flood flush folded foosball former framed framer freshmen
+freud fried fright fringe fully gamer generate goggle grace graded grader graduated grady grand grant grape graphing
+graphite grate grave graze greed greek greene greer greet grocer grout hairy handball hanged hardy haunting header
+heading headrest headstone healer healing healthy heard hearing hearth heated heath heather hester highlighted hoard
+horse hospitable hostel hotpoint housework hunger hurting hydra imitation import include indication inherent
+initiation instalment instance instruction insulate insulator insulted integrate intensity inter interact interest
+internal internist interpret intersect intranet irritation kindly knive landry later latex latte latter leased leash
+least lengthy lesion lessor lester licence licensed licensee lighting lister liszt literary loave locale location
+logan louie louisa louise loyal maintain manic manor marching marcus marius marked marker markup martel martin masher
+mastery match matching maternal matter mayor mckinney mechanism medicaid medicare medicinal medieval mejia metal milky
+millet miner missy mister model monet monkey monty mooney moose morse mounting mouss mousse moved muller navel
+negotiate nixon nobel officer organize organized outrage packaged packer packing paine painter painting panty parental
+parity parka parked parse parser parsing parting partly pastry pasty patent patty pavement penney peony phillip
+physician pilate place plagiarize plain planet plank plantation plated plato plushy point pointer pointing policy
+polite poole practical practiced practise pregnant printed pristine proactive probable processed procession profession
+proficient programing projected projection promotion prone prong prosecutor protector protestor pubic puffed pulse
+puree purge pursue queer quiet quill radon rectal referred refrigerate refrigerated refrigeration registrar registry
+reheat remake removable renal renee renewable repaid repeal residency resident resilience resistor reuter reversal
+rider ridge rocket rocky roomy roster route salmon saloon sanding scaled scanned scare scary scheduled scheduler score
+sealer seated seating securing sedation severity shade shake shaker shale shame shane shape shared shari shark sharp
+sharpe shave shaved sheep sheer shell shift shire shiver shoot shooter shore short shortage shout shove shown
+signatory silicone simmer situation skate skimming skipping slate sleet slimming slipping snare snitch snore snort
+snowy sociable societal sofia spaced spade spanner spare specialize spice spoke spoof spool spore sporty sprint stage
+stake stale stallion starch stare stated staten statue stitch stole stone stopping stored storey stork storm story
+stove stuart sturdy subleased subset subtle sumner supple swatch sweet tapping taster temper tempura tenth theatre
+threaten threw thrifty thrown ticked ticker timed timer timex tithe titled toasted topping tornadoe towed trail
+trailer trained trainee trait transcribe transform transient transmit tripe tripping trowel tudor tumble tumor
+tutorial twain unite urban vacating vaccinate valuation variation vegetation vista vocation waiving wanting washed
+wasting weigh whiting winger winner wired wishing witch withdrawn withdrew wright
 `

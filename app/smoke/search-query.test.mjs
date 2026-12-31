@@ -11,7 +11,7 @@ const load = loadSearchModule()
 const { adopted, isUnknown, readQuery, fold, stem } = load('search/query')
 const { expression, forumTerms, anyTerm, oneStepFrom, twoPieces, typedText, marketTerms, marketPairs, nickname } = load('search/terms')
 const { meantBy, orderRows, unheld } = load('search/order')
-const { expandSearch, SEARCH_SYNONYMS } = load('utils'), { ALIASES, WORDS } = load('search/words')
+const { expandSearch, SEARCH_SYNONYMS } = load('utils'), { ALIASES, RIGHT, WORDS } = load('search/words')
 
 /** Whether the server would give a text for a query, letters of either size alike. */
 const asks = (query, text) => forumTerms(readQuery(query)).some(term => new RegExp(term, 'i').test(text))
@@ -119,10 +119,10 @@ test('traditional characters, accents and full-width letters are one with the pl
 test('an English word is read as another one that is a step away, or two from eight letters on', () => {
   for (const [slip, meant] of [
     ['krannart', 'krannert'], ['calender', 'calendar'], ['appartment', 'apartment'], ['sublase', 'sublease'], ['libarry', 'library'], ['swiming', 'swimming'],
-    ['resturant', 'restaurant'], ['hangar', 'hanger'], ['chang', 'change'],
+    ['resturant', 'restaurant'], ['hangar', 'hanger'], ['tenis', 'tennis'], ['cozard', 'cozad'],
   ]) assert.deepEqual(near(slip), [meant], slip)
   // The same ending says nothing, the first letter is right, and a word that goes on for two letters is another one.
-  for (const right of ['parenting', 'vomiting', 'hiding', 'scamming', 'coursera', 'aprking', 'river', 'bridge', 'learning', 'password', 'shopping', 'james', 'olivia', 'custom', 'customer', 'glass']) {
+  for (const right of ['parenting', 'vomiting', 'hiding', 'scamming', 'coursera', 'aprking', 'river', 'bridge', 'learning', 'password', 'shopping', 'james', 'olivia', 'custom', 'customer', 'glass', 'chang']) {
     assert.deepEqual(near(right), [], right)
   }
 })
@@ -148,6 +148,8 @@ test('a plural is read as its word, and an s that is no plural stays', () => {
     ['movies', 'need help to move a sofa', false], ['buses', 'the bus is late', true], ['quizzes', 'a quiz in class', true], ['sizes', 'a size too small', true],
     ['parties', 'a party tonight', true], ['puppies', 'puppy found', true],
     ['box', 'free boxes', true], ['gas', 'greenhouse gases', true], ['tax', 'the taxi is late', false], ['oar', 'oares', false],
+    ['axes', 'throwing axes', true], ['axes', 'lost ax', true], ['ax', 'throwing axes', true], ['ashes', 'ashes to ashes', true], ['ash', 'ashes to ashes', true], ['aches', 'aches after a run', true],
+    ['cs', 'cs225 study group', true], ['ece', 'ece110 notes', true], ['ios', 'ios18 beta', true], ['cs', 'csv files', false], ['cs', 'cs225b notes', true], ['r', 'r2 unit', false],
     ['goods', 'a good dentist', false], ['customs', 'custom keyboard', false], ['customs', '海关检查电脑吗', true], ['aids', 'first aid class', false],
     ['glasses', 'glass door broken', false], ['glasses', '配眼镜哪里便宜', true], ['眼镜', 'lost my glasses', true], ['taxis', 'a taxi to the airport', true], ['vegas', 'vegan food', false],
   ]) assert.equal(asks(query, text), found, `${query}: ${text}`)
@@ -162,6 +164,17 @@ test('no English word of the lists is a slip, however short, nor is its plural',
   const guessed = [...words].flatMap(word => (word.endsWith('s') ? [word] : [word, `${word}s`]))
     .filter(word => readQuery(word).pieces.some(piece => piece.near.length || isUnknown(piece)))
   assert.deepEqual(guessed, [])
+})
+
+test('no right word is a slip, nor is its plural', () => {
+  const words = RIGHT.trim().split(/\s+/)
+  assert.ok(words.length > 500)
+  assert.deepEqual(words, [...new Set(words)].sort())
+  assert.deepEqual(words.filter(word => stem(word) !== word), [], 'the rule for plurals covers these')
+  const guessed = words.flatMap(word => [word, `${word}${word.endsWith('s') ? 'es' : 's'}`]).filter(word => readQuery(word).pieces.some(piece => piece.near.length || isUnknown(piece)))
+  assert.deepEqual(guessed, [])
+  // Being right is all the list says: it brings no other words.
+  assert.deepEqual(readQuery('stoves').pieces, [{ own: ['stove'], same: [], near: [], typed: undefined }])
 })
 
 test('right words of campus life are no slips, and are found in the other language', () => {

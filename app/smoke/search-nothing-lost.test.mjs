@@ -173,7 +173,7 @@ test('a late first page of blocked people only: the page goes on loading until t
   const waits = delays(t)
   let answer
   const answering = new Promise(resolve => { answer = resolve })
-  const rows = old(['CS 225 study', { user_id: 'blocked' }], 'CS225 notes'), h = community({ rows, blocked: ['blocked'], user: 'reader', answer: async call => { if (asksFunction(call)) await answering } })
+  const rows = old(['CS 225 study', { user_id: 'blocked' }], 'Physics notes'), h = community({ rows, blocked: ['blocked'], user: 'reader', answer: async call => { if (asksFunction(call)) await answering } })
   const first = h.fetchPosts({ search: 'cs', reset: true })
   await until(() => waits.includes(3_000))
   t.mock.timers.tick(3_000)
@@ -181,14 +181,14 @@ test('a late first page of blocked people only: the page goes on loading until t
   assert.deepEqual([h.loading.value, h.fetchError.value], [true, ''])
   answer()
   await first
-  assert.deepEqual([h.posts.value.map(row => row.title), h.loading.value, h.fetchError.value], [['CS225 notes'], false, ''])
+  assert.deepEqual([h.posts.value.map(row => row.title), h.loading.value, h.fetchError.value], [['Physics notes'], false, ''])
 })
 
 test('after a first page that took a second one into itself, the next page brings new topics at once', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW })
   globalThis.uni = { showToast() {} }
   let refusals = 1
-  const rows = [...old(['CS 225 study', { user_id: 'blocked' }]), ...many(45, i => `CS225 notes ${i}`)]
+  const rows = [...old(['CS 225 study', { user_id: 'blocked' }]), ...many(45, i => `Physics notes ${i}`)]
   const h = community({ rows, blocked: ['blocked'], user: 'reader', answer: call => asksFunction(call) && refusals-- > 0 ? { status: 500, code: '57014', message: 'canceling statement due to statement timeout' } : undefined })
   await h.fetchPosts({ search: 'cs', reset: true })
   assert.equal(h.posts.value.length, 20)
@@ -197,12 +197,12 @@ test('after a first page that took a second one into itself, the next page bring
     assert.equal(h.posts.value.length, shown, `page ${page}`)
   }
   // The next search counts from its own first page.
-  await h.fetchPosts({ search: 'cs225', reset: true })
-  await h.fetchPosts({ search: 'cs225', page: 1 })
+  await h.fetchPosts({ search: 'physics', reset: true })
+  await h.fetchPosts({ search: 'physics', page: 1 })
   assert.equal(h.posts.value.length, 40)
 })
 
-const LATE = old('CS 225 study group', 'A cs question', 'CS225 exam notes', 'CS225 求助'), READ = ['CS 225 study group', 'A cs question']
+const LATE = old('CS 225 study group', 'A cs question', 'Physics exam notes', 'Economics 求助'), READ = ['CS 225 study group', 'A cs question']
 const asksFunction = call => call.path !== 'posts'
 /** The delays the code under test sets a timer for. */
 function delays(t) {

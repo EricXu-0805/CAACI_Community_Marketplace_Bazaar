@@ -104,7 +104,7 @@ const holds = (row, term) => `${row.title}\n${row.profile?.nickname ?? ''}\n${ro
 export const listed = rows => args => rows.filter(row => args.terms_in.some(term => holds(row, term))).slice(args.offset_in, args.offset_in + args.limit_in)
 
 /** useItems over a function that answers a search of the market: `answer(args, name)` gives rows or an error. */
-export function market({ answer = () => [], blocked = [], file } = {}) {
+export function market({ answer = () => [], blocked = [], hidden = [], file } = {}) {
   const reports = [], measured = [], calls = []
   const sentry = { ...quiet, captureException: (error, context) => reports.push([error, context]), recordSearch: (...numbers) => measured.push(numbers) }
   const supabase = {
@@ -120,7 +120,7 @@ export function market({ answer = () => [], blocked = [], file } = {}) {
     'search/load': { loadSearch: file ?? (async () => search('search')) },
     'composables/useSupabase': { useSupabase: () => ({ supabase }) },
     'composables/useModeration': { useModeration: () => ({ blockedIds: ref(new Set(blocked)), ensureLoaded: async () => ({ ok: true }) }) },
-    'composables/useDiscovery': { useDiscovery: () => ({ hiddenIds: ref(new Set()), loadHiddenItems: async () => {} }) },
+    'composables/useDiscovery': { useDiscovery: () => ({ hiddenIds: ref(new Set(hidden)), loadHiddenItems: async () => {} }) },
     'composables/useI18n': { useI18n: () => ({ t: key => key, lang: ref('en') }) },
     'composables/useRestriction': {}, 'composables/useWechatSecCheck': {}, 'utils/contentSafety': {},
   })

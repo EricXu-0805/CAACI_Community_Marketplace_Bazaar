@@ -3,7 +3,7 @@
  * nobody else pays for the lists in it; the mini-program does not have it.
  */
 import { captureException, recordSearch } from '../utils/sentry'
-import { heldIn, meantBy, orderRows, unheld, wordsLike, type RowText } from './order'
+import { meantBy, orderRows, unheld, wordsLike, type RowText } from './order'
 import { adopted, HAN, isUnknown, readQuery, strays, unique, type Piece } from './query'
 import { anyTerm, forumTerms, leftOver, marketPairs, marketTerms, nickname, oneStepFrom, twoPieces, typedText } from './terms'
 
@@ -12,9 +12,10 @@ export type Meant = { typed: string; meant: string }[]
 /**
  * The pages of a search by their number, 0 first. After a page with `more` another one may follow, however short it is.
  * `late`: the page is short because the search function has not answered; the next page waits for it.
- * `meant`: on the first page, the words that stand for what was typed.
+ * `meant`: on the first page, chooses the words that stand for what was typed from the rows the reader gets to see. Who
+ * is blocked and what is hidden only the page knows.
  */
-export type Pages<T> = (page: number, size: number) => Promise<{ rows: T[]; more: boolean; late?: boolean; meant?: Meant }>
+export type Pages<T> = (page: number, size: number) => Promise<{ rows: T[]; more: boolean; late?: boolean; meant?: (seen: T[]) => Meant }>
 type Row = { id: string }
 
 const lines = (...texts: unknown[]) => texts.filter(Boolean).join('\n')
@@ -84,8 +85,6 @@ const FORUM_ROWS_LATER = 100
 const postText = (english: boolean) => (post: any): RowText => ({
   title: post.title ?? '', body: lines(post.content, english && post.content_i18n?.en), name: post.profile?.nickname, pinned: post.is_pinned,
 })
-/** What the line may still say where the page shows only these of the posts. */
-export const meantIn = (meant: Meant, posts: Row[]): Meant => heldIn(meant, posts, postText(true))
 
 export function searchCommunity<T extends Row>(text: string, reads: CommunityReads<T>): Pages<T> {
   const typed = readQuery(text), author = nickname(typed), textOf = postText(/[a-z]{2}/.test(typed.text)), without = strays(typed)
@@ -171,7 +170,7 @@ export function searchCommunity<T extends Row>(text: string, reads: CommunityRea
     const shown = rows.slice(start, start + size)
     ends[page] = start + shown.length
     const more = !older.over || !rest.over || rows.length > ends[page]
-    return { rows: shown, more, late: late && shown.length < size, ...(page ? {} : { meant: meantBy(shown, typed, missing, textOf) }) }
+    return { rows: shown, more, late: late && shown.length < size, ...(page ? {} : { meant: seen => meantBy(seen, typed, missing, textOf) }) }
   }
 }
 
@@ -245,6 +244,6 @@ export function searchListings<T extends Row>(text: string, askMarket: AskMarket
     if (page) await fill(start + size, size, false)
     const given = rows.slice(start, start + size)
     ends[page] = start + given.length
-    return { rows: given, more: !ended || !rest.over || rows.length > ends[page], ...(page ? {} : { meant: meantBy(given, query, missing, textOf) }) }
+    return { rows: given, more: !ended || !rest.over || rows.length > ends[page], ...(page ? {} : { meant: seen => meantBy(seen, query, missing, textOf) }) }
   }
 }

@@ -392,7 +392,6 @@ export function useItems() {
       if (found) {
         data = found.rows
         searchHasMore = found.more
-        if (page === 0) meant.value = found.meant ?? []
       } else
       // #endif
       if (search && search.trim()) {
@@ -644,6 +643,10 @@ export function useItems() {
         const filtered = moderation.blockedIds.value.size > 0
           ? rows.filter(item => !moderation.blockedIds.value.has(item.user_id))
           : rows
+        // #ifdef H5
+        // The line above the listings is about those the reader sees.
+        if (page === 0) meant.value = found?.meant?.(filtered.filter(item => !hiddenIds.value.has(item.id))) ?? []
+        // #endif
 
         if (reset) {
           items.value = filtered

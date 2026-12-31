@@ -156,7 +156,7 @@ test('where the read of a search is refused, the function of the server answers 
 
 test('where the function of the server fails behind a short list, a line says so and a tap brings the rest', async ({ page }) => {
   const options = { refuseFunction: true }
-  await community(page, [topic(1, 'A cs question'), topic(2, 'CS225 exam notes'), topic(3, 'Piano lessons')], options)
+  await community(page, [topic(1, 'A cs question'), topic(2, 'Physics exam notes'), topic(3, 'Piano lessons')], options)
   await page.locator('.sb-input input').fill('cs')
   await expect(titles(page)).toHaveText(['A cs question'])
   const line = page.locator('#plaza-feed-panel .more-retry')
@@ -164,7 +164,7 @@ test('where the function of the server fails behind a short list, a line says so
   await expect(page.locator('uni-toast')).toHaveCount(0)
   options.refuseFunction = false
   await line.click()
-  await expect(titles(page)).toHaveText(['A cs question', 'CS225 exam notes'])
+  await expect(titles(page)).toHaveText(['A cs question', 'Physics exam notes'])
   await expect(line).toHaveCount(0)
 })
 

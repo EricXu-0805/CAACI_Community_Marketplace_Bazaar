@@ -105,6 +105,33 @@ test('a topic with the plural of a word of three letters in its title stands bef
   }
 })
 
+test('a number may follow a word of two or three letters: such a topic takes part in the order', async () => {
+  for (const [query, title] of [['cs', 'CS225 study group'], ['ece', 'ECE110 textbook'], ['ios', 'iOS18 beta, anyone?']]) {
+    const h = community({ rows: [post(0, title), ...Array.from({ length: 30 }, (_, i) => post(i + 1, `Question ${i}`, { content: `for my ${query} class` }))] })
+    await h.fetchPosts({ search: query, reset: true })
+    assert.deepEqual([titles(h)[0], h.posts.value.length], [title, 20], query)
+  }
+})
+
+test('a right word that nobody wrote brings nothing: no guess, no line, no read more', async () => {
+  for (const [query, ...others] of [
+    ['stove', 'Grocery store hours'], ['metal', 'Mental health counseling'], ['chain', 'Free chair'], ['leash', 'Lease signing'], ['painting', 'Printing on campus'],
+    ['marker', 'Farmers market on Saturday'], ['greek', 'Green street noise'], ['queer', 'Queen mattress for free'], ['storm', 'Which store is open'], ['flood', 'Food pantry'],
+    ['trail', 'Train to Chicago'], ['hearing', 'Heating broken'], ['choir', 'Chair giveaway'], ['christina', 'Christian fellowship friday'], ['christine', 'Christian fellowship friday'],
+    ['queer student group', 'Queen mattress for free'], ['greek life', 'Green street noise'],
+  ]) {
+    const h = community({ rows: others.map((title, i) => post(i, title)) })
+    assert.deepEqual([await readAll(h, query), titles(h), h.calls.length], [[], [], 3], query)
+  }
+})
+
+test('for a word that no list has, a word with another last letter is no guess, nor is any for six letters', async () => {
+  for (const [query, title, calls] of [['zanzibaz', 'Zanzibar trip', 4], ['trombon', 'Tromboe', 4], ['poster', 'Posted yesterday', 3], ['gazbo', 'Gazebo', 3], ['gazeeo', 'Gazebo', 3]]) {
+    const h = community({ rows: [post(1, title)] })
+    assert.deepEqual([await readAll(h, query), titles(h), h.calls.length], [[], [], calls], query)
+  }
+})
+
 test('more pages follow to the last topic, each topic once', async () => {
   // The last ten have it in the title: the read of titles brings them with the first page, the older rows once more.
   const rows = Array.from({ length: 133 }, (_, i) => post(i, i < 123 ? `Topic ${i}` : `Pool ${i}`, { content: 'pool' }))
@@ -161,7 +188,7 @@ test('the function is asked for fifty rows with the first reads, and for a hundr
 })
 
 test('a pinned topic that only the function finds stands behind the pinned ones that were read, before all others', async () => {
-  const pinned = post(700, 'CS225 official', { is_pinned: true }), known = post(701, 'Rules for every cs topic', { is_pinned: true })
+  const pinned = post(700, 'Physics rules', { is_pinned: true }), known = post(701, 'Rules for every cs topic', { is_pinned: true })
   const h = community({ rows: [...Array.from({ length: 12 }, (_, i) => post(i, `A cs question ${i}`)), pinned, known] })
   await h.fetchPosts({ search: 'cs', reset: true })
   assert.deepEqual(titles(h).slice(0, 3), [known.title, pinned.title, 'A cs question 0'])
@@ -371,13 +398,16 @@ test('the line above the topics names no word that only blocked people wrote', a
     return [titles(h), h.meant.value]
   }
   // A word that comes from the topics themselves, and one of the lists.
-  assert.deepEqual(await search('pool zanzibaz', pool, blocked('Zanzibars tonight')), [['Pool on campus'], []])
+  assert.deepEqual(await search('pool zanzibr', pool, blocked('Zanzibars tonight')), [['Pool on campus'], []])
   assert.deepEqual(await search('pool libarry', pool, blocked('The library')), [['Pool on campus'], []])
   // Somebody else wrote it too, in other characters.
-  assert.deepEqual((await search('pool zanzibaz', pool, blocked('Zanzibars tonight'), post(3, 'ZANZIBAR trip')))[1], [{ typed: 'zanzibaz', meant: 'zanzibar' }])
+  assert.deepEqual((await search('pool zanzibr', pool, blocked('Zanzibars tonight'), post(3, 'ZANZIBAR trip')))[1], [{ typed: 'zanzibr', meant: 'zanzibar' }])
   assert.deepEqual((await search('食糖几点开', blocked('食堂'), post(3, '食堂幾點關門')))[1], [{ typed: '食糖', meant: '食堂' }])
+  // What is left was found by another word for the guess, or by the other guess: the line names that one.
+  assert.deepEqual(await search('libarry', blocked('The library'), post(3, '图书馆几点关门')), [['图书馆几点关门'], [{ typed: 'libarry', meant: '图书馆' }]])
+  assert.deepEqual(await search('zanzibr', blocked('Zanzibar tonight'), post(3, 'Zanziber music')), [['Zanziber music'], [{ typed: 'zanzibr', meant: 'zanziber' }]])
   // Of two words the one that is left.
-  assert.deepEqual((await search('zanzibaz libarry', blocked('Zanzibars tonight'), post(3, 'The library')))[1], [{ typed: 'libarry', meant: 'library' }])
+  assert.deepEqual((await search('zanzibr libarry', blocked('Zanzibars tonight'), post(3, 'The library')))[1], [{ typed: 'libarry', meant: 'library' }])
 })
 
 test('topics of a blocked author stay away, and the pages behind them still come', async () => {
@@ -470,6 +500,18 @@ test('a dead connection is not reported, and is asked for the rows once', async 
   assert.equal(titles(h).length, 20)
   assert.equal(h.calls.filter(call => call.path === 'posts').length, 2)
   assert.deepEqual(h.reports, [])
+})
+
+test('an error in the code of the page is reported by its name alone, and the function answers', async () => {
+  const report = name => [[{ name }, { tags: { source: 'plaza.search_direct' }, level: 'warning' }]]
+  for (const [error, reports] of [
+    [new TypeError('swiming pool is not a function'), report('TypeError')], [new RangeError('swiming pool'), report('RangeError')], [new SyntaxError('Invalid regular expression: /swiming pool/'), report('SyntaxError')],
+    [new DOMException('The operation was aborted.', 'AbortError'), []], [new Error('search_replaced'), []],
+  ]) {
+    const h = community({ found, file: async () => ({ searchCommunity: () => async () => { throw error } }) })
+    await h.fetchPosts({ ...asked, reset: true })
+    assert.deepEqual([titles(h).length, h.fetchError.value, h.reports], [20, '', reports], String(error))
+  }
 })
 
 test('only where both refuse does the reader see an error, the one of today', async () => {

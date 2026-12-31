@@ -60,12 +60,6 @@ export function meantBy<T>(rows: T[], query: SearchQuery, missing: Piece[], text
   return missing.filter(({ typed }) => !texts.some(text => text.includes(typed!))).map(piece => ({ typed: asTyped(query, piece), meant: most(piece.near) || most(calledBesides(piece)) })).filter(pair => pair.meant)
 }
 
-/** The pairs whose meant word one of the rows holds. */
-export function heldIn<T, M extends { meant: string }>(pairs: M[], rows: T[], textOf: (row: T) => RowText): M[] {
-  const texts = wholeOf(rows, textOf)
-  return pairs.filter(({ meant }) => texts.some(holding([meant], true)))
-}
-
 /**
  * The rows come in the order of the server, which stays the order among equals, so the sort the visitor chose still
  * decides there. With `cut`, what holds little of the query is left out.

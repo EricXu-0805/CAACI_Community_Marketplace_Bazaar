@@ -97,11 +97,37 @@ test('a short word that no listing holds is right, and brings nothing', async ()
   }
   for (const [slip, meant] of [
     ['swiming', 'swimming'], ['calender', 'calendar'], ['appartment', 'apartment'], ['sublase', 'sublease'], ['krannart', 'krannert'], ['walmat', 'walmart'],
-    ['labtop', 'laptop'], ['moniter', 'monitor'], ['matress', 'mattress'],
+    ['labtop', 'laptop'], ['moniter', 'monitor'], ['matress', 'mattress'], ['resturant', 'restaurant'], ['libary', 'library'], ['tenis', 'tennis'],
   ]) {
     const h = market({ answer: from([item(1, `The ${meant}`)]) })
     await h.fetchItems({ search: slip, reset: true })
     assert.deepEqual([titles(h), h.meant.value], [[`The ${meant}`], [{ typed: slip, meant }]], slip)
+  }
+})
+
+test('a right word that no listing holds brings nothing that is a step away, after one call', async () => {
+  for (const [query, others, held = []] of [
+    ['stove', ['Grocery store gift card']], ['cooler', ['Rice cooker, like new']], ['bike chain', ['IKEA desk chair', 'Gaming chair'], ['Bike lock']],
+    ['dog leash', ['Lease takeover 2b2b'], ['Dog bed']], ['painting', ['3D printing service']], ['marker', ['Farmers market tote bag']], ['greek food', ['Green sofa', 'Sublease on Green St']],
+    ['coach', ['IKEA couch', 'Leather couch']], ['trailer', ['Trainer shoes']], ['chain', ['Office chair']], ['goggles', ['Google Pixel 8']], ['skates', ['State farm arena ticket']],
+    ['grape', ['Grade A desk']], ['queer', ['Queen mattress']], ['bread', ['Spring break trip']], ['christina', ['Christian books']],
+  ]) {
+    const h = market({ answer: from([...others, ...held].map((title, i) => item(i, title))) })
+    await h.fetchItems({ search: query, reset: true })
+    assert.deepEqual([titles(h), h.meant.value, h.calls.length], [held, [], 1], query)
+  }
+})
+
+test('the line names only words of the listings that are left, without blocked sellers and what the reader hid', async () => {
+  const cart = item(1, 'Library cart', { user_id: 'blocked' }), desk = item(2, 'Desk')
+  for (const [query, rows, meant] of [
+    ['desk libarry', [cart, desk], []], ['libarry', [cart, item(3, '图书馆的旧书')], [{ typed: 'libarry', meant: '图书馆' }]], ['libarry', [cart, item(3, 'Library lamp')], [{ typed: 'libarry', meant: 'library' }]],
+  ]) {
+    for (const without of [{ blocked: ['blocked'] }, { hidden: [cart.id] }]) {
+      const h = market({ answer: from(rows), ...without })
+      await h.fetchItems({ search: query, reset: true })
+      assert.deepEqual(h.meant.value, meant, `${query}, ${JSON.stringify(without)}`)
+    }
   }
 })
 

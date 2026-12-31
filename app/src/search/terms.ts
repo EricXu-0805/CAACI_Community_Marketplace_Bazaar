@@ -37,7 +37,8 @@ const anywhere = (term: string) =>
 const PHRASE = /^[a-z]+(?: [a-z]+)+$/
 /**
  * A word as it counts in a text. It has to begin where a word begins, and one of up to three letters has to end there,
- * but for a plural: "cars", and "taxes" where an -s cannot follow.
+ * but for a plural: "cars", and "taxes" or "ashes" where an -s cannot follow. A number may stand right behind two or
+ * three letters: "CS225", "iOS18".
  * A word of the lists may stand up to two letters into another: they have "irport" and "one plan" on purpose. Where
  * they have a space before or behind a word (" lease", "rides "), the word begins or ends there.
  */
@@ -45,7 +46,7 @@ export function expression(term: string, listed = false): string {
   const word = term.trim(), short = word.length < 4, last = word.slice(-1)
   const begins = !listed || short || term.startsWith(' '), ends = short || (listed && term.endsWith(' '))
   const start = /^[a-z0-9]/.test(word) ? `(^|[^a-z0-9])${begins ? '' : '[a-z0-9]{0,2}'}` : ''
-  const end = !/[a-z0-9]/.test(last) ? '' : ends ? `${/^[a-z]{2}[sxz]$/.test(word) ? '(e?s)?' : /^[a-z]{2,3}$/.test(word) ? 's?' : ''}($|[^a-z0-9])` : /\d/.test(last) ? '($|[^0-9])' : ''
+  const end = !/[a-z0-9]/.test(last) ? '' : ends ? /^[a-z]{2,3}$/.test(word) ? `${/(?:[sxz]|[cs]h)$/.test(word) ? '(e?s)?' : 's?'}($|[^a-z])` : '($|[^a-z0-9])' : /\d/.test(last) ? '($|[^0-9])' : ''
   const text = PHRASE.test(word) ? word.split(' ').map(one => `${anywhere(one)}('?s)?`).join('[^a-z0-9]?') : anywhere(word)
   return start + text + end
 }
@@ -88,12 +89,15 @@ export function anyTerm(query: SearchQuery, terms: string[], columns = columnsFo
   while (most > 1 && !fits(holdsAny(columns, terms.slice(0, most)))) most--
   return holdsAny(columns, terms.slice(0, most))
 }
-/** A word that is one step from `word` with the same first letter, for anyTerm(); empty if that makes the address too long. */
+/**
+ * A word that is one step from `word` with the same first letter, for anyTerm(); empty if that makes the address too
+ * long. Another last letter is no step: "posted" is no slip for "poster".
+ */
 export function oneStepFrom(query: SearchQuery, word: string): string {
   const ways = Array.from(word.slice(1), (letter, i) => {
     const before = word.slice(0, i + 1), behind = word.slice(i + 2)
     // A letter more, another letter or none, two that changed places.
-    return [`${before}[a-z]${letter}${behind}`, `${before}[a-z]?${behind}`, ...(behind ? [before + behind[0] + letter + behind.slice(1)] : [])]
+    return [`${before}[a-z]${letter}${behind}`, ...(behind ? [`${before}[a-z]?${behind}`, before + behind[0] + letter + behind.slice(1)] : [before])]
   })
   const expressed = `(^|[^a-z0-9])(${unique([...ways.flat(), `${word}[a-z]`]).join('|')})s?($|[^a-z0-9])`
   return fits(holdsAny(columnsFor(query), [expressed])) ? expressed : ''
