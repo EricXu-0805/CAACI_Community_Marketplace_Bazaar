@@ -1269,9 +1269,10 @@ function consumePendingSearch() {
       selectedCategory.value = intent.category as ItemCategory | null
       listingType.value = intent.listingType
       searchText.value = intent.query
-      // An end left empty is no limit; a price of 0 is one.
-      filterPriceMin.value = intent.priceMin === null ? '' : String(intent.priceMin)
-      filterPriceMax.value = intent.priceMax === null ? '' : String(intent.priceMax)
+      // An end left empty is no limit; a price of 0 is one. A saved price above what the filter
+      // takes, the most a listing can cost, opens as that.
+      filterPriceMin.value = intent.priceMin === null ? '' : String(Math.min(intent.priceMin, MAX_FILTER_PRICE))
+      filterPriceMax.value = intent.priceMax === null ? '' : String(Math.min(intent.priceMax, MAX_FILTER_PRICE))
       if (firstReadAhead) saveSearch(intent.query)
       else onSearch()
       return

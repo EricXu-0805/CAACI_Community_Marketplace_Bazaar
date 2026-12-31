@@ -174,6 +174,24 @@ test('a saved search with a category the market no longer has opens every catego
   expect((await asked).postDataJSON()).toMatchObject({ category_in: null, listing_type_in: 'sell' })
 })
 
+// The market filters prices up to the most a listing can cost; a higher saved price opens as that.
+test('a saved price above the market limit opens a filter that applies as it is', async ({ page }) => {
+  await fixture(page, [search('s-above', 'used piano', null, 2_000_000)])
+  await page.goto('/#/pages/saved-searches/index')
+  const asked = searchFor(page, 'piano')
+  await savedCard(page, 'used piano').click()
+  await expect(page).toHaveURL(home)
+  const first = await asked
+  await page.locator('.active-filter-bar .afb-chip').click()
+  await expect(page.locator('.fs-apply')).toBeVisible()
+  await expect(page.locator('.fs-error')).toHaveCount(0)
+  const applied = searchFor(page, 'piano')
+  await page.locator('.fs-apply').click()
+  await expect(page.locator('.active-filter-bar .afb-chip')).toContainText('1,000,000')
+  expect((await applied).postDataJSON()).toMatchObject({ price_min_in: null, price_max_in: 1_000_000 })
+  expect(first.postDataJSON()).toMatchObject({ price_min_in: null, price_max_in: 1_000_000 })
+})
+
 test('control: the bin of a saved search opens nothing', async ({ page }) => {
   await fixture(page)
   await page.goto('/#/pages/saved-searches/index')
