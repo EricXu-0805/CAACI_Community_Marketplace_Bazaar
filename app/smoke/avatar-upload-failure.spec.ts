@@ -1,6 +1,8 @@
 import { test, expect, type Page } from '@playwright/test'
 import { supabaseRefForBuild, supabaseUrlForBuild } from './supabase-ref'
 import { CURRENT_CONSENT_VERSION } from '../src/legal'
+import en from '../src/composables/i18n/messages/en'
+import zh from '../src/composables/i18n/messages/zh'
 
 test.use({ browserName: process.env.UI_AUDIT_BROWSER === 'chromium' ? 'chromium' : 'webkit' })
 
@@ -101,10 +103,7 @@ async function seed(page: Page, { storageFails, missingAvatar = false }: { stora
   return { storageStatus, profileWrites, missingReads: () => missingReads }
 }
 
-async function saveWithAnAvatar(page: Page) {
-  await page.goto('/#/pages/profile/edit', { waitUntil: 'networkidle' })
-  await expect(page.locator('.avatar-section')).toBeVisible()
-
+async function pickAvatar(page: Page) {
   const chooser = page.waitForEvent('filechooser')
   await page.locator('.avatar-section').click()
   await (await chooser).setFiles([{ name: 'a.png', mimeType: 'image/png', buffer: PNG }])
@@ -119,7 +118,12 @@ async function saveWithAnAvatar(page: Page) {
     }),
     { message: 'the chosen file must reach the preview before saving' },
   ).toMatch(/blob:|data:/)
+}
 
+async function saveWithAnAvatar(page: Page) {
+  await page.goto('/#/pages/profile/edit', { waitUntil: 'networkidle' })
+  await expect(page.locator('.avatar-section')).toBeVisible()
+  await pickAvatar(page)
   await page.locator('.save-btn').click()
 }
 
@@ -174,3 +178,95 @@ test('a missing stored avatar falls back and can still be replaced with a new ph
   expect(storageStatus).toEqual([200])
   expect(profileWrites).toHaveLength(1)
 })
+
+type Lang = 'en' | 'zh'
+const say = (lang: Lang, key: string) => ((lang === 'zh' ? zh : en) as Record<string, string>)[key]
+const opener = /#\/pages\/profile\/index$/
+const editor = /pages\/profile\/edit/
+const bioBox = (page: Page) => page.locator('.form-textarea textarea')
+
+// The editor opened the way a member opens it, from the profile, so that Back leaves it.
+async function openEditor(page: Page) {
+  await page.locator('.edit-btn:visible').click()
+  await expect(page).toHaveURL(editor)
+}
+
+async function openEditorFromProfile(page: Page, lang: Lang) {
+  if (lang === 'zh') await page.addInitScript(() => localStorage.setItem('lang', 'zh'))
+  await page.goto('/#/pages/profile/index')
+  await openEditor(page)
+  await expect(bioBox(page)).toHaveValue(PROFILE.bio)
+}
+
+for (const lang of ['en', 'zh'] as const) {
+  test(`leaving the profile editor asks before a changed bio is dropped (${lang})`, async ({ page }) => {
+    await seed(page, { storageFails: false })
+    await openEditorFromProfile(page, lang)
+    const modal = page.locator('uni-modal')
+    await bioBox(page).fill('Rides to Chicago most weekends')
+    await page.locator('.back-btn').click()
+    await expect(modal.locator('.uni-modal__title')).toHaveText(say(lang, 'edit.leaveTitle'))
+    await modal.locator('.uni-modal__btn').filter({ hasText: say(lang, 'filter.cancel') }).click()
+    await expect(modal).toBeHidden()
+    await expect(page).toHaveURL(editor)
+    await expect(bioBox(page)).toHaveValue('Rides to Chicago most weekends')
+    await page.locator('.back-btn').click()
+    await modal.locator('.uni-modal__btn').filter({ hasText: say(lang, 'edit.leave') }).click()
+    await expect(page).toHaveURL(opener)
+    await openEditor(page)
+    await expect(bioBox(page)).toHaveValue(PROFILE.bio)
+  })
+
+}
+
+test('leaving the profile editor during an avatar upload keeps its fields and saves them as typed', async ({ page }) => {
+  await seed(page, { storageFails: false })
+  const writes: Record<string, unknown>[] = []
+  let started = false, release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  // Registered after seed(), so these run first and hand on to its answers.
+  await page.route('**/storage/v1/object/**', async route => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    started = true
+    await held
+    return route.fallback()
+  })
+  await page.route('**/rest/v1/profiles**', route => {
+    if (route.request().method() === 'PATCH') writes.push(route.request().postDataJSON())
+    return route.fallback()
+  })
+  await openEditorFromProfile(page, 'en')
+  await page.locator('.form-input input').first().fill('Renamed member')
+  await bioBox(page).fill('Typed before the photo')
+  await pickAvatar(page)
+  await page.locator('.save-btn').click()
+  try {
+    await expect.poll(() => started).toBe(true)
+    await page.locator('.back-btn').click()
+    await expect(page).toHaveURL(editor)
+    await expect(bioBox(page)).not.toBeEditable()
+    // Had the button left, this Back would leave the profile as well.
+    await page.goBack()
+    await expect(page).toHaveURL(opener)
+    await expect(page.locator('uni-modal')).toBeHidden()
+  } finally { release() }
+  await expect.poll(() => writes.length).toBe(1)
+  expect(writes[0]).toMatchObject({ nickname: 'Renamed member', bio: 'Typed before the photo' })
+})
+
+for (const change of ['nothing', 'a change undone', 'a save'] as const) {
+  test(`leaving the profile editor after ${change} does not ask`, async ({ page }) => {
+    await seed(page, { storageFails: false })
+    // uni hands a field's value to the page at most once every 100 ms.
+    if (change === 'a change undone') await page.clock.install()
+    await openEditorFromProfile(page, 'en')
+    if (change !== 'nothing') await bioBox(page).fill('Rides to Chicago most weekends')
+    if (change === 'a change undone') {
+      await bioBox(page).fill(PROFILE.bio)
+      await page.clock.runFor(100)
+    }
+    await page.locator(change === 'a save' ? '.save-btn' : '.back-btn').click()
+    await expect(page).toHaveURL(opener)
+    await expect(page.locator('uni-modal')).toBeHidden()
+  })
+}

@@ -5,7 +5,7 @@
     <!-- #endif -->
     <view class="secondary-content">
     <view v-if="profileEditReady" class="header">
-      <view class="back-btn" role="button" :aria-label="t('a11y.back')" @click="goBack">
+      <view class="back-btn" role="button" :aria-label="t('a11y.back')" @click="onBack">
         <UIcon name="chevron-left" size="xs" color="accent-primary" />
       </view>
       <text class="header-title" role="heading" aria-level="1">{{ t('editProfile.title') }}</text>
@@ -25,32 +25,32 @@
     </view>
 
     <view v-if="profileEditReady" class="form">
-      <view class="avatar-section" role="button" :aria-label="t('editProfile.changeAvatar')" @click="onChangeAvatar">
+      <view class="avatar-section" role="button" :aria-label="t('editProfile.changeAvatar')" @click="!saving && onChangeAvatar()">
         <image :key="avatarUrl || defaultAvatarSrc" :src="avatarPreviewFailed ? defaultAvatarSrc : (avatarUrl || defaultAvatarSrc)" :alt="nickname || 'avatar'" class="avatar-preview" mode="aspectFill" @error="avatarPreviewFailed = true" />
         <text class="avatar-hint">{{ t('editProfile.changeAvatar') }}</text>
       </view>
 
       <view class="form-group">
         <text class="label">{{ t('login.nickname') }}</text>
-        <input v-model="nickname" :placeholder="t('login.nickname')" :aria-label="t('login.nickname')" class="form-input" maxlength="30" />
+        <input :disabled="saving" v-model="nickname" :placeholder="t('login.nickname')" :aria-label="t('login.nickname')" class="form-input" maxlength="30" />
       </view>
 
       <view class="form-group">
         <text class="label">{{ t('editProfile.status') }}</text>
         <view class="status-row">
-          <input v-model="statusEmoji" placeholder="🎓" :aria-label="t('editProfile.status')" class="form-input status-emoji" maxlength="4" />
-          <input v-model="statusText" :placeholder="t('editProfile.statusPlaceholder')" :aria-label="t('editProfile.statusPlaceholder')" class="form-input status-text" maxlength="60" />
+          <input :disabled="saving" v-model="statusEmoji" placeholder="🎓" :aria-label="t('editProfile.status')" class="form-input status-emoji" maxlength="4" />
+          <input :disabled="saving" v-model="statusText" :placeholder="t('editProfile.statusPlaceholder')" :aria-label="t('editProfile.statusPlaceholder')" class="form-input status-text" maxlength="60" />
         </view>
       </view>
 
       <view class="form-group">
         <text class="label">{{ t('editProfile.bio') }}</text>
-        <textarea v-model="bio" :placeholder="t('editProfile.bioPlaceholder')" :aria-label="t('editProfile.bio')" class="form-textarea" maxlength="200" />
+        <textarea :disabled="saving" v-model="bio" :placeholder="t('editProfile.bioPlaceholder')" :aria-label="t('editProfile.bio')" class="form-textarea" maxlength="200" />
       </view>
 
       <view class="form-group">
         <text class="label">{{ t('publish.location') }}</text>
-        <input v-model="location" placeholder="UIUC" :aria-label="t('publish.location')" class="form-input" maxlength="50" />
+        <input :disabled="saving" v-model="location" placeholder="UIUC" :aria-label="t('publish.location')" class="form-input" maxlength="50" />
         <scroll-view scroll-x class="spot-row" role="radiogroup" :aria-label="t('publish.location')">
           <view
             v-for="(spot, index) in CAMPUS_SPOTS"
@@ -60,7 +60,7 @@
             role="radio"
             :tabindex="isSpotSelected(spot) || (!CAMPUS_SPOTS.some(option => isSpotSelected(option)) && index === 0) ? 0 : -1"
             :aria-checked="isSpotSelected(spot) ? 'true' : 'false'"
-            @click="location = spotLabel(spot)"
+            @click="!saving && (location = spotLabel(spot))"
             ref="spotEls" :data-index="index"
           >
             {{ spotLabel(spot) }}
@@ -89,6 +89,7 @@ import { useTheme } from '../../composables/useTheme'
 import { useItems, type UploadAccountToken } from '../../composables/useItems'
 import { useCampusSpots, type CampusSpot } from '../../composables/useCampusSpots'
 import { friendlyErrorMessage, navigateBackOr } from '../../utils'
+import { DIALOG_DANGER } from '../../utils/dialogColors'
 import { captureException } from '../../utils/sentry'
 import {
   mutationCommitState,
@@ -137,6 +138,7 @@ function onSpotKeydown(event: KeyboardEvent, currentIndex: number) {
   else if (event.key === 'End') nextIndex = CAMPUS_SPOTS.length - 1
   else return
   event.preventDefault()
+  if (saving.value) return
   const radioGroup = (event.currentTarget as HTMLElement | null)?.parentElement
   location.value = spotLabel(CAMPUS_SPOTS[nextIndex])
   nextTick(() => radioGroup?.querySelectorAll<HTMLElement>('[role="radio"]')[nextIndex]?.focus())
@@ -211,6 +213,7 @@ async function prepareProfileEditPage() {
   if (!isAccountRequestCurrent(accountToken)) return
   pageAccountToken = accountToken
   hydrateFormFromProfile()
+  openedForm = formState()
   profileEditReady.value = true
 }
 
@@ -251,6 +254,32 @@ onUnload(destroyProfileEditPage)
 onUnmounted(destroyProfileEditPage)
 
 function goBack() { navigateBackOr(() => uni.switchTab({ url: '/pages/profile/index' })) }
+
+/*
+ * The fields Save writes, as they stood when the form was shown or last saved. The back button
+ * asks before anything else is thrown away.
+ */
+let openedForm = ''
+function formState() {
+  return JSON.stringify([nickname.value, bio.value, location.value, avatarUrl.value, statusText.value, statusEmoji.value])
+}
+
+function onBack() {
+  if (saving.value) return
+  if (!profileEditReady.value || formState() === openedForm) { goBack(); return }
+  const accountToken = pageAccountToken
+  uni.showModal({
+    title: t('edit.leaveTitle'),
+    confirmText: t('edit.leave'),
+    cancelText: t('filter.cancel'),
+    confirmColor: DIALOG_DANGER,
+    success: (r) => {
+      if (!r.confirm || !accountToken || pageAccountToken !== accountToken || !isAccountRequestCurrent(accountToken)) return
+      openedForm = formState()
+      goBack()
+    },
+  })
+}
 
 function onChangeAvatar() {
   if (stopIfRestricted()) return
@@ -348,6 +377,15 @@ async function onSave() {
   let profileMutationStarted = false
 
   try {
+    // Leaving the page empties the form while the avatar may still be uploading: the text is
+    // written as it stood when Save was tapped.
+    const fields = {
+      nickname: nickname.value.trim(),
+      bio: bio.value.trim(),
+      location: location.value.trim() || 'UIUC',
+      status_text: statusText.value.trim() || null,
+      status_emoji: statusEmoji.value.trim() || null,
+    }
     let finalAvatar = avatarUrl.value
     /* Carried to the terminal message rather than shown at the point of
        failure — same reason as publish/index.vue and plaza/index.vue. The
@@ -395,14 +433,7 @@ async function onSave() {
 
     profileMutationStarted = true
     const result = await updateProfile(
-      {
-        nickname: nickname.value.trim(),
-        bio: bio.value.trim(),
-        location: location.value.trim() || 'UIUC',
-        avatar_url: finalAvatar,
-        status_text: statusText.value.trim() || null,
-        status_emoji: statusEmoji.value.trim() || null,
-      },
+      { ...fields, avatar_url: finalAvatar },
       { accountToken: submitAccountToken },
     )
 
@@ -416,6 +447,7 @@ async function onSave() {
       uni.showToast({ title: friendlyErrorMessage(result.error, lang.value as 'en' | 'zh') || t('profile.markFail'), icon: 'none', duration: 3000 })
       return
     }
+    openedForm = formState()
 
     if (!operationStillCurrent()) return
     if (avatarFailure) {

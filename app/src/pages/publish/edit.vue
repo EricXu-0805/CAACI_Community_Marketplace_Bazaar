@@ -15,7 +15,7 @@
       new-publish flow's muscle memory. No top-bar Save action.
     -->
     <view v-if="editReady" class="header">
-      <view class="back-btn" role="button" :aria-label="t('a11y.back')" @click="goBack">
+      <view class="back-btn" role="button" :aria-label="t('a11y.back')" @click="onBack">
         <UIcon name="chevron-left" size="xs" color="accent-primary" />
       </view>
       <text class="header-title" role="heading" aria-level="1">{{ t(form.listingType === 'wanted' ? 'publish.editWantedTitle' : 'publish.editTitle') }}</text>
@@ -221,7 +221,7 @@ import { useTranslate } from '../../composables/useTranslate'
 import { mutationCommitState, mutationOutcomeError, shouldCompensateMutationFailure } from '../../api/mutationCommit'
 import { friendlyErrorMessage, navigateBackOr, PUBLISHABLE_CATEGORIES } from '../../utils'
 import { hasVisibleText } from '../../utils/communityEvents'
-import { DIALOG_WARN } from '../../utils/dialogColors'
+import { DIALOG_DANGER, DIALOG_WARN } from '../../utils/dialogColors'
 import { captureException } from '../../utils/sentry'
 import type { Item, ItemCategory, ItemCondition } from '../../types'
 import type { ImageDim } from '../../types'
@@ -447,6 +447,30 @@ async function commitEditWithCompatibleRetry(
 }
 
 function goBack() { navigateBackOr(() => uni.switchTab({ url: '/pages/profile/index' })) }
+
+/*
+ * What the seller can change, as it stood when the form was shown or last saved. The back button
+ * asks before anything else is thrown away.
+ */
+let openedForm = ''
+function formState() { return JSON.stringify({ form, imageList: imageList.value }) }
+
+function onBack() {
+  if (submitting.value) return
+  if (!editReady.value || formState() === openedForm) { goBack(); return }
+  const accountToken = editPageAccountToken
+  uni.showModal({
+    title: t('edit.leaveTitle'),
+    confirmText: t('edit.leave'),
+    cancelText: t('filter.cancel'),
+    confirmColor: DIALOG_DANGER,
+    success: (r) => {
+      if (!r.confirm || !accountToken || editPageAccountToken !== accountToken || !isAccountRequestCurrent(accountToken)) return
+      openedForm = formState()
+      goBack()
+    },
+  })
+}
 
 /*
  * Fire-and-forget bilingual filler — same pattern as publish/index.vue.
@@ -695,6 +719,7 @@ async function prepareEditPage(itemId: string) {
       const dim = item.image_dimensions?.[index]
       return dim && dim.w > 0 && dim.h > 0 ? dim : { w: 0, h: 0 }
     })
+    openedForm = formState()
     editReady.value = true
   } catch (err) {
     if (
@@ -1071,6 +1096,7 @@ async function onSubmit() {
     unconfirmedImageUrls.clear()
     loadedTitle.value = updatedItem.title
     loadedDescription.value = updatedItem.description
+    openedForm = formState()
     if (removedImages.length > 0) {
       try {
         await removeOwnedItemImages(removedImages, {

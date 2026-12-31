@@ -4,6 +4,7 @@ import { CURRENT_CONSENT_VERSION } from '../src/legal'
 import { supabaseRefForBuild } from './supabase-ref'
 import { CAMPUS_LOCATION_TERMS, matchesListingLocation } from '../src/utils/listingLocation'
 import en from '../src/composables/i18n/messages/en'
+import zh from '../src/composables/i18n/messages/zh'
 const auditTheme = process.env.PRODUCT_AUDIT_THEME === 'dark' ? 'dark' : 'light'
 test.use({ browserName: process.env.PRODUCT_AUDIT_BROWSER === 'chromium' ? 'chromium' : 'webkit', colorScheme: auditTheme })
 const UID='11111111-1111-4111-8111-111111111111', REF=supabaseRefForBuild()
@@ -214,6 +215,44 @@ test('edit cover keeps dimensions aligned and makes no upload',async({page})=>{
  const edit=requests.find(r=>r.method==='PATCH'&&r.url.pathname==='/rest/v1/items')!.body
  expect(edit.images).toEqual([photos[1],photos[0]]);expect(edit.image_dimensions).toEqual([dims[1],dims[0]])
  expect(requests.filter(r=>r.method==='POST'&&r.url.pathname.startsWith('/storage/'))).toHaveLength(0)
+})
+const say=(lang:'en'|'zh',key:string)=>((lang==='zh'?zh:en) as Record<string,string>)[key]
+const listingRoute=`/#/pages/detail/index?id=${base.id}`,onListing=/pages\/detail\/index/,editTitle=(page:Page)=>page.locator('.title-input input')
+// The editor opened the way a seller opens it, from the listing, so that Back leaves it.
+const openEditor=(page:Page,lang:'en'|'zh')=>page.locator(`.fav-btn[aria-label="${say(lang,'profile.edit')}"]:visible`).click()
+async function openEditorFromListing(page:Page,lang:'en'|'zh'){
+ await fixture(page);if(lang==='zh')await page.addInitScript(()=>localStorage.setItem('lang','zh'))
+ await page.goto(listingRoute);await openEditor(page,lang)
+ await expect(editTitle(page)).toHaveValue(base.title)
+ return editTitle(page)
+}
+for(const lang of ['en','zh'] as const){
+ test(`leaving the listing editor asks before changes are dropped (${lang})`,async({page})=>{
+  const title=await openEditorFromListing(page,lang),modal=page.locator('uni-modal')
+  await title.fill('Desk lamp with a new bulb')
+  await page.locator('.back-btn').click()
+  await expect(modal.locator('.uni-modal__title')).toHaveText(say(lang,'edit.leaveTitle'))
+  await modal.locator('.uni-modal__btn').filter({hasText:say(lang,'filter.cancel')}).click()
+  await expect(modal).toBeHidden()
+  await expect(page).toHaveURL(/pages\/publish\/edit/);await expect(title).toHaveValue('Desk lamp with a new bulb')
+  await page.locator('.back-btn').click()
+  await modal.locator('.uni-modal__btn').filter({hasText:say(lang,'edit.leave')}).click()
+  await expect(page).toHaveURL(onListing)
+  await openEditor(page,lang)
+  await expect(editTitle(page)).toHaveValue(base.title)
+ })
+}
+for(const change of ['nothing','a change undone','a save'] as const)test(`leaving the listing editor after ${change} does not ask`,async({page})=>{
+ // uni hands a field's value to the page at most once every 100 ms.
+ if(change==='a change undone')await page.clock.install()
+ const title=await openEditorFromListing(page,'en')
+ if(change!=='nothing')await title.fill('Desk lamp with a new bulb')
+ if(change==='a change undone'){await title.fill(base.title);await page.clock.runFor(100)}
+ // The save bar stays hidden while a field has the focus on a phone.
+ if(change==='a save'){await page.locator('.image-tip').click();await page.getByRole('button',{name:'Save Changes',exact:true}).click()}
+ else await page.locator('.back-btn').click()
+ await expect(page).toHaveURL(onListing)
+ await expect(page.locator('uni-modal')).toBeHidden()
 })
 test('new listing can choose a cover without deleting other photos',async({page})=>{
  await fixture(page);await page.goto('/#/pages/publish/index');const chooser=page.waitForEvent('filechooser');await page.getByRole('button',{name:'Add Photo',exact:true}).click()
