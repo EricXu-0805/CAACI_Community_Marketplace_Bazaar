@@ -61,6 +61,8 @@ export interface ReplyNoticeContext {
   titles: Map<string, string>
   /** replyNoticeKey to the nickname of whoever wrote that reply. */
   names: Map<string, string>
+  /** replyNoticeKey to the id of whoever wrote that reply. */
+  authors: Map<string, string>
   /** Every topic id that was looked up, readable or not. */
   checked: Set<string>
   /** Every reply (replyNoticeKey) whose author was looked up, named or not. */
@@ -100,6 +102,7 @@ export async function fetchReplyNoticeContext(
   const context: ReplyNoticeContext = {
     titles: new Map(known?.titles),
     names: new Map(known?.names),
+    authors: new Map(known?.authors),
     checked: new Set(known?.checked),
     askedReplies: new Set(known?.askedReplies),
     notices: new Set(known?.notices),
@@ -127,7 +130,7 @@ export async function fetchReplyNoticeContext(
     Promise.all(replyPages.map(page => (
       supabase
         .from('post_comments')
-        .select('post_id, created_at, profile:profiles!post_comments_user_id_fkey(nickname)')
+        .select('post_id, created_at, user_id, profile:profiles!post_comments_user_id_fkey(nickname)')
         .in('post_id', [...new Set(page.map(reply => reply.post))])
         .in('created_at', [...new Set(page.map(reply => reply.at))])
     ))),
@@ -148,8 +151,10 @@ export async function fetchReplyNoticeContext(
     if (page.error) return
     for (const reply of replyPages[index]) context.askedReplies.add(replyNoticeKey(reply.post, reply.at))
     for (const reply of page.data || []) {
+      const key = replyNoticeKey(reply.post_id, reply.created_at)
+      context.authors.set(key, reply.user_id)
       const name = (reply.profile as { nickname?: string | null } | null)?.nickname
-      if (name) context.names.set(replyNoticeKey(reply.post_id, reply.created_at), name)
+      if (name) context.names.set(key, name)
     }
   })
   return context
