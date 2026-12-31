@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Request } from '@playwright/test'
 import { serveSignIn, signInWithPassword } from './sign-in-fixture'
 import { SEARCH_READER, SEARCH_WORDS, seedSearchRequest, searchForRequest } from './saved-search-request-fixture'
 
@@ -32,7 +32,10 @@ for (const lang of ['zh', 'en'] as const) {
     const f = await seedSearchRequest(page, { lang, signedIn: false })
     await serveSignIn(page, { user: SEARCH_READER })
     await searchForRequest(page)
+    // The block is drawn anew when the read for Wanted answers; a press before that meets the old one.
+    const wantedRead = page.waitForResponse(response => namesWords(response.request(), [SEARCH_WORDS, 'wanted']))
     await page.getByRole('tab', { name: f.copy['home.tabWanted'], exact: true }).click()
+    await wantedRead
     await expect(page.locator('.empty .empty-btn')).toHaveCount(2)
     const notify = page.locator('.empty .empty-btn').first()
     await expect(notify).toHaveAttribute('aria-label', f.copy['home.notifyWhenPosted'])
@@ -51,7 +54,166 @@ for (const lang of ['zh', 'en'] as const) {
     await expect(form).toHaveCount(0)
     expect(f.created[0]).toMatchObject({ keyword: SEARCH_WORDS, listing_type: 'wanted' })
   })
+
+  test(`an empty category offers a request form in ${lang}`, async ({ page }) => {
+    const f = await seedSearchRequest(page, { lang })
+    await page.goto('/#/pages/index/index')
+    const category = f.copy['cat.rideshare']
+    await page.locator('.cat-bar').getByRole('button', { name: category, exact: true }).click()
+    const buttons = page.locator('.empty .empty-btn')
+    await expect(buttons).toHaveCount(2)
+    await expect(page.locator('.empty .empty-title')).toHaveText(f.copy['home.categoryEmptySell'].replace('{category}', category))
+    await expect(buttons.nth(0)).toHaveText(f.copy['home.publishWanted'])
+    await expect(buttons.nth(1)).toHaveText(f.copy['home.seeRequests'])
+    await buttons.nth(0).click()
+    await expect(page).toHaveURL(/#\/pages\/publish\/index$/)
+    await expect(page.locator('.lt-seg.on')).toContainText(f.copy['publish.typeWanted'])
+    await expect(page.locator('.field-value').first()).toContainText(category)
+  })
+
+  test(`an empty category returns to its request form after sign-in in ${lang}`, async ({ page }) => {
+    const f = await seedSearchRequest(page, { lang, signedIn: false })
+    await serveSignIn(page, { user: SEARCH_READER })
+    await page.goto('/#/pages/index/index')
+    const category = f.copy['cat.rideshare']
+    await page.locator('.cat-bar').getByRole('button', { name: category, exact: true }).click()
+    const buttons = page.locator('.empty .empty-btn')
+    await expect(buttons).toHaveCount(2)
+    await buttons.nth(0).click()
+    await expect(page).toHaveURL(/pages\/login\/index\?intent=[A-Za-z0-9_-]{12,80}$/)
+    await signInWithPassword(page, key => f.copy[key])
+    await expect(page.locator('.lt-seg.on')).toContainText(f.copy['publish.typeWanted'])
+    await expect(page.locator('.field-value').first()).toContainText(category)
+  })
+
+  test(`an empty category asks about a saved draft before its request form in ${lang}`, async ({ page }) => {
+    const f = await seedSearchRequest(page, { lang })
+    await page.addInitScript(({ owner, draft }) => {
+      localStorage.setItem('account_private_storage_owner_v1', owner)
+      // The envelope uni.setStorageSync writes for an object.
+      localStorage.setItem('publish_draft_v1', JSON.stringify({ type: 'object', data: draft }))
+    }, {
+      owner: SEARCH_READER,
+      draft: {
+        form: { title: 'Desk lamp', description: '', price: '12', category: 'furniture', condition: 'good', location: 'UIUC', listingType: 'sell', negotiable: false },
+        images: [], savedAt: 1_800_000_000_000,
+      },
+    })
+    await page.goto('/#/pages/index/index')
+    const category = f.copy['cat.rideshare']
+    await page.locator('.cat-bar').getByRole('button', { name: category, exact: true }).click()
+    const buttons = page.locator('.empty .empty-btn')
+    await expect(buttons).toHaveCount(2)
+    await buttons.nth(0).click()
+    await expect(page).toHaveURL(/#\/pages\/publish\/index$/)
+    const question = page.locator('.uni-modal')
+    await expect(question).toBeVisible()
+    await expect(question.locator('.uni-modal__title')).toHaveText(f.copy['publish.draftRestoreTitle'])
+    await question.locator('.uni-modal__btn').filter({ hasText: f.copy['publish.draftDiscard'] }).click()
+    await expect(page.locator('.lt-seg.on')).toContainText(f.copy['publish.typeWanted'])
+    await expect(page.locator('.field-value').first()).toContainText(category)
+  })
+
+  test(`an empty category shows the other listings of the same category in ${lang}`, async ({ page }) => {
+    const f = await seedSearchRequest(page, { lang })
+    await page.goto('/#/pages/index/index')
+    const category = f.copy['cat.rideshare']
+    const pill = page.locator('.cat-bar').getByRole('button', { name: category, exact: true })
+    await pill.click()
+    const buttons = page.locator('.empty .empty-btn')
+    await expect(buttons).toHaveCount(2)
+    await buttons.nth(1).click()
+    await expect(page.getByRole('tab', { name: f.copy['home.tabWanted'], exact: true })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('.empty .empty-title')).toHaveText(f.copy['home.categoryEmptyWanted'].replace('{category}', category))
+    await expect(buttons.nth(0)).toHaveText(f.copy['home.publishWanted'])
+    await expect(buttons.nth(1)).toHaveText(f.copy['home.seeForSale'])
+    await expect(pill).toHaveAttribute('aria-pressed', 'true')
+    await buttons.nth(1).click()
+    await expect(page.getByRole('tab', { name: f.copy['home.tabOnSale'], exact: true })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('.empty .empty-title')).toHaveText(f.copy['home.categoryEmptySell'].replace('{category}', category))
+    await expect(pill).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  test(`an empty search goes on in the community in ${lang}`, async ({ page }) => {
+    const f = await seedSearchRequest(page, { lang })
+    const addresses: string[] = []
+    page.on('framenavigated', frame => { if (frame === page.mainFrame()) addresses.push(frame.url()) })
+    await searchForRequest(page, 'desk lamp')
+    const line = page.locator('.empty .empty-link')
+    await expect(line).toBeVisible()
+    await expect(line).toHaveText(f.copy['home.searchCommunity'].replace('{q}', 'desk lamp'))
+    const searched = page.waitForRequest(request => namesWords(request, ['desk', 'lamp']))
+    await line.click()
+    await searched
+    await expect(page).toHaveURL(/#\/pages\/plaza\/index\?view=all$/)
+    await expect(page.locator('.search-bar .sb-input input')).toHaveValue('desk lamp')
+    await page.locator('.empty .state-btn').click()
+    await expect(page.locator('.topic-title-input input')).toHaveValue('desk lamp')
+    expect(addresses.filter(address => /desk|lamp/.test(decodeURIComponent(address)))).toEqual([])
+  })
 }
+
+/** Whether a request names every one of the words, in its address or in its body. */
+function namesWords(request: Request, words: string[]) {
+  const text = `${decodeURIComponent(request.url())} ${request.postData() || ''}`
+  return words.every(word => text.includes(word))
+}
+
+test('an empty search goes on in all boards and the latest activity of the community', async ({ page }) => {
+  const f = await seedSearchRequest(page)
+  const board = 'campus-life'
+  const addresses: string[] = []
+  page.on('framenavigated', frame => { if (frame === page.mainFrame()) addresses.push(frame.url()) })
+  // Reached by taps: a page opened at an address with a query is drawn anew by the next tab switch.
+  await page.goto('/#/pages/plaza/index')
+  await page.getByRole('button', { name: f.copy['a11y.search'], exact: true }).click()
+  await page.locator('.board-filters').getByRole('button', { name: f.copy[`plaza.category.${board}`], exact: true }).click()
+  const unanswered = page.getByRole('tab', { name: f.copy['plaza.tab.unanswered'], exact: true })
+  await unanswered.click()
+  await expect(unanswered).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('.board-filters .board-chip.active')).toHaveText(f.copy[`plaza.category.${board}`])
+  await page.locator('.tabbar').getByRole('button', { name: f.copy['nav.home'], exact: true }).click()
+  await page.locator('.search-proxy:visible').click()
+  const input = page.locator('.sf-input input')
+  await input.fill('desk lamp')
+  await input.press('Enter')
+  await expect(page.locator('.search-proxy .sf-text:visible')).toHaveText('desk lamp')
+  const line = page.locator('.empty .empty-link')
+  await expect(line).toBeVisible()
+  // The market's own search has sent the words before; only what leaves after the tap counts.
+  const asked: string[] = []
+  page.on('request', request => { if (namesWords(request, ['desk', 'lamp'])) asked.push(`${decodeURIComponent(request.url())} ${request.postData() || ''}`) })
+  await line.click()
+  await expect(page).toHaveURL(/#\/pages\/plaza\/index\?view=all$/)
+  await expect(page.locator('.search-bar .sb-input input')).toHaveValue('desk lamp')
+  await expect(page.locator('.board-filters .board-chip.active')).toHaveText(f.copy['plaza.allBoards'])
+  await expect(page.getByRole('tab', { name: f.copy['plaza.tab.active'], exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('.empty .state-btn')).toBeVisible()
+  expect(asked.length).toBeGreaterThan(0)
+  expect(asked.filter(text => text.includes(board))).toEqual([])
+  await page.locator('.empty .state-btn').click()
+  await expect(page.locator('.topic-title-input input')).toHaveValue('desk lamp')
+  expect(addresses.filter(address => /desk|lamp/.test(decodeURIComponent(address)))).toEqual([])
+})
+
+test('control: a search with results offers no community line', async ({ page }) => {
+  await seedSearchRequest(page)
+  // Whatever the market's search is called, the read that names the words gets one listing.
+  await page.route('**/*.supabase.co/**', route => namesWords(route.request(), ['desk', 'lamp']) ? route.fulfill({
+    contentType: 'application/json', headers: { 'content-range': '0-0/1' },
+    body: JSON.stringify([{
+      id: 'lamp-1', user_id: 'seller', title: 'Desk lamp', description: '', price: 12, category: 'furniture',
+      condition: 'good', status: 'active', listing_type: 'sell', location: 'Champaign', location_verified: false,
+      images: [], view_count: 0, created_at: '2026-11-20T00:00:00Z', updated_at: '2026-11-20T00:00:00Z',
+    }]),
+  }) : route.fallback())
+  await page.goto('/#/pages/search/index')
+  const input = page.locator('.sf-input input')
+  await input.fill('desk lamp')
+  await input.press('Enter')
+  await expect(page.locator('.card').filter({ hasText: 'Desk lamp' }).first()).toBeVisible()
+  await expect(page.locator('.empty-link')).toHaveCount(0)
+})
 
 test('a request form stays closed after closing and returning to the page', async ({ page }) => {
   const f = await seedSearchRequest(page)
@@ -154,6 +316,17 @@ test('control: a selected category keeps its filter action', async ({ page }) =>
 test('control: a price filter keeps its filter action', async ({ page }) => {
   const f = await seedSearchRequest(page)
   await searchForRequest(page)
+  await page.locator('.filter-btn:visible').click()
+  await page.getByRole('spinbutton', { name: f.copy['filter.priceMin'], exact: true }).fill('10')
+  await page.locator('.fs-apply').click()
+  await expect(page.locator('.empty .empty-btn')).toHaveCount(1)
+  await expect(page.locator('.empty .empty-btn')).toHaveAttribute('aria-label', f.copy['home.clearFilters'])
+})
+
+test('control: a category with a price filter keeps its filter action', async ({ page }) => {
+  const f = await seedSearchRequest(page)
+  await page.goto('/#/pages/index/index')
+  await page.locator('.cat-bar').getByRole('button', { name: f.copy['cat.rideshare'], exact: true }).click()
   await page.locator('.filter-btn:visible').click()
   await page.getByRole('spinbutton', { name: f.copy['filter.priceMin'], exact: true }).fill('10')
   await page.locator('.fs-apply').click()

@@ -104,14 +104,22 @@
     </view>
 
     <view class="info-card">
-      <view class="price-row">
-        <text v-if="item.listing_type === 'wanted'" class="price price-wanted">{{ listingPriceLabel(item, t) }}</text>
-        <template v-else>
-          <text :class="['price', { free: !item.price || item.price === 0 }]">{{ listingPriceLabel(item, t) }}</text>
-          <text v-if="item.negotiable" class="obo">{{ t('publish.obo') }}</text>
-        </template>
+      <view class="info-top">
+        <view class="info-main">
+          <view class="price-row">
+            <text v-if="item.listing_type === 'wanted'" class="price price-wanted">{{ listingPriceLabel(item, t) }}</text>
+            <template v-else>
+              <text :class="['price', { free: !item.price || item.price === 0 }]">{{ listingPriceLabel(item, t) }}</text>
+              <text v-if="item.negotiable" class="obo">{{ t('publish.obo') }}</text>
+            </template>
+          </view>
+          <text class="posted-at">{{ t('detail.postedAt', { time: formatTime(item.created_at) }) }}</text>
+        </view>
+        <!-- #ifdef H5 -->
+        <!-- D-73 item 5: a signed-out reader changes the language here, not on the picture. From 768px the sidebar has the button. -->
+        <LanguageToggle v-if="authState === 'anonymous'" class="info-language" />
+        <!-- #endif -->
       </view>
-      <text class="posted-at">{{ t('detail.postedAt', { time: formatTime(item.created_at) }) }}</text>
       <view class="title-row">
         <text class="title" role="heading" aria-level="1">{{ displayTitle }}</text>
         <button v-if="translationRelevant" :class="['translate-btn', { disabled: translationBusy }]" :disabled="translationBusy" :aria-label="translationActionLabel" @click="toggleTranslate">
@@ -448,6 +456,7 @@ import UAvatar from '../../components/UAvatar.vue'
 import UIcon from '../../components/UIcon.vue'
 // #ifdef H5
 import AppSidebar from '../../components/AppSidebar.vue'
+import LanguageToggle from '../../components/LanguageToggle.vue'
 // #endif
 import { captureException } from '../../utils/sentry'
 import {
@@ -471,7 +480,7 @@ const {
 } = useItems()
 const { addToHistory } = useHistory()
 const { supabase } = useSupabase()
-const { currentUser, requireAuth, awaitAuthReady } = useAuth()
+const { currentUser, authState, requireAuth, awaitAuthReady } = useAuth()
 const { getOrCreateConversation } = useMessages()
 const { isFavorited: checkFavorited, toggleFavorite: doToggleFavorite, loadMyFavorites } = useFavorites()
 const { reportTarget, ensureLoaded: ensureBlockedLoaded, blockedIds } = useModeration()
@@ -1575,7 +1584,16 @@ async function contactSeller() {
   margin-top: -14px; border-radius: 14px 14px 0 0;
   position: relative; z-index: 5;
 }
-.price-row { display: flex; align-items: baseline; gap: 7px; }
+.info-top { display: flex; align-items: flex-start; gap: 12px; }
+.info-main { flex: 1; min-width: 0; }
+/* #ifdef H5 */
+.info-card .info-language { padding: 0; margin: -4px 0; }
+@media (min-width: 768px) {
+  .info-card .info-language { display: none; }
+}
+/* #endif */
+/* Beside the language button the mark may need a row of its own; the price then keeps its line. */
+.price-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 7px; }
 .posted-at { display: block; margin-top: 6px; font-size: 12px; color: var(--text-subtle); }
 /*
  * Price — the star of the detail page.
@@ -1612,6 +1630,7 @@ async function contactSeller() {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   line-height: 1.3;
+  white-space: nowrap;
   background: var(--warning-soft);
 }
 .title-row {

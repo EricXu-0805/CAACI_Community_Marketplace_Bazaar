@@ -88,7 +88,7 @@ import { navigateBackOr } from '../../utils'
 import { freshWechatCode, wechatAccountRequest, wechatCapabilities, wechatErrorKey, type WechatLinkPreview } from '../../api/wechatAccountLink'
 
 const { t } = useI18n()
-const { isLoggedIn, requireAuth, signOut, signInWithWeChat } = useAuth()
+const { isLoggedIn, requireAuth, signOut, signInWithWeChat, awaitAuthReady } = useAuth()
 const { supabase } = useSupabase()
 const mpChrome = mpChromeVars()
 const available = ref(false), checking = ref(true), linked = ref(false), busy = ref(false)
@@ -105,7 +105,11 @@ function clearPrivateState() {
   issuedCode.value = ''; enteredCode.value = ''; preview.value = null; expiresAt.value = 0
   errorKey.value = ''; busy.value = false
 }
-const stop = onAccountTransition(() => { clearPrivateState(); linked.value = false })
+const stop = onAccountTransition(() => {
+  clearPrivateState(); linked.value = false
+  // An announcement drops the check under way, also when the account stays the same: it starts again.
+  if (visible && checking.value) void refresh()
+})
 function isCurrent(request: number) { return visible && request === epoch }
 async function websiteToken() {
   const userId = getActiveAccountId()
@@ -119,8 +123,11 @@ async function websiteToken() {
   return data.session.access_token
 }
 async function refresh() {
-  const request = ++epoch
   checking.value = true
+  // A page opened by its address is shown before the session has answered, and that answer is announced.
+  await awaitAuthReady()
+  if (!visible) return
+  const request = ++epoch
   const capabilities = await wechatCapabilities()
   if (!isCurrent(request)) return
   available.value = capabilities.account_link

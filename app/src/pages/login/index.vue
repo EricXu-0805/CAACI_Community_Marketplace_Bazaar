@@ -368,7 +368,17 @@ function onPageShow(event: PageTransitionEvent) {
   googleTap++
   googleLoading.value = false
 }
-if (typeof window !== 'undefined') window.addEventListener('pageshow', onPageShow)
+// After the ten seconds the browser may still be on its way. Safari keeps the page for Back but empties
+// open password boxes and boxes without autocomplete; a form that is locked when the page is left draws
+// its boxes anew from what was typed when it opens again.
+function onPageHide() {
+  googleTap++
+  googleLoading.value = true
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('pageshow', onPageShow)
+  window.addEventListener('pagehide', onPageHide)
+}
 // #endif
 
 function navigationIntentOwner() {
@@ -635,6 +645,7 @@ onUnmounted(() => {
   if (authRedirectTimer) clearTimeout(authRedirectTimer)
   // #ifdef H5
   window.removeEventListener('pageshow', onPageShow)
+  window.removeEventListener('pagehide', onPageHide)
   // #endif
   // Left without a sign-in: what the visitor was doing does not wait for a later one. After a
   // sign-in the record is no longer staged, and this changes nothing.
@@ -828,10 +839,11 @@ async function onSignInWithGoogle() {
      * be racing with the page navigation. The success "toast" is the
      * Google sign-in screen the user is about to see.
      *
-     * googleLoading.value stays true while the page navigates away to
-     * Google; on return the page re-mounts fresh with googleLoading
-     * reset to its initial false, or is shown again as it was left,
-     * and onPageShow resets it.
+     * The form stays locked for ten seconds, not until the page is gone:
+     * the trip may come to nothing, or still be under way. A page that is
+     * left locks it again (onPageHide); on return the page re-mounts fresh
+     * with googleLoading reset to its initial false, or is shown again as
+     * it was left, and onPageShow resets it. Only the latest tap opens it.
      */
     setTimeout(() => { if (tap === googleTap) googleLoading.value = false }, GOOGLE_TRIP_WAIT_MS)
   } catch (err: any) {

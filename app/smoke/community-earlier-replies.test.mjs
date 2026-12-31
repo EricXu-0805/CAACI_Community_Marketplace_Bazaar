@@ -344,7 +344,7 @@ function replySheet(server) {
     inputFocused: Vue.ref(false), commentDialogOpener: null, activeElement: () => null,
     translationEpoch: 0, originalPosts: new Map(), resetComposer() {}, myActiveItems: Vue.ref([]),
     searchText: Vue.ref(''), searchDebounce: null, refreshing: Vue.ref(false), translatingId: Vue.ref(''),
-    translations: {}, clearHome() {},
+    translations: {}, clearHome() {}, pageIdx: Vue.ref(0),
   }
   scope.posts.value = [server.topic()]
   const page = cut.assemble(scope, ['isPendingComment', 'returnedReplyTo', 'replyTargetPending', 'commentThreads'], [
