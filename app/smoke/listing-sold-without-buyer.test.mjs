@@ -176,6 +176,7 @@ function fixture(which, {
         await settled()
       }
     },
+    openMenu: item => handlers.onCardLongPress?.(item),
     shown: () => (which === 'detail' ? item.value : myItems.value[0])?.status,
     restrict: () => { restricted = true },
     unlock: handlers.unlock,
@@ -492,8 +493,10 @@ for (const which of ['detail', 'profile']) {
     assert.deepEqual(f.undos().map(call => call.args.confirmed_at_in), [SALE])
     const calls = f.calls.length
     await f.undo()
+    // Whatever is begun from the menu of another card would end the undo's action, and its answer would go unheard.
+    f.openMenu({ id: 'item-2', user_id: 'seller', status: 'active' })
     await settled()
-    assert.deepEqual([f.modals.length, f.calls.length], [2, calls])
+    assert.deepEqual([f.modals.length, f.sheets.length, f.calls.length], [2, 0, calls])
 
     asked.resolve()
     await Promise.all(confirmed)

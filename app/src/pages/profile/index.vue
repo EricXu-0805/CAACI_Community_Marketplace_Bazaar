@@ -682,7 +682,7 @@ onUnload(() => {
 const cardLongPress = useLongPress<[Item]>((item) => onCardLongPress(item), 3000)
 
 function onCardLongPress(item: Item) {
-  if (item.status === 'sold' && (undoing || stopIfRestricted())) return
+  if (undoing || (item.status === 'sold' && stopIfRestricted())) return
   const actionRequest = beginOwnedItemAction(item)
   if (!actionRequest) return
   if (item.status === 'sold') {
@@ -902,8 +902,8 @@ async function unreserveItem(id: string, actionRequest: AccountPageRequest) {
   }
 }
 
-// One undo at a time. Until it is answered its card still shows as sold, and another one begun meanwhile would discard
-// the answer.
+// One undo at a time. Until it is answered its card still shows as sold, and no menu opens: another action begun on this
+// page would discard the answer.
 let undoing = false
 
 async function undoSale(id: string, actionRequest: AccountPageRequest) {
