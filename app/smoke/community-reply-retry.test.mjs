@@ -150,7 +150,7 @@ function page(path) {
     commentDialogOpener: null, activeElement: () => null, addPostToHistory() {},
     translationEpoch: 0, originalPosts: new Map(), resetComposer() {}, myActiveItems: Vue.ref([]),
     searchText: Vue.ref(''), searchDebounce: null, refreshing: Vue.ref(false), translatingId: Vue.ref(''),
-    translations: {}, reportLoading: { cancel() {} }, clearHome() {},
+    translations: {}, reportLoading: { cancel() {} }, clearHome() {}, pageIdx: Vue.ref(0),
   }
   // The page's own handlers, in one scope, so that they share what the page keeps between them.
   const names = ['onSubmitComment', 'onCommentLongPress', ...(cut.retryLine ? [cut.retryLine.tap] : []),

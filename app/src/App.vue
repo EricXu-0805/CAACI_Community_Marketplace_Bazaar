@@ -1311,14 +1311,21 @@ function enhanceModal(host: HTMLElement, restoreTo: HTMLElement | null) {
   host.setAttribute('role', 'dialog')
   host.setAttribute('aria-modal', 'true')
 
-  // APG puts initial focus on the least destructive action, and every one of
-  // these dialogs is a confirmation: landing on the primary button would let a
-  // stray Enter confirm a deletion the user has not heard yet. An `editable`
-  // modal owns its own input, and a one-button modal has nothing safer.
-  const initial = host.querySelector<HTMLElement>('input') || modalCancel(host) || modalButtons(host)[0]
+  // An editable dialog starts in its field. Confirmations start on the least
+  // destructive action, and a one-button modal has nothing safer.
+  const textarea = host.querySelector<HTMLTextAreaElement>('.uni-modal__textarea')
+  const stopTouchmove = (event: TouchEvent) => event.stopPropagation()
+  if (textarea) {
+    const title = host.getAttribute('aria-labelledby')
+    if (title) textarea.setAttribute('aria-labelledby', title)
+    textarea.maxLength = 500
+    textarea.addEventListener('touchmove', stopTouchmove)
+  }
+  const initial = textarea || host.querySelector<HTMLElement>('input') || modalCancel(host) || modalButtons(host)[0]
   claimInitialFocus(host, initial, () => host.isConnected && getComputedStyle(host).display !== 'none')
 
   const onKeydown = (event: KeyboardEvent) => {
+    if (event.isComposing || event.keyCode === 229) return
     const buttons = modalButtons(host)
     const cancel = modalCancel(host)
     const index = buttons.indexOf(document.activeElement as HTMLElement)
@@ -1345,9 +1352,11 @@ function enhanceModal(host: HTMLElement, restoreTo: HTMLElement | null) {
     }
     if (event.key === 'Tab') {
       event.preventDefault()
+      const controls = textarea?.isConnected ? [textarea, ...buttons] : buttons
+      const focusedIndex = controls.indexOf(document.activeElement as HTMLElement)
       const step = event.shiftKey ? -1 : 1
-      const from = index < 0 ? (step > 0 ? -1 : 0) : index
-      buttons[(from + step + buttons.length) % buttons.length]?.focus()
+      const from = focusedIndex < 0 ? (step > 0 ? -1 : 0) : focusedIndex
+      controls[(from + step + controls.length) % controls.length]?.focus()
     }
   }
   host.addEventListener('keydown', onKeydown)
@@ -1356,6 +1365,7 @@ function enhanceModal(host: HTMLElement, restoreTo: HTMLElement | null) {
     if (host.isConnected && getComputedStyle(host).display !== 'none') return
     teardown.disconnect()
     host.removeEventListener('keydown', onKeydown)
+    textarea?.removeEventListener('touchmove', stopTouchmove)
     host.removeAttribute('aria-modal')
     giveFocusBack(host, restoreTo)
   })
@@ -1407,6 +1417,7 @@ function installKeyReleaseGuard() {
   const wheelOpen = () => Array.from(document.querySelectorAll<HTMLElement>('.uni-picker-toggle'))
     .some(wheel => wheel.getClientRects().length > 0)
   root.addEventListener('keydown', (event) => {
+    if (event.isComposing || event.keyCode === 229) return
     if (event.key !== 'Enter' && event.key !== 'Escape' && event.key !== ' ') return
     if (!event.repeat) {
       keyPresses.set(event.key, { on: event.target, dialog: dialogOpen(), wheel: wheelOpen(), answered: false })
@@ -1560,6 +1571,8 @@ onLaunch((launchOptions) => {
     // The button of a meetup mail opens the inbox, which asks a signed-out
     // reader to sign in there.
     '/pages/messages/index',
+    // The mail about a new report opens the console, which asks for its own key.
+    '/pages/admin/index',
   ]).has(launchRoutePath)
   // #ifdef H5
   installRoleButtonKeyboardAccess()
@@ -3476,6 +3489,13 @@ button::after {
 /* Native confirmations must cover the composer (1100) and its item picker
  * (1200), including the draft decision shown before closing the composer. */
 uni-modal { z-index: 1400; }
+.uni-modal .uni-modal__textarea {
+  height: 86px;
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 22px;
+  overscroll-behavior: contain;
+}
 /*
  * uni-app's H5 picker popup ships at z-index 999, which puts it UNDER any
  * in-app bottom sheet (ChatThread's offer/meetup sheets sit at 1000/1001).

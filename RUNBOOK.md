@@ -273,6 +273,46 @@ the database collation, and verify against the original ranking before use.
 The repository's local synthetic listing recovery drill now includes the cache;
 it does not replace hosted Auth/Storage/backup-point recovery evidence.
 
+### Copy of the public photos
+
+Database backups leave out the photo bytes, so copy the public bucket with
+members' photos (`item-images`) separately:
+
+```bash
+# Reads only. Run on the owner's machine, linked to production.
+DEST="/path/on/the/encrypted/disk/item-images-$(date +%Y%m%d_%H%M)"
+supabase storage cp -r ss:///item-images "$DEST" --experimental
+find "$DEST" -type f | wc -l
+```
+
+If the copy ends with an error, or `find "$DEST" -type f -size 0` prints a
+file, it is not whole: start again with a new folder and keep the previous
+copy.
+
+Compare the number with
+`supabase storage ls -r ss:///item-images --experimental | wc -l`. A photo
+added or deleted meanwhile changes the number: count both again. Open ten
+files, and only then delete the previous copy: a photo deleted by its owner
+leaves the copy within a month. Run it once before the site is announced,
+then monthly. Never copy `chat-media` or `moderation-evidence`. The pictures
+in `banners` are not in this copy; the owner who uploaded them keeps the
+originals. The first run has yet to prove the command.
+
+### Settings outside the database
+
+These settings live outside the database, so no database backup holds them.
+Where they are written down:
+
+- [ENV_CHECKLIST: Supabase Auth — manual dashboard setup](ENV_CHECKLIST.md#supabase-auth--manual-dashboard-setup-not-env-vars)
+- [Email templates](supabase/email-templates/README.md)
+- [Support email](docs/admin/SUPPORT_EMAIL.md)
+- [Creating the alert rule](#creating-the-alert-rule-do-this-once-before-launch)
+
+Not written down anywhere yet: the rate limits of signing in, the lifetime of
+sessions, and the DNS records of the mail domain. The lifetime of codes has to
+match the sentence in both email templates. Their values never
+go into this file.
+
 ### Restore from automatic backup
 
 This is destructive — it overwrites the live DB. Don't do it without the team's
@@ -2838,6 +2878,7 @@ functions, where nobody is watching a screen — the `logger` tag says which.
 | `api/resend-webhook` | hard bounced / marked as spam | mail is failing after Resend accepted it | see below |
 | `api/notification-digest` | any | the nightly digest run had send or mark failures | check the digest run's Vercel log |
 | `api/background-jobs` | community events sync needs attention | CAACI sync failed or partial, or rows were rejected; `apply_*` codes point to Supabase | [CAACI events sync](#caaci-events-sync) |
+| `api/background-jobs` | report alert failed | the mail about a new report did not go out; the Reports queue still shows the report | check `RESEND_API_KEY`, `REPORT_ALERT_TO` and the Resend log |
 
 **The repeat count is the signal, not the single event.** Sentry groups these by
 message, so a cron that has failed every hour for a week is one issue with a

@@ -55,7 +55,13 @@
         <text v-if="selectedCategory === 'events-social'" class="bh-events" role="button" tabindex="0" data-test="board-events"
           @click="openEvents" @keydown.enter.prevent="openEvents">{{ t('events.calendarLink') }}</text>
       </view>
-      <text class="bh-compose" role="button" @click="openComposer">{{ t('plaza.write') }}</text>
+      <view class="bh-side">
+        <text class="bh-compose" role="button" @click="openComposer">{{ t('plaza.write') }}</text>
+        <!-- #ifdef H5 -->
+        <!-- D-73 item 5: a signed-out reader changes the language here; the top bar has no room for it. Below 768px only, as on the topic page. -->
+        <LanguageToggle v-if="authState === 'anonymous'" class="bh-language" />
+        <!-- #endif -->
+      </view>
     </view>
 
     <!-- Feed tabs live OUTSIDE the scroll area (directly under search) so
@@ -99,6 +105,7 @@
       :refresher-triggered="refreshing"
       @refresherrefresh="onRefresh"
       @scrolltolower="loadMore"
+      @scroll="loadAtEnd"
     >
       <view class="feed-cols">
       <view class="feed-main">
@@ -764,7 +771,7 @@ const mpChrome = mpChromeVars()
 // #ifndef H5
 import AppToast from '../../components/AppToast.vue'
 // #endif
-import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { ref, reactive, computed, getCurrentInstance, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { onLoad, onShow, onShareAppMessage, onShareTimeline, onUnload } from '@dcloudio/uni-app'
 
 import { useI18n } from '../../composables/useI18n'
@@ -774,6 +781,7 @@ import { useTheme } from '../../composables/useTheme'
 import { usePlaza, groupCommentsByParent, findFailedReply, showNewestComments, removeShownComment, type CreatePostResult, type EarlierComments, type FailedReply, type PlazaSort } from '../../composables/usePlaza'
 import { useFollow } from '../../composables/useFollow'
 import { useModeration } from '../../composables/useModeration'
+import { askReportNote } from '../../utils/reportNote'
 import { useItems, type UploadAccountToken, type UploadBatchResult } from '../../composables/useItems'
 import { useHistory } from '../../composables/useHistory'
 import { useTranslate } from '../../composables/useTranslate'
@@ -788,13 +796,14 @@ import { readAccountPrivateStorage, writeAccountPrivateStorage, removeAccountPri
 import type { Post, PostComment, Item } from '../../types'
 import { POST_CATEGORIES, POST_TITLE_MAX, normalizePostTopic, type PostCategory } from '../../utils/communityPost'
 import { safeItemMediaUrls } from '../../utils/publicResource'
-import { formatTime, formatPrice, compressImage, friendlyErrorMessage, quickTranslate, thumbUrl, listingPriceLabel } from '../../utils'
+import { debounce, formatTime, formatPrice, compressImage, friendlyErrorMessage, quickTranslate, thumbUrl, listingPriceLabel } from '../../utils'
 import { DIALOG_DANGER, DIALOG_WARN } from '../../utils/dialogColors'
 import { isSuspensionActive } from '../../utils/suspension'
 import { dimsToAspectStyle, readNaturalDims } from '../../utils/imgStyle'
 import type { ImageDim } from '../../types'
 // #ifdef H5
 import AppSidebar from '../../components/AppSidebar.vue'
+import LanguageToggle from '../../components/LanguageToggle.vue'
 // #endif
 import { BASE_URL } from '../../config/runtime'
 import CustomTabBar from '../../components/CustomTabBar.vue'
@@ -830,7 +839,7 @@ const { isDark } = useTheme()
 const defaultAvatarSrc = computed(() =>
   isDark.value ? '/static/default-avatar-dark.svg' : '/static/default-avatar.svg'
 )
-const { currentUser, isLoggedIn, requireAuth: requireSignIn, awaitAuthReady } = useAuth()
+const { currentUser, isLoggedIn, authState, requireAuth: requireSignIn, awaitAuthReady } = useAuth()
 const replyRestricted = computed(() => isSuspensionActive(currentUser.value))
 const { posts, loading, hasMore, fetchError, fetchPosts, invalidatePosts, fetchPost, createPost, recoverCreatedPost, deletePost, toggleLike, toggleCommentLike, fetchComments, loadEarlierComments, findComment, rereadCommentsUnder, createComment, deleteComment, fetchMyActiveItems, clearPosts } = usePlaza()
 const { following, followingLoaded, loadMyFollowing } = useFollow()
@@ -1056,7 +1065,8 @@ onShow(() => {
     followAddress()
   }
   syncAddress()
-  if (pendingSearch) { searchText.value = pendingSearch; onSearchSubmit() }
+  // A search handed on from another page looks in all boards and the default tab, not in what was left here.
+  if (pendingSearch) { selectedCategory.value = null; activeTab.value = 'active'; searchText.value = pendingSearch; onSearchSubmit() }
   if (homeStale) refreshStaleHome()
 })
 
@@ -1633,6 +1643,7 @@ function resetPlazaAccountState() {
   translatingId.value = ''
   for (const id of Object.keys(translations)) delete translations[id]
   reportLoading.cancel()
+  pageIdx.value = 0
   clearPosts()
   clearHome()
 }
@@ -1775,8 +1786,25 @@ async function loadMore(retry = false) {
   if (followingSignedOut.value || loading.value || !hasMore.value || (fetchError.value && retry !== true)) return
   const nextPage = pageIdx.value + 1
   const loaded = await loadFeed(nextPage)
-  if (loaded) pageIdx.value = nextPage
+  if (!loaded) return
+  pageIdx.value = nextPage
+  // A page of people the reader has blocked adds no row, and then no scroll follows: look again.
+  loadAtEnd()
 }
+
+// uni drops a "reached the end" that comes within 200 ms of the last one, and a list that rests at
+// its end sends no other. So look once more when the scrolling has stopped. A page no longer shown
+// measures zero.
+const instance = getCurrentInstance()
+const loadAtEnd = debounce(() => {
+  if (!visiblePosts.value.length || loading.value || !hasMore.value || fetchError.value) return
+  const query = uni.createSelectorQuery().in(instance?.proxy)
+  query.select('.feed').boundingClientRect()
+  query.select('.feed .posts').boundingClientRect()
+  query.exec(([viewport, content]: Array<UniApp.NodeInfo | null>) => {
+    if (viewport?.height && content && content.bottom! <= viewport.bottom! + 50) void loadMore()
+  })
+}, 250)
 
 async function onToggleLike(post: Post) {
   await awaitAuthReady()
@@ -2918,9 +2946,11 @@ function promptReport(targetType: 'post' | 'user' | 'item' | 'comment', targetId
     success: async (res) => {
       if (!actionIsCurrent()) return
       const reason = reasons[res.tapIndex]
+      const note = await askReportNote(t)
+      if (!isAccountRequestCurrent(accountToken)) return
       const loadingOwner = reportLoading.show(t('report.submitting') || t('login.wait'))
       try {
-        await reportTarget(targetType, targetId, reason)
+        await reportTarget(targetType, targetId, reason, note)
         reportLoading.hide(loadingOwner)
         if (!actionIsCurrent()) return
         // SPEC 6.10: a report on a topic, an update or a reply says when it will be looked at.
@@ -3829,6 +3859,14 @@ function promptReport(targetType: 'post' | 'user' | 'item' | 'comment', targetId
 .bh-name { font-family: var(--font-serif); font-size: var(--t-h2); line-height: var(--lh-h2); font-weight: 600; color: var(--ink); }
 .bh-scope { font-size: var(--t-caption); line-height: var(--lh-caption); color: var(--ink-soft); }
 .bh-events { align-self: flex-start; min-height: var(--space-7); font-size: var(--t-caption); line-height: var(--space-7); color: var(--ink-soft); cursor: pointer; }
+.bh-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-1); }
+/* #ifdef H5 */
+.board-head .bh-language { padding: 0; }
+.bh-language :deep(.u-btn) { padding: 0 var(--space-3); background: transparent; }
+@media (min-width: 768px) {
+  .board-head .bh-language { display: none; }
+}
+/* #endif */
 .bh-compose {
   flex: none; padding: 0 var(--space-3); border-radius: var(--radius-sm);
   font-size: 14px; line-height: var(--space-7); color: var(--ink); white-space: nowrap;

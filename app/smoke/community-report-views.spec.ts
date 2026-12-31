@@ -1,5 +1,8 @@
 import { test, expect, type Page } from '@playwright/test'
 import { announced, installTopicFixture, text, topicUrl, AUTHOR, TOPIC, READER } from './community-topic-fixture'
+import en from '../src/composables/i18n/messages/en'
+import zh from '../src/composables/i18n/messages/zh'
+import { serveSignIn, SIGN_IN_EMAIL } from './sign-in-fixture'
 
 /*
  * P3.6 (SPEC 6.10): what the reporter, the author and everybody else see
@@ -14,6 +17,137 @@ const UPDATE_REPLY = {
   content_i18n: null, parent_comment_id: null, like_count: 0, created_at: '2026-11-02T00:00:00Z', profile: AUTHOR_PROFILE,
 }
 const answer = (body: unknown, status = 200) => ({ status, contentType: 'application/json', headers: { 'content-range': '0-0/1' }, body: JSON.stringify(body) })
+
+test.describe('optional report note', () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+
+  for (const lang of ['en', 'zh'] as const) {
+    const words = (lang === 'en' ? en : zh) as Record<string, string>
+    for (const choice of ['submit', 'limit', 'skip', 'typed skip', 'back', 'replacement', 'account', 'cancel'] as const) {
+      test(`${choice} in ${lang}`, async ({ page }) => {
+        await installTopicFixture(page, { lang })
+        const reports: unknown[] = []
+        await page.route(/\/rest\/v1\/reports(?:\?|$)/, route => {
+          if (route.request().method() === 'POST') reports.push(route.request().postDataJSON())
+          return route.fulfill(answer([], 201))
+        })
+        const posted = () => page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/reports'))
+        await page.goto('/#/pages/plaza/index?view=all')
+        await page.locator('.topic-row').click()
+        await expect(page).toHaveURL(/pages\/post\/index/)
+        await page.locator('.header .more-btn').click()
+        await page.getByText(words['report.reportPost'], { exact: true }).click()
+        const reason = page.getByText(words['report.reasonSpam'], { exact: true })
+        await expect(reason).toBeVisible()
+        if (choice === 'cancel') {
+          await page.locator('.uni-actionsheet__action').click()
+          await expect(page.locator('.uni-actionsheet_toggle')).toHaveCount(0)
+          await expect(page.locator('.uni-modal__textarea')).toHaveCount(0)
+          expect(reports).toEqual([])
+          return
+        }
+        await reason.click()
+        const field = page.locator('.uni-modal__textarea')
+        await expect(field).toBeVisible()
+        await expect(field).toHaveAccessibleName(words['report.noteTitle'])
+        await expect(field).toHaveAttribute('placeholder', words['report.notePlaceholder'])
+        expect(reports).toEqual([])
+        const typed = choice === 'limit' ? 'a'.repeat(501) : 'The description differs from the photo.'
+        if (choice !== 'skip') await field.fill(typed)
+        if (choice === 'limit') await expect(field).toHaveValue('a'.repeat(500))
+        if (choice === 'back') {
+          await page.goBack()
+          await expect(page).toHaveURL(/pages\/plaza\/index/)
+          await expect(field).toHaveValue(typed)
+        }
+        if (choice === 'account') {
+          const newAccount = '66666666-6666-4666-8666-666666666666'
+          await serveSignIn(page, { user: newAccount })
+          await page.evaluate(async email => {
+            const path = '/src/composables/useAuth.ts'
+            const { useAuth } = await import(path)
+            await useAuth().signOut({ redirect: false })
+            const { error } = await useAuth().signIn(email, 'Synthetic-pass-1')
+            if (error) throw error
+          }, SIGN_IN_EMAIL)
+          await page.locator('.uni-modal__btn_primary').click()
+          await expect(page.locator('uni-modal')).toBeHidden()
+          // The new account reports once more: a request sent on Submit would have reached the route before this one.
+          await page.locator('.header .more-btn').click()
+          await page.getByText(words['report.reportPost'], { exact: true }).click()
+          await reason.click()
+          await expect(field).toBeVisible()
+          const second = posted()
+          await page.getByRole('button', { name: words['welcome.skip'], exact: true }).click()
+          await second
+          expect(reports).toEqual([{
+            reporter_id: newAccount, target_type: 'post', target_id: TOPIC.id,
+            reason: words['report.reasonSpam'], note: '',
+          }])
+          return
+        }
+        const sent = posted()
+        if (choice === 'replacement') {
+          await page.evaluate(() => {
+            (window as unknown as { uni: { showModal: (options: unknown) => void } }).uni.showModal({ title: 'Another question', content: 'Keep reading?' })
+          })
+        } else {
+          await page.getByRole('button', { name: words[choice.includes('skip') ? 'welcome.skip' : 'report.submit'], exact: true }).click()
+        }
+        await sent
+        expect(reports).toEqual([{
+          reporter_id: READER, target_type: 'post', target_id: TOPIC.id, reason: words['report.reasonSpam'],
+          note: choice.includes('skip') || choice === 'replacement' ? '' : typed.slice(0, 500),
+        }])
+      })
+    }
+  }
+
+  for (const target of ['listing', 'chat'] as const) {
+    test(`a ${target} carries its note`, async ({ page }) => {
+      await installTopicFixture(page)
+      const listing = {
+        id: '88888888-8888-4888-8888-888888888888', user_id: AUTHOR, title: 'Desk lamp',
+        description: 'A lamp', price: 15, category: 'furniture', condition: 'good', status: 'active',
+        listing_type: 'sell', location: 'UIUC', images: [], image_dimensions: [], created_at: TOPIC.created_at,
+        profile: TOPIC.profile,
+      }
+      const conversation = {
+        id: '77777777-7777-4777-8777-777777777777', item_id: listing.id, buyer_id: READER,
+        seller_id: AUTHOR, created_at: TOPIC.created_at, last_message_at: TOPIC.created_at, item: listing,
+        buyer: { id: READER, nickname: 'Reader', avatar_url: null }, seller: TOPIC.profile,
+      }
+      await page.route('**/rest/v1/items?**', route => route.fulfill(answer(
+        (route.request().headers().accept || '').includes('vnd.pgrst.object') ? listing : [listing],
+      )))
+      await page.route('**/rest/v1/conversations?**', route => route.fulfill(answer(
+        (route.request().headers().accept || '').includes('vnd.pgrst.object') ? conversation : [conversation],
+      )))
+      const reports: unknown[] = []
+      await page.route(/\/rest\/v1\/reports(?:\?|$)/, route => {
+        if (route.request().method() === 'POST') reports.push(route.request().postDataJSON())
+        return route.fulfill(answer([], 201))
+      })
+      await page.goto(target === 'listing' ? `/#/pages/detail/index?id=${listing.id}` : `/#/pages/chat/index?id=${conversation.id}`)
+      if (target === 'listing') {
+        await page.getByRole('button', { name: text('detail.report'), exact: true }).click()
+      } else {
+        await page.locator('.chat-header .ch-more').click()
+        await page.getByText(text('detail.report'), { exact: true }).click()
+      }
+      await page.getByText(text('report.reasonSpam'), { exact: true }).click()
+      await page.locator('.uni-modal__textarea').fill('Please read the description.')
+      const sent = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/reports'))
+      await page.locator('.uni-modal__btn_primary').click()
+      await sent
+      expect(reports).toEqual([{
+        reporter_id: READER, target_type: target === 'listing' ? 'item' : 'user',
+        target_id: target === 'listing' ? listing.id : AUTHOR,
+        reason: text('report.reasonSpam'), note: 'Please read the description.',
+      }])
+    })
+  }
+})
 
 test.describe('visible topic actions', () => {
   test.use({ viewport: { width: 1280, height: 800 }, hasTouch: false, isMobile: false })
@@ -32,6 +166,7 @@ test.describe('visible topic actions', () => {
     await page.getByText(text(target === 'post' ? 'report.reportPost' : 'plaza.reportComment'), { exact: true }).click()
     const sent = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/reports'))
     await page.getByText(text('report.reasonSpam'), { exact: true }).click()
+    await page.getByRole('button', { name: text('welcome.skip'), exact: true }).click()
     await sent
     expect(reports).toEqual([{
       reporter_id: READER, target_type: target, target_id: target === 'post' ? TOPIC.id : UPDATE_REPLY.id,
@@ -187,6 +322,7 @@ for (const width of [390, 1280]) {
     await page.locator('.post-card').press('ContextMenu')
     await page.getByText(text('report.reportPost'), { exact: true }).click()
     await page.getByText(text('report.reasonSpam'), { exact: true }).click()
+    await page.getByRole('button', { name: text('welcome.skip'), exact: true }).click()
     await expect(page.locator('.uni-simple-toast__text')).toHaveText(text('report.thanksCommunity'))
     await expect.poll(() => announced(page)).toEqual([text('report.thanksCommunity')])
     expect(reports).toHaveLength(1)
@@ -267,6 +403,7 @@ test.describe('a report sent from the community list', () => {
     await page.getByText(text('report.reportPost'), { exact: true }).click()
     await card.dispatchEvent('touchend')
     await page.getByText(text('report.reasonSpam'), { exact: true }).click()
+    await page.getByRole('button', { name: text('welcome.skip'), exact: true }).click()
     await expect.poll(() => announced(page)).toEqual([text('report.thanksCommunity')])
     expect(reports).toHaveLength(1)
     expect(reports[0]).toMatchObject({ target_type: 'post', target_id: UPDATE.id })
@@ -281,6 +418,7 @@ test('a reply reported from the list\'s reply sheet gets the same answer; a repo
   await reply.press('ContextMenu')
   await page.getByText(text('plaza.reportComment'), { exact: true }).click()
   await page.getByText(text('report.reasonSpam'), { exact: true }).click()
+  await page.getByRole('button', { name: text('welcome.skip'), exact: true }).click()
   await expect.poll(() => announced(page)).toEqual([text('report.thanksCommunity')])
   expect(reports[0]).toMatchObject({ target_type: 'comment', target_id: UPDATE_REPLY.id })
 
@@ -288,6 +426,7 @@ test('a reply reported from the list\'s reply sheet gets the same answer; a repo
   await reply.press('ContextMenu')
   await page.getByText(text('plaza.reportUser'), { exact: true }).click()
   await page.getByText(text('report.reasonSpam'), { exact: true }).click()
+  await page.getByRole('button', { name: text('welcome.skip'), exact: true }).click()
   await expect.poll(() => announced(page)).toEqual([text('report.thanksCommunity'), text('report.thanks')])
   expect(reports[1]).toMatchObject({ target_type: 'user', target_id: AUTHOR })
 })

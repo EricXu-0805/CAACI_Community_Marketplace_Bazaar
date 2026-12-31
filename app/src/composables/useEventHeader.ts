@@ -1,6 +1,6 @@
 import { onUnmounted, ref } from 'vue'
 import { useAuth } from './useAuth'
-import { communityNavigation, openCommunityBoard } from '../api/communityNavigation'
+import { openCommunity, openCommunityBoard } from '../api/communityNavigation'
 
 /** The H5 event pages share the community header's viewport and tab handoff. */
 export function useEventHeader() {
@@ -12,12 +12,6 @@ export function useEventHeader() {
   media.addEventListener('change', onChange)
   onUnmounted(() => media.removeEventListener('change', onChange))
 
-  function openCommunity(view: 'home' | 'all', query = '') {
-    communityNavigation.pendingBoard = null
-    communityNavigation.pendingView = view
-    communityNavigation.pendingSearch = query.trim() || null
-    uni.switchTab({ url: '/pages/plaza/index' })
-  }
   const home = () => openCommunity('home')
   const all = () => openCommunity('all')
   const submit = () => openCommunity('all', search.value)
