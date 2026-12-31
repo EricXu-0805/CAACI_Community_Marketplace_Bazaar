@@ -78,7 +78,7 @@ export async function searchForRequest(page: Page, words = SEARCH_WORDS) {
   await page.goto('/#/pages/search/index')
   const input = page.locator('.sf-input input')
   await input.fill(words)
-  // The home page asks for the words a moment after it has opened, and takes the empty state away meanwhile.
+  // A home page that was open before shows its old empty state until the words are asked for, and none while they are read.
   const answered = page.waitForResponse(response => response.url().includes('/rpc/search_items_fuzzy'))
   await input.press('Enter')
   await expect(page).toHaveURL(/#\/(?:pages\/index\/index)?$/)
