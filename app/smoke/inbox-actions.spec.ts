@@ -3,10 +3,10 @@ import { CURRENT_CONSENT_VERSION } from '../src/legal'
 import { supabaseRefForBuild } from './supabase-ref'
 test.use({browserName:'webkit'})
 const ME='11111111-1111-4111-8111-111111111111',PEER='22222222-2222-4222-8222-222222222222',CONV='44444444-4444-4444-8444-444444444444'
-async function fixture(page:Page,{lang='en',archived=false,unread=false,live=false}={}){
+async function fixture(page:Page,{lang='en',archived=false,unread=false,muted=false,live=false}={}){
  const profile={id:ME,nickname:'Buyer',avatar_url:null,tos_version:CURRENT_CONSENT_VERSION,suspension_level:0,suspended_until:null}
- const conv={id:CONV,buyer_id:ME,seller_id:PEER,is_direct:true,item_id:null,item:null,buyer:profile,seller:{id:PEER,nickname:'Demo seller',avatar_url:null},created_at:'2026-09-16T10:00:00Z',last_message_at:'2026-09-16T10:00:00Z',is_pinned_buyer:false,is_pinned_seller:false,is_muted_buyer:false,is_muted_seller:false,is_unread_buyer:unread,is_unread_seller:false,latest_messages:[] as any[],unread_messages:[]}
- let rejectPin=false, rejectUnarchive=false
+ const conv={id:CONV,buyer_id:ME,seller_id:PEER,is_direct:true,item_id:null,item:null,buyer:profile,seller:{id:PEER,nickname:'Demo seller',avatar_url:null},created_at:'2026-09-16T10:00:00Z',last_message_at:'2026-09-16T10:00:00Z',is_pinned_buyer:false,is_pinned_seller:false,is_muted_buyer:muted,is_muted_seller:false,is_unread_buyer:unread,is_unread_seller:false,latest_messages:[] as any[],unread_messages:[]}
+ let rejectPin=false, rejectUnarchive=false, rejectUnread=false
  const writes:{path:string;body:any}[]=[], messages:any[]=[]
  await page.addInitScript(([ref,id,lang])=>{
   localStorage.setItem('welcomed','1');localStorage.setItem('lang',lang);localStorage.setItem('theme_pref','light')
@@ -52,12 +52,13 @@ async function fixture(page:Page,{lang='en',archived=false,unread=false,live=fal
     if(rejectPin)return route.fulfill({status:406,contentType:'application/json',body:JSON.stringify({code:'PGRST116',message:'0 rows'})})
     Object.assign(conv,body)
    }
+   if(rejectUnread&&url.searchParams.get('select')?.includes('unread_messages'))return route.abort()
    data=url.searchParams.get('id')?.startsWith('gt.')?[]:[conv]
   }
   if(req.headers().accept?.includes('vnd.pgrst.object')&&Array.isArray(data))data=data[0]??null
   return route.fulfill({contentType:'application/json',body:JSON.stringify(data)})
  })
- return {conv,writes,rejectPin:()=>{rejectPin=true},rejectUnarchive:()=>{rejectUnarchive=true},archived:()=>archived}
+ return {conv,writes,rejectPin:()=>{rejectPin=true},rejectUnarchive:()=>{rejectUnarchive=true},rejectUnread:()=>{rejectUnread=true},archived:()=>archived}
 }
 async function menu(page:Page,label:string){
  await page.locator('.conv-item').click({button:'right'})
@@ -142,6 +143,17 @@ for(const [device,width,height] of [['phone',390,844],['desktop',1440,900]] as c
   await expect(page.getByText('No matching chats')).toBeVisible();await expect(tab(page,'Archived')).toHaveAttribute('aria-selected','true')
   await tab(page,'All').click();await expect(row(page)).toHaveAttribute('aria-label',/Unread/)
   expect(state.writes.filter(w=>w.path.endsWith('/unarchive_conversation'))).toHaveLength(1)
+ })
+ for(const [what,muted,marked] of [['an unread',false,3],['a muted unread',true,1]] as const)test(`${device}: ${what} conversation has no mark under Archived when the unread state cannot be read, and has it again under All`,async({page})=>{
+  await page.setViewportSize({width,height});const state=await inbox(page,{unread:true,muted})
+  const marks=page.locator('.conv-name.unread,.conv-preview.unread,.unread-dot,.muted-dot');await expect(marks).toHaveCount(marked)
+  state.rejectUnread();await menu(page,'Archive Conversation');await page.locator('.uni-modal__btn_primary').click()
+  await expect(toast(page)).toHaveText('Archived')
+  await tab(page,'Archived').click();await expect(row(page)).toHaveAttribute('aria-label',/Demo seller/)
+  await expect(row(page)).not.toHaveAttribute('aria-label',/Unread/);await expect(marks).toHaveCount(0)
+  await menu(page,'Unarchive');await expect(toast(page)).toHaveText('Moved back to your messages')
+  await tab(page,'All').click();await expect(row(page)).toBeVisible();await expect(marks).toHaveCount(marked)
+  if(!muted)await expect(row(page)).toHaveAttribute('aria-label',/Unread/)
  })
  test(`${device}: an unarchive that fails says so and leaves the conversation where it is`,async({page})=>{
   await page.setViewportSize({width,height});const state=await inbox(page,{archived:true},'Archived');state.rejectUnarchive()

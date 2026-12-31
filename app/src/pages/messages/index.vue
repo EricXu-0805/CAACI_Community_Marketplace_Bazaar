@@ -145,17 +145,17 @@
             <view class="conv-top">
               <view class="conv-name-wrap">
                 <view v-if="isPinned(conv)" class="pin-badge"></view>
-                <text :class="['conv-name', { unread: unreadConvIds.has(conv.id) && !isMuted(conv) }]">{{ getOtherUser(conv)?.nickname || t('app.user') }}</text>
+                <text :class="['conv-name', { unread: showsUnread(conv) && !isMuted(conv) }]">{{ getOtherUser(conv)?.nickname || t('app.user') }}</text>
                 <view v-if="isMuted(conv)" class="mute-badge"></view>
               </view>
               <text class="conv-time">{{ formatTime(conv.last_message_at) }}</text>
             </view>
-            <text :class="['conv-preview', { unread: unreadConvIds.has(conv.id) && !isMuted(conv) }]">
+            <text :class="['conv-preview', { unread: showsUnread(conv) && !isMuted(conv) }]">
               {{ convPreview(conv) }}
             </text>
           </view>
-          <view v-if="unreadConvIds.has(conv.id) && !isMuted(conv)" class="unread-dot"></view>
-          <view v-else-if="unreadConvIds.has(conv.id) && isMuted(conv)" class="muted-dot"></view>
+          <view v-if="showsUnread(conv) && !isMuted(conv)" class="unread-dot"></view>
+          <view v-else-if="showsUnread(conv) && isMuted(conv)" class="muted-dot"></view>
           <view class="conv-thumb-wrap" v-if="conv.item?.images?.[0]">
             <image :src="thumbUrl(conv.item.images[0], 'list')" :alt="localize(conv.item.title_i18n, conv.item.title)" class="conv-thumb" mode="aspectFill" lazy-load />
             <text v-if="conv.item?.status === 'sold'" class="thumb-badge sold">{{ t('status.sold') }}</text>
@@ -562,15 +562,20 @@ function getOtherUser(conv: Conversation): Profile | undefined {
  * all of which are text-free <view>s with no other accessible representation.
  */
 function conversationAriaLabel(conv: Conversation): string {
-  const unread = unreadConvIds.value.has(conv.id)
   return [
-    unread && !isMuted(conv) ? t('a11y.unread') : '',
+    showsUnread(conv) && !isMuted(conv) ? t('a11y.unread') : '',
     getOtherUser(conv)?.nickname || t('app.user'),
     isPinned(conv) ? t('msg.pinned') : '',
     isMuted(conv) ? t('msg.muted') : '',
     convPreview(conv),
     formatTime(conv.last_message_at),
   ].filter(Boolean).join('. ')
+}
+
+// A row of the archived list never shows or says unread, also when the set could not be read anew after archiving. The
+// set is left as it is: a conversation that is brought back has its mark again.
+function showsUnread(conv: Conversation): boolean {
+  return msgFilter.value !== 'archived' && unreadConvIds.value.has(conv.id)
 }
 
 function isPinned(conv: Conversation): boolean {
