@@ -86,6 +86,34 @@ for (const lang of ['zh', 'en'] as const) {
     await expect(page.locator('.field-value').first()).toContainText(category)
   })
 
+  test(`an empty category asks about a saved draft before its request form in ${lang}`, async ({ page }) => {
+    const f = await seedSearchRequest(page, { lang })
+    await page.addInitScript(({ owner, draft }) => {
+      localStorage.setItem('account_private_storage_owner_v1', owner)
+      // The envelope uni.setStorageSync writes for an object.
+      localStorage.setItem('publish_draft_v1', JSON.stringify({ type: 'object', data: draft }))
+    }, {
+      owner: SEARCH_READER,
+      draft: {
+        form: { title: 'Desk lamp', description: '', price: '12', category: 'furniture', condition: 'good', location: 'UIUC', listingType: 'sell', negotiable: false },
+        images: [], savedAt: 1_800_000_000_000,
+      },
+    })
+    await page.goto('/#/pages/index/index')
+    const category = f.copy['cat.rideshare']
+    await page.locator('.cat-bar').getByRole('button', { name: category, exact: true }).click()
+    const buttons = page.locator('.empty .empty-btn')
+    await expect(buttons).toHaveCount(2)
+    await buttons.nth(0).click()
+    await expect(page).toHaveURL(/#\/pages\/publish\/index$/)
+    const question = page.locator('.uni-modal')
+    await expect(question).toBeVisible()
+    await expect(question.locator('.uni-modal__title')).toHaveText(f.copy['publish.draftRestoreTitle'])
+    await question.locator('.uni-modal__btn').filter({ hasText: f.copy['publish.draftDiscard'] }).click()
+    await expect(page.locator('.lt-seg.on')).toContainText(f.copy['publish.typeWanted'])
+    await expect(page.locator('.field-value').first()).toContainText(category)
+  })
+
   test(`an empty category shows the other listings of the same category in ${lang}`, async ({ page }) => {
     const f = await seedSearchRequest(page, { lang })
     await page.goto('/#/pages/index/index')
