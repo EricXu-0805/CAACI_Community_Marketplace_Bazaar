@@ -239,6 +239,12 @@ test('the wording matches what the notification list says', async () => {
     report_outcome_dismissed: 'notif.reportDismissed',
     appeal_outcome_denied: 'notif.appealDenied',
   }
+  // The list has to know the body in the first place. One it does not know is shown as it is stored.
+  const list = await readFile(new URL('../app/src/composables/useNotifications.ts', import.meta.url), 'utf8')
+  const known = /const BODY_SENTINEL_KEYS[^{]*\{([\s\S]*?)\n\}/.exec(list)[1]
+  for (const sentinel of Object.keys(BODY_SENTINELS)) {
+    assert.ok(known.includes(`\n  ${sentinel}: '${KEY_FOR[sentinel]}',`), `${sentinel} reaches the notification list as it is stored`)
+  }
   for (const [file, lang] of APP_I18N.map((u, i) => [u, ['en', 'zh'][i]])) {
     const messages = await readFile(file, 'utf8')
     for (const [sentinel, forms] of Object.entries(BODY_SENTINELS)) {

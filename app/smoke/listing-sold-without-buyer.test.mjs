@@ -432,6 +432,7 @@ for (const which of ['detail', 'profile']) {
       assert.deepEqual(f.calls.map(call => call.name), ['undoable_item_sale'])
       assert.deepEqual(f.modals, [])
       assert.equal(f.kept.size, 1)
+      if (which === 'detail') assert.equal(f.scope.undoableSale.value, '')
       assert.deepEqual(f.reports, [])
       assert.deepEqual(f.toasts.map(toast => toast.title), which === 'detail' ? [] : ['profile.soldItemProtected'])
     })
@@ -527,6 +528,16 @@ test('profile: a question that fails is said, and a list that cannot be read is 
   assert.equal(unread.reads.length, 1)
   assert.deepEqual(unread.toasts, [])
   assert.equal(unread.kept.size, 1)
+
+  // Taken back, and then the list cannot be read: the card still says sold, so nothing on the page says otherwise.
+  const taken = fixture('profile', { status: 'sold', rereadOk: false })
+  await (await undoDialog(taken)).success({ confirm: true })
+  await settled()
+  assert.equal(taken.row.status, 'active')
+  assert.equal(taken.reads.length, 1)
+  assert.deepEqual(taken.toasts, [])
+  assert.deepEqual(taken.reports, [])
+  assert.equal(taken.kept.size, 0)
 })
 
 for (const lang of ['en', 'zh']) {

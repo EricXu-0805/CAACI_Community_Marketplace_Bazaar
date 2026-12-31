@@ -120,6 +120,7 @@ const SECOND_BUYER = 'buyer-2'
 const canRateSecondBuyer = { eligible: true, ratee_id: SECOND_BUYER, ratee_nickname: 'Second buyer', already_rated: false }
 const canRateBuyer = { eligible: true, ratee_id: BUYER, ratee_nickname: 'Buyer', already_rated: false }
 const SALE = '2026-12-31T08:00:00.123456+00:00'
+const LATER_SALE = '2026-12-31T09:30:00.654321+00:00'
 const ref = value => ({ value })
 
 function deferred() {
@@ -447,6 +448,12 @@ test('the bar offers to take a sale back while the server says so, and not once 
   page.scope.alreadyRated.value = true
   assert.equal(page.undoShown(), false)
 
+  // The same when a reread finds that the sale went through before.
+  const found = listingPage({ candidates: [], reread: 'sold', eligibility: async () => canRateBuyer, undoable: async () => SALE })
+  await found.markSold()
+  await settled()
+  assert.equal(found.undoShown(), true)
+
   const refused = listingPage({ eligibility: async () => canRateBuyer })
   await refused.confirmSale()
   await settled()
@@ -481,6 +488,17 @@ test('the owner who opens a sold listing is offered the undo, and a new load sta
   await next
   await settled()
   assert.equal(page.scope.undoableSale.value, '')
+})
+
+test('an open dialog stands for the sale it was opened about', async () => {
+  const page = listingPage({ eligibility: async () => canRateBuyer, undoable: async () => SALE })
+  await page.confirmSale()
+  await settled()
+  await page.confirm(async () => {
+    await pageFunction('onUndoSold', page.scope)()
+    page.scope.undoableSale.value = LATER_SALE
+  })
+  assert.deepEqual(page.undos, [SALE])
 })
 
 test('a sale taken back is not brought back by the answer about whom to rate', { timeout: 3000 }, async () => {
@@ -523,28 +541,30 @@ test('a page still loading over an undo and a new sale keeps the new buyer', { t
 
 test('when the listing was sold again elsewhere the page forgets the old sale and asks about the new one', { timeout: 3000 }, async () => {
   const changed = () => Promise.reject(Object.assign(new Error('sale_undo_changed'), { code: 'P0001' }))
-  const LATER_SALE = '2026-12-31T09:30:00.654321+00:00'
   for (const [second, expected] of [
     [async () => canRateSecondBuyer, SECOND_BUYER],
     // The question about the new sale fails: then there is nobody to rate, not the first buyer.
     [() => Promise.reject(new Error('network down')), ''],
   ]) {
-    const late = deferred()
+    const late = deferred(), lateSale = deferred()
     const answers = [async () => canRateBuyer, () => late.promise, second]
-    const sales = [SALE, LATER_SALE]
-    const page = listingPage({ eligibility: () => answers.shift()(), undoable: async () => sales.shift(), undo: changed })
+    const sales = [async () => SALE, () => lateSale.promise, async () => LATER_SALE]
+    const page = listingPage({ eligibility: () => answers.shift()(), undoable: () => sales.shift()(), undo: changed })
     await page.confirmSale()
     await settled()
     assert.equal(page.scope.ratingTargetId.value, BUYER)
-    // One more read about the old sale is still out when the undo is refused.
+    // One more read of each about the old sale is still out when the undo is refused.
     void pageFunction('loadRatingEntry', page.scope)('item-1', TOKEN, () => true)
+    void pageFunction('loadUndoEntry', page.scope)('item-1', TOKEN, () => true)
     await page.undo()
     await settled()
     assert.equal(page.scope.item.value.status, 'sold')
     assert.equal(page.scope.undoableSale.value, LATER_SALE)
     assert.equal(page.scope.ratingTargetId.value, expected)
     late.resolve(canRateBuyer)
+    lateSale.resolve(SALE)
     await settled()
+    assert.equal(page.scope.undoableSale.value, LATER_SALE, 'the sale that is gone is back')
     assert.equal(page.scope.ratingTargetId.value, expected, 'the first buyer is back')
     assert.equal(page.scope.canRate.value, expected !== '')
     assert.deepEqual(page.toasts.map(toast => toast.icon), ['success', 'none'])
@@ -552,9 +572,9 @@ test('when the listing was sold again elsewhere the page forgets the old sale an
 })
 
 test('a rating half written opens only for the person it was written for', async () => {
-  const opened = async kept => {
+  const opened = async (kept, ratee) => {
     const scope = {
-      item: ref({ id: 'item-1' }), currentUser: ref({ id: SELLER }), canRate: ref(true), ratingTargetId: ref(SECOND_BUYER),
+      item: ref({ id: 'item-1' }), currentUser: ref({ id: SELLER }), canRate: ref(true), ratingTargetId: ref(ratee),
       showRating: ref(false), ratingStars: ref(0), ratingComment: ref(''), ratingKeepToken: null, ratingReturnFocus: null,
       awaitAuthReady: async () => {}, requireAuth: () => true, stopIfRestricted: () => false,
       captureAccountRequest: () => TOKEN, readKept: () => kept, nextTick: () => {},
@@ -563,9 +583,17 @@ test('a rating half written opens only for the person it was written for', async
     assert.equal(scope.showRating.value, true)
     return [scope.ratingStars.value, scope.ratingComment.value]
   }
-  const words = { text: 'Kind and on time', stars: 4 }
-  assert.deepEqual(await opened({ ...words, rateeId: SECOND_BUYER }), [4, 'Kind and on time'])
-  assert.deepEqual(await opened({ ...words, rateeId: BUYER }), [0, ''], 'written for the buyer of a sale taken back')
-  assert.deepEqual(await opened(words), [0, ''], 'kept before the person was recorded')
-  assert.deepEqual(await opened(null), [0, ''])
+  // What the page itself keeps while somebody writes.
+  const watcher = script.statements.find(statement => statement.getText(script).startsWith('watch([ratingStars, ratingComment]'))
+  assert.ok(watcher, 'detail/index.vue no longer keeps a rating half written')
+  let written, keep
+  new Function('watch', 'ratingStars', 'ratingComment', 'showRating', 'item', 'ratingTargetId', 'ratingKeepToken', 'writeKept',
+    ts.transpileModule(watcher.getText(script), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText)(
+    (_, callback) => { keep = callback }, null, null, ref(true), ref({ id: 'item-1' }), ref(BUYER), TOKEN, (...args) => { written = args })
+  keep([4, 'Kind and on time'])
+  assert.deepEqual(written.slice(0, 2), [TOKEN, 'rating:item-1'])
+  assert.deepEqual(await opened(written[2], BUYER), [4, 'Kind and on time'])
+  assert.deepEqual(await opened(written[2], SECOND_BUYER), [0, ''], 'written for the buyer of a sale taken back')
+  assert.deepEqual(await opened({ text: 'Kind and on time', stars: 4 }, BUYER), [0, ''], 'kept before the person was recorded')
+  assert.deepEqual(await opened(null, BUYER), [0, ''])
 })
