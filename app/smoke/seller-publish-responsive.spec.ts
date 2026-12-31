@@ -352,6 +352,24 @@ test.describe('profile moderation', () => {
     expect(f.deletes).toHaveLength(1)
   })
 
+  test('a profile open twice follows an unblock on the upper one', async ({ page }) => {
+    const f = await fixture(page, { blocked: true })
+    const openPages = () => page.evaluate(() => (window as unknown as { getCurrentPages: () => unknown[] }).getCurrentPages().length)
+    const blockedState = page.locator('.blocked-state').filter({ visible: true })
+    const nickname = page.locator('.seller-section .nickname').filter({ visible: true })
+    await page.goto(`/#/pages/seller/index?id=${PEER}`)
+    await expect(blockedState).toBeVisible()
+    await page.evaluate(id => (window as any).uni.navigateTo({ url: `/pages/seller/index?id=${id}` }), PEER)
+    await expect.poll(openPages).toBe(2)
+    await blockedState.getByRole('button', { name: en['plaza.unblock'], exact: true }).click()
+    await expect(nickname).toHaveText(peer.nickname)
+    await page.locator('.secondary-page--seller .back-btn').filter({ visible: true }).click()
+    await expect.poll(openPages).toBe(1)
+    await expect(nickname).toHaveText(peer.nickname)
+    await expect(page.locator('.blocked-state')).toHaveCount(0)
+    expect(f.deletes).toHaveLength(1)
+  })
+
   test('a mounted chat follows the shared block state', async ({ page }) => {
     const f = await fixture(page)
     f.conversations.push({ id: CONV, buyer_id: ME, seller_id: PEER, buyer: profile, seller: peer, item: null, is_direct: true })

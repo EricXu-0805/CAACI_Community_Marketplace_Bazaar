@@ -313,6 +313,8 @@ const sellerTabs = computed<{ key: SellerTabKey; label: string }[]>(() => [
 const sellerId = ref('')
 watch(() => blockedIds.value.has(sellerId.value), nowBlocked => {
   if (nowBlocked) blocked.value = true
+  // Lifted elsewhere, e.g. on another copy of this profile: show it again.
+  else if (blocked.value && !unblocking.value) void loadSellerWithModerationGate()
 })
 const userPosts = ref<Post[]>([])
 const postsLoading = ref(false)
