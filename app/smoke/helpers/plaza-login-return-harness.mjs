@@ -63,6 +63,8 @@ export function fixture() {
     awaitAuthReady: async () => {},
     captureAccountRequest: () => token,
     isAccountRequestCurrent: candidate => candidate === token && currentUser.value?.id === token.userId,
+    // A reply kept in this browser (D-75 item 2): nothing is kept here.
+    keepToken: null, readKept: () => null, writeKept() {},
     ensureBlockedLoaded: () => h.moderation(),
     fetchPost: id => { h.reads.push(id); return h.post() },
     fetchComments: () => h.replies(),

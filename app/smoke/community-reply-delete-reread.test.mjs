@@ -123,6 +123,8 @@ function page(path, replies = [OWN, ...UNDER, OTHER]) {
     // meanwhile (D-70 V4). No draft came back here.
     returnedReplyTo: Vue.ref(null), returnedReplyToId: Vue.ref(''), replyTargetPending: Vue.ref(false),
     commentListEpoch: 0,
+    // A reply kept in this browser (D-75 item 2): nothing is kept here.
+    keepToken: null, sendingText: null, keptReplyId: () => '', readKept: () => null, writeKept() {},
     replyRestricted: Vue.ref(false), replyTo: Vue.ref(null), inputFocused: Vue.ref(false),
     isPendingComment: () => false, promptReport() {}, promptReportUser() {},
     DIALOG_DANGER: '', DIALOG_INK: '',

@@ -151,6 +151,8 @@ function page(path) {
     translationEpoch: 0, originalPosts: new Map(), resetComposer() {}, myActiveItems: Vue.ref([]),
     searchText: Vue.ref(''), searchDebounce: null, refreshing: Vue.ref(false), translatingId: Vue.ref(''),
     translations: {}, reportLoading: { cancel() {} }, clearHome() {}, pageIdx: Vue.ref(0),
+    // A reply kept in this browser (D-75 item 2): nothing is kept here.
+    keepToken: null, sendingText: null, keptReplyId: () => '', readKept: () => null, writeKept() {},
   }
   // The page's own handlers, in one scope, so that they share what the page keeps between them.
   const names = ['onSubmitComment', 'onCommentLongPress', ...(cut.retryLine ? [cut.retryLine.tap] : []),

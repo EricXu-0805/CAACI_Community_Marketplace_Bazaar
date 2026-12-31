@@ -834,6 +834,7 @@ import {
   onAccountTransition,
   type AccountRequestToken,
 } from '../../composables/accountScope'
+import { readKept, writeKept } from '../../composables/keptInput'
 
 const { t, tc, lang, localize } = useI18n()
 const { isDark } = useTheme()
@@ -2392,6 +2393,15 @@ const replyTargetPending = computed(() => !!commentingPost.value
   && returnedReplyTo.value?.sheet === commentSheetEpoch
   && (loadingComments.value || !commentsError.value))
 
+// D-75 item 2: what is typed in the sheet and not sent stays in this browser for the account, by
+// update, as on its topic page. keepToken is taken when the sheet opens; signed out nothing is kept.
+// Closing the sheet empties the box only once no sheet is open, so what was typed stays kept.
+let keepToken: AccountRequestToken | null = null
+watch([commentText, () => replyTo.value?.id || returnedReplyTo.value?.id || null], ([typed, replyToId]) => {
+  const post = commentingPost.value
+  if (post) writeKept(keepToken, `reply:${post.id}`, typed ? { text: typed, replyToId } : null)
+})
+
 // `draft` is text to open the box with: a reply that came back with a sign-in (D-70 V4). It is
 // in the box before the replies are asked for, so nothing typed while they load is replaced.
 // `replyToId` is the reply that draft answered. It is noted for this opening of the sheet before
@@ -2405,6 +2415,13 @@ async function openComments(post: Post, draft = '', replyToId: string | null = n
     return
   }
   await awaitAuthReady()
+  // D-75 item 2: without a draft handed in, the box opens with what was typed here and not sent.
+  keepToken = currentUser.value ? captureAccountRequest(currentUser.value.id) : null
+  const kept = draft || replyToId ? null : readKept(keepToken, `reply:${post.id}`)
+  if (kept) {
+    draft = kept.text
+    replyToId = kept.replyToId ?? null
+  }
   const sheet = ++commentSheetEpoch
   commentText.value = draft
   replyTo.value = null
@@ -2659,6 +2676,8 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
   const me = currentUser.value
   const commentAccountToken = captureAccountRequest(me.id)
   const postId = commentingPost.value.id
+  // D-75 item 2: what is sent is no longer kept; a send that fails writes it back below.
+  writeKept(commentAccountToken, `reply:${postId}`, null)
   const sheetEpoch = commentSheetEpoch
   const reply = replyTo.value
   const knownIds = comments.value.map(comment => comment.id)
@@ -2712,6 +2731,10 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
     uni.showToast({ title: t('plaza.commented'), icon: 'success' })
   } catch (err: any) {
     if (!isAccountRequestCurrent(commentAccountToken)) return
+    // Also when the sheet was closed meanwhile, unless something newer is kept for the update by now.
+    if (!readKept(commentAccountToken, `reply:${postId}`)) {
+      writeKept(commentAccountToken, `reply:${postId}`, { text: rawText, replyToId: replyToId ?? null })
+    }
     if (sheetEpoch !== commentSheetEpoch) return
     const i = comments.value.findIndex(x => x.id === tempId)
     if (i !== -1) comments.value.splice(i, 1)

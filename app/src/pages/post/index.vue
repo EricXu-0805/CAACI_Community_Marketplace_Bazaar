@@ -430,7 +430,9 @@ import {
   getActiveAccountId,
   isAccountRequestCurrent,
   onAccountTransition,
+  type AccountRequestToken,
 } from '../../composables/accountScope'
+import { readKept, writeKept } from '../../composables/keptInput'
 import { mutationCommitState } from '../../api/mutationCommit'
 import { formatTime, friendlyErrorMessage, navigateBackOr, quickTranslate, thumbUrl, listingPriceLabel, shareListing } from '../../utils'
 import { DIALOG_DANGER, DIALOG_INK } from '../../utils/dialogColors'
@@ -703,6 +705,16 @@ let failedReply: FailedReply | null = null
 watch(commentText, typed => {
   // The line belongs to the text that failed, not to whatever is typed next.
   if (replyFailed.value && typed !== failedReply?.typed) replyFailed.value = false
+})
+// D-75 item 2: what is typed here and not sent stays in this browser for the account, by topic.
+// keepToken is taken when the page reads the topic; signed out nothing is kept.
+let keepToken: AccountRequestToken | null = null
+let sendingText: string | null = null
+const keptReplyId = () => `reply:${postId.value}`
+watch([commentText, () => replyTo.value?.id || returnedReplyToId.value], ([typed, replyToId]) => {
+  // The text of a send that is out is not kept again: the topic opened meanwhile has an empty box.
+  if (submitting.value && typed === sendingText) return
+  writeKept(keepToken, keptReplyId(), typed ? { text: typed, replyToId: replyToId || null } : null)
 })
 let postLoadEpoch = 0
 let commentsLoadEpoch = 0
@@ -1031,6 +1043,17 @@ async function loadPostForCurrentAccount() {
     // If it cannot be read the topic still opens: a block hides, it does not gate.
     if (currentUser.value) await ensureBlockedLoaded()
     if (!pageMounted || requestEpoch !== postLoadEpoch) return
+    // D-75 item 2: a reply typed here before and not sent is put back before the replies are asked
+    // for, so that the reply it answered is looked up in them. A draft back from a sign-in stays
+    // instead, and is kept from now on.
+    keepToken = currentUser.value ? captureAccountRequest(currentUser.value.id) : null
+    const kept = commentText.value || returnedReplyToId.value ? null : readKept(keepToken, keptReplyId())
+    if (kept) {
+      commentText.value = kept.text
+      returnedReplyToId.value = kept.replyToId ?? ''
+    } else if (commentText.value) {
+      writeKept(keepToken, keptReplyId(), { text: commentText.value, replyToId: returnedReplyToId.value || null })
+    }
     // The replies are asked for along with the topic, not after it, so opening a topic does not
     // wait on two requests in a row. Their answer is read further down, under a topic that is
     // there to show them under. When the topic is missing or could not be read nothing reads it,
@@ -1416,6 +1439,9 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
   const commentAccountToken = captureAccountRequest(currentUser.value.id)
   const submittedText = commentText.value
   const submittedReply = replyTo.value
+  // D-75 item 2: what is sent is no longer kept; a send that fails writes it back below.
+  sendingText = submittedText
+  writeKept(commentAccountToken, keptReplyId(), null)
   const knownIds = comments.value.map(comment => comment.id)
   submitting.value = true
   replyFailed.value = false
@@ -1448,6 +1474,10 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
     uni.showToast({ title: t('plaza.commented'), icon: 'success' })
   } catch (err: any) {
     if (!isAccountRequestCurrent(commentAccountToken)) return
+    // Also when the page was left meanwhile, unless something newer is kept for the topic by now.
+    if (!readKept(commentAccountToken, keptReplyId())) {
+      writeKept(commentAccountToken, keptReplyId(), { text: submittedText, replyToId: submittedReply?.id ?? null })
+    }
     // The topic was closed after this page loaded: show the closed notice from now on.
     if (post.value && String(err?.message || '').includes('post_locked')) post.value.locked_at = new Date().toISOString()
     if (mutationCommitState(err) === 'unknown') {

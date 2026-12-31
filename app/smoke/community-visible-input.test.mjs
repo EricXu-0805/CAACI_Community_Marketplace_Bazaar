@@ -145,6 +145,8 @@ function reply(path, text, replyTo) {
     // meanwhile (D-70 V4). No draft came back here.
     returnedReplyTo: ref(null), returnedReplyToId: ref(''), replyTargetPending: ref(false),
     captureAccountRequest: () => token, isAccountRequestCurrent: candidate => candidate === token,
+    // A reply kept in this browser (D-75 item 2): nothing is kept here.
+    keepToken: null, sendingText: null, keptReplyId: () => '', readKept: () => null, writeKept() {},
     uni: { showToast() {} }, t, friendlyErrorMessage,
     createComment: async (...args) => { writes.push(args); return { id: 'reply-1', content: args[1] } },
   }

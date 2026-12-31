@@ -57,6 +57,8 @@ function topicPage({ topic = TOPIC, draft = { kind: 'reply', postId: TOPIC.id, t
     // The draft that came back with the sign-in, handed over once, as the page's own call collects it.
     consumeLoginReturnAction: () => { const returned = draft; draft = null; return returned },
     getActiveAccountId: () => READER, captureAccountIdentityGeneration: () => 1,
+    // A reply kept in this browser (D-75 item 2): nothing is kept here.
+    captureAccountRequest: () => null, keepToken: null, keptReplyId: () => '', readKept: () => null, writeKept() {},
     onLoad: run => { h.load = run },
     uni: {
       showToast: toast => { h.toasts.push(toast) },

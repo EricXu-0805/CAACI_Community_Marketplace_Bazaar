@@ -431,3 +431,177 @@ test.describe('what ends a draft', () => {
     expect(replies.writes).toEqual([])
   })
 })
+
+/*
+ * D-75 item 2: what a signed-in reader typed under a topic or in an update's reply sheet and did not
+ * send is still there when they come back to it: after Back, after closing the sheet, after a reload,
+ * and after a send that was refused while they were elsewhere.
+ */
+test.describe('a reply a signed-in reader did not send', () => {
+  const KEPT = 'Typed and not sent yet'
+  const keptInStorage = (page: Page) => page.evaluate(() => localStorage.getItem('kept_input_v1') || '')
+  // In-app route change: the page memory of the app stays, only the topic page is opened anew.
+  const openTopicAgain = async (page: Page) => {
+    await page.evaluate(hash => { window.location.hash = hash }, `#/pages/post/index?id=${TOPIC.id}`)
+    await expect(page).toHaveURL(TOPIC_PAGE)
+  }
+  const leaveTopic = async (page: Page) => {
+    await page.getByRole('button', { name: text('a11y.back'), exact: true }).click()
+    await expect(page).toHaveURL(/pages\/plaza\/index/)
+  }
+  async function openTopicSignedIn(page: Page) {
+    await installTopicFixture(page)
+    const replies = await serveReplies(page)
+    await page.goto(topicUrl(), { waitUntil: 'networkidle' })
+    await expect(page.locator('.cs-item-child')).toContainText(replies.nested.content)
+    return replies
+  }
+  // Holds the next reply that is sent until the test answers it: refused, or written.
+  async function holdSend(page: Page) {
+    let arrive!: () => void
+    const arrived = new Promise<void>(resolve => { arrive = resolve })
+    let answer!: (how: 'refuse' | 'write') => void
+    const answered = new Promise<'refuse' | 'write'>(resolve => { answer = resolve })
+    await page.route('**/rest/v1/post_comments?**', async route => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      arrive()
+      if (await answered === 'write') return route.fallback()
+      return route.fulfill({
+        status: 403, contentType: 'application/json',
+        body: JSON.stringify({ code: '42501', message: 'new row violates row-level security policy' }),
+      })
+    })
+    return { arrived, answer }
+  }
+
+  test('text typed under a topic is there again after Back and opening the topic again', async ({ page }) => {
+    await openTopicSignedIn(page)
+    await box(page).fill(KEPT)
+    await leaveTopic(page)
+    await openTopicAgain(page)
+    await expect(box(page)).toHaveValue(KEPT)
+    await expect(page.locator('.reply-bar')).toHaveCount(0)
+  })
+
+  test('text typed under a topic is there again after a reload', async ({ page }) => {
+    await openTopicSignedIn(page)
+    await box(page).fill(KEPT)
+    await expect.poll(() => keptInStorage(page)).toContain(KEPT)
+    await page.reload({ waitUntil: 'networkidle' })
+    await expect(box(page)).toHaveValue(KEPT)
+  })
+
+  test('an answer to a reply inside the thread names that reply again when the topic opens again', async ({ page }) => {
+    const replies = await openTopicSignedIn(page)
+    await page.locator('.cs-item-child .cs-reply-btn').click()
+    await expect(page.locator('.reply-bar')).toContainText('Nested Author')
+    await box(page).fill(KEPT)
+    await leaveTopic(page)
+    await openTopicAgain(page)
+    await expect(page.locator('.cs-item-child')).toContainText(replies.nested.content)
+    await expect(box(page)).toHaveValue(KEPT)
+    await expect(page.locator('.reply-bar')).toContainText('Nested Author')
+  })
+
+  test('a send refused after the reader left the topic gives the text back on the next visit', async ({ page }) => {
+    const replies = await openTopicSignedIn(page)
+    const held = await holdSend(page)
+    await box(page).fill(KEPT)
+    await page.locator('.send-btn').click()
+    await held.arrived
+    await leaveTopic(page)
+    const refused = page.waitForResponse(response => response.request().method() === 'POST'
+      && response.url().includes('/rest/v1/post_comments'))
+    held.answer('refuse')
+    await refused
+    await expect.poll(() => keptInStorage(page)).toContain(KEPT)
+    await openTopicAgain(page)
+    await expect(page.locator('.cs-item-child')).toContainText(replies.nested.content)
+    await expect(box(page)).toHaveValue(KEPT)
+  })
+
+  test('control: a reply that was sent leaves the box empty on the next visit', async ({ page }) => {
+    const replies = await openTopicSignedIn(page)
+    await box(page).fill(KEPT)
+    await page.locator('.send-btn').click()
+    await expect.poll(() => replies.writes.length).toBe(1)
+    await expect(box(page)).toHaveValue('')
+    await leaveTopic(page)
+    await openTopicAgain(page)
+    await expect(page.locator('.cs-item-child')).toContainText(replies.nested.content)
+    await expect(box(page)).toHaveValue('')
+  })
+
+  test('control: a send still out when the topic is opened again leaves the box empty, also after its answer', async ({ page }) => {
+    const replies = await openTopicSignedIn(page)
+    const held = await holdSend(page)
+    await box(page).fill(KEPT)
+    await page.locator('.send-btn').click()
+    await held.arrived
+    await leaveTopic(page)
+    await openTopicAgain(page)
+    await expect(page.locator('.cs-item-child')).toContainText(replies.nested.content)
+    await expect(box(page)).toHaveValue('')
+    held.answer('write')
+    await expect.poll(() => replies.writes.length).toBe(1)
+    await expect(box(page)).toHaveValue('')
+    await page.reload({ waitUntil: 'networkidle' })
+    await expect(page.locator('.cs-item-child')).toContainText(replies.nested.content)
+    await expect(box(page)).toHaveValue('')
+  })
+
+  test.describe('in the reply sheet of an update', () => {
+    async function openSheetSignedIn(page: Page) {
+      await installTopicFixture(page)
+      await page.route('**/rest/v1/posts?**', route => route.fulfill({
+        status: 200, contentType: 'application/json', headers: { 'content-range': '0-0/1' }, body: JSON.stringify([UPDATE]),
+      }))
+      const replies = await serveReplies(page)
+      await page.goto('/#/pages/plaza/index?view=all', { waitUntil: 'networkidle' })
+      const sheet = page.locator('.comment-sheet')
+      const open = async () => {
+        await page.locator('.post-card').getByRole('button', { name: text('a11y.comment'), exact: true }).click()
+        await expect(sheet).toHaveCount(1)
+      }
+      // A tap beside the sheet, on the dimmed page above it.
+      const close = async () => {
+        await page.locator('.comment-mask').click({ position: { x: 10, y: 10 } })
+        await expect(sheet).toHaveCount(0)
+      }
+      await open()
+      await expect(sheet.locator('.cs-item-child')).toContainText(replies.nested.content)
+      return { replies, sheet, open, close }
+    }
+
+    test('text typed in the sheet is there again after a tap beside it and opening it again', async ({ page }) => {
+      const { replies, sheet, open, close } = await openSheetSignedIn(page)
+      await sheet.locator('textarea').fill(KEPT)
+      await close()
+      await open()
+      await expect(sheet.locator('.cs-item-child')).toContainText(replies.nested.content)
+      await expect(sheet.locator('textarea')).toHaveValue(KEPT)
+      await expect(sheet.locator('.ci-reply-bar')).toHaveCount(0)
+    })
+
+    test('an answer to a reply inside the thread survives an opening whose replies could not be read', async ({ page }) => {
+      const { replies, sheet, open, close } = await openSheetSignedIn(page)
+      await sheet.locator('.cs-item-child .cs-reply-btn').click()
+      await expect(sheet.locator('.ci-reply-bar')).toContainText('Nested Author')
+      await sheet.locator('textarea').fill(KEPT)
+      await close()
+      const held = await holdReplies(page)
+      held.answer('failure')
+      await open()
+      await expect(sheet.locator('.ci-error')).toBeVisible()
+      await expect(sheet.locator('textarea')).toHaveValue(KEPT)
+      await close()
+      held.holdAgain()
+      held.answer('rows')
+      await open()
+      await expect(sheet.locator('.cs-item-child')).toContainText(replies.nested.content)
+      await expect(sheet.locator('textarea')).toHaveValue(KEPT)
+      await expect(sheet.locator('.ci-reply-bar')).toContainText('Nested Author')
+      expect(replies.writes).toEqual([])
+    })
+  })
+})

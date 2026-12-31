@@ -117,6 +117,8 @@ function replyFixture(path, user, lang) {
     // meanwhile (D-70 V4). No draft came back here.
     returnedReplyTo: Vue.ref(null), returnedReplyToId: Vue.ref(''), replyTargetPending: Vue.ref(false),
     captureAccountRequest: () => token, isAccountRequestCurrent: candidate => candidate === token,
+    // A reply kept in this browser (D-75 item 2): nothing is kept here.
+    keepToken: null, sendingText: null, keptReplyId: () => '', readKept: () => null, writeKept() {},
     uni: { showToast: toast => state.toasts.push(toast) },
     createComment: async (...args) => {
       state.writes.push(args)
