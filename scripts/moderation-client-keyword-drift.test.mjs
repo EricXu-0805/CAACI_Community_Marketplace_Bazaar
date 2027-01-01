@@ -197,16 +197,24 @@ describe('client keyword drift: what contentSafety.ts refuses, the database refu
       `the database publishes these, so contentSafety.ts must not refuse them:\n${published.join('\n')}`)
   })
 
-  // As typed, with spaces between the characters, in full width, and with the traditional characters the database folds.
-  function spellings(texts) {
-    const [traditional, simplified] = psql(`
+  // The characters the database folds: the traditional ones, and what each of them becomes.
+  function foldingTable() {
+    const table = psql(`
       SELECT m[1] || E'\\n' || m[2] FROM pg_proc, regexp_match(prosrc, '''([^'']+)'',\\s*''([^'']+)''\\)') AS m
       WHERE oid = 'public.content_moderation_fold_han(text)'::regprocedure;
     `).trim().split('\n').map(line => [...line])
-    assert.ok(traditional.length > 100 && traditional.length === simplified.length, 'the folding table was not read whole')
+    assert.ok(table[0].length > 100 && table[0].length === table[1].length, 'the folding table was not read whole')
+    return table
+  }
+
+  // As typed, with spaces between the characters, in full width, with a character that has a split form written in its two
+  // halves, and with the traditional characters the database folds.
+  function spellings(texts) {
+    const [traditional, simplified] = foldingTable()
     const unfold = new Map(simplified.map((char, index) => [char, traditional[index]]))
     return texts.flatMap(text => [text, [...text].join(' '),
       text.replace(/[!-~]/g, char => String.fromCharCode(char.charCodeAt(0) + 0xfee0)),
+      text.replace('\u4ee3', '\u4ebb\u5f0b'),
       [...text].map(char => unfold.get(char) ?? char).join('')])
   }
 
@@ -230,11 +238,6 @@ describe('client keyword drift: what contentSafety.ts refuses, the database refu
     UPDATE public.moderation_keywords SET ordinary_pattern = NULL WHERE ordinary_pattern IS NOT NULL;
     UPDATE public.moderation_keywords SET active = true WHERE ${among(EVERYDAY_PHRASES.replaced.flatMap(row => row.stored))};
     UPDATE public.moderation_keywords SET active = false WHERE ${among(ADDED)};`
-  // A fake diploma offered or asked for: the only wordings the list refuses for the first time.
-  const FIRST_REFUSED = [
-    '\u529e\u5047\u6587\u51ed', '\u505a\u5047\u6587\u51ed', '\u4e70\u5047\u6587\u51ed',
-    '\u5047\u6587\u51ed\u529e\u7406', '\u5047\u6587\u51ed\u51fa\u552e',
-  ]
 
   it('publishes ordinary campus phrases in every spelling', () => {
     const sentences = [...EVERYDAY_PHRASES.measured, ...PHRASE_ROWS.flatMap(row => row.ordinary)]
@@ -248,13 +251,12 @@ describe('client keyword drift: what contentSafety.ts refuses, the database refu
   })
 
   // The check looks for a row inside the text. So a new row that holds a word refused before cannot refuse a text that was accepted before.
-  it('adds only rows whose words were refused before, but for the wordings named here', () => {
-    assert.deepEqual(answered(ADDED, 'publish', BEFORE).sort(), [...FIRST_REFUSED].sort())
+  it('adds only rows that hold a word the list refused before', () => {
+    assert.deepEqual(answered(ADDED, 'publish', BEFORE), [])
   })
 
   it('refuses nothing in the corpus for the first time, and publishes what was accepted before', () => {
-    const refused = PHRASE_ROWS.flatMap(row => row.refused).filter(text => !FIRST_REFUSED.some(word => text.includes(word)))
-    assert.deepEqual(answered(refused, 'publish', BEFORE), [])
+    assert.deepEqual(answered(PHRASE_ROWS.flatMap(row => row.refused), 'publish', BEFORE), [])
     const accepted = answered([...EVERYDAY_PHRASES.measured, ...PHRASE_ROWS.flatMap(row => row.ordinary)], 'publish', BEFORE)
     assert.ok(accepted.length > 20, `${accepted.length} ordinary phrases were accepted before: too few for this comparison`)
     assert.deepEqual(answered(accepted, 'refuse'), [])
@@ -326,9 +328,11 @@ describe('client keyword drift: what contentSafety.ts refuses, the database refu
       UPDATE public.moderation_intent_rules SET active = false;
       UPDATE public.moderation_keywords SET active = false WHERE NOT EXISTS (
         SELECT 1 FROM jsonb_array_elements_text($words$${JSON.stringify(words)}$words$::jsonb) AS carried(word) WHERE strpos(lower(keyword), carried.word) > 0);`
+    // The database alone answers for traditional characters and for the split form, the last two spellings of every text.
+    const [traditional] = foldingTable()
     const corpus = [...EVERYDAY_PHRASES.measured, ...[...PHRASE_ROWS, ...phrases].flatMap(row => [...row.ordinary, ...row.refused])]
-    // Every fourth spelling is the traditional one, which the database alone answers for.
-    const texts = [...new Set(spellings(corpus).filter((_, place) => place % 4 !== 3))]
+      .filter(text => ![...text].some(char => traditional.includes(char)))
+    const texts = [...new Set(spellings(corpus).filter((_, place) => place % 5 < 3))]
     const refused = texts.filter(text => checkContent(text, { kind: 'post', checkLength: false, allowLinks: true }).category === 'sensitive_word')
     assert.ok(refused.length > 100 && refused.length < texts.length / 2, 'the client gave one answer to nearly everything')
     assert.deepEqual(answered(texts, 'refuse', rows).sort(), refused.sort())

@@ -119,7 +119,7 @@ const SPACED_ALLOWED = ['forex', 'heroin']
 const EVERYDAY_WORDS = ['adrenaline', 'adult', 'amateur', 'escort', 'hardcore', 'suicide']
 // A row NEXT switches off, and rows it adds: as listed, in traditional characters, and one listed in simplified ones only.
 const LISTED_WORD = '\u6709\u610f\u8005'
-const ADDED_WORDS = ['\u4ee3\u529e\u6bd5\u4e1a\u8bc1', '\u7562\u696d\u8b49\u6210\u7e3e\u55ae\u5b9a', '\u4ee3\u8fa6\u7562\u696d\u8b49']
+const ADDED_WORDS = ['\u6bd5\u4e1a\u8bc1\u660e\u7801', '\u624b\u6a5f\u8ddf\u8e64', '\u7562\u696d\u8b49\u660e\u78bc']
 // The two listing titles the staging write-path check sends, as it sends them.
 const STAGING_TITLES = uniqueTitles('1756400000000')
 
