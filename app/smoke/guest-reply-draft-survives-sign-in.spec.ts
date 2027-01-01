@@ -875,6 +875,36 @@ test.describe('a reply a signed-in reader did not send', () => {
   const loadFailedSaid = async (page: Page) => (await announced(page)).filter(said => said === text('error.loadFailed')).length
   const TYPED_ON = `${KEPT} and a few more words`
 
+  // The thread now holds a full page of newer replies, by its starter; the reply answered is further back,
+  // and its lookup by id waits until the test releases it.
+  async function lengthenThread(page: Page, replies: Replies, postId: string) {
+    const newer = Array.from({ length: 100 }, (_, n) => ({
+      ...replies.top, id: `44444444-4444-4444-8444-${String(300 + n).padStart(12, '0')}`, content: `Newer reply ${n}`,
+      created_at: new Date(Date.UTC(2026, 10, 3, 0, n)).toISOString(),
+    }))
+    let arrive!: () => void
+    let release!: () => void
+    const lookupOut = new Promise<void>(resolve => { arrive = resolve })
+    const lookupGate = new Promise<void>(resolve => { release = resolve })
+    await page.route('**/rest/v1/post_comments?**', async route => {
+      const request = route.request()
+      if (request.method() !== 'GET') return route.fallback()
+      const url = new URL(request.url())
+      const one = (request.headers().accept || '').includes('vnd.pgrst.object')
+      if (url.searchParams.get('id') === `eq.${replies.nested.id}`) {
+        arrive()
+        await lookupGate
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(one ? replies.nested : [replies.nested]) })
+      }
+      // The page before the newest one holds the two older replies.
+      const earlier = url.searchParams.has('or')
+      const rows = url.searchParams.get('post_id') !== `eq.${postId}` ? [] : earlier ? [replies.nested, replies.top] : [...newer].reverse()
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rows) })
+    })
+    const answered = () => page.waitForResponse(response => response.url().includes(`id=eq.${replies.nested.id}`))
+    return { lookupOut, release, answered, newest: newer[newer.length - 1] }
+  }
+
   for (const written of [false, true]) for (const change of ['typed on', 'picked another reply'] as const) {
     test(`Send for a kept answer to a reply sends nothing when the reader ${change} while it reads the replies again (${written ? 'it was written' : 'it was lost'})`, async ({ page }) => {
       const started = await spySends(page)
@@ -941,6 +971,39 @@ test.describe('a reply a signed-in reader did not send', () => {
     await expect(box(page)).toHaveValue(KEPT)
     expect(replies.writes).toEqual([])
   })
+
+  test('Send for a kept answer to an older reply sends nothing once the reader picks another reply during its lookup', async ({ page }) => {
+    const started = await spySends(page)
+    const replies = await openTopicSignedIn(page)
+    await page.locator('.cs-item-child .cs-reply-btn').click()
+    await box(page).fill(KEPT)
+    await expect.poll(() => keptInStorage(page)).toContain(replies.nested.id)
+    await leaveTopic(page)
+    const unread = await holdReplies(page)
+    unread.answer('failure')
+    const sends = await loseSends(page, replies)
+    await openTopicAgain(page)
+    await expect(page.locator('.cs-error')).toBeVisible()
+    await page.locator('.send-btn').click()
+    await expect(page.locator('.reply-failed')).toBeVisible()
+    unread.holdAgain()
+    unread.answer('rows')
+    sends.set('answer')
+    const thread = await lengthenThread(page, replies, TOPIC.id)
+    await page.locator('.send-btn').click()
+    await thread.lookupOut
+    await page.locator('.cs-item').filter({ hasText: thread.newest.content }).first().locator('.cs-reply-btn').first().click()
+    await expect(page.locator('.reply-bar')).toContainText('Thread Starter')
+    const before = await started()
+    const answered = thread.answered()
+    thread.release()
+    await answered
+    expect(await started()).toBe(before)
+    await expect(box(page)).toHaveValue(KEPT)
+    await expect(page.locator('.reply-bar')).toContainText('Thread Starter')
+    expect(replies.writes).toEqual([])
+  })
+
 
   test.describe('in the reply sheet of an update', () => {
     async function openSheetSignedIn(page: Page) {
@@ -1271,42 +1334,53 @@ test.describe('a reply a signed-in reader did not send', () => {
       unread.holdAgain()
       unread.answer('rows')
       sends.set('answer')
-      // Now the update has a full page of newer replies, and the one answered is further back: its
-      // lookup by id waits.
-      const newer = Array.from({ length: 100 }, (_, n) => ({
-        ...replies.top, id: `44444444-4444-4444-8444-${String(300 + n).padStart(12, '0')}`, content: `Newer reply ${n}`,
-        created_at: new Date(Date.UTC(2026, 10, 3, 0, n)).toISOString(),
-      }))
-      let arrive!: () => void
-      let release!: () => void
-      const lookupOut = new Promise<void>(resolve => { arrive = resolve })
-      const lookupGate = new Promise<void>(resolve => { release = resolve })
-      await page.route('**/rest/v1/post_comments?**', async route => {
-        const request = route.request()
-        if (request.method() !== 'GET') return route.fallback()
-        const url = new URL(request.url())
-        const one = (request.headers().accept || '').includes('vnd.pgrst.object')
-        if (url.searchParams.get('id') === `eq.${replies.nested.id}`) {
-          arrive()
-          await lookupGate
-          return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(one ? replies.nested : [replies.nested]) })
-        }
-        const rows = url.searchParams.get('post_id') === `eq.${UPDATE.id}` ? [...newer].reverse() : []
-        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rows) })
-      })
+      const thread = await lengthenThread(page, replies, UPDATE.id)
       await sheet.locator('.ci-send').click()
-      await lookupOut
+      await thread.lookupOut
       await close()
       await openOn(1)
       await expect(sheet.locator('textarea')).toHaveValue('A draft under the other update')
       await sheet.locator('textarea').fill('A draft under the other update, typed on')
       const before = await started()
-      const answered = page.waitForResponse(response => response.url().includes(`id=eq.${replies.nested.id}`))
-      release()
+      const answered = thread.answered()
+      thread.release()
       await answered
       expect(await started()).toBe(before)
       await expect(sheet.locator('textarea')).toHaveValue('A draft under the other update, typed on')
       expect(replies.writes).toEqual([])
     })
+
+    test('Send for a kept answer to an older reply in the sheet sends nothing once the reader picks another reply during its lookup', async ({ page }) => {
+      const started = await spySends(page)
+      const { replies, sheet, open, close } = await openSheetSignedIn(page)
+      await sheet.locator('.cs-item-child .cs-reply-btn').click()
+      await sheet.locator('textarea').fill(KEPT)
+      await expect.poll(() => keptInStorage(page)).toContain(replies.nested.id)
+      await close()
+      const unread = await holdReplies(page)
+      unread.answer('failure')
+      const sends = await loseSends(page, replies)
+      await open()
+      await expect(sheet.locator('.ci-error')).toBeVisible()
+      await sheet.locator('.ci-send').click()
+      await expect(sheet.locator('.reply-failed')).toBeVisible()
+      unread.holdAgain()
+      unread.answer('rows')
+      sends.set('answer')
+      const thread = await lengthenThread(page, replies, UPDATE.id)
+      await sheet.locator('.ci-send').click()
+      await thread.lookupOut
+      await sheet.locator('.cs-item').filter({ hasText: thread.newest.content }).first().locator('.cs-reply-btn').first().click()
+      await expect(sheet.locator('.ci-reply-bar')).toContainText('Thread Starter')
+      const before = await started()
+      const answered = thread.answered()
+      thread.release()
+      await answered
+      expect(await started()).toBe(before)
+      await expect(sheet.locator('textarea')).toHaveValue(KEPT)
+      await expect(sheet.locator('.ci-reply-bar')).toContainText('Thread Starter')
+      expect(replies.writes).toEqual([])
+    })
+
   })
 })

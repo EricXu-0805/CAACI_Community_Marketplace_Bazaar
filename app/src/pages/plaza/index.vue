@@ -2888,6 +2888,8 @@ async function onCommentTap(c: PostComment) {
   }) || !currentUser.value) return
   if (replyRestricted.value || commentingPost.value?.locked_at || isPendingComment(c)) return
   replyTo.value = c
+  // A reply the reader picks replaces one still to be looked up.
+  returnedReplyTo.value = null
   inputFocused.value = true
 }
 
@@ -2945,6 +2947,7 @@ async function onCommentLongPress(c: PostComment) {
   const reply = () => {
     if (replyRestricted.value) return
     replyTo.value = c
+    returnedReplyTo.value = null
     inputFocused.value = true
   }
   const confirmDelete = () => uni.showModal({

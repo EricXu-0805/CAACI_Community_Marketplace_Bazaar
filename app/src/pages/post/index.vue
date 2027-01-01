@@ -1228,6 +1228,8 @@ async function onCommentTap(c: PostComment) {
   }) || !currentUser.value) return
   if (replyRestricted.value || post.value?.locked_at) return
   replyTo.value = c
+  // A reply the reader picks replaces one still to be looked up.
+  returnedReplyToId.value = ''
 }
 
 async function onToggleCommentLike(comment: PostComment) {
@@ -1390,7 +1392,7 @@ async function onCommentLongPress(c: PostComment) {
   const actions: Array<{ label: string; run: () => void }> = isMine
     ? [{ label: t('plaza.delete'), run: confirmDelete }]
     : [
-      ...(post.value?.locked_at ? [] : [{ label: t('plaza.reply'), run: () => { if (!replyRestricted.value) replyTo.value = c } }]),
+      ...(post.value?.locked_at ? [] : [{ label: t('plaza.reply'), run: () => { if (!replyRestricted.value) { replyTo.value = c; returnedReplyToId.value = '' } } }]),
       { label: t('plaza.reportComment'), run: () => promptReport('comment', c.id) },
       { label: t('plaza.reportUser'), run: () => promptReportUser(c.user_id) },
     ]
