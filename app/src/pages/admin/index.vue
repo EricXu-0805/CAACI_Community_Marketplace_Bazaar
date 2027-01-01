@@ -841,10 +841,10 @@
         <text id="admin-reason-title" class="reason-title">{{ reasonPrompt.title }}</text>
         <text id="admin-reason-impact" class="reason-impact">{{ reasonPrompt.content }}</text>
         <label for="admin-reason-input" class="reason-label">{{ reasonPrompt.placeholderText }}</label>
-        <textarea id="admin-reason-input" v-model="reasonText" class="reason-input" :aria-label="reasonPrompt.placeholderText" :maxlength="1000" :auto-height="false" />
+        <textarea id="admin-reason-input" v-model="reasonText" class="reason-input" :aria-label="reasonPrompt.placeholderText" :maxlength="1000" :auto-height="false" :disabled="reasonSending" />
         <view class="reason-actions">
-          <button class="reason-cancel" @click="closeReasonPrompt()">{{ t('filter.cancel') }}</button>
-          <button class="reason-confirm" @click="confirmReasonPrompt">{{ reasonPrompt.confirmText || t('admin.confirmAction') }}</button>
+          <button :class="['reason-cancel', { disabled: reasonSending }]" :disabled="reasonSending" :aria-disabled="reasonSending ? 'true' : 'false'" @click="reasonSending || closeReasonPrompt()">{{ t('filter.cancel') }}</button>
+          <button :class="['reason-confirm', { disabled: reasonSending }]" :disabled="reasonSending" :aria-disabled="reasonSending ? 'true' : 'false'" @click="confirmReasonPrompt">{{ reasonSending ? t('suspended.submitting') : (reasonPrompt.confirmText || t('admin.confirmAction')) }}</button>
         </view>
       </view>
     </view>
@@ -4748,22 +4748,24 @@ function governTopic(p: CommunityPostRow, label: string, change: Record<string, 
     placeholderText: t('admin.governReasonPh'),
     confirmText: label,
     success: async (r) => {
-      if (!r.confirm || !isAdminSessionOwnerCurrent(owner) || moderationMutationBusy(mutationKey)) return
+      if (!r.confirm || !isAdminSessionOwnerCurrent(owner) || moderationMutationBusy(mutationKey)) return false
       const reason = moderationReasonOrNotify(r.content)
-      if (reason === null) return
-      if (!beginModerationMutation(mutationKey)) return
+      if (reason === null) return false
+      if (!beginModerationMutation(mutationKey)) return false
       try {
         const result = await apiPost<{ media_restore_pending?: boolean }>({ ...change, reason }, owner, async () => {
           if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
           await loadTab('community_posts', owner, true)
           if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
         })
-        if (!isAdminSessionOwnerCurrent(owner)) return
+        if (!isAdminSessionOwnerCurrent(owner)) return false
         // The topic is back either way; its photos may still be on their way.
         if (result.media_restore_pending) uni.showModal({ title: label, content: t('admin.mediaRestorePending'), showCancel: false })
         else uni.showToast({ title: t('admin.toastGovernDone'), icon: 'success' })
+        return true
       } catch (err: any) {
         showAdminRequestError(err, t('admin.toastGovernFailed'))
+        return false
       } finally {
         if (isAdminSessionOwnerCurrent(owner)) endModerationMutation(mutationKey)
       }
@@ -4786,20 +4788,22 @@ function governEvent(e: CommunityEventRow, label: string, action: 'create_event_
     placeholderText: t('admin.governReasonPh'),
     confirmText: label,
     success: async (r) => {
-      if (!r.confirm || !isAdminSessionOwnerCurrent(owner) || moderationMutationBusy(mutationKey)) return
+      if (!r.confirm || !isAdminSessionOwnerCurrent(owner) || moderationMutationBusy(mutationKey)) return false
       const reason = moderationReasonOrNotify(r.content)
-      if (reason === null) return
-      if (!beginModerationMutation(mutationKey)) return
+      if (reason === null) return false
+      if (!beginModerationMutation(mutationKey)) return false
       try {
         await apiPost({ action, event_id: e.id, reason }, owner, async () => {
           if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
           await loadTab('community_events', owner, true)
           if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
         })
-        if (!isAdminSessionOwnerCurrent(owner)) return
+        if (!isAdminSessionOwnerCurrent(owner)) return false
         uni.showToast({ title: t('admin.toastGovernDone'), icon: 'success' })
+        return true
       } catch (err: any) {
         showAdminRequestError(err, t('admin.toastGovernFailed'))
+        return false
       } finally {
         if (isAdminSessionOwnerCurrent(owner)) endModerationMutation(mutationKey)
       }
@@ -4994,10 +4998,12 @@ interface ModerationReasonPrompt {
   placeholderText: string
   confirmText?: string
   confirmColor?: string
-  success: (result: { confirm: boolean; content: string }) => void | Promise<void>
+  // true when the request is done and the dialog may close; false keeps the dialog and its reason.
+  success: (result: { confirm: boolean; content: string }) => Promise<boolean>
 }
 const reasonPrompt = ref<ModerationReasonPrompt | null>(null)
 const reasonText = ref('')
+const reasonSending = ref(false)
 const reasonDialogEl = ref<unknown>(null)
 let reasonOpener: HTMLElement | null = null
 let reasonFocusEpoch = 0
@@ -5017,6 +5023,7 @@ function showModerationReason(prompt: ModerationReasonPrompt) {
 function closeReasonPrompt(restoreFocus = true) {
   reasonPrompt.value = null
   reasonText.value = ''
+  reasonSending.value = false
   const opener = reasonOpener
   reasonOpener = null
   const epoch = ++reasonFocusEpoch
@@ -5024,19 +5031,23 @@ function closeReasonPrompt(restoreFocus = true) {
     if (restoreFocus && epoch === reasonFocusEpoch && typeof document !== 'undefined' && opener && document.contains(opener)) opener.focus()
   })
 }
-function confirmReasonPrompt() {
+async function confirmReasonPrompt() {
   const prompt = reasonPrompt.value
-  if (!prompt) return
+  if (!prompt || reasonSending.value) return
   const content = moderationReasonOrNotify(reasonText.value)
   if (content === null) return
-  closeReasonPrompt()
-  void prompt.success({ confirm: true, content })
+  reasonSending.value = true
+  try {
+    if (await prompt.success({ confirm: true, content }) && reasonPrompt.value === prompt) closeReasonPrompt()
+  } finally {
+    if (reasonPrompt.value === prompt) reasonSending.value = false
+  }
 }
 useDomKeydown(reasonDialogEl, event => {
   if (event.key === 'Escape') {
     event.preventDefault()
     event.stopPropagation()
-    closeReasonPrompt()
+    if (!reasonSending.value) closeReasonPrompt()
   } else if (event.key === 'Tab' && typeof document !== 'undefined') {
     const dialog = resolveHtmlElement(reasonDialogEl.value)
     const focusables = Array.from(dialog?.querySelectorAll<HTMLElement>('textarea, button') || [])
@@ -5081,9 +5092,9 @@ function onDecideAppeal(a: AppealRow, decision: AppealDecision) {
         ? '#c0392b'
         : '#4A6178',
     success: async (r) => {
-      if (!r.confirm || !isAdminSessionOwnerCurrent(owner) || appealDecisionIds.value.includes(a.id)) return
+      if (!r.confirm || !isAdminSessionOwnerCurrent(owner) || appealDecisionIds.value.includes(a.id)) return false
       const reason = moderationReasonOrNotify(r.content)
-      if (reason === null) return
+      if (reason === null) return false
       appealDecisionIds.value = [...appealDecisionIds.value, a.id]
       try {
         await apiPost(
@@ -5111,8 +5122,10 @@ function onDecideAppeal(a: AppealRow, decision: AppealDecision) {
             duration: decision === 'more_information_required' ? 5000 : 2000,
           })
         }
+        return true
       } catch (err) {
-        if (!isAdminSessionOwnerCurrent(owner)) return
+        if (!isAdminSessionOwnerCurrent(owner)) return false
+        // Somebody else decided first: the reason has nothing left to decide.
         if (err instanceof Error && err.message === 'appeal_already_decided') {
           try {
             await refreshAppealDecisionState(owner)
@@ -5122,9 +5135,10 @@ function onDecideAppeal(a: AppealRow, decision: AppealDecision) {
           } catch (refreshError) {
             showAdminRequestError(refreshError, t('admin.appealAlreadyDecidedRefreshFailed'))
           }
-        } else {
-          showAdminRequestError(err, t('admin.appealDecisionFailed'))
+          return true
         }
+        showAdminRequestError(err, t('admin.appealDecisionFailed'))
+        return false
       } finally {
         if (isAdminSessionOwnerCurrent(owner)) {
           appealDecisionIds.value = appealDecisionIds.value.filter(id => id !== a.id)
@@ -5192,10 +5206,10 @@ function onTakedownContent(row: any) {
     confirmText: t('admin.takedownConfirm'),
     confirmColor: '#c0392b',
     success: async (r) => {
-      if (!r.confirm || !isAdminSessionOwnerCurrent(owner) || moderationMutationBusy(mutationKey)) return
+      if (!r.confirm || !isAdminSessionOwnerCurrent(owner) || moderationMutationBusy(mutationKey)) return false
       const reason = moderationReasonOrNotify(r.content)
-      if (reason === null) return
-      if (!beginModerationMutation(mutationKey)) return
+      if (reason === null) return false
+      if (!beginModerationMutation(mutationKey)) return false
       try {
         const result = await apiPost<{ media_cleanup_pending?: boolean; media_cache_pending?: boolean }>({
           action: 'takedown_content',
@@ -5225,8 +5239,10 @@ function onTakedownContent(row: any) {
             uni.showToast({ title: t('admin.toastTakedownDone'), icon: 'success' })
           }
         }
+        return true
       } catch (err: any) {
         showAdminRequestError(err, t('admin.toastTakedownFailed'))
+        return false
       } finally {
         if (isAdminSessionOwnerCurrent(owner)) endModerationMutation(mutationKey)
       }
@@ -5256,10 +5272,10 @@ function onLiftSuspension(s: {
     placeholderText: t('admin.liftReasonPh'),
     confirmText: t('admin.liftConfirm'),
     success: async (r) => {
-      if (!r.confirm || !isAdminSessionOwnerCurrent(owner) || moderationMutationBusy(mutationKey)) return
+      if (!r.confirm || !isAdminSessionOwnerCurrent(owner) || moderationMutationBusy(mutationKey)) return false
       const reason = moderationReasonOrNotify(r.content)
-      if (reason === null) return
-      if (!beginModerationMutation(mutationKey)) return
+      if (reason === null) return false
+      if (!beginModerationMutation(mutationKey)) return false
       try {
         await apiPost(
           { action: 'lift_suspension', suspension_id: s.id, reason },
@@ -5274,8 +5290,10 @@ function onLiftSuspension(s: {
         if (isAdminSessionOwnerCurrent(owner)) {
           uni.showToast({ title: t('admin.toastLifted'), icon: 'success' })
         }
+        return true
       } catch (err: any) {
         showAdminRequestError(err, t('admin.toastLiftFailed'))
+        return false
       } finally {
         if (isAdminSessionOwnerCurrent(owner)) endModerationMutation(mutationKey)
       }
@@ -5324,10 +5342,10 @@ function onBanPrompt(targetId: string, nickname?: string) {
         placeholderText: t(warning ? 'admin.warnReasonPh' : 'admin.banReasonPh'),
         confirmText: warning ? t('admin.warnConfirm') : undefined,
         success: async (r) => {
-          if (!r.confirm || !isAdminSessionOwnerCurrent(owner) || moderationMutationBusy(mutationKey)) return
+          if (!r.confirm || !isAdminSessionOwnerCurrent(owner) || moderationMutationBusy(mutationKey)) return false
           const reason = moderationReasonOrNotify(r.content)
-          if (reason === null) return
-          if (!beginModerationMutation(mutationKey)) return
+          if (reason === null) return false
+          if (!beginModerationMutation(mutationKey)) return false
           try {
             await apiPost({
               action: 'apply_ban',
@@ -5344,8 +5362,10 @@ function onBanPrompt(targetId: string, nickname?: string) {
             if (isAdminSessionOwnerCurrent(owner)) {
               uni.showToast({ title: t(warning ? 'admin.toastWarned' : 'admin.toastBanApplied'), icon: 'success' })
             }
+            return true
           } catch (err: any) {
             showAdminRequestError(err, t(warning ? 'admin.toastWarnFailed' : 'admin.toastBanFailed'))
+            return false
           } finally {
             if (isAdminSessionOwnerCurrent(owner)) endModerationMutation(mutationKey)
           }
@@ -5385,6 +5405,9 @@ function isExpired(endsAt: string | null): boolean {
 .reason-cancel, .reason-confirm { flex: 1; margin: 0; min-height: 44px; border-radius: 12px; font-size: 15px; }
 .reason-cancel { background: var(--bg-subtle); color: var(--ink); }
 .reason-confirm { background: var(--accent-action); color: var(--ink-inverse); }
+// uni paints a disabled button grey; while a reason is being sent both keep their colours, dimmed.
+.reason-cancel.disabled { background: var(--bg-subtle); color: var(--ink); opacity: .6; }
+.reason-confirm.disabled { background: var(--accent-action); color: var(--ink-inverse); opacity: .6; }
 @keyframes reasonEnter { from { opacity: .65; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .reason-dialog { animation: none; } }
 

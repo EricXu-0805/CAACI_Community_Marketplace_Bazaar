@@ -332,3 +332,78 @@ test.describe('the buttons of the reason dialog can be seen', () => {
     })
   }
 })
+
+test.describe('a reason stays until the request has an answer', () => {
+  type Answer = { status: number; json: unknown }
+  const ok: Answer = { status: 200, json: { ok: true, data: TOKEN_ID } }
+
+  // Opens the reason dialog of admin.lockReplies. Each POST waits for the answer the test hands over,
+  // in the order the POSTs came; a route added after openConsole's is asked first.
+  async function openLockDialog(page: Page) {
+    const official = topic({ id: uuid(3), title: 'Read this first', is_official: true })
+    await openConsole(page, { topics: status => (status === 'hidden' ? [] : [official]) })
+    const posts: Array<{ body: Record<string, unknown>; answer: (value: Answer) => void }> = []
+    await page.route(url => url.pathname.startsWith('/api/'), async route => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      const answered = new Promise<Answer>(resolve => posts.push({ body: route.request().postDataJSON(), answer: resolve }))
+      const { status, json } = await answered
+      return route.fulfill({ status, json })
+    })
+    await page.getByRole('tab', { name: text('admin.tabTopics'), exact: true }).click()
+    await page.locator(`.card[data-topic-id="${official.id}"]`).getByRole('button', { name: text('admin.lockReplies'), exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: text('admin.lockReplies') })
+    await expect(dialog).toBeVisible()
+    return { dialog, posts, box: page.locator('#admin-reason-input textarea'), mask: page.locator('.reason-mask') }
+  }
+  const besideTheDialog = { position: { x: 4, y: 4 } }
+
+  test('a refused request leaves the dialog open with its reason, and a second press sends again', async ({ page }) => {
+    const { dialog, posts, box } = await openLockDialog(page)
+    await box.fill(REASON)
+    await dialog.locator('.reason-confirm').click()
+    await expect.poll(() => posts.length).toBe(1)
+    posts[0].answer({ status: 409, json: { error: 'admin_mutation_conflict' } })
+    await expect(page.getByText(text('admin.toastMutationConflict'), { exact: true })).toBeVisible()
+    await expect(dialog).toBeVisible()
+    await expect(box).toHaveValue(REASON)
+    await expect(dialog.locator('.reason-confirm')).toHaveText(text('admin.lockReplies'))
+    await dialog.locator('.reason-confirm').click()
+    await expect.poll(() => posts.length).toBe(2)
+    expect(posts[1].body).toMatchObject({ action: 'set_post_locked', locked: true, reason: REASON })
+    posts[1].answer(ok)
+    await expect(dialog).toHaveCount(0)
+  })
+
+  test('while the request is out the reason and the dialog stay, and nothing closes it', async ({ page }) => {
+    const { dialog, posts, box, mask } = await openLockDialog(page)
+    await box.fill(REASON)
+    await dialog.locator('.reason-confirm').click()
+    await expect.poll(() => posts.length).toBe(1)
+    await expect(dialog.locator('.reason-confirm')).toHaveText(text('suspended.submitting'))
+    await expect(dialog.locator('.reason-confirm')).toHaveAttribute('aria-disabled', 'true')
+    await expect(dialog.locator('.reason-cancel')).toHaveAttribute('aria-disabled', 'true')
+    // uni draws a disabled box on Safari as a read-only one.
+    await expect(box).not.toBeEditable()
+    await dialog.locator('.reason-cancel').click({ force: true })
+    await mask.click(besideTheDialog)
+    await dialog.focus()
+    await page.keyboard.press('Escape')
+    await dialog.locator('.reason-confirm').click({ force: true })
+    await expect(dialog).toBeVisible()
+    await expect(box).toHaveValue(REASON)
+    expect(posts).toHaveLength(1)
+    posts[0].answer(ok)
+    await expect(dialog).toHaveCount(0)
+  })
+
+  test('a request the session no longer may send leaves no dialog behind', async ({ page }) => {
+    const { dialog, posts, box } = await openLockDialog(page)
+    await box.fill(REASON)
+    await dialog.locator('.reason-confirm').click()
+    await expect.poll(() => posts.length).toBe(1)
+    posts[0].answer({ status: 401, json: { error: 'unauthorized' } })
+    await expect(page.getByRole('button', { name: 'Unlock', exact: true })).toBeVisible()
+    await expect(dialog).toHaveCount(0)
+    await expect(page.locator('.reason-mask')).toHaveCount(0)
+  })
+})
