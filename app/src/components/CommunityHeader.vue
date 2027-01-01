@@ -260,6 +260,18 @@ function goTab(url: string) { uni.switchTab({ url }) }
 .cx-login, .cx-join { flex: none; font-size: 14px; line-height: var(--space-7); white-space: nowrap; cursor: pointer; }
 .cx-login { color: var(--ink-soft); }
 .cx-join { padding: 0 var(--space-3); border-radius: var(--radius-sm); color: var(--ink); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-bold); }
+/*
+ * Below 1280 the region label gives way first, so that the search keeps room
+ * for its whole placeholder whichever sans-serif face the system picks: 160px
+ * leaves 112px (8em of its 14px text) inside the padding, icon and gap. The
+ * right side is as wide as its content, the language button at its full width.
+ */
+@media (max-width: 1279px) {
+  .cx-hdr .cx-region { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .cx-right { min-width: auto; }
+  .cx-lang { min-width: max-content; }
+  .cx-search { min-width: 160px; }
+}
 /* #endif */
 
 /* ---- phone top bar and board chips ---- */

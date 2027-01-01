@@ -2,6 +2,36 @@ import { test, expect, type Page, type Request } from '@playwright/test'
 import { serveSignIn, signInWithPassword } from './sign-in-fixture'
 import { SEARCH_READER, SEARCH_WORDS, seedSearchRequest, searchForRequest } from './saved-search-request-fixture'
 
+const wordsAsked = (page: Page) => {
+  const asked: string[] = []
+  page.on('request', request => {
+    if (request.url().includes('/rpc/search_items_fuzzy')) asked.push(request.postData() || '')
+  })
+  return asked
+}
+
+// A second read of the same words took the drawn list away for a moment, and a tap in that moment was lost.
+test('a search from a search page opened directly asks for its words once', async ({ page }) => {
+  await seedSearchRequest(page)
+  const asked = wordsAsked(page)
+  await searchForRequest(page)
+  // Words that are typed on the page wait 300 ms before they are asked for.
+  await page.evaluate(() => new Promise(done => setTimeout(done, 600)))
+  expect(asked).toHaveLength(1)
+  expect(asked[0]).toContain(SEARCH_WORDS)
+})
+
+test('a search from a home page that has its list asks for its words once', async ({ page }) => {
+  await seedSearchRequest(page)
+  await page.goto('/#/pages/index/index')
+  await expect(page.locator('.empty .empty-btn').first()).toBeVisible()
+  const asked = wordsAsked(page)
+  await searchForRequest(page)
+  await page.evaluate(() => new Promise(done => setTimeout(done, 600)))
+  expect(asked).toHaveLength(1)
+  expect(asked[0]).toContain(SEARCH_WORDS)
+})
+
 for (const lang of ['zh', 'en'] as const) {
   test(`an empty search opens a request form for the signed-in reader in ${lang}`, async ({ page }) => {
     const f = await seedSearchRequest(page, { lang })
