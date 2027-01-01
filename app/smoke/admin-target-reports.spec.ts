@@ -486,6 +486,25 @@ test.describe('a report is closed where it is read', () => {
     await expect(button(page, 'admin.resolveAll')).toHaveCount(0)
     await expect(button(page, 'admin.dismissAll')).toHaveCount(0)
   })
+
+  test('after a removal, a reason dialog closed without sending gives the focus back to its opener', async ({ page }) => {
+    const { writes } = await fixture(page)
+    await open(page)
+    await remove(page)
+    await expect(removedLine(page)).toBeFocused()
+    const ban = button(page, 'admin.banAuthor')
+    for (const close of ['cancel', 'escape'] as const) {
+      await ban.click()
+      await page.locator('.uni-actionsheet__cell').filter({ hasText: text('admin.banL1') }).click()
+      await expect(page.locator('.reason-dialog')).toBeFocused()
+      if (close === 'cancel') await page.locator('.reason-cancel').click()
+      else await page.keyboard.press('Escape')
+      await expect(page.locator('.reason-mask')).toHaveCount(0)
+      await expect(removedLine(page)).not.toBeFocused()
+      await expect(ban).toBeFocused()
+    }
+    expect(writes.map(write => write.action)).toEqual(['takedown_content'])
+  })
 })
 
 test.describe('somebody else was faster', () => {

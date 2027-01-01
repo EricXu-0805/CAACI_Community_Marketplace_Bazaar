@@ -5147,14 +5147,18 @@ async function goneMeanwhile(
   return true
 }
 // After a removal, or a sanction given while it is shown, the panel reads its report again and keeps it open.
+let removedLineFocusOwed = false
 async function showRemovedInDetail(row: { id: string } | null) {
   if (!row || !detailOpen.value || detailKind.value !== 'report' || detailTargetId.value !== row.id) return
   detailRemoved.value = true
+  removedLineFocusOwed = true
   await loadAdminDetail('report', row.id, false)
 }
-// Once that report stands again and no reason is asked for, the line saying what is left takes the focus.
+// Once that report stands again and no reason is asked for, the line saying what is left takes the focus, once
+// per removal or sanction: a dialog closed later gives the focus back to its opener.
 watch(() => detailRemoved.value && !!detailRow.value && !detailLoading.value && !reasonPrompt.value, ready => {
-  if (!ready) return
+  if (!ready || !removedLineFocusOwed) return
+  removedLineFocusOwed = false
   nextTick(() => {
     const line = resolveHtmlElement(detailRemovedLineEl.value)
     if (!line) return
