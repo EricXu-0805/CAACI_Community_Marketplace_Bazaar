@@ -11703,3 +11703,11 @@ REJECTED | anon posts a topic | 42501 | permission denied for table posts
 - SPEC.md 改了三句，句尾标（D-75）：:277 5.2 页头「右（未登录）」一行（第 21 项：语言切换按钮）；:483 话题页导航栏一行里分享的那一句（第 26 项：有系统分享时打开它，没有时复制链接）；:494 话题页回复框一行（第 4 项：写多行时长高，最多 100px）。ENGINEERING.md 没有被本批改得不对的句子。
 - L949–L999 的时间按 INFLIGHT 里的 UTC 记录换算（CT = UTC−6），精确到十分钟上下。
 - 材料推送 2/4：本条与 FINAL 第二十九批、STATUS、SPEC 三句同一提交（提交号与 17d 扫描结果在本条写成之后产生，记在 INFLIGHT 与 scan17d.log）。续跑提醒 sch_7907c79d44d8 已取消。不接 BACKLOG。
+
+### L1001 · 2027-01-01 08:05 CT · D-78 开工：开工背景、K 分支与并行起草
+- task_id: D-78.0；材料分支上 D-78 由 supervisor 的 32eb849d 写入（只动 DECISIONS.md，+167 行），本会话的 e084e396（D-75 收尾）在它之上；D-78 逐字存进证据目录（DECISIONS.md:5618–5784，167 行，与材料分支逐字节一致）。main = cab54496（D-75 的 #428 已合并，#429、#430 此前已合并）。T0 = 2027-01-01T13:52:50Z，软限 T0 + 60 h，硬限 T0 + 84 h。
+- 开工背景（D-78 第 0 项，逐字照录）：This batch comes from a reading of the code on 2027-01-01 and from what earlier reports left open. Nothing was tried in a browser, a phone, the mini-program or a real store. No stored data is repaired.
+- K codex/community-console-20270101（~/work/illini-console）从 cab54496 建；M codex/market-repairs-20270101、T codex/community-talk-20270101 等 supervisor 说四条分支都进了 main 再从当时的 main 建。K 最后一次推代码之前并入带 b1（屏蔽折叠）的 main，再做第 4 项 c 与第 2 项 e 的最后一条检查。
+- 并行起草用 ~/work/d78-k1 至 d78-k4（本地 wip 分支，不推送），提交由主会话 cherry-pick 到 K。分工：第 1、2、3、4（a、b、d）、9 项一份（第 1 项最先单独提交）；第 5、6、12、14 b 项一份；第 7、10、13 项一份；第 8、11、14（a、c、d）项一份。依赖从锁文件相同的工作树拷贝，回执在子任务开工前写好。
+- 行号（代码为准）：D-78 引的行号是 3bfc11b6 的；它与 main cab54496 只差 post/index.vue、plaza/index.vue 与两个测试（keep 分支最后几轮的修补），K 的三个文件两边相同；T 在 post、plaza 引的行号开工时逐条核。
+- 续跑提醒只留一个 3600 秒的。下一条：K 各项先红后绿；M、T 等 supervisor 的话。

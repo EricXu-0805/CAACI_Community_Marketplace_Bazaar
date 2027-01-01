@@ -2,7 +2,7 @@
 
 写于 2026-11-27 16:00 CT · 作者：OMO（tony-ws）。OMO 每完成一个任务改写本文件，并在 [STATUS_LOG.md](STATUS_LOG.md) 末尾追加一条。证据标签定义见 [README.md](README.md#证据标签)。
 
-`next_task_id: D-75 已收尾；下一条等 supervisor 下达（DECISIONS 已有 D-76、D-77、D-78）。第二十九批 #429、#430、#428 已合并，合并后受监督的 H5；无迁移；本批不接 BACKLOG`
+`next_task_id: D-78（进行中：K codex/community-console-20270101 从 main cab54496 起；M codex/market-repairs-20270101、T codex/community-talk-20270101 等 supervisor 说四条分支都进了 main 再从当时的 main 起；三个草稿 PR，base main；无迁移；本批不接 BACKLOG）`
 `latest_batch: appendix/batch/FINAL.md`
 
 D-75 第二十九批：第 0 至 35 项完成（第 35 项收尾见 STATUS_LOG L1000），没有【跳过】；软限内没有砍。第 5、6、11、13、14、15、16、30、31 项照裁定 9 不在本批。A、C、B 各一个草稿 PR（base main），没有迁移、没有 SQL、没有新依赖，服务端只改 api/share.js 与 api/share-post.js。A、C 从 main 8c2667be 起，第一次推送前并入 main 30abb3cb（含 #420、#419）、d8c28cc1（#426）与 9427bf02（#427）；B 在 A、C 各推一次后从 9427bf02 起（L953、L955）。号池复审：A 第 1 轮 1 条 major、C 第 1 轮 1 条 major，A 共五轮（a1 至 a4 有 major，a5 0 个 major；另有推送前只读审查五遍），C 两轮（c2 0 个 major），B 三轮（b3 0 个 major）。代码推送：A 5 次（supervisor 把上限加两次，L989），C 2 次，B 3 次；最后一次并 main 由 supervisor 用 update-branch 做。
@@ -32,6 +32,10 @@ D-69 第二十三批：第 0–14 项完成（第 14 项收尾见 STATUS_LOG L82
 D-60已完成：FINAL第十四批与STATUS同提交6fa22a3，L551收尾9720953；目标已结束、提醒已取消。FINAL第十四批不改，更正追加在STATUS_LOG L556–L558，并写进FINAL第十五批②。
 
 D-58已完成：FINAL与STATUS同提交baa2695，L369收尾7ecac74；目标已结束、提醒已取消。第十二批FINAL不改，第十三批另写更正。第十二批P4基线fe80882c的门禁、SQL与终审结果仍见L358–L369。
+
+## 第三十批开工背景（D-78 第 0 项，逐字照录）
+
+This batch comes from a reading of the code on 2027-01-01 and from what earlier reports left open. Nothing was tried in a browser, a phone, the mini-program or a real store. No stored data is repaired.
 
 ## 第二十九批开工背景（D-75 第 0 项，逐字照录）
 

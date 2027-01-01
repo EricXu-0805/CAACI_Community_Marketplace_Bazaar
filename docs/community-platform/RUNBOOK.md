@@ -175,6 +175,10 @@ rm "$T"/node-$V-linux-x64.tar.xz "$T"/SHASUMS256.txt && rmdir "$T"
 | ~/work/illini-steps | codex/community-steps-20261231（从 main 8c2667be 起，D-75 裁定 2；未推送） | D-75 第 8、9、19、21、22、25、28、29、33 项与第 20 项 c（C） | 同上 |
 | ~/work/illini-saved | codex/community-saved-20261231（A、C 各推过一次后从当时的 main 起，D-75 裁定 2；未建） | D-75 第 10、12、17、18、23 项与第 20 项 b（B） | 同上 |
 | ~/work/d75-a1 至 d75-a4、d75-c1 至 d75-c4 | 本地 wip/d75-<名>-20261231（从 8c2667be 起），都不推送 | D-75 并行起草 A、C 的各项；提交由主会话 cherry-pick 到 A、C | D-75 收尾时用不带 --force 的 `git worktree remove` 移除；wip 本地分支保留，不推送 |
+| ~/work/illini-console | codex/community-console-20270101（从 main cab54496 起，D-78 裁定 1；未推送） | D-78 第 1 至 14 项（K：值班后台与受限页） | umask 022 后建，目录 755；D-78 具名授权的表外分支；合并后受监督的 H5 |
+| ~/work/illini-market-repairs | codex/market-repairs-20270101（supervisor 说四条分支都进了 main 后从当时的 main 起，D-78 裁定 1；未建） | D-78 第 15 至 19 项（M） | 同上 |
+| ~/work/illini-talk | codex/community-talk-20270101（同 M 的时点，D-78 裁定 1；未建） | D-78 第 20 至 30 项（T） | 同上 |
+| ~/work/d78-k1 至 d78-k4 | 本地 wip/d78-<名>-20270101（从 cab54496 起），都不推送 | D-78 并行起草 K 的各项；提交由主会话 cherry-pick 到 K | D-78 收尾时用不带 --force 的 `git worktree remove` 移除；wip 本地分支保留，不推送 |
 | ~/work/d68-pb、~/work/d68-pc、~/work/d68-h、~/work/d68-hui、~/work/d68-r | 本地 wip/d68-pb-20261222、wip/d68-pc-20261222、wip/d68-h-20261222、wip/d68-hui-20261222（从 053fc54a 起）与 wip/d68-r-20261222（从 Q 的 88410ff4 起），都不推送；已 remove（D-68 收尾，工作区干净，不带 --force；本地分支保留） | D-68 并行起草；提交由主会话 cherry-pick 到 P、R | D-68 收尾时 `git worktree remove`（不带 --force） |
 | ~/work/caaciorg | feat/public-events-feed；origin = fork EricXu-0805/caaciorg，upstream = a2751012962/caaciorg | P4.3 | 按 BACKLOG P4.3 的命令：E8 之前只读 clone 上游并把 remote 改名为 upstream，在本地写；E8 之后再加 fork 为 origin 并推送。git 已配置用 gh 做凭据（2026-11-12 核对） |
 | ~/work/demo-publish | 不是 git 目录 | demo 预览部署（P1.13、BRAND.7）。全机只有这里允许有 .vercel | 见 §9 |
