@@ -237,6 +237,10 @@ const OPTIONAL_ROUTE_PARAMS = new Map<string, ReadonlyMap<string, OptionalParamR
         : null
     )],
   ])],
+  // The member's topic lists: an unknown view opens the first of them, as the page itself does.
+  ['/pages/my-topics/index', new Map<string, OptionalParamRule>([
+    ['view', value => (['mine', 'watched', 'saved'].includes(value) ? value : undefined)],
+  ])],
 ])
 
 const LOGIN_NO_PARAM_ROUTES = new Set([
@@ -256,6 +260,7 @@ const LOGIN_NO_PARAM_ROUTES = new Set([
   '/pages/profile/edit',
   '/pages/events/index',
   '/pages/event/create/index',
+  '/pages/my-topics/index',
 ])
 
 const LOGIN_UUID_ROUTES = new Set([

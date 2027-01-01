@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test'
 import { announced, installTopicFixture, text, topicUrl, READER, TOPIC } from './community-topic-fixture'
 import { supabaseRefForBuild } from './supabase-ref'
 import { CURRENT_CONSENT_VERSION } from '../src/legal'
+import { serveSignIn, signInWithPassword } from './sign-in-fixture'
 
 /*
  * P3.2: a member watches and saves a topic on its page, and both lists under
@@ -226,4 +227,17 @@ test('a signed-out visitor is sent to sign in and nothing is written', async ({ 
   await page.locator(save).click()
   await expect(page).toHaveURL(/pages\/login\/index/)
   expect(fixture.writes).toEqual([])
+})
+
+// D-78 item 22: a signed-out visitor who opens a topic list comes back to that list after signing in.
+test('a signed-out visitor who opens the saved topics signs in and is back on the saved topics', async ({ page }) => {
+  const fixture = await installTopicFixture(page, { user: null })
+  fixture.marks.post_bookmarks.add(TOPIC.id)
+  await serveSignIn(page)
+  await page.goto('/#/pages/my-topics/index?view=saved', { waitUntil: 'networkidle' })
+  await expect(page).toHaveURL(/pages\/login\/index/)
+  await signInWithPassword(page)
+  await expect(page).toHaveURL(/pages\/my-topics\/index\?view=saved/)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(text('profile.savedSection'))
+  await expect(page.locator('[data-test=topic-rows] .row-title')).toHaveText([TOPIC.title])
 })

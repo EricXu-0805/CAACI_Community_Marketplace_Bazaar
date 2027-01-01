@@ -553,3 +553,25 @@ test('pages that need an account stay out of the first-visit return', () => {
     '/pages/illini-verify/index', '/pages/admin/index',
   ]) assert.equal(intent.parseReturnRoute(target, 'welcome'), null, target)
 })
+
+// D-78 item 22: a sign-in started on one of the member's topic lists comes back to that list.
+test('a sign-in from a topic list of the member comes back to that list', () => {
+  const MY_TOPICS = '/pages/my-topics/index'
+  for (const view of ['mine', 'watched', 'saved']) {
+    const target = `${MY_TOPICS}?view=${view}`
+    const route = { path: MY_TOPICS, params: { view } }
+    assert.deepEqual(intent.parseReturnRoute(target, 'login'), route, target)
+    assert.equal(intent.canonicalReturnRoute(intent.parseReturnRoute(target, 'login')), target)
+    intent.clearLoginReturnIntent()
+    const nonce = intent.stageLoginReturnIntent(target, anonymousOwner, { nonce: 'nonce-topic-list1', now: 100 })
+    assert.equal(nonce, 'nonce-topic-list1', target)
+    assert.equal(intent.authorizeLoginReturnIntent(nonce, accountAOwner, { now: 200 }), true)
+    assert.equal(intent.consumeActiveAuthorizedLoginReturnIntent(accountAOwner, { now: 300 }), target)
+  }
+  intent.clearLoginReturnIntent()
+  // The page opens an unknown view as its first list, so the return keeps the page and drops the view.
+  assert.deepEqual(intent.parseReturnRoute(`${MY_TOPICS}?view=x`, 'login'), { path: MY_TOPICS, params: {} })
+  assert.deepEqual(intent.parseReturnRoute(MY_TOPICS, 'login'), { path: MY_TOPICS, params: {} })
+  assert.equal(intent.parseReturnRoute(`${MY_TOPICS}?view=mine&view=saved`, 'login'), null)
+  assert.equal(intent.parseReturnRoute(`${MY_TOPICS}?view=saved&tab=saved`, 'login'), null)
+})
