@@ -171,6 +171,46 @@ test('a failed list read leaves the detail and moderation action available', asy
   expect(submitted.postDataJSON()).toMatchObject({ action: 'takedown_content', target_type: 'item', target_id: TARGET })
 })
 
+test('content somebody else has just removed says so, closes the detail and leaves its report in the list', async ({ page }) => {
+  await fixture(page)
+  await open(page)
+  await expect(page.locator('.target-report')).toHaveCount(3)
+  const seen: string[] = []
+  await page.route(url => url.pathname.startsWith('/api/'), route => {
+    const request = route.request()
+    if (request.method() !== 'POST') {
+      seen.push(new URL(request.url()).searchParams.get('resource') || '')
+      return route.fallback()
+    }
+    seen.push(request.postDataJSON().action)
+    return route.fulfill({ status: 404, json: { error: 'admin_mutation_not_found' } })
+  })
+  await page.locator('.detail-body').getByRole('button', { name: text('admin.takedownContent'), exact: true }).click()
+  await page.locator('#admin-reason-input textarea').fill('Reviewed evidence')
+  await page.locator('.reason-confirm').click()
+  await expect(page.locator('uni-toast')).toContainText(text('admin.toastContentGone'))
+  await expect(page.locator('.detail-sheet')).toHaveCount(0)
+  await expect(page.locator('.card:has(.pill-count)')).toHaveCount(2)
+  // One write and one new read of the list, also after a moment in which another could have gone out.
+  await expect.poll(() => seen.length).toBe(2)
+  await page.waitForTimeout(300)
+  expect(seen).toEqual(['takedown_content', 'report_queue'])
+})
+
+test('the reason for a ban is asked over the menu of its levels, and the menu lies over the detail', async ({ page }) => {
+  await fixture(page)
+  await open(page)
+  await page.locator('.detail-body').getByRole('button', { name: text('admin.banAuthor'), exact: true }).click()
+  // A menu that closes stays a moment longer. Here its mask stays for good.
+  await page.addStyleTag({ content: '.uni-actionsheet__mask { display: block !important; }' })
+  await page.locator('.uni-actionsheet_toggle').getByText(text('admin.banL2'), { exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: text('admin.banConfirmTitle') })
+  await expect(dialog).toBeVisible()
+  await expect(page.locator('.uni-actionsheet__mask')).toBeVisible()
+  await dialog.locator('.reason-cancel').click()
+  await expect(dialog).toHaveCount(0)
+})
+
 test('switching reports or accounts discards late group reads', async ({ page }) => {
   let release!: () => void
   const gate = new Promise<void>(resolve => { release = resolve })

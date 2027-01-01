@@ -85,6 +85,7 @@ import { ref, shallowRef, computed, watch, onUnmounted } from 'vue'
 import { onShow, onHide } from '@dcloudio/uni-app'
 import { useAuth } from '../../composables/useAuth'
 import { useI18n } from '../../composables/useI18n'
+import { useModeration } from '../../composables/useModeration'
 import {
   notificationBodyText,
   notificationIcon,
@@ -112,6 +113,7 @@ import UIcon from '../../components/UIcon.vue'
 
 const { t, tc, lang } = useI18n()
 const { awaitAuthReady, requireAuth } = useAuth()
+const { blockedIds } = useModeration()
 const { notifications, fetchNotifications, markAllRead, markReadMany, deleteNotifications } = useNotifications()
 const loading = ref(true)
 const loadError = ref(false)
@@ -175,7 +177,9 @@ function lineBody(line: NotificationLine): string {
     return tc('notif.followedReply', line.rows.length, { n: line.rows.length, title })
   }
   if (title && target && key === 'comment_reply') {
-    const name = replyContext.value?.names.get(replyNoticeKey(target, line.head.created_at))
+    const reply = replyNoticeKey(target, line.head.created_at)
+    const author = replyContext.value?.authors.get(reply)
+    const name = author && blockedIds.value.has(author) ? t('plaza.blockedUser') : replyContext.value?.names.get(reply)
     if (name) return t('notif.commentReply', { name, title })
   }
   return notificationBodyText(line.head, t, tc)

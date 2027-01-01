@@ -902,7 +902,7 @@
               <image v-for="(url, index) in detailSnapshotImages" :key="index" :src="url" :alt="snapshotImageLabel(index)" :aria-label="snapshotImageLabel(index)" class="d-thumb" mode="aspectFill" role="button" tabindex="0" @click="previewThumb(url, detailSnapshotImages)" />
             </view>
           </view>
-          <text v-if="detailRow.target_preview && !detailSnapshotMedia" class="d-row d-preview">&ldquo;{{ detailRow.target_preview }}&rdquo;</text>
+          <text v-if="detailRow.target_preview && !detailSnapshotMedia && !detailPreviewMedia" class="d-row d-preview">&ldquo;{{ detailRow.target_preview }}&rdquo;</text>
           <!-- uni compiles <image> to a custom element, so alt is not an
                accessible name; role="button" then has nothing to fall back to.
                Mirrored into aria-label exactly as UAvatar does. -->
@@ -981,6 +981,7 @@ import {
   eventConsoleTitle,
 } from '../../utils/eventConsole'
 import { reportWaitLevel } from '../../utils/reportWait'
+import { validChatMediaPath } from '../../utils/chatMedia'
 import { onHide, onUnload } from '@dcloudio/uni-app'
 import { platformFetch } from '../../composables/useSupabase'
 import { readBoundedJson } from '../../api/responseBody'
@@ -3000,6 +3001,14 @@ const detailSnapshot = computed(() => {
 // A photo or video message stores the path of its file, which is never printed.
 const detailSnapshotMedia = computed(() =>
   detailRow.value?.target_type === 'message' && ['image', 'video'].includes(detailSnapshot.value?.message_type))
+// Nor is it where nothing was stored with the report. The kind of the message is not known then, and the
+// preview has only the first 120 characters: one less than the path of a .webp or .webm file.
+const detailPreviewMedia = computed(() => {
+  const preview = detailRow.value?.target_preview
+  return detailRow.value?.target_type === 'message' && !detailSnapshot.value
+    && [[preview, 'image'], [preview, 'video'], [`${preview}p`, 'image'], [`${preview}m`, 'video']]
+      .some(([path, kind]) => validChatMediaPath(path, kind))
+})
 const SNAPSHOT_FIELD_LABELS: Record<string, string> = {
   title: 'publish.titleLabel', description: 'publish.descriptionLabel', content: 'admin.snapshotContent',
 }
@@ -5350,6 +5359,13 @@ function onTakedownContent(row: any) {
         }
         return true
       } catch (err: any) {
+        if (err?.message === 'admin_mutation_not_found' && isAdminSessionOwnerCurrent(owner)) {
+          // Somebody else has removed it since the list was read.
+          closeDetail()
+          uni.showToast({ title: t('admin.toastContentGone'), icon: 'none' })
+          await loadTab(activeTab.value, owner)
+          return true
+        }
         showAdminRequestError(err, t('admin.toastTakedownFailed'))
         return false
       } finally {

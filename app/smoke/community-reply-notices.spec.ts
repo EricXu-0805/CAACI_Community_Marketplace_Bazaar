@@ -133,6 +133,45 @@ test('reply notices are merged per watched topic, name the replier, and open the
   await expect(lines.nth(1)).toHaveClass(/unread/)
 })
 
+// No notice is written between two people with a block. One that is older than the block stays in the
+// list, and says no more than that it is from somebody the reader has blocked.
+test('a line about a reply by somebody the reader has blocked does not name them', async ({ page }) => {
+  const BOB = '88888888-8888-4888-8888-888888888888'
+  const fixture = await installTopicFixture(page)
+  const { title } = fixture.topic
+  const rows = [notice(8, `comment_reply:${TOPIC.id}`), notice(7, `comment_reply:${TOPIC.id}`)]
+  await page.route(/\/rest\/v1\/notifications(?:\?|$)/, route => route.fulfill({
+    status: 200, contentType: 'application/json', headers: { 'content-range': '0-1/2' }, body: JSON.stringify(rows),
+  }))
+  await page.route('**/rest/v1/post_comments?**', route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify([
+      { post_id: TOPIC.id, created_at: at(8), user_id: BOB, profile: { nickname: 'Bob Blocked' } },
+      { post_id: TOPIC.id, created_at: at(7), user_id: AUTHOR, profile: { nickname: 'Carol' } },
+    ]),
+  }))
+  let blocked = true
+  await page.route(/\/rest\/v1\/blocks(?:\?|$)/, route => {
+    if (route.request().method() === 'DELETE') blocked = false
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(blocked ? [{ blocked_id: BOB }] : []) })
+  })
+
+  await page.goto('/#/pages/notifications/index', { waitUntil: 'networkidle' })
+  const lines = page.locator('.notif-item')
+  await expect(lines.locator('.notif-body')).toHaveText([
+    fill('notif.commentReply', { name: text('plaza.blockedUser'), title }),
+    fill('notif.commentReply', { name: 'Carol', title }),
+  ])
+  await expect(lines.nth(0)).toHaveAttribute('aria-label', /Someone you blocked replied/)
+  expect(await page.locator('.secondary-content').evaluate(el => el.outerHTML)).not.toContain('Bob Blocked')
+
+  await page.evaluate(async id => {
+    const modulePath = '/src/composables/useModeration.ts'
+    const { useModeration } = await import(modulePath)
+    await useModeration().unblockUser(id)
+  }, BOB)
+  await expect(lines.nth(0).locator('.notif-body')).toHaveText(fill('notif.commentReply', { name: 'Bob Blocked', title }))
+})
+
 // More unread notices than the newest page holds. The route answers the three reads the list makes
 // the way PostgREST does: the newest rows of everything, the exact unread count, and unread rows a
 // page at a time below a (created_at, id) cursor.

@@ -96,8 +96,8 @@ test('one request for titles and one for names serve the whole list', async () =
   double.reset({
     posts: [{ data: [{ id: POST, title: 'Where to buy a cheap desk near campus', content: 'Body' }], error: null }],
     post_comments: [{ data: [
-      { post_id: POST, created_at: at(8), profile: { nickname: 'Bob' } },
-      { post_id: POST, created_at: at(5), profile: null },
+      { post_id: POST, created_at: at(8), user_id: PERSON, profile: { nickname: 'Bob' } },
+      { post_id: POST, created_at: at(5), user_id: OTHER, profile: null },
     ], error: null }],
   })
   const context = await fetchReplyNoticeContext([
@@ -107,7 +107,7 @@ test('one request for titles and one for names serve the whole list', async () =
   assert.deepEqual(double.calls, [
     { table: 'posts', steps: [['select', 'id, title, content'], ['in', 'id', [POST, OTHER]]] },
     { table: 'post_comments', steps: [
-      ['select', 'post_id, created_at, profile:profiles!post_comments_user_id_fkey(nickname)'],
+      ['select', 'post_id, created_at, user_id, profile:profiles!post_comments_user_id_fkey(nickname)'],
       ['in', 'post_id', [POST]],
       ['in', 'created_at', [at(8), at(5)]],
     ] },
@@ -116,9 +116,27 @@ test('one request for titles and one for names serve the whole list', async () =
   // OTHER was asked for and did not come back: hidden, deleted or behind a block.
   assert.deepEqual([...context.checked], [POST, OTHER])
   assert.deepEqual([...context.names], [[replyNoticeKey(POST, at(8)), 'Bob']])
+  // Who wrote it is known without a name, too.
+  assert.deepEqual([...context.authors], [[replyNoticeKey(POST, at(8)), PERSON], [replyNoticeKey(POST, at(5)), OTHER]])
   // The same instant written another way is the same reply.
   assert.equal(replyNoticeKey(POST, '2026-11-02T00:00:08.123Z'), replyNoticeKey(POST, at(8)))
   assert.notEqual(replyNoticeKey(OTHER, at(8)), replyNoticeKey(POST, at(8)))
+})
+
+test('who wrote a reply is taken over from an earlier lookup and not asked for again', async () => {
+  const rows = [notice(8, `comment_reply:${POST}`)]
+  double.reset({
+    posts: [{ data: [{ id: POST, title: 'T', content: '' }], error: null }],
+    post_comments: [{ data: [{ post_id: POST, created_at: at(8), user_id: PERSON, profile: { nickname: 'Bob' } }], error: null }],
+  })
+  const known = await fetchReplyNoticeContext(rows)
+  double.reset({ post_comments: [{ data: [{ post_id: POST, created_at: at(9), user_id: OTHER, profile: { nickname: 'Carol' } }], error: null }],
+    posts: [{ data: [{ id: POST, title: 'T', content: '' }], error: null }] })
+  const context = await fetchReplyNoticeContext([notice(9, `comment_reply:${POST}`), ...rows], known)
+  assert.deepEqual(double.calls.find(call => call.table === 'post_comments').steps.at(-1), ['in', 'created_at', [at(9)]])
+  assert.deepEqual([...context.authors.values()], [PERSON, OTHER])
+  // The earlier answer is still on screen while this one is made, and stays as it is.
+  assert.deepEqual([...known.authors.values()], [PERSON])
 })
 
 test('a list without topic notices asks for nothing; one without replies to replies asks only for titles', async () => {
