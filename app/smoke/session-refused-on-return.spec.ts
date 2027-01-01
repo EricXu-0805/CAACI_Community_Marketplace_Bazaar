@@ -20,8 +20,6 @@ const PROFILE = {
 
 test.beforeEach(async ({ page }) => {
   await page.routeWebSocket(/\.supabase\.co(?:[:/]|$)/, socket => socket.close())
-  // The session's age is read from the page's clock, so an hour can pass while the tab is hidden.
-  await page.clock.install()
   await page.addInitScript(([ref, uid, gen]) => {
     localStorage.setItem('welcomed', '1')
     localStorage.setItem('lang', 'en')
@@ -65,22 +63,26 @@ async function serve(page: Page) {
   })
 }
 
-async function tabVisibility(page: Page, value: 'hidden' | 'visible') {
-  await page.evaluate(value => {
-    Object.defineProperty(document, 'visibilityState', { configurable: true, value })
-    Object.defineProperty(document, 'hidden', { configurable: true, value: value === 'hidden' })
-    // The auth client listens on window, so the event has to bubble there.
-    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))
-  }, value)
-}
-
-/** Hidden for an hour, then back: the session has expired and its renewal is refused. */
+/**
+ * Hidden for an hour, then back: the session has expired and its renewal is refused. All of it happens in one go.
+ * A read of the page's that fell in between would find the session expired and renew it itself, and the auth client
+ * would then say "signed out" only once.
+ */
 async function refuseSessionOnReturn(page: Page) {
   const refused = page.waitForResponse(response => response.url().includes('/auth/v1/token') && response.status() === 400)
-  await tabVisibility(page, 'hidden')
-  // Only the date moves: no timer of the page runs meanwhile, so nothing renews the session before the return.
-  await page.clock.setSystemTime(Date.now() + HOUR)
-  await tabVisibility(page, 'visible')
+  await page.evaluate(hour => {
+    const tab = (value: 'hidden' | 'visible') => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value })
+      Object.defineProperty(document, 'hidden', { configurable: true, value: value === 'hidden' })
+      // The auth client listens on window, so the event has to bubble there.
+      document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))
+    }
+    tab('hidden')
+    // The clock the session's age is read from.
+    const now = Date.now
+    Date.now = () => now() + hour
+    tab('visible')
+  }, HOUR)
   await refused
 }
 

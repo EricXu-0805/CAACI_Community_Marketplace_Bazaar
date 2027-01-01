@@ -240,7 +240,11 @@
           </template>
         </view>
         <template v-for="thread in commentThreads" :key="thread.parent.id">
+          <view v-if="blockedIds.has(thread.parent.user_id)" class="cs-item" :id="'reply-' + thread.parent.id" :class="{ 'cs-item--anchor': anchorId === thread.parent.id }">
+            <text class="cs-folded">{{ t('plaza.blockedUser') }}</text>
+          </view>
           <view
+            v-else
             class="cs-item u-rise"
             :id="'reply-' + thread.parent.id"
             :class="{ 'cs-item--anchor': anchorId === thread.parent.id }"
@@ -280,46 +284,50 @@
           </view>
 
           <template v-if="thread.children.length > 0">
-            <view
-              v-for="child in (expandedReplies.has(thread.parent.id) ? thread.children : thread.children.slice(0, 3))"
-              :key="child.id"
-              class="cs-item cs-item-child"
-              :id="'reply-' + child.id"
-              :class="{ 'cs-item--anchor': anchorId === child.id }"
-              role="group"
-              tabindex="0"
-              :aria-label="localize(child.content_i18n, child.content)"
-              aria-keyshortcuts="Shift+F10"
-              ref="commentEls" :data-id="child.id"
-              @touchstart="commentLongPress.onTouchstart(child)"
-              @touchend="commentLongPress.onTouchend"
-              @touchcancel="commentLongPress.onTouchcancel"
-              @touchmove="commentLongPress.onTouchmove"
-            >
-              <UAvatar
-                :src="child.profile?.avatar_url"
-                :owner="child.user_id"
-                :fallback="defaultAvatarSrc"
-                :alt="child.profile?.nickname || 'avatar'"
-                class="cs-avatar"
-                lazy
-              />
-              <view class="cs-body">
-                <view class="cs-top">
-                  <text class="cs-name">{{ child.profile?.nickname || t('app.user') }}</text>
-                  <text class="cs-time">{{ formatTime(child.created_at) }}</text>
-                </view>
-                <text class="cs-content">{{ localize(child.content_i18n, child.content) }}</text>
-                <view class="cs-actions">
-                  <view class="cs-like-btn hit-target" role="button" :aria-label="child.liked_by_me ? t('a11y.unlike') : t('a11y.like')" :aria-pressed="child.liked_by_me ? 'true' : 'false'" @click.stop="onToggleCommentLike(child)">
-                    <image :src="child.liked_by_me ? '/static/heart-filled.svg' : '/static/heart.svg'" alt="" class="cs-heart-img" />
-                    <text v-if="(child.like_count ?? 0) > 0" :class="['cs-like-num', { active: child.liked_by_me }]">{{ child.like_count }}</text>
+            <template v-for="child in (expandedReplies.has(thread.parent.id) ? thread.children : thread.children.slice(0, 3))" :key="child.id">
+              <view v-if="blockedIds.has(child.user_id)" class="cs-item cs-item-child" :id="'reply-' + child.id" :class="{ 'cs-item--anchor': anchorId === child.id }">
+                <text class="cs-folded">{{ t('plaza.blockedUser') }}</text>
+              </view>
+              <view
+                v-else
+                class="cs-item cs-item-child"
+                :id="'reply-' + child.id"
+                :class="{ 'cs-item--anchor': anchorId === child.id }"
+                role="group"
+                tabindex="0"
+                :aria-label="localize(child.content_i18n, child.content)"
+                aria-keyshortcuts="Shift+F10"
+                ref="commentEls" :data-id="child.id"
+                @touchstart="commentLongPress.onTouchstart(child)"
+                @touchend="commentLongPress.onTouchend"
+                @touchcancel="commentLongPress.onTouchcancel"
+                @touchmove="commentLongPress.onTouchmove"
+              >
+                <UAvatar
+                  :src="child.profile?.avatar_url"
+                  :owner="child.user_id"
+                  :fallback="defaultAvatarSrc"
+                  :alt="child.profile?.nickname || 'avatar'"
+                  class="cs-avatar"
+                  lazy
+                />
+                <view class="cs-body">
+                  <view class="cs-top">
+                    <text class="cs-name">{{ child.profile?.nickname || t('app.user') }}</text>
+                    <text class="cs-time">{{ formatTime(child.created_at) }}</text>
                   </view>
-                  <text v-if="!post.locked_at && !edit" class="cs-reply-btn hit-target" role="button" @click.stop="onCommentTap(child)">{{ t('plaza.reply') }}</text>
-                  <view v-if="currentUser" class="cs-more hit-target" role="button" tabindex="0" :aria-label="t('a11y.more')" @click.stop="onCommentLongPress(child)" @touchstart.stop @touchend.stop></view>
+                  <text class="cs-content">{{ localize(child.content_i18n, child.content) }}</text>
+                  <view class="cs-actions">
+                    <view class="cs-like-btn hit-target" role="button" :aria-label="child.liked_by_me ? t('a11y.unlike') : t('a11y.like')" :aria-pressed="child.liked_by_me ? 'true' : 'false'" @click.stop="onToggleCommentLike(child)">
+                      <image :src="child.liked_by_me ? '/static/heart-filled.svg' : '/static/heart.svg'" alt="" class="cs-heart-img" />
+                      <text v-if="(child.like_count ?? 0) > 0" :class="['cs-like-num', { active: child.liked_by_me }]">{{ child.like_count }}</text>
+                    </view>
+                    <text v-if="!post.locked_at && !edit" class="cs-reply-btn hit-target" role="button" @click.stop="onCommentTap(child)">{{ t('plaza.reply') }}</text>
+                    <view v-if="currentUser" class="cs-more hit-target" role="button" tabindex="0" :aria-label="t('a11y.more')" @click.stop="onCommentLongPress(child)" @touchstart.stop @touchend.stop></view>
+                  </view>
                 </view>
               </view>
-            </view>
+            </template>
 
             <view
               v-if="thread.children.length > 3"
@@ -387,7 +395,7 @@
 
     <view v-if="post && !authorBlocked && !edit" class="input-wrapper" :style="kbLift">
       <view v-if="replyTo && !replyRestricted && !post.locked_at" class="reply-bar">
-        <text class="reply-label">{{ t('plaza.replyingTo') }} @{{ replyTo.profile?.nickname || t('app.user') }}</text>
+        <text class="reply-label">{{ t('plaza.replyingTo') }} {{ blockedIds.has(replyTo.user_id) ? t('plaza.blockedUser') : '@' + (replyTo.profile?.nickname || t('app.user')) }}</text>
         <view class="reply-x" role="button" :aria-label="t('a11y.close')" @click="replyTo = null">
           <view class="rx-inner"></view>
         </view>
@@ -446,7 +454,7 @@ const mpChrome = mpChromeVars()
 import AppToast from '../../components/AppToast.vue'
 // #endif
 import { ref, computed, nextTick, onMounted, onUnmounted, watch, type Ref } from 'vue'
-import { onLoad, onUnload, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
+import { onLoad, onShow, onUnload, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import { useI18n } from '../../composables/useI18n'
 import { authoredLang } from '../../composables/i18n/format'
 import { useAuth } from '../../composables/useAuth'
@@ -640,6 +648,15 @@ async function onUnblockAuthor() {
     unblocking.value = false
   }
 }
+// They can be unblocked on another page too: in the list of blocked people, or on their profile. The
+// same is then looked for once this page is on screen again, for only there can it scroll to a reply.
+let unblockedElsewhere = false
+watch(authorBlocked, blocked => { unblockedElsewhere = !blocked && !unblocking.value })
+onShow(() => {
+  if (!unblockedElsewhere) return
+  unblockedElsewhere = false
+  if (!loadingComments.value && !commentsError.value) void findNamedReplies()
+})
 // P2.7: items this author's just-published post could not link (author only).
 const attachPendingIds = ref<string[]>([])
 const attachItemNames = ref<Record<string, string>>({})
@@ -981,17 +998,27 @@ watch(commentText, typed => {
   // The line belongs to the text that failed, not to whatever is typed next.
   if (replyFailed.value && typed !== failedReply?.typed) replyFailed.value = false
 })
+// Somebody the reader blocks is not answered any more: what is typed stays, as a reply to the topic.
+// Not while a send is out or its outcome is unknown, since that send named the reply. And not while
+// the topic's own author is blocked: there is no box then, and unblocking brings it back as it was.
+watch(() => !submitting.value && !replyFailed.value && !authorBlocked.value
+  && !!replyTo.value && blockedIds.value.has(replyTo.value.user_id), blocked => {
+  if (blocked) replyTo.value = null
+})
 // D-75 item 2: what is typed here and not sent stays in this browser for the account, by topic.
 // keepToken is taken when the page reads the topic; signed out nothing is kept.
 let keepToken: AccountRequestToken | null = null
 let sendingText: string | null = null
 const keptReplyId = () => `reply:${postId.value}`
-watch([commentText, () => replyTo.value?.id || returnedReplyToId.value], ([typed, replyToId]) => {
+watch([commentText, () => replyTo.value?.id || returnedReplyToId.value], ([typed, replyToId], [typedBefore]) => {
   // The text of a send that is out is not kept again: the topic opened meanwhile has an empty box.
   if (submitting.value && typed === sendingText) return
   // Locked, or a restricted account: the lookup of the reply answered is given up, and what is kept
   // for later stays as it is.
   if (replyRestricted.value || post.value?.locked_at) return
+  // Only the reply answered has changed: another one was picked, or its person was blocked, here or on a page
+  // above. The same topic open there may have kept a text typed later, and that one stays.
+  if (typed === typedBefore && readKept(keepToken, keptReplyId())?.text !== typed) return
   writeKept(keepToken, keptReplyId(), typed ? { text: typed, replyToId: replyToId || null } : null)
 })
 let postLoadEpoch = 0
@@ -1077,13 +1104,18 @@ async function restoreReplyTarget(): Promise<boolean> {
   const shown = repliesShown()
   const answered = comments.value.find(comment => comment.id === returnedId)
     ?? (earlierComments.value === 'end' ? null : await findEarlierReply({ id: returnedId }, shown))
-  if (answered === undefined || !shown() || returnedReplyToId.value !== returnedId) return false
+  // A topic whose author the reader has blocked shows no reply box: the reply stays noted meanwhile.
+  if (answered === undefined || authorBlocked.value || !shown() || returnedReplyToId.value !== returnedId) return false
   const loaded = comments.value.find(comment => comment.id === returnedId)
+  const blocked = !!answered && blockedIds.value.has(answered.user_id)
   // Read by its id but further back than the replies read so far. A list read back to the first
   // reply without it means it is gone.
-  if (answered && !loaded && earlierComments.value !== 'end') return false
+  if (answered && !blocked && !loaded && earlierComments.value !== 'end') return false
   returnedReplyToId.value = ''
-  if (loaded) replyTo.value = loaded
+  if (blocked) {
+    const title = t(hasVisibleText(commentText.value) ? 'plaza.replyTargetBlocked' : 'plaza.blockedAuthor')
+    uni.showToast({ title, icon: 'none', duration: 3500 })
+  } else if (loaded) replyTo.value = loaded
   // Not there to read any more. The text stays, as a reply to the topic.
   else uni.showToast({ title: t('plaza.replyTargetGone'), icon: 'none', duration: 3500 })
   return true
@@ -1776,7 +1808,7 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply, pressed?: 
   if (!requireAuth(undefined, 'navigateTo', {
     kind: 'reply', postId: post.value?.id ?? '', text: commentText.value, replyToId: replyTo.value?.id ?? null,
   }) || !currentUser.value) return
-  if (replyRestricted.value) return
+  if (replyRestricted.value || authorBlocked.value) return
   if (!hasVisibleText(commentText.value) || !post.value) return
   if (submitting.value) return
   // D-70 V4: the box holds a reply that came back with a sign-in, and the reply it answered is
@@ -1913,6 +1945,17 @@ async function retryReply(sendChangedBox?: unknown) {
   if (stored) {
     // A box the reader had changed before pressing Send goes out on its own, as it was at the press.
     if (sendBox && commentText.value && asPressed()) await onSubmitComment(undefined, undefined, asPressed)
+    return
+  }
+  // The topic's own author was blocked meanwhile: there is no box to send from, and unblocking brings it
+  // back as it was, with its line.
+  if (authorBlocked.value) return
+  // Not written, and its person has been blocked since: it is not sent to them again.
+  if (replyTo.value && blockedIds.value.has(replyTo.value.user_id)) {
+    failedReply = null
+    replyFailed.value = false
+    const title = t(hasVisibleText(commentText.value) ? 'plaza.replyTargetBlocked' : 'plaza.blockedAuthor')
+    uni.showToast({ title, icon: 'none', duration: 3500 })
     return
   }
   // The reply the text answers is looked up in the replies just read, so the send goes to it.
@@ -2157,6 +2200,7 @@ async function retryReply(sendChangedBox?: unknown) {
   font-size: 14px; color: var(--text-primary); line-height: 1.5;
   margin-top: 2px; display: block; word-break: break-word;
 }
+.cs-folded { font-size: 13px; color: var(--text-subtle); }
 .cs-actions {
   display: flex;
   align-items: center;

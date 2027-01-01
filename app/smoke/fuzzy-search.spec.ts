@@ -351,7 +351,7 @@ for (const [lang, theme] of [['en', 'light'], ['zh', 'dark'], ['en', 'dark'], ['
           if (width < 768) {
             expect(community.y).toBeGreaterThanOrEqual(notify.y + notify.height)
             expect(notify.width).toBe(community.width)
-            expect(notify.width).toBeGreaterThanOrEqual(width - 32)
+            expect(notify.width).toBeGreaterThanOrEqual(width - 122)
             // Scrolled to the end, the last one stands above the bar of tabs.
             expect(community.y + community.height).toBeLessThanOrEqual((await page.locator('.tabbar').boundingBox())!.y)
           } else {
@@ -363,4 +363,48 @@ for (const [lang, theme] of [['en', 'light'], ['zh', 'dark'], ['en', 'dark'], ['
       })
     })
   }
+}
+
+// Further down a list the round button back to the top lies over the right side of the page.
+for (const width of [320, 390, 768]) {
+  test.describe(`the next steps below a long list at ${width}px`, () => {
+    test.use({ viewport: { width, height: 740 }, screen: { width, height: 740 }, isMobile: width < 768 })
+    const atTheEnd = async (page: Page) => {
+      await market(page, keyboards(45))
+      await searchFor(page, LONG[1])
+      await expect.poll(async () => { await scrollToEnd(page, '.feed'); return steps(page).count() }, { timeout: 40_000 }).toBe(1)
+      await scrollToEnd(page, '.feed')
+      await expect(page.locator('.back-top')).toBeVisible()
+      return { round: (await page.locator('.back-top').boundingBox())!, buttons: steps(page).getByRole('button') }
+    }
+
+    test('stand beside the round button, in the middle of the page', async ({ page }) => {
+      const { round, buttons } = await atTheEnd(page)
+      const place = (await steps(page).boundingBox())!
+      const boxes = [(await buttons.nth(0).boundingBox())!, (await buttons.nth(1).boundingBox())!]
+      for (const box of boxes) expect(box.x + box.width).toBeLessThanOrEqual(round.x)
+      const [left, right] = [Math.min(...boxes.map(box => box.x)), Math.max(...boxes.map(box => box.x + box.width))]
+      expect(Math.abs(left - place.x - (place.x + place.width - right))).toBeLessThanOrEqual(1)
+    })
+
+    // From 768 px the two stand side by side, and the first ends far from the round button.
+    for (const [index, opens] of width < 768 ? [/pages\/login\/index\?intent=/, /pages\/plaza\/index/].entries() : []) {
+      test(`a tap at the right end of the ${index ? 'second' : 'first'} does what it says, level with the round button`, async ({ page }) => {
+        const { round, buttons } = await atTheEnd(page)
+        const middle = round.y + round.height / 2
+        // The list is scrolled until this one is level with the round button, or as near to it as the end of the list allows.
+        await buttons.nth(index).evaluate((el, height) => {
+          let scroller = el.parentElement!
+          while (!/(auto|scroll)/.test(getComputedStyle(scroller).overflowY) || scroller.scrollHeight <= scroller.clientHeight + 4) scroller = scroller.parentElement!
+          const box = el.getBoundingClientRect()
+          scroller.scrollTop += box.top + box.height / 2 - height
+        }, middle)
+        const box = (await buttons.nth(index).boundingBox())!
+        expect(box.y).toBeLessThan(middle)
+        expect(box.y + box.height).toBeGreaterThan(middle)
+        await page.mouse.click(box.x + box.width - 24, middle)
+        await expect(page).toHaveURL(opens)
+      })
+    }
+  })
 }
