@@ -231,6 +231,8 @@ function shared(server, h) {
     expandedReplies: Vue.ref(new Set()), commentText: Vue.ref(''), replyTo: Vue.ref(null), replyRestricted: Vue.ref(false),
     replyFailed: Vue.ref(false), failedReply: null, submitting: Vue.ref(false), commentListEpoch: 0,
     hasVisibleText: text => text.trim() !== '', friendlyErrorMessage: error => String(error?.message),
+    // The limit of what a reply sends, as shipped.
+    MAX_COMMENT: Number(source('utils/contentSafety.ts').match(/export const MAX_COMMENT = (\d+)/)[1]),
     addPostToHistory() {}, promptReport() {}, promptReportUser() {}, DIALOG_DANGER: '', DIALOG_INK: '',
     reportLoading: { cancel() {} },
     uni: {
@@ -308,7 +310,7 @@ function topicPage(server) {
     // A reply kept in this browser (D-75 item 2): nothing is kept here.
     keepToken: null, sendingText: null, keptReplyId: () => '', readKept: () => null, writeKept() {},
   }
-  const page = cut.assemble(scope, ['authorBlocked', 'replyTargetPending', 'returnedDraftWaits', 'commentThreads'], [
+  const page = cut.assemble(scope, ['authorBlocked', 'replyTargetPending', 'returnedDraftWaits', 'commentThreads', 'replyPrefix', 'replyOver'], [
     'loadPostForCurrentAccount', 'retryComments', 'applyReplyAnchor', 'restoreReplyTarget', 'findNamedReplies',
     'repliesShown', 'findEarlierReply', 'offerReturnedDraft', 'onUnblockAuthor', cut.earlier?.tap, 'onCommentLongPress', 'onSubmitComment', 'retryReply', 'resetPostAccountState',
   ].filter(Boolean))
@@ -352,7 +354,7 @@ function replySheet(server) {
     keepToken: null, readKept: () => null, writeKept() {},
   }
   scope.posts.value = [server.topic()]
-  const page = cut.assemble(scope, ['isPendingComment', 'returnedReplyTo', 'replyTargetPending', 'commentThreads'], [
+  const page = cut.assemble(scope, ['isPendingComment', 'returnedReplyTo', 'replyTargetPending', 'commentThreads', 'replyPrefix', 'replyOver'], [
     'openComments', 'loadCommentSheet', 'retryComments', 'restoreReplyTarget', 'reopenReplySheet', 'closeComments',
     'commentSheetShown', cut.earlier?.tap, 'onCommentLongPress', 'onSubmitComment', 'retryReply', 'resetPlazaAccountState',
   ].filter(Boolean))

@@ -34,6 +34,8 @@ const statement = (path, name) => {
 }
 const bind = (input, name, scope) =>
   new Function(...Object.keys(scope), `${compile(input)}\nreturn ${name}`)(...Object.values(scope))
+// The limit of what a reply sends, as shipped.
+const MAX_COMMENT = Number(source('utils/contentSafety.ts').match(/export const MAX_COMMENT = (\d+)/)[1])
 const t = key => {
   assert.ok(key in messages.en, key)
   return messages.en[key]
@@ -78,9 +80,10 @@ test('every empty-input check on the comment boxes and the update composer asks 
 test('a send button stays disabled until the comment has a visible character', () => {
   for (const { path, button, busy } of PAGES) {
     const { classExpression } = sendButton(path, button)
-    // The button also waits while a returned draft's reply is being looked up (D-70 V4). None is here.
-    const disabled = text => new Function('commentText', busy, 'replyTargetPending', 'hasVisibleText', `return ${classExpression}`)(
-      text, false, false, hasVisibleText)[1].disabled
+    // The button also waits while a returned draft's reply is being looked up (D-70 V4), and while what
+    // would be sent is over the limit. Neither is the case here.
+    const disabled = text => new Function('commentText', busy, 'replyTargetPending', 'replyOver', 'hasVisibleText', `return ${classExpression}`)(
+      text, false, false, text.trim().length - MAX_COMMENT, hasVisibleText)[1].disabled
     for (const text of INVISIBLE) assert.equal(disabled(text), true, `${path}: ${JSON.stringify(text)}`)
     for (const text of ['a\u200B', ' a ']) assert.equal(disabled(text), false, `${path}: ${JSON.stringify(text)}`)
   }
@@ -149,7 +152,11 @@ function reply(path, text, replyTo) {
     keepToken: null, sendingText: null, keptReplyId: () => '', readKept: () => null, writeKept() {},
     uni: { showToast() {} }, t, friendlyErrorMessage,
     createComment: async (...args) => { writes.push(args); return { id: 'reply-1', content: args[1] } },
+    computed: get => ({ get value() { return get() } }), MAX_COMMENT,
   }
+  // The page's own name in front of a reply and its count against the limit.
+  scope.replyPrefix = bind(statement(path, 'replyPrefix'), 'replyPrefix', scope)
+  scope.replyOver = bind(statement(path, 'replyOver'), 'replyOver', scope)
   return { writes, submit: bind(statement(path, 'onSubmitComment'), 'onSubmitComment', scope) }
 }
 

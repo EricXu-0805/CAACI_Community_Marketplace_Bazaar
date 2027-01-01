@@ -11,10 +11,10 @@ import { installTopicFixture, text, topicUrl, AUTHOR, READER, TOPIC } from './co
 const THIRD = '99999999-9999-4999-8999-999999999999'
 const profile = (id: string, nickname: string) => ({ id, nickname, avatar_url: null, is_illini_verified: true, uid: nickname.toLowerCase() })
 const UPDATE = { ...TOPIC, id: '66666666-6666-4666-8666-666666666666', title: null, category: null, content: 'A campus update without a title', comment_count: 2 }
-const thread = (postId: string) => {
+const thread = (postId: string, starter = 'Thread Starter') => {
   const top = {
     id: '44444444-4444-4444-8444-000000000001', post_id: postId, user_id: AUTHOR, content: 'The first reply',
-    content_i18n: null, parent_comment_id: null, like_count: 0, created_at: '2026-11-02T00:00:00Z', profile: profile(AUTHOR, 'Thread Starter'),
+    content_i18n: null, parent_comment_id: null, like_count: 0, created_at: '2026-11-02T00:00:00Z', profile: profile(AUTHOR, starter),
   }
   const nested = {
     ...top, id: '44444444-4444-4444-8444-000000000002', user_id: THIRD, content: 'A reply inside the thread',
@@ -24,8 +24,8 @@ const thread = (postId: string) => {
 }
 
 // Serves the two replies and records what the page writes. A write is answered once `gate.hold` lets it go.
-async function serveReplies(page: Page, postId: string, gate: { hold?: Promise<void> } = {}) {
-  const { top, nested } = thread(postId)
+async function serveReplies(page: Page, postId: string, gate: { hold?: Promise<void> } = {}, starter?: string) {
+  const { top, nested } = thread(postId, starter)
   const writes: Record<string, unknown>[] = []
   await page.route('**/rest/v1/post_comments?**', async route => {
     const request = route.request()
@@ -289,6 +289,51 @@ test.describe('touching a reply while it is being sent', () => {
       expect.soft(savedCounts).toEqual({ light: 1, heavy: 1, timers: 1 })
       release()
       await expect(pending.locator('.cs-reply-btn')).toHaveCount(1)
+    })
+  }
+})
+
+// A reply to somebody is sent with their name in front, and the two together have the limit of a reply.
+test.describe('the reply box counts the name a reply is sent with', () => {
+  const NAME = 'Abby'
+  const SENT = `@${NAME} ${'a'.repeat(994)}`
+  const over = (n: number) => text('plaza.replyTooLong').replace('{n}', String(n))
+  const places = [
+    { where: 'the topic page', box: '.input-wrapper', bar: '.reply-bar', send: '.send-btn' },
+    { where: 'the reply sheet', box: '.comment-sheet', bar: '.ci-reply-bar', send: '.ci-send' },
+  ]
+  for (const place of places) {
+    test(`${place.where}: a full box to a short name is over by the name, and is sent once it fits`, async ({ page }) => {
+      await installTopicFixture(page)
+      const sheet = place.box === '.comment-sheet'
+      if (sheet) {
+        await page.route('**/rest/v1/posts?**', route => route.fulfill({
+          status: 200, contentType: 'application/json', headers: { 'content-range': '0-0/1' }, body: JSON.stringify([UPDATE]),
+        }))
+      }
+      const { writes } = await serveReplies(page, sheet ? UPDATE.id : TOPIC.id, {}, NAME)
+      await page.goto(sheet ? '/#/pages/plaza/index?view=all' : topicUrl(), { waitUntil: 'networkidle' })
+      if (sheet) await page.locator('.post-card').getByRole('button', { name: text('a11y.comment'), exact: true }).click()
+      const box = page.locator(place.box)
+      const input = box.locator('textarea')
+      const send = box.locator(place.send)
+      await page.locator('.cs-item:not(.cs-item-child) .cs-reply-btn').first().click()
+      await expect(box.locator(place.bar)).toContainText(NAME)
+
+      await input.fill('a'.repeat(1000))
+      await expect(send).toHaveAttribute('aria-disabled', 'true')
+      await expect(box.getByRole('alert')).toHaveText(over(6))
+      await input.press('Enter')
+      // A tap on the button that is off.
+      await send.dispatchEvent('click')
+
+      await input.fill('a'.repeat(994))
+      await expect(send).toHaveAttribute('aria-disabled', 'false')
+      await expect(box.getByRole('alert')).toHaveCount(0)
+      await send.click()
+      await expect.poll(() => writes.length).toBe(1)
+      expect(writes[0].content).toBe(SENT)
+      expect(SENT).toHaveLength(1000)
     })
   }
 })

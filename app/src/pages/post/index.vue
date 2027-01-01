@@ -407,7 +407,7 @@
       <view v-else-if="post.locked_at" class="input-bar reply-restricted" role="status" data-test="reply-locked">
         <text>{{ t('plaza.locked') }}</text>
       </view>
-      <view v-else :class="['input-bar', { 'has-note': replyFailed }]">
+      <view v-else :class="['input-bar', { 'has-note': replyFailed || replyOver >= -100 }]">
         <textarea
           v-model="commentText"
           :placeholder="replyTo ? t('plaza.replyHint') : t('plaza.commentHint')"
@@ -423,14 +423,21 @@
           maxlength="1000"
         />
         <view
-          :class="['send-btn', { disabled: !hasVisibleText(commentText) || submitting || replyTargetPending }]"
+          :class="['send-btn', { disabled: !hasVisibleText(commentText) || 0 < replyOver || submitting || replyTargetPending }]"
           role="button"
           :aria-label="replyTo ? t('plaza.reply') : t('plaza.comment')"
-          :aria-disabled="!hasVisibleText(commentText) || submitting || replyTargetPending ? 'true' : 'false'"
+          :aria-disabled="!hasVisibleText(commentText) || 0 < replyOver || submitting || replyTargetPending ? 'true' : 'false'"
           @click="onSubmitComment()"
         >
           <text class="send-btn-label">{{ replyTo ? t('plaza.reply') : t('plaza.comment') }}</text>
         </view>
+      </view>
+      <!-- What is sent, the name of a reply to somebody included, has a limit: from 100 left the line says how much, then how much over. -->
+      <view v-if="replyOver > 0 && !replyRestricted && !post.locked_at" :class="['reply-count', 'over', { 'has-note': replyFailed }]" role="alert">
+        <text class="reply-count-t">{{ t('plaza.replyTooLong', { n: replyOver }) }}</text>
+      </view>
+      <view v-else-if="replyOver >= -100 && !replyRestricted && !post.locked_at" :class="['reply-count', { 'has-note': replyFailed }]">
+        <text class="reply-count-t">{{ -replyOver }} {{ tc('plaza.charsLeft', -replyOver) }}</text>
       </view>
       <!-- SPEC 6.4: a reply that did not go out stays in the box, and this line sends it again.
            Not while the account is restricted: the notice above replaces the input, and a retry would only be refused. -->
@@ -492,6 +499,7 @@ import { splitOfficialTopicLinks } from '../../utils/eventLinks'
 import { useTopicLists, type TopicListRow, type TopicMark } from '../../composables/useTopicLists'
 import { useCommunityEvents } from '../../composables/useCommunityEvents'
 import { hasVisibleText, type CommunityEvent } from '../../utils/communityEvents'
+import { MAX_COMMENT } from '../../utils/contentSafety'
 import { dimsToAspectStyle, readNaturalDims } from '../../utils/imgStyle'
 import { resolveHtmlElement } from '../../utils/domElement'
 import type { ImageDim, Post, PostComment } from '../../types'
@@ -961,6 +969,10 @@ const loadError = ref(false)
 const commentsError = ref(false)
 const commentText = ref('')
 const replyTo = ref<PostComment | null>(null)
+// A reply to somebody is sent with their name in front, and the two together have the limit of a reply.
+const replyPrefix = computed(() => (replyTo.value ? `@${replyTo.value.profile?.nickname || t('app.user')} ` : ''))
+// How far what would be sent is over that limit; below 0, how much is left.
+const replyOver = computed(() => (replyPrefix.value + commentText.value).trim().length - MAX_COMMENT)
 // D-70 V4: the reply a returning reader was answering when they went to sign in, by its id,
 // until the replies have been read and it can be looked up in them, or until they send.
 const returnedReplyToId = ref('')
@@ -1815,6 +1827,7 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply, pressed?: 
   }) || !currentUser.value) return
   if (replyRestricted.value || authorBlocked.value) return
   if (!hasVisibleText(commentText.value) || !post.value) return
+  if (replyOver.value > 0) return
   if (submitting.value) return
   // D-70 V4: the box holds a reply that came back with a sign-in, and the reply it answered is
   // looked up once the replies have been read. They are still on their way: sent now, the text
@@ -1828,18 +1841,14 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply, pressed?: 
   const commentAccountToken = captureAccountRequest(currentUser.value.id)
   const submittedText = commentText.value
   const submittedReply = replyTo.value
+  const text = replyPrefix.value + submittedText
   // D-75 item 2: what is sent is no longer kept; a send that fails writes it back below.
   sendingText = submittedText
   writeKept(commentAccountToken, keptReplyId(), null)
   const knownIds = comments.value.map(comment => comment.id)
   submitting.value = true
   replyFailed.value = false
-  let text = submittedText
   try {
-    if (submittedReply) {
-      const name = submittedReply.profile?.nickname || t('app.user')
-      text = `@${name} ${text}`
-    }
     // 单层缩进语义：parent 永远指向顶层祖先。若 replyTo 是子评论，跳一级；
     // 否则就是它自己。groupCommentsByParent 渲染时也会做 walk-up 防御。
     const parentId = submittedReply
@@ -2305,6 +2314,11 @@ async function retryReply(sendChangedBox?: unknown) {
 }
 /* The line under the box takes over the bottom inset while it is shown. */
 .input-bar.has-note { padding-bottom: var(--space-1); }
+/* The count under the box; it gives the bottom inset to the line for a failed send when that follows. */
+.reply-count { padding: 0 var(--space-4) calc(var(--space-2) + env(safe-area-inset-bottom)); }
+.reply-count.has-note { padding-bottom: var(--space-1); }
+.reply-count-t { font-size: var(--t-caption); line-height: var(--lh-caption); color: var(--text-muted); }
+.reply-count.over .reply-count-t { color: var(--danger); }
 .reply-failed { padding: 0 var(--space-4) calc(var(--space-2) + env(safe-area-inset-bottom)); cursor: pointer; }
 .reply-failed-t { font-size: var(--t-caption); line-height: var(--lh-caption); color: var(--danger); }
 .reply-restricted {

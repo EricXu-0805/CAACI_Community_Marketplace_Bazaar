@@ -1039,6 +1039,7 @@ const en: Record<string, string> = {
   'plaza.noMoreComments': 'No more replies',
   'plaza.earlierReplies': 'Show earlier replies',
   'plaza.charsLeft': 'char left|chars left',
+  'plaza.replyTooLong': '{n} over the limit. Shorten it to send',
   'plaza.attachItem': 'Link an item',
   'plaza.pickItem': 'Pick one of your listings',
   'plaza.noMyItems': 'You have no active listings to link',

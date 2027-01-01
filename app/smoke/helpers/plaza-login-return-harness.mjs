@@ -14,6 +14,13 @@ const declared = name => ast.statements.find(node => ts.isVariableStatement(node
 // answers false for it.
 assert.ok(declared('returnedReplyTo'), 'missing returnedReplyTo')
 const state = ['returnedReplyTo', 'replyTargetPending'].map(declared).filter(Boolean)
+// The page's own name in front of a reply and its count against the limit of what is sent.
+for (const name of ['replyPrefix', 'replyOver']) {
+  assert.ok(declared(name), `missing ${name}`)
+  state.push(declared(name))
+}
+const MAX_COMMENT = Number(readFileSync(new URL('../../src/utils/contentSafety.ts', import.meta.url), 'utf8')
+  .match(/export const MAX_COMMENT = (\d+)/)[1])
 const names = [
   'reopenReplySheet', 'openComments', 'loadCommentSheet', 'retryComments', 'restoreReplyTarget', 'closeComments',
   'onSubmitComment',
@@ -77,7 +84,7 @@ export function fixture() {
       return { id: `created-${h.created.length}`, post_id: postId, content: text }
     },
     mutationCommitState: () => null, friendlyErrorMessage: error => String(error?.message),
-    lang: ref('en'), commentListEpoch: 0,
+    lang: ref('en'), commentListEpoch: 0, MAX_COMMENT,
     t: key => key,
     uni: {
       showToast: value => h.toasts.push(value),

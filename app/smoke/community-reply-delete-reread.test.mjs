@@ -128,6 +128,8 @@ function page(path, replies = [OWN, ...UNDER, OTHER]) {
     replyRestricted: Vue.ref(false), authorBlocked: Vue.ref(false), blockedIds: Vue.ref(new Set()), replyTo: Vue.ref(null), inputFocused: Vue.ref(false),
     isPendingComment: () => false, promptReport() {}, promptReportUser() {},
     DIALOG_DANGER: '', DIALOG_INK: '',
+    // The limit of what a reply sends, as shipped.
+    computed: Vue.computed, MAX_COMMENT: Number(source('utils/contentSafety.ts').match(/export const MAX_COMMENT = (\d+)/)[1]),
     friendlyErrorMessage: error => String(error?.message),
     uni: {
       showActionSheet: sheet => { h.sheet = sheet },
@@ -137,8 +139,10 @@ function page(path, replies = [OWN, ...UNDER, OTHER]) {
   }
   // The page's own handlers, in one scope, so that they share what the page keeps between them.
   const names = ['onCommentLongPress', 'onSubmitComment', ...(sheet ? ['closeComments'] : [])]
+  // With the page's own name in front of a reply and its count against the limit.
+  const counted = ['replyPrefix', 'replyOver'].map(name => `const ${name} = ${compile(cut.initializer(name))}`).join('\n')
   const handlers = new Function(...Object.keys(scope),
-    `${names.map(name => compile(cut.fn(name))).join('\n')}\nreturn { ${names.join(', ')} }`)(...Object.values(scope))
+    `${counted}\n${names.map(name => compile(cut.fn(name))).join('\n')}\nreturn { ${names.join(', ')} }`)(...Object.values(scope))
   // The page's own grouping of the list into what it draws: each reply to the topic with those under it.
   const threads = new Function('computed', 'groupCommentsByParent', 'comments',
     `return ${compile(cut.initializer('commentThreads'))}`)(Vue.computed, api.groupCommentsByParent, scope.comments)

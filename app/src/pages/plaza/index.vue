@@ -576,14 +576,21 @@
           maxlength="1000"
         />
         <view
-          :class="['ci-send', { disabled: !hasVisibleText(commentText) || commentSubmitting || replyTargetPending }]"
+          :class="['ci-send', { disabled: !hasVisibleText(commentText) || 0 < replyOver || commentSubmitting || replyTargetPending }]"
           role="button"
           :aria-label="t('a11y.sendMessage')"
-          :aria-disabled="!hasVisibleText(commentText) || commentSubmitting || replyTargetPending ? 'true' : 'false'"
+          :aria-disabled="!hasVisibleText(commentText) || 0 < replyOver || commentSubmitting || replyTargetPending ? 'true' : 'false'"
           @click.stop="onSubmitComment()"
         >
           <text class="ci-send-label">{{ replyTo ? t('plaza.reply') : t('plaza.comment') }}</text>
         </view>
+      </view>
+      <!-- As on the topic page: from 100 left the line says how much, then how much over. -->
+      <view v-if="replyOver > 0 && !replyRestricted && !commentingPost.locked_at" :class="['reply-count', 'over', { 'has-note': replyFailed }]" role="alert">
+        <text class="reply-count-t">{{ t('plaza.replyTooLong', { n: replyOver }) }}</text>
+      </view>
+      <view v-else-if="replyOver >= -100 && !replyRestricted && !commentingPost.locked_at" :class="['reply-count', { 'has-note': replyFailed }]">
+        <text class="reply-count-t">{{ -replyOver }} {{ tc('plaza.charsLeft', -replyOver) }}</text>
       </view>
       <!-- SPEC 6.4, as on the topic page: a reply whose send got no answer is back in the box, and this line tries again.
            Not while the account is restricted or the update is closed: the notice above replaces the box. -->
@@ -776,6 +783,7 @@ import { useDomKeydown } from '../../composables/useDomKeydown'
 import { resolveHtmlElement } from '../../utils/domElement'
 import { photoPickerErrorKey } from '../../utils/photoPicker'
 import { hasVisibleText } from '../../utils/communityEvents'
+import { MAX_COMMENT } from '../../utils/contentSafety'
 import { mpChromeVars, mpThemeClass } from '../../composables/useMpChrome'
 const mpChrome = mpChromeVars()
 // #ifndef H5
@@ -1576,6 +1584,10 @@ const commentsError = ref(false)
 const commentText = ref('')
 const commentInputEl = ref<unknown>(null)
 const replyTo = ref<PostComment | null>(null)
+// As on the topic page: a reply to somebody is sent with their name in front, and the two together
+// have the limit of a reply. replyOver is how far what would be sent is over it; below 0, how much is left.
+const replyPrefix = computed(() => (replyTo.value ? `@${replyTo.value.profile?.nickname || t('app.user')} ` : ''))
+const replyOver = computed(() => (replyPrefix.value + commentText.value).trim().length - MAX_COMMENT)
 const commentSubmitting = ref(false)
 // SPEC 6.4, as on the topic page: a reply whose send got no answer goes back into the box, with a
 // line under it to try again. failedReply is what that send carried, so the retry can tell whether
@@ -2731,6 +2743,7 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply, pressed?: 
   }) || !currentUser.value) return
   if (replyRestricted.value) return
   if (!hasVisibleText(commentText.value) || !commentingPost.value) return
+  if (replyOver.value > 0) return
   if (commentSubmitting.value) return
   // The sheet stays open over a profile, and the update's author can be blocked there. As on the topic page nothing goes to
   // them any more. What is typed stays, for when they are unblocked.
@@ -2759,11 +2772,7 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply, pressed?: 
   const reply = replyTo.value
   const knownIds = comments.value.map(comment => comment.id)
   const rawText = commentText.value
-  let text = rawText
-  if (reply) {
-    const name = reply.profile?.nickname || t('app.user')
-    text = `@${name} ${rawText}`
-  }
+  const text = replyPrefix.value + rawText
   // 单层缩进语义：parent 永远指向顶层祖先。若 replyTo 是子评论，跳一级；
   // 否则就是它自己。groupCommentsByParent 渲染时也会做 walk-up 防御。
   const parentId = reply
@@ -3879,6 +3888,11 @@ function promptReport(targetType: 'post' | 'user' | 'item' | 'comment', targetId
   min-height: 44px; box-sizing: border-box; align-items: center;
   font-size: 14px; line-height: 20px; color: var(--ink-soft);
 }
+/* The count under the box; with the line for a failed send under it, that line keeps the bottom padding. */
+.reply-count { padding: 0 16px 8px; background: var(--bg-elev-1); }
+.reply-count.has-note { padding-bottom: 4px; }
+.reply-count-t { font-size: var(--t-caption); line-height: var(--lh-caption); color: var(--text-muted); }
+.reply-count.over .reply-count-t { color: var(--danger); }
 /* The line under the box for a reply that did not go out; the sheet keeps the bottom inset. */
 .reply-failed { padding: 0 16px 8px; background: var(--bg-elev-1); cursor: pointer; }
 .reply-failed-t { font-size: var(--t-caption); line-height: var(--lh-caption); color: var(--danger); }

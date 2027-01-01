@@ -76,6 +76,13 @@ function pageParts(path) {
       assert.ok(node, `${path}: missing ${name}`)
       return node.getText(ast)
     },
+    initializer(name) {
+      const declaration = ast.statements.filter(ts.isVariableStatement)
+        .flatMap(node => [...node.declarationList.declarations])
+        .find(node => node.name.getText(ast) === name)
+      assert.ok(declaration, `${path}: missing ${name}`)
+      return declaration.initializer.getText(ast)
+    },
     retryLine: line && {
       shownWhen: directive('if'),
       tap: directive('on'),
@@ -156,14 +163,18 @@ function page(path) {
     translations: {}, reportLoading: { cancel() {} }, clearHome() {}, pageIdx: Vue.ref(0),
     // Send during a retry hands the shared check a box of its own.
     ref: Vue.ref,
+    // The limit of what a reply sends, as shipped.
+    computed: Vue.computed, MAX_COMMENT: Number(source('utils/contentSafety.ts').match(/export const MAX_COMMENT = (\d+)/)[1]),
     // A reply kept in this browser (D-75 item 2): nothing is kept here.
     keepToken: null, sendingText: null, keptReplyId: () => '', readKept: () => null, writeKept() {},
   }
   // The page's own handlers, in one scope, so that they share what the page keeps between them.
   const names = ['onSubmitComment', 'onCommentLongPress', ...(cut.retryLine ? [cut.retryLine.tap] : []),
     ...(sheet ? ['closeComments', 'openComments', 'loadCommentSheet', 'restoreReplyTarget', 'resetPlazaAccountState'] : [])]
+  // With the page's own name in front of a reply and its count against the limit.
+  const counted = ['replyPrefix', 'replyOver'].map(name => `const ${name} = ${compile(cut.initializer(name))}`).join('\n')
   const handlers = new Function(...Object.keys(scope),
-    `${names.map(name => compile(cut.fn(name))).join('\n')}\nreturn { ${names.join(', ')}, kept: () => failedReply }`)(...Object.values(scope))
+    `${counted}\n${names.map(name => compile(cut.fn(name))).join('\n')}\nreturn { ${names.join(', ')}, kept: () => failedReply }`)(...Object.values(scope))
 
   // Type a reply, to the topic or to one of its replies, and send it. Resolves when the page has finished.
   h.send = (text, replyTo = null) => {
