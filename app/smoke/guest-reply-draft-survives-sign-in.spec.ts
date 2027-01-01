@@ -682,14 +682,15 @@ test.describe('a reply a signed-in reader did not send', () => {
    * reader did meanwhile; then the row is tapped.
    */
   // 'removed': the reader took the found reply off the box; 'send': the reader taps Send, not the row;
-  // 'deleted after': the reply was found, then deleted, and the server refuses a reply to it.
-  type Reader = 'nothing' | 'edited' | 'other' | 'deleted' | 'removed' | 'send' | 'deleted after'
+  // 'deleted after': the reply was found, then deleted, and the server refuses a reply to it;
+  // 'other send' / 'removed send': the reader picked another reply or took it off, then tapped Send.
+  type Reader = 'nothing' | 'edited' | 'other' | 'deleted' | 'removed' | 'send' | 'deleted after' | 'other send' | 'removed send'
   // true: read again before the tap; false: read by the tap; 'pending': read while the first send is out.
   type Read = boolean | 'pending'
   const EDITED = 'Edited before trying again'
   const RETRY_ROWS: { stored: boolean; before: Read; reader: Reader }[] = []
   for (const stored of [true, false]) {
-    for (const reader of ['nothing', 'edited', 'other', 'deleted', 'removed', 'send'] as const) RETRY_ROWS.push({ stored, before: true, reader })
+    for (const reader of ['nothing', 'edited', 'other', 'deleted', 'removed', 'send', 'other send', 'removed send'] as const) RETRY_ROWS.push({ stored, before: true, reader })
     // Another reply cannot be picked while the replies cannot be read; "nothing" is covered above.
     for (const reader of ['edited', 'deleted'] as const) RETRY_ROWS.push({ stored, before: false, reader })
     for (const reader of ['nothing', 'send'] as const) RETRY_ROWS.push({ stored, before: 'pending', reader })
@@ -730,11 +731,11 @@ test.describe('a reply a signed-in reader did not send', () => {
       if (row.reader === 'deleted') await expect(ui.bar).toHaveCount(0)
       else await expect(ui.bar).toContainText('Nested Author')
       if (row.reader === 'edited') await ui.box.fill(EDITED)
-      if (row.reader === 'other') {
+      if (row.reader === 'other' || row.reader === 'other send') {
         await ui.item(replies.top.content).locator('.cs-reply-btn').first().click()
         await expect(ui.bar).toContainText('Thread Starter')
       }
-      if (row.reader === 'removed') {
+      if (row.reader === 'removed' || row.reader === 'removed send') {
         await ui.barClose.click()
         await expect(ui.bar).toHaveCount(0)
       }
@@ -746,11 +747,15 @@ test.describe('a reply a signed-in reader did not send', () => {
     const refused = row.reader === 'deleted after'
       ? page.waitForResponse(response => response.request().method() === 'POST' && response.url().includes('/rest/v1/post_comments'))
       : null
-    if (row.reader === 'send') await ui.send.click()
+    if (row.reader === 'send' || row.reader.endsWith(' send')) await ui.send.click()
     else if (row.reader !== 'edited') await ui.retryRow.click()
     if (refused) await refused
     await expect(ui.retryRow).toBeHidden()
-    const sent = !row.stored && (row.reader === 'nothing' || row.reader === 'send')
+    // Whom a send goes to, if one goes out: the reply kept for, the reply picked instead, or the topic.
+    const sentTo = !row.stored && (row.reader === 'nothing' || row.reader === 'send') ? 'Nested Author'
+      : row.reader === 'other send' ? 'Thread Starter'
+        : !row.stored && row.reader === 'removed send' ? 'topic' : null
+    const sent = sentTo !== null
     const text = row.reader === 'edited' ? EDITED
       : sent || (row.stored && row.reader !== 'other') ? '' : KEPT
     await expect(ui.box).toHaveValue(text)
@@ -758,9 +763,12 @@ test.describe('a reply a signed-in reader did not send', () => {
       : row.reader === 'other' ? 'Thread Starter' : row.reader === 'deleted after' ? 'Nested Author' : null
     if (bar) await expect(ui.bar).toContainText(bar)
     else await expect(ui.bar).toHaveCount(0)
-    if (sent) {
+    if (sentTo) {
       await expect.poll(() => replies.writes.length).toBe(1)
-      expect(replies.writes[0]).toMatchObject({ parent_comment_id: replies.top.id })
+      if (sentTo === 'topic') {
+        expect(replies.writes[0]).toMatchObject({ content: KEPT })
+        expect(replies.writes[0].parent_comment_id ?? null).toBeNull()
+      } else expect(replies.writes[0]).toMatchObject({ content: `@${sentTo} ${KEPT}`, parent_comment_id: replies.top.id })
     } else expect(replies.writes).toEqual([])
     const kept = () => keptInStorage(page)
     if (!text) await expect.poll(kept).not.toContain(KEPT)
