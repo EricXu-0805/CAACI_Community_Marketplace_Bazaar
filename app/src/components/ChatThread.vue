@@ -521,7 +521,7 @@ const props = defineProps<{ conversationId: string; prefill?: string; embedded?:
 const { t, tc, lang, localize } = useI18n()
 
 const { currentUser, requireAuth, awaitAuthReady } = useAuth()
-const { messages, hasEarlierMessages, fetchMessages, fetchEarlierMessages, sendMessage, addPendingMessage, discardPendingMessage, resumeMessagesConversation, subscribeToMessages, markAsRead, fetchConversationDetail, setConversationPinned, setConversationMuted } = useMessages()
+const { messages, hasEarlierMessages, fetchMessages, fetchEarlierMessages, sendMessage, addPendingMessage, discardPendingMessage, resumeMessagesConversation, subscribeToMessages, markAsRead, fetchConversationDetail, setConversationPinned, setConversationMuted, rereadIfArchived } = useMessages()
 const { offers, fetchOffers, resetOffers, makeOffer, respondToOffer, subscribeToOffers } = useOffers()
 const { meetups, fetchMeetups, resetMeetups, proposeMeetup, respondToMeetup, rescheduleAccepted, subscribeToMeetups } = useMeetups()
 const { subscribeConversationPresence } = usePresence()
@@ -2197,6 +2197,7 @@ async function submitOfferSheet() {
     } else {
       await makeOffer(conversationId.value, price, offerNoteInput.value)
     }
+    rereadIfArchived(actionConversationId)
     if (!isThreadEpochCurrent(actionEpoch)) return
     // A closed/reopened composer owns a new draft, even in the same thread.
     if (offerSheet.value === actionSheet && actionSheet.open) {
@@ -2240,6 +2241,7 @@ async function respondOffer(o: Offer, action: 'accept' | 'decline') {
   const actionConversationId = conversationId.value
   try {
     await respondToOffer(o.id, action)
+    rereadIfArchived(actionConversationId)
     if (!isThreadEpochCurrent(actionEpoch)) return
     await fetchOffers(actionConversationId)
     if (!isThreadEpochCurrent(actionEpoch)) return
@@ -2410,6 +2412,7 @@ async function submitMeetupSheet() {
     } else {
       await proposeMeetup(conversationId.value, meetupSpotInput.value, iso, meetupNoteInput.value)
     }
+    rereadIfArchived(actionConversationId)
     if (!isThreadEpochCurrent(actionEpoch)) return
     if (meetupSheet.value === actionSheet && actionSheet.open) {
       closeMeetupSheet()
@@ -2439,6 +2442,7 @@ async function respondMeetup(m: Meetup, action: 'accept' | 'decline') {
   const actionConversationId = conversationId.value
   try {
     await respondToMeetup(m.id, action)
+    rereadIfArchived(actionConversationId)
     if (!isThreadEpochCurrent(actionEpoch)) return
     await fetchMeetups(actionConversationId)
     if (!isThreadEpochCurrent(actionEpoch)) return

@@ -102,6 +102,8 @@ export const NOTIFICATION_TITLE_KEYS: Record<string, string> = {
   '收到新点赞 · New like': 'notif.titleNewLike',
   '你的评论收到点赞 · Comment liked': 'notif.titleCommentLiked',
   '卖家已标记售出 · Marked sold': 'notif.titleMarkedSold',
+  // 20270101010000 — a sale taken back
+  '卖家撤回了已售 · Sale taken back': 'notif.titleSaleUndone',
   // 20260903090000 — moderation outcomes, written as sentinels
   report_resolved: 'notif.titleReportResolved',
   report_dismissed: 'notif.titleReportDismissed',

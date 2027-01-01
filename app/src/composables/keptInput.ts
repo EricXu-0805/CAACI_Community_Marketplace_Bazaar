@@ -6,7 +6,7 @@ import { readAccountPrivateStorage, writeAccountPrivateStorage } from '../api/ac
 // is account-private, so sign-out and another account erase it; when storage
 // cannot be used, this tab's memory answers instead. Forms left with Back live
 // in memory only.
-export interface KeptInput { text: string; replyToId?: string | null; stars?: number }
+export interface KeptInput { text: string; replyToId?: string | null; stars?: number; rateeId?: string }
 type Row = KeptInput & { id: string }
 const KEY = 'kept_input_v1', MAX_ROWS = 20
 let memory: Row[] = [], stored = true

@@ -321,6 +321,8 @@ test('polling, offer, moderation and view-count continuations retain their entry
   const messagesPage = source('src/pages/messages/index.vue')
   assert.match(messagesPage, /const showEpoch = messagesPageEpoch[^]*?await awaitAuthReady\(\)[^]*?!messagesPageAlive \|\| showEpoch !== messagesPageEpoch/)
   assert.match(messagesPage, /onUnload\(\(\) => \{\s*messagesPageAlive = false\s*messagesPageEpoch \+= 1/)
+  // Another account starts at the open conversations, not in the archive the last one was looking at.
+  assert.match(messagesPage, /if \(userId === previousUserId\) return\s*selectedConvId\.value = ''\s*msgFilter\.value = 'all'/)
 
   const chatThread = source('src/components/ChatThread.vue')
   assert.match(chatThread, /await fetchMessages\(options\.id\)[^]*?catch \{\s*if \(isCurrentThreadSetup\(\)\) uni\.showToast/)
@@ -343,7 +345,8 @@ test('polling, offer, moderation and view-count continuations retain their entry
   const messages = source('src/composables/useMessages.ts')
   for (const [startMarker, endMarker] of [
     ['function setReadState', 'async function archiveConversation'],
-    ['async function archiveConversation', 'async function fetchConversationDetail'],
+    ['async function archiveConversation', 'async function unarchiveConversation'],
+    ['async function unarchiveConversation', 'async function fetchConversationDetail'],
     ['async function setConversationPinned', 'async function setConversationMuted'],
     ['async function setConversationMuted', 'async function markConversationUnread'],
   ]) {

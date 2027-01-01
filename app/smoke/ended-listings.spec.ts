@@ -39,7 +39,8 @@ const MINE = listing(7, UID, 'My ride from yesterday', 'rideshare', ride(YESTERD
 const ROWS = [LEFT_TODAY, TONIGHT, LEFT_YESTERDAY, ENDED, ENDS_TODAY, LAMP, MINE]
 type Row = typeof LAMP
 
-async function backend(page: Page) {
+// A sale and an undo are written to the row itself.
+async function backend(page: Page, rows: Row[] = ROWS) {
   const requests: { url: URL; body: any; method: string }[] = []
   await page.addInitScript(([ref, uid]) => {
     localStorage.setItem('welcomed', '1'); localStorage.setItem('lang', 'en')
@@ -60,12 +61,12 @@ async function backend(page: Page) {
       const row = { ...profile, id: url.searchParams.get('id')?.slice(3) || UID }
       return send(single ? row : [row])
     }
-    if (url.pathname === '/rest/v1/favorites') return send(ROWS.filter(row => 'saved' in row).map(item => ({ item_id: item.id, item })))
+    if (url.pathname === '/rest/v1/favorites') return send(rows.filter(row => 'saved' in row).map(item => ({ item_id: item.id, item })))
     if (url.pathname === '/rest/v1/items') {
       const id = url.searchParams.get('id')?.slice(3)
-      if (['POST', 'PATCH'].includes(request.method())) return send({ ...ROWS.find(row => row.id === id), ...body, updated_at: '2026-12-22T00:00:00+00:00' })
-      let found: Row[] = ROWS
-      for (const field of ['id', 'user_id', 'category', 'listing_type'] as const) {
+      if (['POST', 'PATCH'].includes(request.method())) return send({ ...rows.find(row => row.id === id), ...body, updated_at: '2026-12-22T00:00:00+00:00' })
+      let found = rows
+      for (const field of ['id', 'user_id', 'category', 'listing_type', 'status'] as const) {
         const value = url.searchParams.get(field)
         if (value?.startsWith('eq.')) found = found.filter(row => String(row[field]) === value.slice(3))
       }
@@ -80,7 +81,11 @@ async function backend(page: Page) {
       }
       return send(single ? found[0] ?? null : found)
     }
-    if (/\/search_items_fuzzy(?:_v2)?$/.test(url.pathname)) return send(ROWS)
+    if (/\/search_items_fuzzy(?:_v2)?$/.test(url.pathname)) return send(rows)
+    const sold = rows.find(row => row.id === body?.p_item_id)
+    if (sold && /\/mark_item_sold_without_buyer$/.test(url.pathname)) return send(Object.assign(sold, { status: 'sold' }))
+    if (sold && /\/undoable_item_sale$/.test(url.pathname)) return send(sold.status === 'sold' ? NOW : null)
+    if (sold && /\/undo_item_sale$/.test(url.pathname)) return send(Object.assign(sold, { status: 'active' }))
     return send([])
   })
   return requests
@@ -154,6 +159,32 @@ test('a listing that is over carries its line on its own page, a seller\'s page,
   await expect(titled(page, '.card', '.card-title', MINE.title).locator(OVER)).toHaveCount(1)
   await open(page, '/#/pages/my-items/index?tab=saved')
   await expect(titled(page, '.card', '.card-title', LEFT_YESTERDAY.title).locator(OVER)).toHaveCount(1)
+})
+
+test('a ride that has left and a rental that has ended are still over after a sale that was taken back', async ({ page }) => {
+  const rows = [MINE, listing(8, UID, 'My room that ended', 'housing', room(YESTERDAY)), listing(9, UID, 'My desk lamp', 'electronics', null)]
+    .map(row => ({ ...row }))
+  const [ride, rental, lamp] = rows
+  await page.clock.setFixedTime(new Date(NOW))
+  await backend(page, rows)
+  const control = (name: string) => page.getByRole('button', { name, exact: true })
+  const confirm = (question: string, name: string) => page.getByRole('dialog', { name: question, exact: true }).getByRole('button', { name, exact: true }).click()
+  for (const row of rows) {
+    await open(page, `/#/pages/detail/index?id=${row.id}`)
+    await control('Mark Sold').click()
+    await confirm('Mark as sold?', 'Sold')
+    await control('Undo sold').click()
+    expect(row.status).toBe('sold')
+    await confirm('Put back on sale?', 'Undo')
+    await expect(control('Mark Sold')).toBeVisible()
+    expect(row.status).toBe('active')
+    await expect(page.locator(OVER)).toHaveCount(row === lamp ? 0 : 1)
+  }
+
+  await open(page, '/#/pages/index/index')
+  const card = (text: string) => titled(page, '.card', '.card-title', text)
+  await expect(card(lamp.title)).toBeVisible()
+  for (const row of [ride, rental]) await expect(card(row.title)).toHaveCount(0)
 })
 
 test('the seller\'s other listings and similar ones show what they are, newest first, and none is over', async ({ page }) => {

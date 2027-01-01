@@ -79,6 +79,10 @@ const FROZEN = {
   'PRECHECK_20261229171725_saved_search_ride_route.sql': ['5d65fc257d0b923ce332669e13f4097224a1fec2f894f9ba1bce4b99d10150ca', 'd05629580487b1d847beea85cb6f760fcbc4d1df954729680d2f576b7f59a4d5'],
   'VERIFY_20261229171725_saved_search_ride_route.sql': ['4745bf8b8cc8511e86f1fb17a2aa76843acdafee3bd1e68b9b2a4ff637fc7fa7', '79b963d6b286c2697998d99d4bfcf37eaf0cb04c2b02ec9ad6f3c7b61fd3d33f'],
   'REGRESSION_20261229171725_saved_search_ride_route.sql': ['b3e1326e3f28acea3cb0747401df9b87ff5dafdccbd7bf025526a8864bbbce0f', 'f04497c9160da5e04faf6fcd0d5cd5997b21f2a1bde9d4ff78dd9622716517ed'],
+  '20270101010000_undo_sale_and_unarchive.sql': ['642e79d87b1b10551827f7ad11c3579831b69bed5fd916382cc8905d2a5b1a64', '2871c3258f5da6bb60fb9ccbbf93c5c3f0b3aff22ca17a20dc49b18d280a9b67'],
+  'PRECHECK_20270101010000_undo_sale_and_unarchive.sql': ['88bcf3dac79b1cfd22f84299eda2b6d49e86693a43934ce8a29cca00642e787c', '57afe53f7365f29e0fdc969d72b58a30b54ce42c6a5d4713e905746b562bdba6'],
+  'VERIFY_20270101010000_undo_sale_and_unarchive.sql': ['1c79469c6bb5aab6a605c0c981f577c31a0bba57a847b67b2555f52cf838ad27', '5cb1606d480196b707d7fadb374a9949d7770235c706e275e9cf4d88210c7f96'],
+  'REGRESSION_20270101010000_undo_sale_and_unarchive.sql': ['e678f1d70cbf7973fe8d975c3706c91881b3efc1503e113c64a5a775ed544349', '176d08d4634530476e05a2abf1cd434897f4c45c41e4a04c2936aced7542d81e'],
   '20270101020000_edit_my_topic.sql': ['a107be0ae35ffafa3265ee63400700e9ef42b7a70645adc6efa59523d2914e15', '230baba39cf4c918e868a70f3026feca587b7f3e85189a5ca5bcc7ea2ae6ec4d'],
   'PRECHECK_20270101020000_edit_my_topic.sql': ['77f2584b6643d01e531070b48428a265c60c0b6e3f3d63b51af55669a0b00306', '846393915c6d87739707fb69fbc38008c0346123bb8f98edd861f76f69578898'],
   'VERIFY_20270101020000_edit_my_topic.sql': ['a8ed71b6a6d9dc9b1067c68b0a490f3a9b8be94248c8805628959550075a3f26', 'b0441d77f53fd0665f405aba13f47e1c1630022e53cfc282d80e8755b0e89acb'],
@@ -849,6 +853,48 @@ test('the everyday word list has its own release after Q', async () => {
   assert.ok(section.includes('SET TRANSACTION READ ONLY'))
 })
 
+test('undoing a sale and taking a conversation out of the archive have their own release after W', async () => {
+  const migration = '20270101010000_undo_sale_and_unarchive.sql'
+  const verifyQ = 'VERIFY_20261229171725_saved_search_ride_route.sql'
+  const regressionName = 'REGRESSION_' + migration
+  const regression = await readFile(new URL('supabase/_ops/' + regressionName, root), 'utf8')
+  assert.deepEqual([sha256(regression), sha256(regression.split('\n').filter(line => line !== '\\set ON_ERROR_STOP on').join('\n'))],
+    FROZEN[regressionName], 'Y: regression bytes')
+  const source = await readFile(new URL('RUNBOOK.md', root), 'utf8')
+  const { section, tables, steps } = await checkRelease(source, {
+    heading: '### Undo sale and unarchive release', files: [migration],
+    rechecks: ['VERIFY_20261230202314_everyday_words.sql', verifyQ, 'VERIFY_20261224165903_email_reminder_switch.sql',
+      'VERIFY_20261223014707_block_boundary_allows_closing.sql',
+      'VERIFY_20261222182610_listing_sold_without_buyer.sql',
+      'VERIFY_20261222180810_community_reply_survives_parent.sql', VERIFY_D, CAP, REPLY],
+    suffix: ' (Y).', hashed: true, firstErrors: [],
+    switches: { [verifyQ]: 't', [REPLY]: 't' },
+  })
+  const failures = tables[3].split('\n')
+  assert.deepEqual(cells(failures[0]), ['Failure', 'State of the database', 'Next'])
+  assert.deepEqual(failures.slice(2).map(line => cells(line)[0]), [
+    'No answer to a PRECHECK, VERIFY or switch read', 'PRECHECK fails', 'APPLY: committed',
+    'APPLY: absent', 'APPLY: unknown', 'VERIFY of Y fails',
+    'Steps 4-' + steps.length + ' or a switch read fail',
+  ])
+  const precheck = await readFile(new URL('supabase/_ops/PRECHECK_' + migration, root), 'utf8')
+  for (const refusal of ['undo_sale_and_unarchive_precheck_already_applied', 'undo_sale_and_unarchive_precheck_drift']) {
+    assert.ok(cells(failures.find(line => line.startsWith('| PRECHECK fails ')))[1].includes('`' + refusal + '`'))
+    assert.ok(precheck.includes("RAISE EXCEPTION '" + refusal))
+  }
+  const stem = migration.replace(/\.sql$/, '')
+  assert.deepEqual(tables[4].split('\n').slice(2).map(cells), [['`' + stem + '` absent', '1'], [stem, '3']])
+  const created = [...(await readFile(new URL('supabase/migrations/' + migration, root), 'utf8'))
+    .matchAll(/^CREATE (?:OR REPLACE )?FUNCTION (public\.\w+)\(/gm)].map(match => match[1])
+  assert.deepEqual(created, ['public.undoable_item_sale', 'public.undo_item_sale', 'public.unarchive_conversation'])
+  for (const name of created) assert.ok(section.includes('`' + name + '('), 'the section names ' + name)
+  const prose = section.replace(/\s+/g, ' ')
+  assert.ok(prose.includes('this change merges only after step ' + steps.length + ' has passed on staging and on production'))
+  for (const heading of ['## Reply notice switch', '## Member events switch']) {
+    assert.ok(!sectionOf(source, heading)?.includes(migration), heading + ' keeps its existing verification')
+  }
+})
+
 test('T is in the topic editing release', async () => {
   const migration = '20270101020000_edit_my_topic.sql'
   const verifyT = 'VERIFY_' + migration
@@ -862,7 +908,7 @@ test('T is in the topic editing release', async () => {
   // recheck here: VERIFY of T carries its checks on and raises its member switch notice.
   const { section, tables, steps } = await checkRelease(source, {
     heading: '### Topic editing release', files: [migration],
-    rechecks: ['VERIFY_20261230202314_everyday_words.sql', 'VERIFY_20261224165903_email_reminder_switch.sql',
+    rechecks: ['VERIFY_20270101010000_undo_sale_and_unarchive.sql', 'VERIFY_20261230202314_everyday_words.sql', 'VERIFY_20261224165903_email_reminder_switch.sql',
       'VERIFY_20261223014707_block_boundary_allows_closing.sql',
       'VERIFY_20261222182610_listing_sold_without_buyer.sql',
       'VERIFY_20261222180810_community_reply_survives_parent.sql', VERIFY_D, CAP, REPLY],
@@ -932,7 +978,7 @@ test('neither switch turns on before the campus checks release has passed step 9
 })
 
 test('no migration after the released sections is waiting without a release section', async () => {
-  assert.deepEqual((await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH), ['20261222180810_community_reply_survives_parent.sql', '20261222182610_listing_sold_without_buyer.sql', '20261223014705_moderation_latin_word_start.sql', '20261223014707_block_boundary_allows_closing.sql', '20261223073549_write_retries_and_meetup_followups.sql', '20261223172050_post_translation_server_owned.sql', '20261223172052_write_limits_and_moderation.sql', '20261224165903_email_reminder_switch.sql', '20261229171725_saved_search_ride_route.sql', '20261230202314_everyday_words.sql', '20270101020000_edit_my_topic.sql'],
+  assert.deepEqual((await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH), ['20261222180810_community_reply_survives_parent.sql', '20261222182610_listing_sold_without_buyer.sql', '20261223014705_moderation_latin_word_start.sql', '20261223014707_block_boundary_allows_closing.sql', '20261223073549_write_retries_and_meetup_followups.sql', '20261223172050_post_translation_server_owned.sql', '20261223172052_write_limits_and_moderation.sql', '20261224165903_email_reminder_switch.sql', '20261229171725_saved_search_ride_route.sql', '20261230202314_everyday_words.sql', '20270101010000_undo_sale_and_unarchive.sql', '20270101020000_edit_my_topic.sql'],
     'a migration after F needs its own release section in RUNBOOK.md and in this test')
 })
 

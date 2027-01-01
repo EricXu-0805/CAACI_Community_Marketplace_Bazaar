@@ -1532,6 +1532,50 @@ export function useItems() {
     return commitItemSale(id, null, opts)
   }
 
+  // Which sale of this listing can still be taken back: the moment it was recorded, as the server's own string, or
+  // ''. It goes back to undoItemSale unchanged; a Date would lose the microseconds the server compares.
+  async function undoableItemSale(
+    id: string,
+    opts: { accountToken?: AccountRequestToken } = {},
+  ): Promise<string> {
+    const entryUserId = getActiveAccountId()
+    if (!entryUserId) throw new Error('Not authenticated')
+    const accountToken = opts.accountToken || captureAccountRequest(entryUserId)
+    if (accountToken.userId !== entryUserId || !isAccountRequestCurrent(accountToken)) {
+      throw accountChangedError()
+    }
+    const { data, error } = await supabase.rpc('undoable_item_sale', {
+      p_item_id: id,
+      expected_user_id_in: accountToken.userId,
+    })
+    if (!isAccountRequestCurrent(accountToken)) throw accountChangedError()
+    // A server without the function has no sale to take back.
+    if (error && error.code !== 'PGRST202') throw error
+    return typeof data === 'string' ? data : ''
+  }
+
+  async function undoItemSale(
+    id: string,
+    confirmedAt: string,
+    opts: { accountToken?: AccountRequestToken } = {},
+  ): Promise<Item> {
+    const entryUserId = getActiveAccountId()
+    if (!entryUserId) throw new Error('Not authenticated')
+    const accountToken = opts.accountToken || captureAccountRequest(entryUserId)
+    if (accountToken.userId !== entryUserId || !isAccountRequestCurrent(accountToken)) {
+      throw accountChangedError()
+    }
+    const { data, error } = await supabase.rpc('undo_item_sale', {
+      p_item_id: id,
+      confirmed_at_in: confirmedAt,
+      expected_user_id_in: accountToken.userId,
+    })
+    if (!isAccountRequestCurrent(accountToken)) throw accountChangedError(!error)
+    if (error) throw error
+    invalidateMyItems()
+    return data as Item
+  }
+
   async function removeOwnedItemImages(
     urls: string[],
     options?: OwnedImageCleanupOptions,
@@ -1661,6 +1705,8 @@ export function useItems() {
     fetchItemSaleCandidates,
     markItemSold,
     markItemSoldWithoutBuyer,
+    undoableItemSale,
+    undoItemSale,
     uploadImages,
     uploadImagesWithDims,
     uploadOneImage,

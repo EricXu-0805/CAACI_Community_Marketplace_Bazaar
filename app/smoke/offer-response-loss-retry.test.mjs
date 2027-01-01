@@ -99,9 +99,10 @@ test('a lost offer response can be retried without adding another card', async t
         },
       }
       const offers = useRealOffers(supabase)
-      const failures = []
+      const failures = [], reread = []
       const scope = {
         ...offers,
+        rereadIfArchived: id => reread.push(id),
         conversationId: Vue.ref('conversation'),
         offerPriceInput: Vue.ref('25'),
         offerNoteInput: Vue.ref(''),
@@ -136,6 +137,7 @@ test('a lost offer response can be retried without adding another card', async t
         : () => respond(original, action)
       await send()
       assert.deepEqual(failures, [lost])
+      assert.deepEqual(reread, [], 'nothing is known to be stored yet')
       assert.equal(scope.offerSheet.value.open, true)
       assert.equal(scope.offerSubmitting.value, false)
       // A realtime refresh may deliver the committed row before the retry.
@@ -144,6 +146,7 @@ test('a lost offer response can be retried without adding another card', async t
       assert.equal(calls.length, 2)
       assert.deepEqual(calls[1], calls[0])
       assert.deepEqual(failures, [lost])
+      assert.deepEqual(reread, ['conversation'])
       const cards = timeline.value.filter(entry => entry.kind === 'offer' && entry.offer.id === returned.id)
       assert.equal(cards.length, 1)
       assert.deepEqual({ ...cards[0].offer }, returned)
@@ -152,6 +155,61 @@ test('a lost offer response can be retried without adding another card', async t
         assert.equal(scope.offerSheet.value.open, false)
       }
       assert.equal(scope.offerSubmitting.value, false)
+    })
+  }
+})
+
+/*
+ * An own offer or meetup takes the conversation out of the archive on the server. The list is told once the server has
+ * stored it, also when the reader is in another chat by then, and never for a write whose fate is not known.
+ */
+test('an own offer or meetup that is stored has the list read again if the conversation was archived', async t => {
+  const offer = { id: 'offer' }, meetup = { id: 'meetup' }
+  for (const [label, name, args, mode] of [
+    ['a new offer', 'submitOfferSheet', [], 'new'],
+    ['a counter-offer', 'submitOfferSheet', [], 'counter'],
+    ['an accepted offer', 'respondOffer', [offer, 'accept']],
+    ['a declined offer', 'respondOffer', [offer, 'decline']],
+    ['a new meetup', 'submitMeetupSheet', [], 'new'],
+    ['another time for a proposed meetup', 'submitMeetupSheet', [], 'reschedule'],
+    ['another time for an agreed meetup', 'submitMeetupSheet', [], 'reschedule-accepted'],
+    ['an accepted meetup', 'respondMeetup', [meetup, 'accept']],
+    ['a declined meetup', 'respondMeetup', [meetup, 'decline']],
+  ]) {
+    await t.test(label, async () => {
+      for (const outcome of ['lost', 'stored', 'stored after the reader left']) {
+        const reread = []
+        let left = false, writes = 0
+        const write = async () => {
+          writes += 1
+          if (outcome === 'lost') throw new Error('response_lost')
+          if (outcome === 'stored after the reader left') {
+            left = true
+            scope.conversationId.value = 'another'
+          }
+        }
+        const scope = {
+          rereadIfArchived: id => reread.push(id),
+          makeOffer: write, respondToOffer: write, proposeMeetup: write, respondToMeetup: write, rescheduleAccepted: write,
+          fetchOffers: async () => {}, fetchMeetups: async () => {}, refreshSentProposal: async () => {},
+          conversationId: Vue.ref('conversation'),
+          offerPriceInput: Vue.ref('25'), offerNoteInput: Vue.ref(''),
+          offerSubmitting: Vue.ref(false), offerPendingSheet: Vue.shallowRef(null),
+          offerSheet: Vue.ref({ open: true, mode, targetId: 'offer' }),
+          meetupSpotInput: Vue.ref('Grainger'), meetupNoteInput: Vue.ref(''),
+          meetupSubmitting: Vue.ref(false), meetupPendingSheet: Vue.shallowRef(null),
+          meetupSheet: Vue.ref({ open: true, mode, targetId: 'meetup' }),
+          meetupAtIso: () => '2099-01-01T18:00:00.000Z',
+          closeOfferSheet() {}, closeMeetupSheet() {},
+          threadEpoch: 1, isThreadEpochCurrent: () => !left,
+          nextTick() {}, scrollToBottom() {}, captureException() {},
+          itemClosedUnderneath: () => false, refreshItemSnapshot() {},
+          uni: { showToast() {} }, friendlyErrorMessage: error => error.message, lang: Vue.ref('en'), t: key => key,
+        }
+        await bind(name, scope)(...args)
+        assert.equal(writes, 1)
+        assert.deepEqual(reread, outcome === 'lost' ? [] : ['conversation'], outcome)
+      }
     })
   }
 })
