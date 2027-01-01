@@ -138,6 +138,8 @@ function page(path) {
     // The reply a draft that came back with a sign-in still waits for, and the mark that holds Send
     // meanwhile (D-70 V4). No draft came back here.
     returnedReplyTo: Vue.ref(null), returnedReplyToId: Vue.ref(''), replyTargetPending: Vue.ref(false),
+    // The topic page looks that reply up before a retry; with none noted there is nothing to look up.
+    ...(sheet ? {} : { restoreReplyTarget: async () => true }),
     // A page shows what friendlyErrorMessage makes of an error. Here that is the error's own message.
     friendlyErrorMessage: error => String(error?.message),
     uni: {

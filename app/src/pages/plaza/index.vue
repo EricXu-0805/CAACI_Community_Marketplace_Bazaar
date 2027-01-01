@@ -2756,8 +2756,12 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
     if (restored) {
       commentText.value = rawText
       replyTo.value = reply
-      // The reply still to be looked up comes back with the text.
-      if (!reply && keptReplyToId) returnedReplyTo.value = { id: keptReplyToId, sheet: sheetEpoch }
+      // The reply still to be looked up comes back with the text, and is searched at once in
+      // replies that can be read by now: Send would wait for it otherwise.
+      if (!reply && keptReplyToId) {
+        returnedReplyTo.value = { id: keptReplyToId, sheet: sheetEpoch }
+        void restoreReplyTarget()
+      }
     }
     if (restored && mutationCommitState(err) === 'unknown') {
       // The request went out and no answer says what became of it: a dropped
@@ -2802,6 +2806,8 @@ async function retryReply() {
     if (found) {
       failedReply = null
       replyFailed.value = false
+      // That send was the reply; nothing waits for the reply it answered any more.
+      returnedReplyTo.value = null
       uni.showToast({ title: t('plaza.commented'), icon: 'success' })
       return
     }
@@ -2811,6 +2817,9 @@ async function retryReply() {
   } finally {
     if (shown()) commentSubmitting.value = false
   }
+  // The reply the text answers is looked up in the replies just read, so the send goes to it. One
+  // that is gone is said so, and the retry, no longer for the box as it is, sends nothing.
+  await restoreReplyTarget()
   await onSubmitComment(undefined, failed)
 }
 

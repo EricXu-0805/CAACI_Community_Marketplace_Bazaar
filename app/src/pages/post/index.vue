@@ -1519,6 +1519,8 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
     // The reply still to be looked up comes back with the text, while the box holds that text.
     if (!submittedReply && keptReplyToId && !replyTo.value && !returnedReplyToId.value && commentText.value === submittedText) {
       returnedReplyToId.value = keptReplyToId
+      // Replies that can be read by now are searched at once: Send would wait for the reply otherwise.
+      if (!loadingComments.value && !commentsError.value) void restoreReplyTarget()
     }
     // The topic was closed after this page loaded: show the closed notice from now on.
     if (post.value && String(err?.message || '').includes('post_locked')) post.value.locked_at = new Date().toISOString()
@@ -1564,6 +1566,8 @@ async function retryReply() {
     if (found) {
       failedReply = null
       replyFailed.value = false
+      // That send was the reply; nothing waits for the reply it answered any more.
+      returnedReplyToId.value = ''
       uni.showToast({ title: t('plaza.commented'), icon: 'success' })
       return
     }
@@ -1573,6 +1577,9 @@ async function retryReply() {
   } finally {
     if (isAccountRequestCurrent(failed.token)) submitting.value = false
   }
+  // The reply the text answers is looked up in the replies just read, so the send goes to it. One
+  // that is gone is said so, and the retry, no longer for the box as it is, sends nothing.
+  await restoreReplyTarget()
   await onSubmitComment(undefined, failed)
 }
 </script>

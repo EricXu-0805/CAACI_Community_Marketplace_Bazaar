@@ -474,6 +474,21 @@ test.describe('a reply a signed-in reader did not send', () => {
     return { arrived, answer }
   }
 
+  // The next reply sent gets no answer: lost on the way, or stored and its answer lost.
+  async function loseSends(page: Page, replies: Replies) {
+    let mode: 'lose' | 'store and lose' | 'answer' = 'lose'
+    await page.route('**/rest/v1/post_comments?**', async route => {
+      const request = route.request()
+      if (request.method() !== 'POST' || mode === 'answer') return route.fallback()
+      if (mode === 'store and lose') {
+        const body = request.postDataJSON()
+        replies.rows.push({ ...replies.top, id: '44444444-4444-4444-8444-000000000201', user_id: body.user_id, content: body.content, parent_comment_id: body.parent_comment_id ?? null, created_at: '2026-11-02T00:05:00Z', profile: profile(READER, 'Reader') })
+      }
+      return route.fulfill({ status: 503, contentType: 'application/json', body: '{"message":"unavailable"}' })
+    })
+    return { set: (next: typeof mode) => { mode = next } }
+  }
+
   test('text typed under a topic is there again after Back and opening the topic again', async ({ page }) => {
     await openTopicSignedIn(page)
     await box(page).fill(KEPT)
@@ -604,6 +619,41 @@ test.describe('a reply a signed-in reader did not send', () => {
     await expect(page.locator('.reply-bar')).toContainText('Nested Author')
   })
 
+  for (const written of [false, true]) {
+    test(`a kept answer to a reply whose send got no answer is settled when its retry row is tapped again (${written ? 'it was written' : 'it was lost'})`, async ({ page }) => {
+      const replies = await openTopicSignedIn(page)
+      await page.locator('.cs-item-child .cs-reply-btn').click()
+      await box(page).fill(KEPT)
+      await expect.poll(() => keptInStorage(page)).toContain(replies.nested.id)
+      await leaveTopic(page)
+      const unread = await holdReplies(page)
+      unread.answer('failure')
+      const sends = await loseSends(page, replies)
+      if (written) sends.set('store and lose')
+      await openTopicAgain(page)
+      await expect(page.locator('.cs-error')).toBeVisible()
+      await expect(box(page)).toHaveValue(KEPT)
+      await page.locator('.send-btn').click()
+      await expect(page.locator('.reply-failed')).toBeVisible()
+      // The network is back.
+      unread.holdAgain()
+      unread.answer('rows')
+      sends.set('answer')
+      await page.locator('.reply-failed').click()
+      if (!written) {
+        await expect.poll(() => replies.writes.length).toBe(1)
+        expect(replies.writes[0]).toMatchObject({ parent_comment_id: replies.top.id })
+        await expect(box(page)).toHaveValue('')
+        return
+      }
+      await expect(box(page)).toHaveValue('')
+      await box(page).fill('The next reply')
+      await page.locator('.send-btn').click()
+      await expect.poll(() => replies.writes.length).toBe(1)
+      expect(replies.writes[0]).toMatchObject({ content: 'The next reply' })
+    })
+  }
+
   test.describe('in the reply sheet of an update', () => {
     async function openSheetSignedIn(page: Page) {
       await installTopicFixture(page)
@@ -711,5 +761,39 @@ test.describe('a reply a signed-in reader did not send', () => {
       await expect(sheet.locator('textarea')).toHaveValue(KEPT)
       await expect(sheet.locator('.ci-reply-bar')).toContainText('Nested Author')
     })
+
+    for (const written of [false, true]) {
+      test(`a kept answer to a reply whose send got no answer is settled when its retry row in the sheet is tapped again (${written ? 'it was written' : 'it was lost'})`, async ({ page }) => {
+        const { replies, sheet, open, close } = await openSheetSignedIn(page)
+        await sheet.locator('.cs-item-child .cs-reply-btn').click()
+        await sheet.locator('textarea').fill(KEPT)
+        await expect.poll(() => keptInStorage(page)).toContain(replies.nested.id)
+        await close()
+        const unread = await holdReplies(page)
+        unread.answer('failure')
+        const sends = await loseSends(page, replies)
+        if (written) sends.set('store and lose')
+        await open()
+        await expect(sheet.locator('.ci-error')).toBeVisible()
+        await expect(sheet.locator('textarea')).toHaveValue(KEPT)
+        await sheet.locator('.ci-send').click()
+        await expect(sheet.locator('.reply-failed')).toBeVisible()
+        unread.holdAgain()
+        unread.answer('rows')
+        sends.set('answer')
+        await sheet.locator('.reply-failed').click()
+        if (!written) {
+          await expect.poll(() => replies.writes.length).toBe(1)
+          expect(replies.writes[0]).toMatchObject({ parent_comment_id: replies.top.id })
+          await expect(sheet.locator('textarea')).toHaveValue('')
+          return
+        }
+        await expect(sheet.locator('textarea')).toHaveValue('')
+        await sheet.locator('textarea').fill('The next reply')
+        await sheet.locator('.ci-send').click()
+        await expect.poll(() => replies.writes.length).toBe(1)
+        expect(replies.writes[0]).toMatchObject({ content: 'The next reply' })
+      })
+    }
   })
 })
