@@ -4991,14 +4991,14 @@ function onDecideAppeal(a: AppealRow, decision: AppealDecision) {
 
 /* Open-target navigation from report detail. Map each target_type to the
    page that renders it in the consumer app. comment + message have no
-   dedicated viewer, so we degrade gracefully: comments jump to the parent
-   post page, messages are labelled not-viewable (admin can still see the
-   preview in the report detail sheet). */
+   dedicated viewer: a reply opens its topic, at the reply while it is shown,
+   and messages are labelled not-viewable (admin can still see the preview
+   in the report detail sheet). */
 function canOpenTarget(row: any): boolean {
   if (!row) return false
   if (row.target_type === 'item' || row.target_type === 'post') return !!row.target_id
   if (row.target_type === 'user') return !!row.target_id
-  if (row.target_type === 'comment') return !!row.target_user_id
+  if (row.target_type === 'comment') return !!row.target_reply
   return false
 }
 
@@ -5015,13 +5015,11 @@ function openTarget(row: any) {
     uni.navigateTo({ url: `/pages/post/index?id=${row.target_id}` })
   } else if (row.target_type === 'user') {
     uni.navigateTo({ url: `/pages/seller/index?id=${row.target_id}` })
-  } else if (row.target_type === 'comment' && row.target_user_id) {
-    uni.showToast({
-      title: t('admin.commentNoPage'),
-      icon: 'none',
-      duration: 2000,
-    })
-    uni.navigateTo({ url: `/pages/seller/index?id=${row.target_user_id}` })
+  } else if (row.target_type === 'comment' && row.target_reply) {
+    const reply = row.target_reply.status === 'active'
+      ? `&reply_at=${encodeURIComponent(row.target_reply.created_at)}`
+      : ''
+    uni.navigateTo({ url: `/pages/post/index?id=${encodeURIComponent(row.target_reply.post_id)}${reply}` })
   } else {
     uni.showToast({ title: t('admin.cannotOpenTarget'), icon: 'none' })
   }

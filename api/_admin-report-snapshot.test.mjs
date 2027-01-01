@@ -22,6 +22,8 @@ const capabilities = {
   ],
 }
 const detail = { id: ID, target_type: 'item', target_id: ID, target_preview: 'Edited desk' }
+const TOPIC = '71510000-0000-4000-8000-000000000003'
+const REPLY = { post_id: TOPIC, created_at: '2026-12-22T08:30:00.123456+00:00', status: 'active' }
 const snapshot = {
   title: '\u4e66\u684c', description: '\u6728\u5236',
   title_i18n: { zh: '\u4e66\u684c', en: 'Original desk' },
@@ -36,7 +38,10 @@ afterEach(() => {
   }
 })
 
-async function setup({ role = 'operator', rate = true, row = detail, stored = snapshot, status = 200 } = {}) {
+async function setup({
+  role = 'operator', rate = true, row = detail, stored = snapshot, status = 200,
+  reply = [REPLY], replyStatus = 200,
+} = {}) {
   for (const key of ENV_KEYS) delete process.env[key]
   Object.assign(process.env, {
     SUPABASE_URL: 'https://supabase.test',
@@ -56,7 +61,11 @@ async function setup({ role = 'operator', rate = true, row = detail, stored = sn
       role, expires_at: null, server_now: '2026-12-23T00:00:00Z', capabilities: capabilities[role],
     }]
     else if (name === 'admin_get_report_detail') data = row ? [row] : []
-    else {
+    else if (name === 'post_comments') {
+      if (reply instanceof Error) throw reply
+      data = reply
+      responseStatus = replyStatus
+    } else {
       assert.equal(name, 'reports')
       data = [{ target_snapshot: stored }]
       responseStatus = status
@@ -129,7 +138,9 @@ test('each reported kind answers exactly the stored fields the console shows', a
     const { handler, calls } = await setup({ row, stored: stored({ target_type, ...kept, ...extra }) })
     const response = await handler(request())
     assert.equal(response.status, 200)
-    assert.deepEqual(await response.json(), { data: { ...row, target_snapshot: kept } }, target_type)
+    assert.deepEqual(await response.json(), {
+      data: { ...row, target_snapshot: kept, ...(target_type === 'comment' ? { target_reply: REPLY } : {}) },
+    }, target_type)
     assert.equal(calls.at(-1).url.searchParams.get('select'), 'target_snapshot')
   }
 })
@@ -168,4 +179,47 @@ test('invalid or absent reports never read snapshots', async () => {
 test('a failed snapshot read stays a report read failure', async () => {
   const { handler } = await setup({ status: 503 })
   assert.ok((await handler(request())).status >= 500)
+})
+
+test('a reported reply answers its topic, time and state', async () => {
+  for (const status of ['active', 'hidden']) {
+    const row = { ...detail, target_type: 'comment' }
+    const { handler, calls } = await setup({ row, stored: { content: 'A reported reply' }, reply: [{ ...REPLY, status }] })
+    const response = await handler(request())
+    assert.equal(response.status, 200)
+    assert.deepEqual(await response.json(), {
+      data: { ...row, target_snapshot: { content: 'A reported reply' }, target_reply: { ...REPLY, status } },
+    })
+    const read = calls.find(call => call.name === 'post_comments')
+    assert.equal(read.method, 'GET')
+    assert.equal(read.url.searchParams.get('id'), `eq.${ID}`)
+    assert.equal(read.url.searchParams.get('select'), 'post_id,created_at,status')
+    assert.equal(read.url.searchParams.get('limit'), '1')
+  }
+})
+
+test('a reply that is gone or cannot be read answers the report with no reply', async () => {
+  for (const options of [
+    { reply: [] }, { replyStatus: 503, reply: { message: 'unavailable' } },
+    { reply: [{ post_id: 'not-a-topic', created_at: REPLY.created_at, status: 'active' }] },
+    { reply: 'not rows' }, { reply: new TypeError('network down') },
+  ]) {
+    const row = { ...detail, target_type: 'comment' }
+    const { handler } = await setup({ row, stored: { content: 'A reported reply' }, ...options })
+    const response = await handler(request())
+    assert.equal(response.status, 200, JSON.stringify(options))
+    assert.deepEqual(await response.json(), {
+      data: { ...row, target_snapshot: { content: 'A reported reply' }, target_reply: null },
+    })
+  }
+})
+
+test('control: reports of other kinds never read a reply', async () => {
+  for (const target_type of ['item', 'post', 'message', 'user']) {
+    const { handler, calls } = await setup({ row: { ...detail, target_type } })
+    const response = await handler(request())
+    assert.equal(response.status, 200)
+    assert.equal('target_reply' in (await response.json()).data, false, target_type)
+    assert.equal(calls.some(call => call.name === 'post_comments'), false, target_type)
+  }
 })

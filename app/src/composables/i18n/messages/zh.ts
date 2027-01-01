@@ -1721,7 +1721,6 @@ const zh: Record<string, string> = {
   'admin.reasonUnsafeCharacters': '理由不能包含控制字符或双向文本格式字符',
   'admin.toastBanApplied':  '封禁已执行',
   'admin.toastBanFailed':   '封禁失败',
-  'admin.commentNoPage':    '回复没有独立页面，改为打开作者',
   'admin.cannotOpenTarget': '无法打开该类型的目标',
   'admin.takedownContent':      '移除内容',
   'admin.takedownConfirmTitle': '移除该内容?',

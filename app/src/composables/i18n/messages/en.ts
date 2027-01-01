@@ -1729,7 +1729,6 @@ const en: Record<string, string> = {
   'admin.reasonUnsafeCharacters': 'Reason cannot contain control or bidirectional formatting characters',
   'admin.toastBanApplied':  'Ban applied',
   'admin.toastBanFailed':   'Ban failed',
-  'admin.commentNoPage':    'Replies have no page of their own — opening the author',
   'admin.cannotOpenTarget': 'Cannot open this target type',
   'admin.takedownContent':      'Remove content',
   'admin.takedownConfirmTitle': 'Remove this content?',

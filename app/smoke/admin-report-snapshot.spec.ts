@@ -234,3 +234,34 @@ test('a present photo that was not stored with the report stays shown', async ({
   await expect(page.locator('.report-snapshot .d-thumb')).toHaveCount(4)
   await expect(page.locator('.detail-body .d-thumb')).toHaveCount(5)
 })
+
+test.describe('a reported reply opens its topic', () => {
+  const TOPIC = '71510000-0000-4000-8000-000000000003'
+  const REPLY_AT = '2026-12-22T08:30:00.123456+00:00'
+  const stored = { content: 'A reported reply' }
+  const address = async (page: Page) => {
+    const hash = new URL(page.url()).hash
+    const query = new URLSearchParams(hash.split('?')[1] || '')
+    return { path: hash.split('?')[0], id: query.get('id'), replyAt: query.get('reply_at') }
+  }
+
+  for (const lang of ['en', 'zh']) {
+    test(`an active reply opens the topic at that reply in ${lang}`, async ({ page }) => {
+      await fixture(page, stored, 'comment', lang, { target_reply: { post_id: TOPIC, created_at: REPLY_AT, status: 'active' } })
+      await page.locator('.detail-body').getByRole('button', { name: words[lang]['admin.openTarget'], exact: true }).click()
+      await expect.poll(() => address(page)).toEqual({ path: '#/pages/post/index', id: TOPIC, replyAt: REPLY_AT })
+    })
+  }
+
+  test('a hidden reply opens its topic without a place in it', async ({ page }) => {
+    await fixture(page, stored, 'comment', 'en', { target_reply: { post_id: TOPIC, created_at: REPLY_AT, status: 'hidden' } })
+    await page.locator('.detail-body').getByRole('button', { name: en['admin.openTarget'], exact: true }).click()
+    await expect.poll(() => address(page)).toEqual({ path: '#/pages/post/index', id: TOPIC, replyAt: null })
+  })
+
+  test('a reply that could not be found offers no way to open it', async ({ page }) => {
+    await fixture(page, stored, 'comment', 'en', { target_reply: null })
+    await expect(page.locator('.detail-body').getByRole('button', { name: en['admin.openAuthorProfile'], exact: true })).toBeVisible()
+    await expect(page.locator('.detail-body').getByRole('button', { name: en['admin.openTarget'], exact: true })).toHaveCount(0)
+  })
+})

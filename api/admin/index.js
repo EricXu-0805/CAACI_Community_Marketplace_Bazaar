@@ -615,6 +615,25 @@ const REPORT_SNAPSHOT_FIELDS = new Map([
   ['comment', ['content']],
   ['message', ['content', 'message_type']],
 ])
+/*
+ * Where a reported reply stands, so the console can open its topic at that reply.
+ * null when the reply is gone or cannot be read: the report itself still answers.
+ */
+async function readReportedReply(commentId) {
+  if (!isUuid(commentId)) return null
+  try {
+    const { response, text } = await adminFetch(
+      `${SUPABASE_URL}/rest/v1/post_comments?id=eq.${commentId}&select=post_id,created_at,status&limit=1`,
+      { headers: supabaseHeaders(SERVICE_KEY) },
+    )
+    if (!response.ok) return null
+    const row = parseUpstreamArray(text)[0]
+    if (!row || !isUuid(row.post_id) || !isIsoTimestamp(row.created_at) || !isBoundedString(row.status, 40)) return null
+    return { post_id: row.post_id, created_at: row.created_at, status: row.status }
+  } catch {
+    return null
+  }
+}
 const TAKEDOWN_TARGET_TYPES = new Set(['item', 'post', 'comment'])
 // P3.5. Only a topic or a reply can be hidden and brought back; a listing is closed, not hidden.
 const RESTORE_TARGET_TYPES = new Set(['post', 'comment'])
@@ -1516,6 +1535,7 @@ async function handleGet(request, auth) {
     const data = await rpc('admin_get_report_detail', { report_id_in: id })
     const detail = Array.isArray(data) ? data[0] : data
     if (!detail || typeof detail !== 'object') return json({ error: 'admin_detail_not_found' }, 404)
+    const reply = detail.target_type === 'comment' ? readReportedReply(detail.target_id) : null
     const snapshotFields = REPORT_SNAPSHOT_FIELDS.get(detail.target_type)
     if (snapshotFields) {
       const { response: r, text } = await adminFetch(
@@ -1535,6 +1555,7 @@ async function handleGet(request, auth) {
           .map(key => [key, snapshot[key]]),
       )
     }
+    if (detail.target_type === 'comment') detail.target_reply = await reply
     return json({ data: detail })
   }
 
