@@ -215,11 +215,14 @@ test('the count of a category says when more listings follow', async ({ page }) 
 
   const scroller = await feedScroller(page)
   for (const shown of [40, 45]) {
-    // uni's scroll-view drops a "reached the bottom" that comes within 200 ms of the last one: scroll again until the next page is there.
+    // uni's scroll-view drops a "reached the bottom" that comes within 200 ms of the last one: scroll again
+    // while the next page is not there, and never once it is, so no page is read ahead of the count.
     await expect.poll(async () => {
-      await scroller.evaluate(element => { element.scrollTop = element.scrollHeight })
-      return cards.count()
-    }).toBe(shown)
+      const now = await cards.count()
+      if (now < shown) await scroller.evaluate(element => { element.scrollTop = element.scrollHeight })
+      return now
+    }).toBeGreaterThanOrEqual(shown)
   }
+  await expect(cards).toHaveCount(45)
   await expect(count).toHaveText(`45 ${text('home.results').split('|')[1]}`)
 })
