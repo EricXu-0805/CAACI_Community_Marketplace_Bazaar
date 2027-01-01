@@ -126,6 +126,70 @@ test('tapping beside the attach picker closes it', async ({ page }) => {
     .toBeHidden({ timeout: 5_000 })
 })
 
+const myListings = (count: number) => Array.from({ length: count }, (_, index) => ({
+  id: `99999999-9999-4999-8999-${String(index).padStart(12, '0')}`, user_id: UID, title: `My listing ${index + 1}`,
+  title_i18n: null, price: 10 + index, images: [], image_dimensions: [], status: 'active', listing_type: 'sell',
+}))
+
+test('the attach picker list ends inside its sheet and its last item inside the window', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const items = myListings(12)
+  await openPlazaComposer(page)
+  await page.route('**/rest/v1/items?**', route => route.fulfill({
+    status: 200, contentType: 'application/json', headers: { 'content-range': `0-${items.length - 1}/${items.length}` },
+    body: JSON.stringify(new URL(route.request().url()).searchParams.get('user_id') === `eq.${UID}` ? items : []),
+  }))
+  await page.locator('.comp-attach-btn').first().click()
+  await expect(page.locator('.attach-sheet')).toBeVisible({ timeout: 10_000 })
+  await expect(page.locator('.as-item')).toHaveCount(items.length)
+
+  const edges = await page.locator('.as-list').evaluate(element => ({
+    list: element.getBoundingClientRect().right,
+    parent: element.parentElement!.getBoundingClientRect().right,
+  }))
+  expect(edges.list).toBeLessThanOrEqual(edges.parent)
+
+  const last = page.locator('.as-item').last()
+  // Only the list's own vertical scroll moves, so a box wider than the window is not scrolled sideways into view.
+  await last.evaluate(element => {
+    let scroller = element.parentElement
+    while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement
+    if (scroller) scroller.scrollTop = scroller.scrollHeight
+  })
+  const rect = await last.evaluate(element => {
+    const box = element.getBoundingClientRect()
+    return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: window.innerWidth, height: window.innerHeight }
+  })
+  expect(rect.left).toBeGreaterThanOrEqual(0)
+  expect(rect.right).toBeLessThanOrEqual(rect.width)
+  expect(rect.top).toBeGreaterThanOrEqual(0)
+  expect(rect.bottom).toBeLessThanOrEqual(rect.height)
+})
+
+test('control: with two listings the attach picker is only as tall as its content', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const items = myListings(2)
+  await openPlazaComposer(page)
+  await page.route('**/rest/v1/items?**', route => route.fulfill({
+    status: 200, contentType: 'application/json', headers: { 'content-range': `0-${items.length - 1}/${items.length}` },
+    body: JSON.stringify(new URL(route.request().url()).searchParams.get('user_id') === `eq.${UID}` ? items : []),
+  }))
+  await page.locator('.comp-attach-btn').first().click()
+  await expect(page.locator('.attach-sheet')).toBeVisible({ timeout: 10_000 })
+  await expect(page.locator('.as-item')).toHaveCount(items.length)
+  const sizes = await page.locator('.attach-sheet').evaluate(sheet => {
+    const rows = [...sheet.querySelectorAll('.as-item')].map(row => row.getBoundingClientRect())
+    return {
+      sheet: sheet.getBoundingClientRect().height,
+      header: sheet.querySelector('.as-header')!.getBoundingClientRect().height,
+      rows: rows[rows.length - 1].bottom - rows[0].top,
+    }
+  })
+  // The title bar, the two rows and the list's space above (8px) and below them (16px), nothing more.
+  // 8px and 16px are the vertical padding .as-list had before this change, so this is today's height.
+  expect(sizes.sheet).toBeLessThanOrEqual(sizes.header + sizes.rows + 8 + 16 + 1)
+})
+
 for (const size of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 834, height: 1194 }, { width: 1194, height: 834 }]) {
   test(`keyboard keeps plaza tools and both comment entries reachable at ${size.width}px`, async ({ page }) => {
     await page.setViewportSize(size)
@@ -157,7 +221,7 @@ for (const size of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { 
     await page.route('**/rest/v1/posts?**', route => route.fulfill({ contentType: 'application/json',
       body: JSON.stringify(route.request().headers().accept?.includes('vnd.pgrst.object') ? post : [post]) }))
     await page.goto(`/#/pages/post/index?id=${post.id}`)
-    await page.locator('.input-wrapper input').fill('Is this still available?')
+    await page.locator('.input-wrapper textarea').fill('Is this still available?')
     await resizeVisualViewport()
     await inVisibleArea('.input-wrapper')
     await page.goto('/#/pages/plaza/index?view=all')

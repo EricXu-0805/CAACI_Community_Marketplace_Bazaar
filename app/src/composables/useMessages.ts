@@ -251,16 +251,18 @@ export function applyIncomingMessage(
 }
 
 /*
- * The profile's Message opens a conversation's chat page. When that page
- * already lies under the profile (its header opened it), Message goes back to
- * it instead, so a conversation has one page, one live thread and one draft.
- * The listing page and an event organizer's button still open their own.
+ * The profile's Message and the listing's contact button open a conversation's
+ * chat page, the listing's with its first message as `prefill`. When that page
+ * already lies below (a chat's header opened the profile, its item card the
+ * listing), they go back to it instead and its draft stays, so a conversation
+ * has one page, one live thread and one draft. An event organizer's button
+ * still opens its own.
  */
-export function openConversationPage(conversationId: string) {
+export function openConversationPage(conversationId: string, prefill = '') {
   const pages = getCurrentPages() as Array<{ route?: string; options?: Record<string, string | undefined> }>
   const index = pages.map(page => page.route === 'pages/chat/index' && page.options?.id === conversationId).lastIndexOf(true)
   if (index >= 0) uni.navigateBack({ delta: pages.length - 1 - index })
-  else uni.navigateTo({ url: `/pages/chat/index?id=${conversationId}` })
+  else uni.navigateTo({ url: `/pages/chat/index?id=${conversationId}${prefill ? `&prefill=${encodeURIComponent(prefill)}` : ''}` })
 }
 
 export function useMessages() {

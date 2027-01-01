@@ -255,10 +255,10 @@ async function replyThatFails(page: Page, written: boolean) {
   })
   await page.goto(`/#/pages/post/index?id=${POST_ID}`, { waitUntil: 'networkidle' })
   await expect(page.locator('.post-topic-title')).toHaveText('Selling my desk lamp', { timeout: 15_000 })
-  const box = page.locator('.input-bar input')
+  const box = page.locator('.input-bar textarea')
   const send = page.locator('.send-btn')
   await box.fill(REPLY)
-  // uni-input reaches the model behind a throttle; the button is enabled from the model.
+  // uni-textarea reaches the model behind a throttle; the button is enabled from the model.
   await expect(send).toHaveAttribute('aria-disabled', 'false')
   await send.click()
   const retry = page.getByRole('button', { name: "Didn't send. Tap to retry.", exact: true })

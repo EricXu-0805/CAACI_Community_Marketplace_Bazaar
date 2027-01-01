@@ -19,7 +19,7 @@ for (const reason of reasons) {
       return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' })
     })
     await page.goto(topicUrl())
-    await page.locator('.input-wrapper input').fill(TYPED)
+    await page.locator('.input-wrapper textarea').fill(TYPED)
     await page.locator('.send-btn').click()
     await expect(page).toHaveURL(/pages\/login\/index\?intent=[A-Za-z0-9_-]{12,80}$/)
 
@@ -42,7 +42,7 @@ for (const reason of reasons) {
     const notice = page.locator('uni-modal')
     await expect(notice.locator('.uni-modal__bd')).toHaveText(TYPED)
     await expect(notice.getByText(text('chat.copy'), { exact: true })).toBeVisible()
-    await expect(page.locator('.input-wrapper input')).toHaveCount(0)
+    await expect(page.locator('.input-wrapper textarea')).toHaveCount(0)
     expect(writes).toEqual([])
     await page.screenshot({ path: testInfo.outputPath(`returned-${reason}-${width}.png`), animations: 'disabled' })
 

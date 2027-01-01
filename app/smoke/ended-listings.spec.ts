@@ -69,6 +69,10 @@ async function backend(page: Page) {
         const value = url.searchParams.get(field)
         if (value?.startsWith('eq.')) found = found.filter(row => String(row[field]) === value.slice(3))
       }
+      for (const field of ['id', 'user_id'] as const) {
+        const value = url.searchParams.get(field)
+        if (value?.startsWith('neq.')) found = found.filter(row => String(row[field]) !== value.slice(4))
+      }
       // The table's answer to the two conditions a plain list sends.
       for (const filter of url.searchParams.getAll('or')) {
         const dated = /^\(listing_details->>(departure_date|available_to)\.is\.null,listing_details->>\1\.gte\.(\d{4}-\d{2}-\d{2})\)$/.exec(filter)
@@ -125,13 +129,13 @@ test('a listing that is over carries its line on its own page, a seller\'s page,
   await page.clock.setFixedTime(new Date(NOW))
   await backend(page)
   await open(page, `/#/pages/detail/index?id=${LEFT_YESTERDAY.id}`)
-  await expect(page.locator('.listing-details-summary')).toContainText(YESTERDAY)
-  await expect(page.locator(`.listing-details-summary ${OVER}`)).toHaveCount(1)
+  await expect(page.locator('.listing-details-summary:not(.compact)')).toContainText(YESTERDAY)
+  await expect(page.locator(`.listing-details-summary:not(.compact) ${OVER}`)).toHaveCount(1)
   await open(page, `/#/pages/detail/index?id=${ENDED.id}`)
-  await expect(page.locator('.listing-details-summary')).toContainText(YESTERDAY)
-  await expect(page.locator(`.listing-details-summary ${OVER}`)).toHaveCount(1)
+  await expect(page.locator('.listing-details-summary:not(.compact)')).toContainText(YESTERDAY)
+  await expect(page.locator(`.listing-details-summary:not(.compact) ${OVER}`)).toHaveCount(1)
   await open(page, `/#/pages/detail/index?id=${TONIGHT.id}`)
-  await expect(page.locator('.listing-details-summary')).toContainText('23:30')
+  await expect(page.locator('.listing-details-summary:not(.compact)')).toContainText('23:30')
   await expect(page.locator(OVER)).toHaveCount(0)
 
   await open(page, `/#/pages/seller/index?id=${OTHER}`)
@@ -150,6 +154,31 @@ test('a listing that is over carries its line on its own page, a seller\'s page,
   await expect(titled(page, '.card', '.card-title', MINE.title).locator(OVER)).toHaveCount(1)
   await open(page, '/#/pages/my-items/index?tab=saved')
   await expect(titled(page, '.card', '.card-title', LEFT_YESTERDAY.title).locator(OVER)).toHaveCount(1)
+})
+
+test('the seller\'s other listings and similar ones show what they are, newest first, and none is over', async ({ page }) => {
+  await page.clock.setFixedTime(new Date(NOW))
+  const requests = await backend(page)
+  const card = (text: string) => titled(page, '.more-card', '.mc-title', text)
+  await open(page, `/#/pages/detail/index?id=${TONIGHT.id}`)
+  await expect(card(ENDS_TODAY.title).locator('.mc-title')).toBeVisible()
+  await expect(card(LAMP.title).locator('.mc-title')).toBeVisible()
+  await expect(page.locator('.more-card')).toHaveCount(2)
+  const room = card(ENDS_TODAY.title).locator('.listing-details-summary')
+  await expect(room).toContainText('2026-09-01')
+  await expect(room).toContainText(TODAY)
+  // The seller's read and the read of similar listings.
+  for (const owner of [`eq.${OTHER}`, `neq.${OTHER}`]) {
+    const reads = requests.filter(({ url }) => url.pathname === '/rest/v1/items'
+      && url.searchParams.get('id') === `neq.${TONIGHT.id}` && url.searchParams.get('user_id') === owner)
+    expect(reads.length).toBeGreaterThan(0)
+    for (const { url } of reads) expect(url.searchParams.get('order')).toBe('created_at.desc')
+  }
+
+  await open(page, `/#/pages/detail/index?id=${LAMP.id}`)
+  const ride = card(TONIGHT.title).locator('.listing-details-summary')
+  await expect(ride).toContainText('Illini Union \u2192 Chicago ORD')
+  await expect(ride).toContainText(`${TODAY} 23:30`)
 })
 
 test.describe('a device west of campus', () => {

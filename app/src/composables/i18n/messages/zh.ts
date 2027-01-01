@@ -868,6 +868,8 @@ const zh: Record<string, string> = {
   'resetPw.backLogin': '返回登录',
   'publish.uploadFailed': '图片上传失败，请重试',
   'editProfile.avatarFailed': '头像上传失败，其他资料已保存',
+  'edit.leaveTitle': '不保存就离开？',
+  'edit.leave': '离开',
 
   'welcome.skip': '跳过',
   'welcome.start': '开始使用',

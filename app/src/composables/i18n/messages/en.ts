@@ -874,6 +874,8 @@ const en: Record<string, string> = {
   'resetPw.backLogin': 'Back to Login',
   'publish.uploadFailed': 'Image upload failed. Please try again.',
   'editProfile.avatarFailed': 'Avatar upload failed. Other changes saved.',
+  'edit.leaveTitle': 'Leave without saving?',
+  'edit.leave': 'Leave',
 
   'welcome.skip': 'Skip',
   'welcome.start': 'Get Started',
