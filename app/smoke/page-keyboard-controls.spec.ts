@@ -306,6 +306,42 @@ test('topic reply keeps modified Enter in the draft and sends plain Enter', asyn
   expect(writes).toHaveLength(1)
 })
 
+/*
+ * uni's textarea hands what is typed to the page at most every 100 ms. With the page's clock paused,
+ * the hand-over of the last keys before Enter waits until the test moves the clock, after the send.
+ */
+for (const where of ['topic', 'community'] as const) {
+  test(`${where} reply sent by an Enter right after the last key leaves the box empty`, async ({ page }) => {
+    await page.clock.install()
+    if (where === 'topic') {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await topic(page)
+    } else await plaza(page, true)
+    const scope = where === 'topic' ? '.input-wrapper' : '.comment-sheet'
+    const input = page.locator(`${scope} textarea`)
+    await expect(input).toBeVisible()
+    const writes: { content?: string }[] = []
+    await page.route('**/rest/v1/post_comments?**', route => {
+      if (route.request().method() !== 'POST') return answer(route, [])
+      const body = route.request().postDataJSON()
+      writes.push(body)
+      return answer(route, { ...body, id: '44444444-4444-4444-8444-444444444446', created_at: TOPIC.created_at, profile: TOPIC.profile })
+    })
+    await input.fill('First line')
+    await page.clock.pauseAt(new Date(Date.now() + 5_000))
+    await input.pressSequentially(' and more')
+    await input.press('Enter')
+    await expect(page.locator(`${where === 'topic' ? '' : '.comment-sheet '}[data-id="44444444-4444-4444-8444-444444444446"]`)).toHaveCount(1)
+    expect(writes.map(write => write.content)).toEqual(['First line and more'])
+    await page.clock.runFor(300)
+    await expect(input).toHaveValue('')
+    // What is typed after the send stays.
+    await input.pressSequentially('Next')
+    await page.clock.runFor(300)
+    await expect(input).toHaveValue('Next')
+  })
+}
+
 for (const index of [0, 1]) {
   test(`admin banner date ${index + 1} opens with Enter`, async ({ page }) => {
     await admin(page)

@@ -229,6 +229,19 @@ for (const lang of ['en', 'zh'] as const) {
   })
 }
 
+test('the leave dialog closes with the profile editor left by browser Back, and the form is kept', async ({ page }) => {
+  await seed(page, { storageFails: false })
+  await openEditorFromProfile(page, 'en')
+  await bioBox(page).fill('Rides to Chicago most weekends')
+  await page.locator('.back-btn').click()
+  await expect(page.locator('uni-modal .uni-modal__title')).toHaveText(say('en', 'edit.leaveTitle'))
+  await page.goBack()
+  await expect(page).toHaveURL(opener)
+  await expect(page.locator('.uni-modal')).toBeHidden()
+  await openEditor(page)
+  await expect(bioBox(page)).toHaveValue('Rides to Chicago most weekends')
+})
+
 test('leaving the profile editor during an avatar upload keeps its fields and saves them as typed', async ({ page }) => {
   await seed(page, { storageFails: false })
   const writes: Record<string, unknown>[] = []

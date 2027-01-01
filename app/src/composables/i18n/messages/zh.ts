@@ -259,6 +259,7 @@ const zh: Record<string, string> = {
   'home.browseByCategory': '按分类逛',
   'filter.cancel': '取消',
   'home.results': '件商品',
+  'home.resultsMore': '{n}+ 件商品',
   'home.noResults': '没有找到相关商品',
   'home.tryOther': '换个关键词或筛选条件试试',
   'home.clearSearch': '清除搜索',

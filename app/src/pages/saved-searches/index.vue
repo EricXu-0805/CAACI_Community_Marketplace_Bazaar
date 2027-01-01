@@ -37,7 +37,8 @@
       </view>
       <view v-else class="u-stagger">
         <view v-for="s in items" :key="s.id" class="ss-card">
-          <view class="ss-main">
+          <!-- No aria-label: the row is named by what it shows. -->
+          <view class="ss-main" role="button" tabindex="0" @click="openSavedSearch(s)">
             <text class="ss-kw">{{ s.keyword }}</text>
             <view class="ss-meta">
               <text v-if="s.listing_type && s.listing_type !== 'both'" class="ss-chip">{{ t('savedSearch.type_' + s.listing_type) }}</text>
@@ -47,6 +48,7 @@
                 {{ '$' + (s.price_min ?? 0) + '\u2013$' + (s.price_max ?? '\u221e') }}
               </text>
             </view>
+            <UIcon class="ss-go" name="chevron-right" size="xs" color="ink-faint" aria-hidden="true" />
           </view>
           <view class="ss-del" role="button" :aria-label="t('a11y.delete')" @click="onDelete(s.id)">
             <view class="trash-ico"></view>
@@ -154,8 +156,8 @@ import { ref, nextTick, watch, onUnmounted } from 'vue'
 import { onShow, onHide } from '@dcloudio/uni-app'
 import { useI18n } from '../../composables/useI18n'
 import { useAuth } from '../../composables/useAuth'
-import { useSavedSearch, type SavedSearchListingType } from './useSavedSearch'
-import { consumeLoginReturnAction, consumeSavedSearchNavigationIntent } from '../../api/navigationIntent'
+import { useSavedSearch, type SavedSearch, type SavedSearchListingType } from './useSavedSearch'
+import { consumeLoginReturnAction, consumeSavedSearchNavigationIntent, stageHomeNavigationIntent } from '../../api/navigationIntent'
 import { friendlyErrorMessage, BROWSE_CATEGORIES, navigateBackOr } from '../../utils'
 import type { ItemCategory } from '../../types'
 import UIcon from '../../components/UIcon.vue'
@@ -412,6 +414,23 @@ async function onSubmit() {
   }
 }
 
+// A saved search opens the market as it is now, with its words, category, type and prices.
+function openSavedSearch(s: SavedSearch) {
+  const userId = currentUser.value?.id
+  if (!userId) return
+  const staged = stageHomeNavigationIntent({
+    kind: 'saved-search',
+    query: s.keyword,
+    // A category the market no longer has (saved before it was removed) opens every category.
+    category: s.category && BROWSE_CATEGORIES.includes(s.category) ? s.category : null,
+    // The market shows one type at a time: a search saved for both opens For sale.
+    listingType: s.listing_type === 'wanted' ? 'wanted' : 'sell',
+    priceMin: s.price_min,
+    priceMax: s.price_max,
+  }, { userId, identityGeneration: captureAccountIdentityGeneration() })
+  if (staged) uni.switchTab({ url: '/pages/index/index' })
+}
+
 async function onDelete(id: string) {
   const userId = currentUser.value?.id
   if (!userId) return
@@ -451,7 +470,7 @@ function goBack() { navigateBackOr(() => uni.switchTab({ url: '/pages/profile/in
   padding: 10px 16px; font-size: 12px; color: var(--text-secondary, var(--ink-quiet));
   background: var(--bg-elev-2); border-bottom: 0.5px solid var(--line-hair);
 }
-.list { padding: 8px 12px 100px; }
+.list { padding: 8px 12px 100px; box-sizing: border-box; }
 .empty {
   display: flex; flex-direction: column; align-items: center;
   padding: 80px 40px; gap: 12px; text-align: center;
@@ -466,7 +485,8 @@ function goBack() { navigateBackOr(() => uni.switchTab({ url: '/pages/profile/in
 .ss-card {
   display: flex; align-items: center; gap: 12px;
   background: var(--bg-elev-1); border-radius: 10px;
-  padding: 12px 14px; margin-bottom: 8px;
+  /* The card's padding on the left, top and bottom belongs to its button; the bin keeps its right side. */
+  padding: 0 14px 0 0; margin-bottom: 8px;
 }
 .ss-skel {
   display: flex; align-items: center; gap: 12px;
@@ -478,8 +498,14 @@ function goBack() { navigateBackOr(() => uni.switchTab({ url: '/pages/profile/in
 .ss-skel-chips { display: flex; gap: 6px; }
 .ss-skel-chip { width: 64px; height: 18px; border-radius: 10px; }
 .ss-skel-del { width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0; }
-.ss-main { flex: 1; display: flex; flex-direction: column; gap: 6px; }
-.ss-kw { font-size: 15px; font-weight: 600; color: var(--text-primary); }
+/* The words and their chips on the left; the chevron at the right end, beside both. */
+.ss-main {
+  flex: 1; min-width: 0; cursor: pointer; align-self: stretch;
+  box-sizing: border-box; min-height: 44px; padding: 12px 0 12px 14px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; row-gap: 6px; align-items: center;
+}
+.ss-go { grid-column: 2; grid-row: 1 / span 2; }
+.ss-kw { font-size: 15px; font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
 .ss-meta { display: flex; gap: 6px; flex-wrap: wrap; }
 .ss-chip {
   font-size: 11px; padding: 3px 8px;

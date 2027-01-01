@@ -138,6 +138,8 @@ function page(path) {
     // The reply a draft that came back with a sign-in still waits for, and the mark that holds Send
     // meanwhile (D-70 V4). No draft came back here.
     returnedReplyTo: Vue.ref(null), returnedReplyToId: Vue.ref(''), replyTargetPending: Vue.ref(false),
+    // The topic page looks that reply up before a retry; with none noted there is nothing to look up.
+    ...(sheet ? {} : { restoreReplyTarget: async () => true }),
     // A page shows what friendlyErrorMessage makes of an error. Here that is the error's own message.
     friendlyErrorMessage: error => String(error?.message),
     uni: {
@@ -151,6 +153,8 @@ function page(path) {
     translationEpoch: 0, originalPosts: new Map(), resetComposer() {}, myActiveItems: Vue.ref([]),
     searchText: Vue.ref(''), searchDebounce: null, refreshing: Vue.ref(false), translatingId: Vue.ref(''),
     translations: {}, reportLoading: { cancel() {} }, clearHome() {}, pageIdx: Vue.ref(0),
+    // Send during a retry hands the shared check a box of its own.
+    ref: Vue.ref,
     // A reply kept in this browser (D-75 item 2): nothing is kept here.
     keepToken: null, sendingText: null, keptReplyId: () => '', readKept: () => null, writeKept() {},
   }
@@ -263,11 +267,13 @@ for (const path of ['pages/post/index.vue', 'pages/plaza/index.vue']) {
       test(`${path}: a reply to somebody blocked since ${what}, by the ${by === 'retry' ? 'line' : 'send button'}`, async () => {
         const h = page(path)
         const bob = row('answered', 'First', { user_id: 'bob', profile: { id: 'bob', nickname: 'Bob' } })
-        h.db.reset({ post_comments: [lost(), read(bob)] })
+        const answer = read(bob)
+        h.db.reset({ post_comments: [lost(), answer] })
         await h.send('Me too', bob)
         h.block('bob')
         await h[by]()
-        assert.deepEqual(h.toasts, toasts)
+        // A press of Send says that the thread could not be read; the line just stays.
+        assert.deepEqual(h.toasts, by === 'press' && answer === down ? ['error.loadFailed'] : toasts)
         assert.equal(h.writes().length, 1)
         assert.equal(h.reads(), 1)
         // The page's watch then takes a blocked person's reply out of a box that no longer waits for an answer.
@@ -276,13 +282,15 @@ for (const path of ['pages/post/index.vue', 'pages/plaza/index.vue']) {
     }
   }
 
-  test(`${path}: beside the line the send button does what it always did while nobody is blocked`, async () => {
+  test(`${path}: while nobody is blocked the send button beside the line asks the thread too, and sends what is not there to the same person`, async () => {
     const h = page(path)
-    h.db.reset({ post_comments: [lost()] })
-    await h.send('Me too', row('answered', 'First', { user_id: 'bob', profile: { id: 'bob', nickname: 'Bob' } }))
+    const bob = row('answered', 'First', { user_id: 'bob', profile: { id: 'bob', nickname: 'Bob' } })
+    h.db.reset({ post_comments: [lost(), ok([bob]), ok(row('saved', '@Bob Me too', { parent_comment_id: 'answered' }))] })
+    await h.send('Me too', bob)
     await h.press()
-    // It does not read the thread. The same text to the same person right after is refused as said twice.
-    assert.deepEqual([h.toasts, h.reads(), h.writes().length], [['duplicate_comment'], 0, 1])
+    assert.deepEqual([h.toasts, h.reads(), h.writes().length], [['plaza.commented'], 1, 2])
+    assert.deepEqual(h.writes().map(write => write.reply_to_comment_id), ['answered', 'answered'])
+    assert.deepEqual(h.box(), EMPTY_BOX)
   })
 
   test(`${path}: a reply the server refuses still shows why, and can be sent again`, async () => {
@@ -415,3 +423,20 @@ for (const path of ['pages/post/index.vue', 'pages/plaza/index.vue']) {
     assert.equal(h.writes().length, 1)
   })
 }
+
+test('pages/plaza/index.vue: Send for a reply whose answer was lost sends nothing once the account changes while it reads the thread', bounded, async () => {
+  const h = page('pages/plaza/index.vue')
+  const read = held()
+  h.db.reset({ post_comments: [lost(), read.answer] })
+  await h.send('On my way')
+  assert.equal(h.box().offersRetry, true)
+  // Send again for the same text: the thread is read first, and the account changes meanwhile.
+  const again = h.send('On my way')
+  await read.asked
+  h.changeAccount()
+  h.edit('Written by the next account')
+  read.give(ok([]))
+  await again
+  assert.equal(h.writes().length, 1)
+  assert.equal(h.box().typed, 'Written by the next account')
+})
