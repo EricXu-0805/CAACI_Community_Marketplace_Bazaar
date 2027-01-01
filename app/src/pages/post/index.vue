@@ -1010,15 +1010,20 @@ watch(() => !submitting.value && !replyFailed.value && !authorBlocked.value
 let keepToken: AccountRequestToken | null = null
 let sendingText: string | null = null
 const keptReplyId = () => `reply:${postId.value}`
-watch([commentText, () => replyTo.value?.id || returnedReplyToId.value], ([typed, replyToId], [typedBefore]) => {
+watch([commentText, () => replyTo.value?.id || returnedReplyToId.value], ([typed, replyToId], [typedBefore, answeredBefore]) => {
   // The text of a send that is out is not kept again: the topic opened meanwhile has an empty box.
   if (submitting.value && typed === sendingText) return
   // Locked, or a restricted account: the lookup of the reply answered is given up, and what is kept
   // for later stays as it is.
   if (replyRestricted.value || post.value?.locked_at) return
-  // Only the reply answered has changed: another one was picked, or its person was blocked, here or on a page
-  // above. The same topic open there may have kept a text typed later, and that one stays.
-  if (typed === typedBefore && readKept(keepToken, keptReplyId())?.text !== typed) return
+  // Only the reply answered has changed. The same topic open on a page above may have kept something since: a text typed
+  // later stays. And when the page let the reply go by itself (its person was blocked, or it is gone), only what this box
+  // kept goes on without it: not a text sent from there, nor one that answers another reply by now.
+  if (typed === typedBefore) {
+    const kept = readKept(keepToken, keptReplyId())
+    const letGo = !replyToId && !comments.value.some(comment => comment.id === answeredBefore && !blockedIds.value.has(comment.user_id))
+    if (letGo ? kept?.text !== typed || kept.replyToId !== answeredBefore : !!kept && kept.text !== typed) return
+  }
   writeKept(keepToken, keptReplyId(), typed ? { text: typed, replyToId: replyToId || null } : null)
 })
 let postLoadEpoch = 0
@@ -1965,8 +1970,8 @@ async function retryReply(sendChangedBox?: unknown) {
   // Not known yet (a read of the replies still out, or an earlier page that could not be read): the
   // line stays, to be tapped again.
   if (replyTargetPending.value) {
-    // Under a restriction or a closed topic the notice says why; the line waits for that to end.
-    if (!replyRestricted.value && !post.value?.locked_at) uni.showToast({ title: t('error.loadFailed'), icon: 'none' })
+    // Under a restriction, a closed topic or a blocked author the page says why; the line waits for that to end.
+    if (!replyRestricted.value && !post.value?.locked_at && !authorBlocked.value) uni.showToast({ title: t('error.loadFailed'), icon: 'none' })
     return
   }
   // That send is known not to be there. A box that is no longer as it left it, answering another reply

@@ -33,6 +33,16 @@ test.beforeEach(async ({ page }) => {
       }),
     }))
     localStorage.setItem(`sb-${ref}-auth-token-auth-boundary-v2`, JSON.stringify({ v: 2, mode: 'allowed', generation: gen }))
+    // The auth client hands out the session under a lock. Counted here: who holds it and who waits for it. On the
+    // prototype, because WebKit drops the object `navigator.locks` with all that was set on it when nobody holds it.
+    const locks = window as unknown as AskingForSession
+    locks.__asking = 0
+    const shared = Object.getPrototypeOf(navigator.locks) as { request: (...args: unknown[]) => Promise<unknown> }
+    const request = shared.request
+    shared.request = function (...args) {
+      locks.__asking += 1
+      return request.apply(this, args).finally(() => { locks.__asking -= 1 })
+    }
   }, [REF, UID, GEN] as const)
 })
 
@@ -63,14 +73,16 @@ async function serve(page: Page) {
   })
 }
 
+type AskingForSession = Window & { __asking: number }
 /**
- * Hidden for an hour, then back: the session has expired and its renewal is refused. All of it happens in one go.
- * A read of the page's that fell in between would find the session expired and renew it itself, and the auth client
- * would then say "signed out" only once.
+ * Hidden for an hour, then back: the session has expired and its renewal is refused. It all happens in one go, and
+ * while nobody asks for the session. A read of the page's that asked before the return would find it expired and renew
+ * it itself, and the auth client would then say "signed out" only once.
  */
 async function refuseSessionOnReturn(page: Page) {
   const refused = page.waitForResponse(response => response.url().includes('/auth/v1/token') && response.status() === 400)
-  await page.evaluate(hour => {
+  await page.evaluate(async hour => {
+    while ((window as unknown as AskingForSession).__asking) await new Promise(resolve => setTimeout(resolve, 10))
     const tab = (value: 'hidden' | 'visible') => {
       Object.defineProperty(document, 'visibilityState', { configurable: true, value })
       Object.defineProperty(document, 'hidden', { configurable: true, value: value === 'hidden' })

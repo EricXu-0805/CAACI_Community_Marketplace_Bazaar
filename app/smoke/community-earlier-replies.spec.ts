@@ -841,6 +841,66 @@ for (const inSheet of [false, true]) {
     await expect(bar).toHaveCount(0)
   })
 
+  for (const [what, sends, blocks] of [
+    ['another reply picked there for the same text stays', false, true],
+    ['a text sent from there is not kept again', true, true],
+    ['the text sent from there, another reply picked for what this box still holds is kept', true, false],
+  ] as const) {
+    test(`the topic open above as well, ${blocks ? 'the person answered here is blocked' : 'the reader goes on here'}: ${what} ${where}`, async ({ page }) => {
+      const { server, list, bar, box } = await openReplies(page, inSheet, postId => byBob(replies(postId, 2), 1),
+        () => serveBlockedAuthor(page, BOB, false))
+      const kept = () => page.evaluate(() => localStorage.getItem('kept_input_v1') || '')
+      await list.locator('.cs-item').first().locator('.cs-reply-btn').click()
+      await box.fill(TYPED)
+      await expect.poll(kept).toContain(replyId(1))
+      await navigateTo(page, `/pages/post/index?id=${(inSheet ? UPDATE : TOPIC).id}`)
+      await expect.poll(() => page.evaluate(() => (window as unknown as { getCurrentPages(): unknown[] }).getCurrentPages().length)).toBe(2)
+      const above = page.locator('.input-wrapper')
+      await expect(above.locator('textarea')).toHaveValue(TYPED)
+      await expect(above.locator('.reply-bar')).toHaveText(replyingTo(`@${BOB_NAME}`))
+      if (sends) {
+        await above.locator('.send-btn').click()
+        await expect(above.locator('textarea')).toHaveValue('')
+        expect(server.writes).toHaveLength(1)
+        expect(await kept()).not.toContain(TYPED)
+      } else {
+        await page.locator('.comments-section .cs-item').nth(1).locator('.cs-reply-btn').click()
+        await expect.poll(kept).toContain(replyId(2))
+      }
+
+      if (blocks) {
+        await block(page, BOB)
+        await expect(page.locator('.comments-section .cs-item').first()).toHaveText(text('plaza.blockedUser'))
+        if (sends) return expect(await kept()).not.toContain(TYPED)
+        expect(await kept()).toContain(replyId(2))
+      }
+      await page.goBack()
+      await expect(box).toHaveValue(TYPED)
+      if (!blocks) await list.locator('.cs-item').nth(1).locator('.cs-reply-btn').click()
+      await expect.poll(kept).toContain(replyId(2))
+      await page.reload({ waitUntil: 'networkidle' })
+      if (inSheet) await page.locator('.post-card').getByRole('button', { name: text('a11y.comment'), exact: true }).click()
+      await expect(box).toHaveValue(TYPED)
+      await expect(bar).toHaveText(replyingTo('@Topic Author'))
+    })
+  }
+
+  test(`the author of the topic is blocked on their profile while a reply is being written: nothing goes to them, and the text stays ${where}`, async ({ page }) => {
+    const { server, box, send } = await openReplies(page, inSheet, postId => byBob(replies(postId, 2), 1), async () => {
+      await serveBlockedAuthor(page, AUTHOR, false)
+      await serveProfiles(page)
+    })
+    await box.fill(TYPED)
+    await blockOnProfile(page, AUTHOR)
+    if (inSheet) {
+      await send.click()
+      await expect.poll(() => announced(page)).toContain(text('plaza.blockedAuthor'))
+      await expect(box).toHaveValue(TYPED)
+    } else await expect(box).toHaveCount(0)
+    expect(server.writes).toEqual([])
+    expect(await page.evaluate(() => localStorage.getItem('kept_input_v1') || '')).toContain(TYPED)
+  })
+
   test(`a reply that is on its way when its person gets blocked is sent, and leaves the box ${where}`, async ({ page }) => {
     const { server, list, bar, box, send, line } = await openReplies(page, inSheet, postId => byBob(replies(postId, 2), 1),
       () => serveBlockedAuthor(page, BOB, false))
@@ -912,6 +972,29 @@ for (const inSheet of [false, true]) {
     }
   }
 }
+
+// Only the topic page shows the text while it is being sent, with the replies under it to pick from.
+test('another reply picked while a send is out, and another once it has been answered: what the box still holds is kept', async ({ page }) => {
+  const { server, bar, box, send } = await openReplies(page, false, postId => byBob(replies(postId, 3), 1),
+    () => serveBlockedAuthor(page, BOB, false))
+  const kept = () => page.evaluate(() => localStorage.getItem('kept_input_v1') || '')
+  // By its id: the reply that is sent takes its place under the first one.
+  const answer = (n: number) => page.locator(`[id="reply-${replyId(n)}"] .cs-reply-btn`).click()
+  await answer(1)
+  await box.fill(TYPED)
+  const write = server.holdNextWrite('answered')
+  await send.click()
+  await write.asked
+  await answer(2)
+  write.release()
+  await expect.poll(() => announced(page)).toContain(text('plaza.commented'))
+  await expect(box).toHaveValue(TYPED)
+  await answer(3)
+  await expect.poll(kept).toContain(replyId(3))
+  await page.reload({ waitUntil: 'networkidle' })
+  await expect(box).toHaveValue(TYPED)
+  await expect(bar).toHaveCount(1)
+})
 
 test('a reply being written to the author of the topic is there again once they are unblocked on the page', async ({ page }) => {
   const { server, list, bar, box, send } = await openReplies(page, false, postId => replies(postId, 2), async () => {

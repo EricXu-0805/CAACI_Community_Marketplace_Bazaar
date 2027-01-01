@@ -136,7 +136,7 @@ function reply(path, text, replyTo) {
   const writes = []
   const scope = {
     hasVisibleText, awaitAuthReady: async () => {}, requireAuth: () => true,
-    currentUser: ref({ id: 'user-a' }), replyRestricted: ref(false), authorBlocked: ref(false),
+    currentUser: ref({ id: 'user-a' }), replyRestricted: ref(false), authorBlocked: ref(false), blockedIds: ref(new Set()),
     commentText: ref(text), replyTo: ref(replyTo),
     post: ref({ id: 'post-1', comment_count: 0 }), commentingPost: ref({ id: 'post-1' }),
     comments: ref([]), commentSubmitting: ref(false), submitting: ref(false), replyFailed: ref(false),
