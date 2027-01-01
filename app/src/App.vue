@@ -3518,13 +3518,13 @@ uni-modal .uni-modal__btn_default { color: var(--text-muted) !important; }
 [data-theme="dark"] uni-modal .uni-modal__btn_primary { color: var(--ink) !important; }
 [data-theme="dark"] uni-modal .uni-modal__btn_primary[style*="181, 51, 51"],
 [data-theme="dark"] uni-modal .uni-modal__btn_primary[style*="192, 57, 43"] { color: var(--danger) !important; }
-[data-theme="dark"] uni-modal .uni-modal__btn_primary[style*="212, 146, 60"] { color: var(--warning) !important; }
+[data-theme="dark"] uni-modal .uni-modal__btn_primary[style*="212, 146, 60"] { color: var(--warning-text) !important; }
 [data-theme="dark"] uni-modal .uni-modal__btn_primary[style*="82, 122, 69"] { color: var(--success) !important; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) uni-modal .uni-modal__btn_primary { color: var(--ink) !important; }
   :root:not([data-theme="light"]) uni-modal .uni-modal__btn_primary[style*="181, 51, 51"],
   :root:not([data-theme="light"]) uni-modal .uni-modal__btn_primary[style*="192, 57, 43"] { color: var(--danger) !important; }
-  :root:not([data-theme="light"]) uni-modal .uni-modal__btn_primary[style*="212, 146, 60"] { color: var(--warning) !important; }
+  :root:not([data-theme="light"]) uni-modal .uni-modal__btn_primary[style*="212, 146, 60"] { color: var(--warning-text) !important; }
   :root:not([data-theme="light"]) uni-modal .uni-modal__btn_primary[style*="82, 122, 69"] { color: var(--success) !important; }
 }
 /*
