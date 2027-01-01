@@ -396,6 +396,20 @@ test.describe('a reason stays until the request has an answer', () => {
     await expect(dialog).toHaveCount(0)
   })
 
+  test('a tap beside the dialog closes it while the box is empty', async ({ page }) => {
+    const { dialog, mask } = await openLockDialog(page)
+    await mask.click(besideTheDialog)
+    await expect(dialog).toHaveCount(0)
+  })
+
+  test('a tap beside the dialog keeps a typed reason', async ({ page }) => {
+    const { dialog, box, mask } = await openLockDialog(page)
+    await box.fill(REASON)
+    await mask.click(besideTheDialog)
+    await expect(dialog).toBeVisible()
+    await expect(box).toHaveValue(REASON)
+  })
+
   test('a request the session no longer may send leaves no dialog behind', async ({ page }) => {
     const { dialog, posts, box } = await openLockDialog(page)
     await box.fill(REASON)

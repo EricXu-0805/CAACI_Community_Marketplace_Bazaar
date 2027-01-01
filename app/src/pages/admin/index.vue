@@ -836,7 +836,7 @@
       </template>
     </view>
 
-    <view v-if="reasonPrompt" class="reason-mask" @click.self="closeReasonPrompt()">
+    <view v-if="reasonPrompt" id="admin-reason-mask" class="reason-mask" @click="onReasonMaskTap">
       <view ref="reasonDialogEl" class="reason-dialog" role="dialog" aria-modal="true" aria-labelledby="admin-reason-title" aria-describedby="admin-reason-impact" tabindex="-1">
         <text id="admin-reason-title" class="reason-title">{{ reasonPrompt.title }}</text>
         <text id="admin-reason-impact" class="reason-impact">{{ reasonPrompt.content }}</text>
@@ -5087,6 +5087,13 @@ function closeReasonPrompt(restoreFocus = true) {
   nextTick(() => {
     if (restoreFocus && epoch === reasonFocusEpoch && typeof document !== 'undefined' && opener && document.contains(opener)) opener.focus()
   })
+}
+// A tap beside the dialog closes it only while nothing is typed. uni-h5 hands the handler copies of target and
+// currentTarget, so `.self` never matches there: the tap counts when the element it hit is the mask itself.
+function onReasonMaskTap(event: { target?: unknown }) {
+  const hit = event.target as { id?: unknown } | null | undefined
+  if (hit?.id !== 'admin-reason-mask' || reasonSending.value) return
+  if (!reasonText.value.trim()) closeReasonPrompt()
 }
 async function confirmReasonPrompt() {
   const prompt = reasonPrompt.value
