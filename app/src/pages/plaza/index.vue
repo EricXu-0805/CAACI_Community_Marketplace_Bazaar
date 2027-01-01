@@ -2415,14 +2415,19 @@ const replyTargetPending = computed(() => !!commentingPost.value
 // update, as on its topic page. keepToken is taken when the sheet opens; signed out nothing is kept.
 // Closing the sheet empties the box only once no sheet is open, so what was typed stays kept.
 let keepToken: AccountRequestToken | null = null
-watch([commentText, () => replyTo.value?.id || returnedReplyTo.value?.id || null], ([typed, replyToId], [typedBefore]) => {
+watch([commentText, () => replyTo.value?.id || returnedReplyTo.value?.id || null], ([typed, replyToId], [typedBefore, answeredBefore]) => {
   const post = commentingPost.value
   // Locked, or a restricted account: the lookup of the reply answered is given up, and what is kept
   // for later stays as it is.
   if (!post || post.locked_at || replyRestricted.value) return
-  // Only the reply answered has changed: another one was picked, or its person was blocked, here or on a page
-  // above. The topic page open there may have kept a text typed later, and that one stays.
-  if (typed === typedBefore && readKept(keepToken, `reply:${post.id}`)?.text !== typed) return
+  // Only the reply answered has changed. The topic page open above may have kept something since: a text typed later
+  // stays. And when the sheet let the reply go by itself (its person was blocked, or it is gone), only what this box kept
+  // goes on without it: not a text sent from there, nor one that answers another reply by now.
+  if (typed === typedBefore) {
+    const kept = readKept(keepToken, `reply:${post.id}`)
+    const letGo = !replyToId && !comments.value.some(comment => comment.id === answeredBefore && !blockedIds.value.has(comment.user_id))
+    if (letGo ? kept?.text !== typed || kept.replyToId !== answeredBefore : !!kept && kept.text !== typed) return
+  }
   writeKept(keepToken, `reply:${post.id}`, typed ? { text: typed, replyToId } : null)
 })
 
@@ -2704,6 +2709,12 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply, pressed?: 
   if (replyRestricted.value) return
   if (!hasVisibleText(commentText.value) || !commentingPost.value) return
   if (commentSubmitting.value) return
+  // The sheet stays open over a profile, and the update's author can be blocked there. As on the topic page nothing goes to
+  // them any more. What is typed stays, for when they are unblocked.
+  if (blockedIds.value.has(commentingPost.value.user_id)) {
+    uni.showToast({ title: t('plaza.blockedAuthor'), icon: 'none' })
+    return
+  }
   // D-70 V4: the box holds a reply that came back with a sign-in, and the reply it answered is
   // looked up once this sheet's replies have been read. They are still on their way: sent now, the
   // text would go to the update itself. If they cannot be read, it is sent as it stands.
@@ -2876,7 +2887,12 @@ async function retryReply(sendChangedBox?: unknown) {
     if (sendBox && commentText.value && asPressed()) await onSubmitComment(undefined, undefined, asPressed)
     return
   }
-  // Not written, and its person has been blocked since: it is not sent to them again.
+  // Not written: nothing is sent again to an author who has been blocked since. The line stays, as the text does.
+  if (blockedIds.value.has(target.user_id)) {
+    uni.showToast({ title: t('plaza.blockedAuthor'), icon: 'none' })
+    return
+  }
+  // Its person has been blocked since: it is not sent to them again.
   if (replyTo.value && blockedIds.value.has(replyTo.value.user_id)) {
     failedReply = null
     replyFailed.value = false

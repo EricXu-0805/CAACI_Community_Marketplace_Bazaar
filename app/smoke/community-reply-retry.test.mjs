@@ -333,25 +333,35 @@ for (const path of ['pages/post/index.vue', 'pages/plaza/index.vue']) {
   })
 }
 
-// The sheet can be closed, opened on another update, and outlive a change of account.
-// The topic page has no box while its author is blocked. The reply waits as it is for them to be unblocked.
-for (const whose of ['the author', 'somebody else']) {
-  for (const by of ['retry', 'press']) {
-    test(`pages/post/index.vue: a reply to ${whose} is not sent again once the topic's author is blocked while the thread is read, by the ${by === 'retry' ? 'line' : 'send button'}`, bounded, async () => {
-      const h = page('pages/post/index.vue')
-      const answered = row('answered', 'First', { user_id: whose === 'the author' ? 'author' : 'bob' })
-      const read = held()
-      h.db.reset({ post_comments: [lost(), read.answer] })
-      await h.send('Me too', answered)
-      const again = h[by]()
-      await read.asked
-      h.block('author')
-      read.give(ok([answered]))
-      await again
-      assert.deepEqual([h.writes().length, h.toasts], [1, []])
-      assert.deepEqual(h.box(), { typed: 'Me too', replyTo: 'answered', offersRetry: true, busy: false })
-    })
+// The topic page has no box while its author is blocked, and says so itself; the sheet still has one, and says why nothing
+// went out. The reply waits as it is for them to be unblocked.
+for (const path of ['pages/post/index.vue', 'pages/plaza/index.vue']) {
+  const said = path.includes('/plaza/') ? ['plaza.blockedAuthor'] : []
+  for (const whose of ['the author', 'somebody else']) {
+    for (const by of ['retry', 'press']) {
+      test(`${path}: a reply to ${whose} is not sent again once the topic's author is blocked while the thread is read, by the ${by === 'retry' ? 'line' : 'send button'}`, bounded, async () => {
+        const h = page(path)
+        const answered = row('answered', 'First', { user_id: whose === 'the author' ? 'author' : 'bob' })
+        const read = held()
+        h.db.reset({ post_comments: [lost(), read.answer] })
+        await h.send('Me too', answered)
+        const again = h[by]()
+        await read.asked
+        h.block('author')
+        read.give(ok([answered]))
+        await again
+        assert.deepEqual([h.writes().length, h.toasts], [1, said])
+        assert.deepEqual(h.box(), { typed: 'Me too', replyTo: 'answered', offersRetry: true, busy: false })
+      })
+    }
   }
+
+  test(`${path}: nothing is sent to a topic whose author has been blocked since it was opened, and what was typed stays`, bounded, async () => {
+    const h = page(path)
+    h.block('author')
+    await h.send('Hello')
+    assert.deepEqual([h.db.calls, h.toasts, h.box().typed, h.box().busy], [[], said, 'Hello', false])
+  })
 }
 
 test('pages/post/index.vue: a changed box does not follow a reply found in the thread once the topic\'s author is blocked', bounded, async () => {
@@ -370,6 +380,7 @@ test('pages/post/index.vue: a changed box does not follow a reply found in the t
   assert.deepEqual([h.box().typed, h.box().replyTo], ['Me too', 'carols'])
 })
 
+// The sheet can be closed, opened on another update, and outlive a change of account.
 test('pages/plaza/index.vue: closing the sheet leaves nothing of a reply that did not go out', async () => {
   const h = page('pages/plaza/index.vue')
   h.db.reset({ post_comments: [lost()] })
