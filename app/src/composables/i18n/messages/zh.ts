@@ -1715,6 +1715,8 @@ const zh: Record<string, string> = {
   'admin.banAuthor':        '警告或封禁作者',
   'admin.toastUpdated':     '已更新',
   'admin.toastUpdateFailed': '更新失败',
+  'admin.goneMeanwhile':   '这一条已经有人处理过，或者已经不在了',
+  'admin.goneSome':        '已更新。选中的里有些已经有人处理过，或者已经不在了',
   'admin.toastLoadFailed':  '加载失败',
   'admin.toastOutcomeUnknown': '结果仍在确认中，请重试同一操作以安全核对。',
   'admin.toastPreviousOutcomeReconciled': '上一笔结果不确定的操作已完成核对，后台已锁定。请重新验证管理员凭据并加载最新服务端状态后再操作。',

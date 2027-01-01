@@ -1723,6 +1723,8 @@ const en: Record<string, string> = {
   'admin.banAuthor':        'Warn or ban author',
   'admin.toastUpdated':     'Updated',
   'admin.toastUpdateFailed': 'Update failed',
+  'admin.goneMeanwhile':   'Someone already handled this, or it is gone',
+  'admin.goneSome':        'Updated. Some of the selected were already handled, or are gone',
   'admin.toastLoadFailed':  'Load failed',
   'admin.toastOutcomeUnknown': 'Result still syncing. Retry the same action to reconcile safely.',
   'admin.toastPreviousOutcomeReconciled': 'A previous uncertain action was reconciled. Admin was locked; unlock to load fresh server state before acting again.',

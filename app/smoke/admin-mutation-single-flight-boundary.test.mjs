@@ -102,8 +102,7 @@ test('partial photo removal shows a persistent warning instead of a complete-suc
         return result
       },
       closeDetail: () => {}, activeTab: { value: 'reports' },
-      detailOpen: { value: false }, detailKind: { value: '' }, detailRow: { value: null },
-      showRemovedInDetail: async () => {},
+      detailReportFor: () => null, showRemovedInDetail: async () => {},
       loadTab: async () => { refreshed = true }, loadStats: async () => {},
       showAdminRequestError: error => { throw error },
       uni: { showModal: options => modals.push(options), showToast: options => toasts.push(options) },

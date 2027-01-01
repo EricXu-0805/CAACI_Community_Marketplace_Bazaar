@@ -17,15 +17,20 @@ const reports = [
 ]
 const single = [report(4, 'incorrect', null, 'pending', 1)]
 
-async function unlock(page: Page, tokenCharacter = 'a') {
+async function unlock(page: Page, tokenCharacter = 'a', cards = 2) {
   await page.locator('.gate-input input').fill(`iam_admin_${tokenCharacter.repeat(43)}`)
   await page.locator('.gate-btn').click()
-  await expect(page.locator('.card:has(.pill-count)')).toHaveCount(2)
+  await expect(page.locator('.card:has(.pill-count)')).toHaveCount(cards)
 }
 
 type Write = Record<string, unknown>
 // write answers a POST instead of the plain success, and report adds fields to the report the panel reads.
-type Options = { write?: (body: Write) => { status: number; json: unknown } | undefined; report?: Record<string, unknown> }
+type Options = {
+  write?: (body: Write) => { status: number; json: unknown } | undefined
+  report?: Record<string, unknown>
+  // More targets in the queue, each with its reports.
+  extra?: Array<[string, typeof reports]>
+}
 
 async function fixture(page: Page, read?: (route: Route, target: string) => Promise<void>, options: Options = {}) {
   const writes: Write[] = []
@@ -44,7 +49,8 @@ async function fixture(page: Page, read?: (route: Route, target: string) => Prom
       const body = request.postDataJSON() as Write
       writes.push(body)
       const answer = options.write?.(body)
-      if (body.action === 'resolve_target_reports' && !answer) closed.add(String(body.target_id))
+      // A resolve answered as not found was closed by somebody else.
+      if (body.action === 'resolve_target_reports' && (!answer || answer.status === 404)) closed.add(String(body.target_id))
       await route.fulfill(answer || { json: { data: { ok: true, affected: 1 } } })
       return
     }
@@ -62,7 +68,7 @@ async function fixture(page: Page, read?: (route: Route, target: string) => Prom
       shadow_banned: 0, oldest_pending_hours: 1,
     }
     if (resource === 'report_queue' || resource === 'reports_grouped') data = [
-      [TARGET, reports], [OTHER_TARGET, single],
+      [TARGET, reports], [OTHER_TARGET, single], ...(options.extra || []),
     ].filter(([target]) => !closed.has(target as string)).map(([target, rows]) => {
       const entries = rows as typeof reports
       return {
@@ -93,7 +99,7 @@ async function fixture(page: Page, read?: (route: Route, target: string) => Prom
     await route.fulfill({ json: { data } })
   })
   await page.goto('/#/pages/admin/index')
-  await unlock(page)
+  await unlock(page, 'a', 2 + (options.extra?.length || 0))
   return { writes, reads }
 }
 
@@ -479,5 +485,45 @@ test.describe('a report is closed where it is read', () => {
     await expect(button(page, 'admin.takedownContent')).toBeVisible()
     await expect(button(page, 'admin.resolveAll')).toHaveCount(0)
     await expect(button(page, 'admin.dismissAll')).toHaveCount(0)
+  })
+})
+
+test.describe('somebody else was faster', () => {
+  const gone = { status: 404, json: { error: 'admin_mutation_not_found' } }
+  const cards = (page: Page) => page.locator('.card:has(.pill-count)')
+  const statsReads = (reads: string[]) => reads.filter(resource => resource === 'stats').length
+
+  test('a resolve that finds the reports already closed says so and reads the queue and its count again', async ({ page }) => {
+    const { reads } = await fixture(page, undefined, { write: () => gone })
+    const before = statsReads(reads)
+    await cards(page).first().getByRole('button', { name: text('admin.resolveAll'), exact: true }).click()
+    await page.locator('.uni-modal__btn_primary').click()
+    await expect(page.getByText(text('admin.goneMeanwhile'), { exact: true })).toBeVisible()
+    await expect(cards(page)).toHaveCount(1)
+    await expect.poll(() => statsReads(reads)).toBeGreaterThan(before)
+    await expect(page.getByText(text('admin.toastUpdateFailed'), { exact: true })).toHaveCount(0)
+  })
+
+  test('three selected of which one was already closed: updated, and the three cards are gone', async ({ page }) => {
+    const third = '70410000-0000-4000-8000-000000000003'
+    const { writes } = await fixture(page, undefined, {
+      extra: [[third, [report(6, 'scam', null, 'pending', 1)]]],
+      write: body => (body.target_id === OTHER_TARGET ? gone : undefined),
+    })
+    await page.getByRole('button', { name: text('admin.bulkSelect'), exact: true }).click()
+    for (let index = 0; index < 3; index += 1) await cards(page).nth(index).click()
+    await page.getByRole('button', { name: text('admin.resolveSelected'), exact: true }).click()
+    await page.locator('.uni-modal__btn_primary').click()
+    await expect(page.getByText(text('admin.goneSome'), { exact: true })).toBeVisible()
+    await expect(cards(page)).toHaveCount(0)
+    expect(writes.map(write => write.target_id)).toEqual([TARGET, OTHER_TARGET, third])
+  })
+
+  test('a resolve refused by a safety rule keeps its words and its card', async ({ page }) => {
+    await fixture(page, undefined, { write: () => ({ status: 409, json: { error: 'admin_mutation_conflict' } }) })
+    await cards(page).first().getByRole('button', { name: text('admin.resolveAll'), exact: true }).click()
+    await page.locator('.uni-modal__btn_primary').click()
+    await expect(page.getByText(text('admin.toastMutationConflict'), { exact: true })).toBeVisible()
+    await expect(cards(page)).toHaveCount(2)
   })
 })

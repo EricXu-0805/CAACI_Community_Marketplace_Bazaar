@@ -4585,13 +4585,16 @@ function bulkResolve(status: 'resolved' | 'dismissed') {
           if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
         })
         const failed = outcomes.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
-        if (failed.length > 0) {
+        // What failed only because somebody else had already closed it is done as well.
+        const gone = failed.length > 0 && failed.every(result =>
+          result.reason instanceof Error && result.reason.message === 'admin_mutation_not_found')
+        if (failed.length > 0 && !gone) {
           selectedKeys.value = selectedKeys.value.filter(key =>
             reportGroups.value.some(group => gKey(group) === key && group.pending_count > 0))
           selectMode.value = selectedKeys.value.length > 0
           showAdminRequestError(failed[0].reason, t('admin.toastUpdateFailed'))
         } else {
-          uni.showToast({ title: t('admin.toastUpdated'), icon: 'success' })
+          uni.showToast(gone ? { title: t('admin.goneSome'), icon: 'none' } : { title: t('admin.toastUpdated'), icon: 'success' })
           selectMode.value = false
           selectedKeys.value = []
         }
@@ -4636,6 +4639,7 @@ function resolveTargetReports(g: Pick<ReportGroup, 'target_type' | 'target_id' |
           uni.showToast({ title: t('admin.toastUpdated'), icon: 'success' })
         }
       } catch (err: any) {
+        if (await goneMeanwhile(err, owner)) return
         showAdminRequestError(err, t('admin.toastUpdateFailed'))
       } finally {
         if (isAdminSessionOwnerCurrent(owner)) endModerationMutation(mutationKey)
@@ -5080,6 +5084,27 @@ useDomKeydown(reasonDialogEl, event => {
   }
 })
 
+// The report the panel shows, when it is about this target.
+function detailReportFor(target: { target_type?: string; target_id?: string }) {
+  return detailOpen.value && detailKind.value === 'report'
+    && detailRow.value?.target_type === target.target_type && detailRow.value?.target_id === target.target_id
+    ? detailRow.value : null
+}
+// Somebody else was faster: the target is already handled or gone. Say so and read again. A report about the
+// target stays open where it is read, as after a removal.
+async function goneMeanwhile(
+  err: unknown,
+  owner: AdminSessionOwner,
+  title = t('admin.goneMeanwhile'),
+  target?: { target_type?: string; target_id?: string },
+): Promise<boolean> {
+  if (!(err instanceof Error) || err.message !== 'admin_mutation_not_found' || !isAdminSessionOwnerCurrent(owner)) return false
+  const report = target ? detailReportFor(target) : null
+  if (!report) closeDetail()
+  uni.showToast({ title, icon: 'none' })
+  await Promise.all([loadTab(activeTab.value, owner), loadStats(owner), report && showRemovedInDetail(report)])
+  return true
+}
 // After a removal, or a sanction given while it is shown, the panel reads its report again and keeps it open.
 async function showRemovedInDetail(row: { id: string } | null) {
   if (!row || !detailOpen.value || detailKind.value !== 'report' || detailTargetId.value !== row.id) return
@@ -5255,9 +5280,7 @@ function onTakedownContent(row: any) {
         }, owner, async () => {
           if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
           // A report whose content this was stays open where it is read: it still has to be resolved.
-          const report = detailOpen.value && detailKind.value === 'report'
-            && detailRow.value?.target_type === row.target_type && detailRow.value?.target_id === row.target_id
-            ? detailRow.value : null
+          const report = detailReportFor(row)
           if (report) await showRemovedInDetail(report)
           else closeDetail()
           await Promise.all([loadTab(activeTab.value, owner, true), loadStats(owner, true)])
@@ -5333,6 +5356,7 @@ function onLiftSuspension(s: {
         }
         return true
       } catch (err: any) {
+        if (await goneMeanwhile(err, owner)) return true
         showAdminRequestError(err, t('admin.toastLiftFailed'))
         return false
       } finally {
