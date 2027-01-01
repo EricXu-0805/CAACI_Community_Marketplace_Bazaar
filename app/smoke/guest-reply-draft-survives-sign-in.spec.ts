@@ -845,6 +845,80 @@ test.describe('a reply a signed-in reader did not send', () => {
     await expect(page.locator('.send-btn')).not.toHaveClass(/disabled/)
   })
 
+  // Every send the page starts, as it starts it: its moderation check or its write. The count is read
+  // after the page has run what it had queued.
+  async function spySends(page: Page) {
+    await page.addInitScript(() => {
+      const started: string[] = []
+      ;(window as unknown as { __sendsStarted: string[] }).__sendsStarted = started
+      const sending = (url: string, method: string) =>
+        url.includes('/api/moderate') || (url.includes('/rest/v1/post_comments') && method.toUpperCase() === 'POST')
+      const fetchBefore = window.fetch.bind(window)
+      window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+        const method = init?.method || (input instanceof Request ? input.method : 'GET')
+        if (sending(url, method)) started.push(url)
+        return fetchBefore(input, init)
+      }
+      const openBefore = XMLHttpRequest.prototype.open
+      XMLHttpRequest.prototype.open = function (this: XMLHttpRequest, method: string, url: string | URL, ...rest: unknown[]) {
+        if (sending(String(url), method)) started.push(String(url))
+        return (openBefore as (...args: unknown[]) => void).call(this, method, url, ...rest)
+      } as typeof XMLHttpRequest.prototype.open
+    })
+    // Twenty turns of the page's task queue: a send the page had started by then has made its first request.
+    return () => page.evaluate(async () => {
+      for (let turn = 0; turn < 20; turn += 1) await new Promise(resolve => setTimeout(resolve, 0))
+      return (window as unknown as { __sendsStarted: string[] }).__sendsStarted.length
+    })
+  }
+  const TYPED_ON = `${KEPT} and a few more words`
+
+  for (const written of [false, true]) for (const change of ['typed on', 'picked another reply'] as const) {
+    test(`Send for a kept answer to a reply sends nothing when the reader ${change} while it reads the replies again (${written ? 'it was written' : 'it was lost'})`, async ({ page }) => {
+      const started = await spySends(page)
+      const replies = await openTopicSignedIn(page)
+      await page.locator('.cs-item-child .cs-reply-btn').click()
+      await box(page).fill(KEPT)
+      await expect.poll(() => keptInStorage(page)).toContain(replies.nested.id)
+      await leaveTopic(page)
+      const unread = await holdReplies(page)
+      unread.answer('failure')
+      const sends = await loseSends(page, replies)
+      if (written) sends.set('store and lose')
+      await openTopicAgain(page)
+      await expect(page.locator('.cs-error')).toBeVisible()
+      await page.locator('.send-btn').click()
+      await expect(page.locator('.reply-failed')).toBeVisible()
+      sends.set('answer')
+      if (change === 'picked another reply') {
+        // The replies are read first, so that another one can be picked.
+        unread.holdAgain()
+        unread.answer('rows')
+        await page.locator('.cs-retry').click()
+        await expect(page.locator('.reply-bar')).toContainText('Nested Author')
+      }
+      // The network is back, but the read Send makes of the replies waits; the reader changes the box meanwhile.
+      unread.holdAgain()
+      const reread = page.waitForRequest(request => request.method() === 'GET' && request.url().includes('/rest/v1/post_comments'))
+      await page.locator('.send-btn').click()
+      await reread
+      if (change === 'typed on') await box(page).fill(TYPED_ON)
+      else {
+        await page.locator('.cs-item').filter({ hasText: replies.top.content }).first().locator('.cs-reply-btn').first().click()
+        await expect(page.locator('.reply-bar')).toContainText('Thread Starter')
+      }
+      const before = await started()
+      unread.answer('rows')
+      // Done reading: a stored send says so; a lost one finds the reply it answers, or keeps the one picked.
+      if (written) await expect.poll(async () => (await announced(page)).includes(text('plaza.commented'))).toBe(true)
+      else await expect(page.locator('.reply-bar')).toContainText(change === 'typed on' ? 'Nested Author' : 'Thread Starter')
+      expect(await started()).toBe(before)
+      await expect(box(page)).toHaveValue(change === 'typed on' ? TYPED_ON : KEPT)
+      expect(replies.writes).toEqual([])
+    })
+  }
+
   test.describe('in the reply sheet of an update', () => {
     async function openSheetSignedIn(page: Page) {
       await installTopicFixture(page)
@@ -1069,6 +1143,125 @@ test.describe('a reply a signed-in reader did not send', () => {
       await expect(sheet.locator('textarea')).toHaveValue(KEPT)
       await expect(sheet.locator('.ci-reply-bar')).toContainText('Nested Author')
       await expect(sheet.locator('.ci-send')).not.toHaveClass(/disabled/)
+    })
+
+    for (const written of [false, true]) for (const change of ['typed on', 'picked another reply'] as const) {
+      test(`Send for a kept answer to a reply in the sheet sends nothing when the reader ${change} while it reads the replies again (${written ? 'it was written' : 'it was lost'})`, async ({ page }) => {
+        const started = await spySends(page)
+        const { replies, sheet, open, close } = await openSheetSignedIn(page)
+        await sheet.locator('.cs-item-child .cs-reply-btn').click()
+        await sheet.locator('textarea').fill(KEPT)
+        await expect.poll(() => keptInStorage(page)).toContain(replies.nested.id)
+        await close()
+        const unread = await holdReplies(page)
+        unread.answer('failure')
+        const sends = await loseSends(page, replies)
+        if (written) sends.set('store and lose')
+        await open()
+        await expect(sheet.locator('.ci-error')).toBeVisible()
+        await sheet.locator('.ci-send').click()
+        await expect(sheet.locator('.reply-failed')).toBeVisible()
+        sends.set('answer')
+        if (change === 'picked another reply') {
+          unread.holdAgain()
+          unread.answer('rows')
+          await sheet.locator('.ci-retry').click()
+          await expect(sheet.locator('.ci-reply-bar')).toContainText('Nested Author')
+        }
+        unread.holdAgain()
+        const reread = page.waitForRequest(request => request.method() === 'GET' && request.url().includes('/rest/v1/post_comments'))
+        await sheet.locator('.ci-send').click()
+        await reread
+        if (change === 'typed on') await sheet.locator('textarea').fill(TYPED_ON)
+        else {
+          await sheet.locator('.cs-item').filter({ hasText: replies.top.content }).first().locator('.cs-reply-btn').first().click()
+          await expect(sheet.locator('.ci-reply-bar')).toContainText('Thread Starter')
+        }
+        const before = await started()
+        unread.answer('rows')
+        if (written) await expect.poll(async () => (await announced(page)).includes(text('plaza.commented'))).toBe(true)
+        else await expect(sheet.locator('.ci-reply-bar')).toContainText(change === 'typed on' ? 'Nested Author' : 'Thread Starter')
+        expect(await started()).toBe(before)
+        await expect(sheet.locator('textarea')).toHaveValue(change === 'typed on' ? TYPED_ON : KEPT)
+        expect(replies.writes).toEqual([])
+      })
+    }
+
+    test('Send for a kept answer to a reply sends nothing from another update opened while it looks that reply up', async ({ page }) => {
+      const started = await spySends(page)
+      await installTopicFixture(page)
+      const OTHER = { ...UPDATE, id: '66666666-6666-4666-8666-666666666668', content: 'Another campus update', comment_count: 0 }
+      await page.route('**/rest/v1/posts?**', route => route.fulfill({
+        status: 200, contentType: 'application/json', headers: { 'content-range': '0-1/2' }, body: JSON.stringify([UPDATE, OTHER]),
+      }))
+      const replies = await serveReplies(page)
+      await page.goto('/#/pages/plaza/index?view=all', { waitUntil: 'networkidle' })
+      const sheet = page.locator('.comment-sheet')
+      const openOn = async (index: number) => {
+        await page.locator('.post-card').nth(index).getByRole('button', { name: text('a11y.comment'), exact: true }).click()
+        await expect(sheet).toHaveCount(1)
+      }
+      const close = async () => {
+        await page.locator('.comment-mask').click({ position: { x: 10, y: 10 } })
+        await expect(sheet).toHaveCount(0)
+      }
+      await openOn(0)
+      await expect(sheet.locator('.cs-item-child')).toContainText(replies.nested.content)
+      await sheet.locator('.cs-item-child .cs-reply-btn').click()
+      await sheet.locator('textarea').fill(KEPT)
+      await expect.poll(() => keptInStorage(page)).toContain(replies.nested.id)
+      await close()
+      // The other update keeps a draft of its own.
+      await openOn(1)
+      await sheet.locator('textarea').fill('A draft under the other update')
+      await expect.poll(() => keptInStorage(page)).toContain('A draft under the other update')
+      await close()
+      const unread = await holdReplies(page)
+      unread.answer('failure')
+      const sends = await loseSends(page, replies)
+      await openOn(0)
+      await expect(sheet.locator('.ci-error')).toBeVisible()
+      await sheet.locator('.ci-send').click()
+      await expect(sheet.locator('.reply-failed')).toBeVisible()
+      unread.holdAgain()
+      unread.answer('rows')
+      sends.set('answer')
+      // Now the update has a full page of newer replies, and the one answered is further back: its
+      // lookup by id waits.
+      const newer = Array.from({ length: 100 }, (_, n) => ({
+        ...replies.top, id: `44444444-4444-4444-8444-${String(300 + n).padStart(12, '0')}`, content: `Newer reply ${n}`,
+        created_at: new Date(Date.UTC(2026, 10, 3, 0, n)).toISOString(),
+      }))
+      let arrive!: () => void
+      let release!: () => void
+      const lookupOut = new Promise<void>(resolve => { arrive = resolve })
+      const lookupGate = new Promise<void>(resolve => { release = resolve })
+      await page.route('**/rest/v1/post_comments?**', async route => {
+        const request = route.request()
+        if (request.method() !== 'GET') return route.fallback()
+        const url = new URL(request.url())
+        const one = (request.headers().accept || '').includes('vnd.pgrst.object')
+        if (url.searchParams.get('id') === `eq.${replies.nested.id}`) {
+          arrive()
+          await lookupGate
+          return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(one ? replies.nested : [replies.nested]) })
+        }
+        const rows = url.searchParams.get('post_id') === `eq.${UPDATE.id}` ? [...newer].reverse() : []
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rows) })
+      })
+      await sheet.locator('.ci-send').click()
+      await lookupOut
+      await close()
+      await openOn(1)
+      await expect(sheet.locator('textarea')).toHaveValue('A draft under the other update')
+      await sheet.locator('textarea').fill('A draft under the other update, typed on')
+      const before = await started()
+      const answered = page.waitForResponse(response => response.url().includes(`id=eq.${replies.nested.id}`))
+      release()
+      await answered
+      expect(await started()).toBe(before)
+      await expect(sheet.locator('textarea')).toHaveValue('A draft under the other update, typed on')
+      expect(replies.writes).toEqual([])
     })
   })
 })

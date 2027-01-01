@@ -1459,11 +1459,13 @@ function promptReport(targetType: 'post' | 'user' | 'item' | 'comment', targetId
   })
 }
 
-async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
+async function onSubmitComment(_event?: unknown, retry?: FailedReply, pressed?: { text: string; answering: string | null }) {
   // Send while "Didn't send" stands under this same text settles it as the line does: the thread says
   // whether that send was stored before anything goes out again.
   if (!retry && replyFailed.value && failedReply && commentText.value === failedReply.typed) return retryReply(true)
   await awaitAuthReady()
+  // Send pressed while a reply waited to be retried goes on only with the box as it was at the press.
+  if (pressed && (commentText.value !== pressed.text || (replyTo.value?.id || returnedReplyToId.value || null) !== pressed.answering)) return
   if (retry && (failedReply !== retry || !isAccountRequestCurrent(retry.token)
     || commentText.value !== retry.typed || (replyTo.value?.id || returnedReplyToId.value || null) !== failedReplyTarget)) return
   if (!requireAuth(undefined, 'navigateTo', {
@@ -1557,13 +1559,17 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
 }
 
 async function retryReply(sendChangedBox?: unknown) {
-  // Send passes true: a box the reader has changed since that send then goes out as a send of its own,
-  // so a Send tap is never lost. The line's own tap passes its event.
+  // Send passes true. The account, this page, the text and the reply the box answered at that press are
+  // what goes on: they are checked after each wait, and if any of them has changed nothing is sent and the
+  // box stays as it is. The line's own tap passes its event.
   const sendBox = sendChangedBox === true
   if (replyRestricted.value) return
   const failed = failedReply
   const target = post.value
   if (!failed || !target || submitting.value || !isAccountRequestCurrent(failed.token)) return
+  const pressed = { text: commentText.value, answering: replyTo.value?.id || returnedReplyToId.value || null }
+  const asPressed = () => isAccountRequestCurrent(failed.token) && post.value?.id === target.id
+    && commentText.value === pressed.text && (replyTo.value?.id || returnedReplyToId.value || null) === pressed.answering
   const listEpoch = commentListEpoch
   submitting.value = true
   let stored = false
@@ -1581,7 +1587,7 @@ async function retryReply(sendChangedBox?: unknown) {
       // for, or nothing, as that send went) is emptied, also when that reply has been found again since;
       // a box the reader has changed stays as it is.
       const answering = replyTo.value?.id || returnedReplyToId.value || null
-      if (commentText.value === failed.typed && (answering === failedReplyTarget || answering === failed.replyToId)) {
+      if ((!sendBox || asPressed()) && commentText.value === failed.typed && (answering === failedReplyTarget || answering === failed.replyToId)) {
         commentText.value = ''
         replyTo.value = null
       }
@@ -1597,8 +1603,8 @@ async function retryReply(sendChangedBox?: unknown) {
     if (isAccountRequestCurrent(failed.token)) submitting.value = false
   }
   if (stored) {
-    // A box the reader changed, when Send was tapped for it, goes out on its own.
-    if (sendBox && commentText.value) await onSubmitComment()
+    // A box the reader had changed before pressing Send goes out on its own, as it was at the press.
+    if (sendBox && commentText.value && asPressed()) await onSubmitComment(undefined, undefined, pressed)
     return
   }
   // The reply the text answers is looked up in the replies just read, so the send goes to it.
@@ -1610,6 +1616,8 @@ async function retryReply(sendChangedBox?: unknown) {
     if (!replyRestricted.value && !post.value?.locked_at) uni.showToast({ title: t('error.loadFailed'), icon: 'none' })
     return
   }
+  // Changed while the thread was read or the reply looked up: nothing is sent, the box stays as it is.
+  if (sendBox && !asPressed()) return
   // That send is known not to be there. A box that is no longer as it left it, answering another reply
   // or one that is gone (said so above), is not that send: the line closes, and the box stays for a
   // send of its own.
@@ -1618,8 +1626,8 @@ async function retryReply(sendChangedBox?: unknown) {
       failedReply = null
       replyFailed.value = false
     }
-    // Send was tapped for that box: it goes out as the reader set it.
-    if (sendBox) await onSubmitComment()
+    // Send was pressed for that box: it goes out as it was at the press.
+    if (sendBox) await onSubmitComment(undefined, undefined, pressed)
     return
   }
   await onSubmitComment(undefined, failed)

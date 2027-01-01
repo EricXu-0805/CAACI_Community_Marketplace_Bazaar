@@ -378,3 +378,20 @@ for (const path of ['pages/post/index.vue', 'pages/plaza/index.vue']) {
     assert.equal(h.writes().length, 1)
   })
 }
+
+test('pages/plaza/index.vue: Send for a reply whose answer was lost sends nothing once the account changes while it reads the thread', bounded, async () => {
+  const h = page('pages/plaza/index.vue')
+  const read = held()
+  h.db.reset({ post_comments: [lost(), read.answer] })
+  await h.send('On my way')
+  assert.equal(h.box().offersRetry, true)
+  // Send again for the same text: the thread is read first, and the account changes meanwhile.
+  const again = h.send('On my way')
+  await read.asked
+  h.changeAccount()
+  h.edit('Written by the next account')
+  read.give(ok([]))
+  await again
+  assert.equal(h.writes().length, 1)
+  assert.equal(h.box().typed, 'Written by the next account')
+})
