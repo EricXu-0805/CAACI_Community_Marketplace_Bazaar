@@ -207,14 +207,18 @@ describe('client keyword drift: what contentSafety.ts refuses, the database refu
     return table
   }
 
-  // As typed, with spaces between the characters, in full width, with a character that has a split form written in its two
-  // halves, and with the traditional characters the database folds.
+  // As typed, with spaces between the characters, and in full width.
+  const typed = text => [text, [...text].join(' '),
+    text.replace(/[!-~]/g, char => String.fromCharCode(char.charCodeAt(0) + 0xfee0))]
+
+  // Also with the character that has a split form written in its two halves, at each of its places and at all of them, and with
+  // the traditional characters the database folds.
   function spellings(texts) {
     const [traditional, simplified] = foldingTable()
     const unfold = new Map(simplified.map((char, index) => [char, traditional[index]]))
-    return texts.flatMap(text => [text, [...text].join(' '),
-      text.replace(/[!-~]/g, char => String.fromCharCode(char.charCodeAt(0) + 0xfee0)),
-      text.replace('\u4ee3', '\u4ebb\u5f0b'),
+    return texts.flatMap(text => [...typed(text),
+      ...[...text.matchAll(/\u4ee3/g)].map(({ index }) => `${text.slice(0, index)}\u4ebb\u5f0b${text.slice(index + 1)}`),
+      text.replaceAll('\u4ee3', '\u4ebb\u5f0b'),
       [...text].map(char => unfold.get(char) ?? char).join('')])
   }
 
@@ -328,11 +332,11 @@ describe('client keyword drift: what contentSafety.ts refuses, the database refu
       UPDATE public.moderation_intent_rules SET active = false;
       UPDATE public.moderation_keywords SET active = false WHERE NOT EXISTS (
         SELECT 1 FROM jsonb_array_elements_text($words$${JSON.stringify(words)}$words$::jsonb) AS carried(word) WHERE strpos(lower(keyword), carried.word) > 0);`
-    // The database alone answers for traditional characters and for the split form, the last two spellings of every text.
+    // The database alone answers for traditional characters and for the split form.
     const [traditional] = foldingTable()
     const corpus = [...EVERYDAY_PHRASES.measured, ...[...PHRASE_ROWS, ...phrases].flatMap(row => [...row.ordinary, ...row.refused])]
       .filter(text => ![...text].some(char => traditional.includes(char)))
-    const texts = [...new Set(spellings(corpus).filter((_, place) => place % 5 < 3))]
+    const texts = [...new Set(corpus.flatMap(typed))]
     const refused = texts.filter(text => checkContent(text, { kind: 'post', checkLength: false, allowLinks: true }).category === 'sensitive_word')
     assert.ok(refused.length > 100 && refused.length < texts.length / 2, 'the client gave one answer to nearly everything')
     assert.deepEqual(answered(texts, 'refuse', rows).sort(), refused.sort())
