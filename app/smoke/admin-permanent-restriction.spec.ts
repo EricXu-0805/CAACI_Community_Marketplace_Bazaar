@@ -177,7 +177,7 @@ test('a lift somebody else already made says so and reads the list and its count
   const before = stats()
   await cards(page).getByRole('button', { name: copy['admin.lift'], exact: true }).click()
   await confirmWithReason(page, 'Synthetic lift')
-  await expect(page.getByText(copy['admin.goneMeanwhile'], { exact: true })).toBeVisible()
+  await expect(page.locator('.uni-simple-toast__text').filter({ hasText: copy['admin.goneMeanwhile'] })).toBeVisible()
   await expect(cards(page).locator('.pill-lifted')).toBeVisible()
   await expect(page.locator('.reason-mask')).toHaveCount(0)
   await expect.poll(stats).toBeGreaterThan(before)

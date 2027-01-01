@@ -363,7 +363,7 @@ test.describe('a reason stays until the request has an answer', () => {
     await dialog.locator('.reason-confirm').click()
     await expect.poll(() => posts.length).toBe(1)
     posts[0].answer({ status: 409, json: { error: 'admin_mutation_conflict' } })
-    await expect(page.getByText(text('admin.toastMutationConflict'), { exact: true })).toBeVisible()
+    await expect(page.locator('.uni-simple-toast__text').filter({ hasText: text('admin.toastMutationConflict') })).toBeVisible()
     await expect(dialog).toBeVisible()
     await expect(box).toHaveValue(REASON)
     await expect(dialog.locator('.reason-confirm')).toHaveText(text('admin.lockReplies'))
