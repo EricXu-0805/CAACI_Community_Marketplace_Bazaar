@@ -9,6 +9,7 @@ export const RELEASE_PROJECT = 'prj_IDIIOZ155y2b8H6Ky0m0tGpZ2Jae'
 export const REQUIRED_RELEASE_CHECKS = Object.freeze([
   'Type-check', 'Boundary regressions', 'Build H5', 'Build mp-weixin',
   'Smoke (public page sweep)', 'Smoke (protected staging account)',
+  ...['Page sweep', 'Staging sweep'].flatMap(sweep => [1, 2, 3, 4].map(part => `${sweep}, part ${part} of 4`)),
   'Production release readiness',
 ])
 const SHA = /^[0-9a-f]{40}$/

@@ -130,5 +130,6 @@ test('every CI job installs its browsers through the script', async () => {
     'run: bash ../scripts/install-ci-browsers.sh chromium webkit',
     'run: bash ../scripts/install-ci-browsers.sh webkit chromium',
     'run: bash ../scripts/install-ci-browsers.sh webkit chromium',
+    'run: bash ../scripts/install-ci-browsers.sh webkit chromium',
   ])
 })
