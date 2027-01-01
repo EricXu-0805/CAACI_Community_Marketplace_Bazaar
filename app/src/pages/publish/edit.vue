@@ -221,7 +221,8 @@ import { useTranslate } from '../../composables/useTranslate'
 import { mutationCommitState, mutationOutcomeError, shouldCompensateMutationFailure } from '../../api/mutationCommit'
 import { friendlyErrorMessage, navigateBackOr, PUBLISHABLE_CATEGORIES } from '../../utils'
 import { hasVisibleText } from '../../utils/communityEvents'
-import { DIALOG_DANGER, DIALOG_WARN } from '../../utils/dialogColors'
+import { DIALOG_WARN } from '../../utils/dialogColors'
+import { createLeaveDialog } from '../../utils/leaveDialog'
 import { captureException } from '../../utils/sentry'
 import type { Item, ItemCategory, ItemCondition } from '../../types'
 import type { ImageDim } from '../../types'
@@ -454,38 +455,18 @@ function goBack() { navigateBackOr(() => uni.switchTab({ url: '/pages/profile/in
  * asks before anything else is thrown away.
  */
 let openedForm = ''
+const leaveDialog = createLeaveDialog(t)
 function formState() { return JSON.stringify({ form, imageList: imageList.value }) }
 
 function onBack() {
   if (submitting.value) return
   if (!editReady.value || formState() === openedForm) { goBack(); return }
   const accountToken = editPageAccountToken
-  leaveDialogOpen = true
-  uni.showModal({
-    title: t('edit.leaveTitle'),
-    confirmText: t('edit.leave'),
-    cancelText: t('filter.cancel'),
-    confirmColor: DIALOG_DANGER,
-    success: (r) => {
-      leaveDialogOpen = false
-      if (!r.confirm || !accountToken || editPageAccountToken !== accountToken || !isAccountRequestCurrent(accountToken)) return
-      openedForm = formState()
-      goBack()
-    },
-    fail: () => { leaveDialogOpen = false },
+  leaveDialog.ask(() => {
+    if (!accountToken || editPageAccountToken !== accountToken || !isAccountRequestCurrent(accountToken)) return
+    openedForm = formState()
+    goBack()
   })
-}
-
-// uni-h5 shows the dialog outside the page, so a page left by browser Back or a swipe would leave
-// it standing over the next one. The page closes its own dialog, never another page's.
-let leaveDialogOpen = false
-function closeLeaveDialog() {
-  if (!leaveDialogOpen) return
-  leaveDialogOpen = false
-  // #ifdef H5
-  const hideModal = (uni as unknown as { hideModal?: () => void }).hideModal
-  hideModal?.()
-  // #endif
 }
 
 /*
@@ -767,7 +748,7 @@ async function prepareEditPage(itemId: string) {
 
 const stopAccountTransitionListener = onAccountTransition(() => {
   resetEditPrivateState()
-  closeLeaveDialog()
+  leaveDialog.close()
   // Anonymous settlement must resume the auth gate too, after invalidating
   // the old preparation, so an expired session reaches login instead of hanging.
   if (editPageVisible && routeEditId) {
@@ -787,7 +768,7 @@ function destroyEditPage() {
   cancelDetection()
   if (editPageDestroyed) return
   editPageDestroyed = true
-  closeLeaveDialog()
+  leaveDialog.close()
   if (editReady.value && formState() !== openedForm) {
     leaveForm(editPageAccountToken, `edit:${editId.value}`, {
       ...JSON.parse(formState()), openedForm, imageDimensions: [...imageDimensions.value],

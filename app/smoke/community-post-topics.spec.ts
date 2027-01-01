@@ -786,6 +786,20 @@ test('Cancel and the back button ask once something in the editor has changed', 
   expect(f.edits).toEqual([])
 })
 
+test("the question about leaving closes with a topic left by the browser's back, and its text is kept", async ({ page }) => {
+  await installTopicFixture(page, { user: AUTHOR })
+  await openTopicFromList(page, OWN.title)
+  await openEditor(page)
+  await editBox(page).fill('Found one, thank you')
+  await page.locator('.header .back-btn').filter({ visible: true }).click()
+  await expect(question(page)).toContainText(en['edit.leaveTitle'])
+  await page.goBack()
+  await expect(page).toHaveURL(/pages\/plaza\/index/)
+  await expect(question(page)).toBeHidden()
+  await page.getByRole('heading', { name: OWN.title }).click()
+  await expect(editBox(page)).toHaveValue('Found one, thank you')
+})
+
 for (const [meanwhile, change, comesBack] of [
   ['the topic is as it was', () => {}, true],
   ['the topic was edited elsewhere', (f: any) => { Object.assign(f.topic, { content: 'From my phone', edited_at: nextEditedAt() }) }, false],
@@ -1082,6 +1096,29 @@ async function openTopicAbove(page: Page) {
   await expect(topicText(page)).toBeVisible()
 }
 
+test('while a topic is edited, its replies and their menus do not offer to answer them', async ({ page }) => {
+  await installTopicFixture(page, { user: AUTHOR })
+  const answers = [{
+    id: '44444444-4444-4444-8444-000000000002', post_id: OWN.id, user_id: UID, content: 'Try the one on Green Street', content_i18n: null,
+    parent_comment_id: null, like_count: 0, created_at: '2026-11-02T00:00:00Z', profile: PROFILE,
+  }]
+  await page.route('**/rest/v1/post_comments?**', route => route.fulfill({
+    contentType: 'application/json', headers: { 'content-range': '0-0/1' }, body: JSON.stringify(answers),
+  }))
+  await page.goto(topicUrl())
+  const reply = page.locator('.cs-item').filter({ visible: true })
+  await expect(reply.locator('.cs-reply-btn')).toHaveCount(1)
+  await openEditor(page)
+  await expect(reply).toContainText(answers[0].content)
+  await expect(reply.locator('.cs-reply-btn')).toHaveCount(0)
+  await reply.press('ContextMenu')
+  await expect(topicMenu(page).getByText(en['plaza.reportComment'], { exact: true })).toBeVisible()
+  await expect(topicMenu(page).getByText(en['plaza.reply'], { exact: true })).toHaveCount(0)
+  await page.locator('.uni-actionsheet_toggle .uni-actionsheet__action .uni-actionsheet__cell').click()
+  await pressInEditor(page, 'plaza.cancel')
+  await expect(reply.locator('.cs-reply-btn')).toHaveCount(1)
+})
+
 test('a topic open below another page of itself shows what was saved there', async ({ page }) => {
   await installTopicFixture(page, { user: AUTHOR })
   await page.goto(topicUrl())
@@ -1180,11 +1217,13 @@ for (const [lang, said] of [['en', "This topic can't be edited now."], ['zh', 'è
   })
 }
 
-test('an account change closes the editor and drops its text', async ({ page }) => {
+test('an account change closes the editor with its question about leaving, and drops the text', async ({ page }) => {
   const f = await installTopicFixture(page, { user: AUTHOR })
   await page.goto(topicUrl())
   await openEditor(page)
   await editBox(page).fill('Something private')
+  await page.locator('.header .back-btn').filter({ visible: true }).click()
+  await expect(question(page)).toContainText(en['edit.leaveTitle'])
   await page.evaluate(ref => {
     const channel = new BroadcastChannel(`sb-${ref}-auth-token`)
     channel.postMessage({ event: 'SIGNED_OUT', session: null })
@@ -1192,6 +1231,7 @@ test('an account change closes the editor and drops its text', async ({ page }) 
   }, REF)
   await expect(topicText(page)).toHaveText(OWN.content)
   await expect(page.getByText('Something private')).toHaveCount(0)
+  await expect(question(page)).toBeHidden()
   expect(f.edits).toEqual([])
 })
 

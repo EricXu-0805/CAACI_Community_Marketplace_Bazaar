@@ -273,7 +273,7 @@
                   <image :src="thread.parent.liked_by_me ? '/static/heart-filled.svg' : '/static/heart.svg'" alt="" class="cs-heart-img" />
                   <text v-if="(thread.parent.like_count ?? 0) > 0" :class="['cs-like-num', { active: thread.parent.liked_by_me }]">{{ thread.parent.like_count }}</text>
                 </view>
-                <text v-if="!post.locked_at" class="cs-reply-btn hit-target" role="button" @click.stop="onCommentTap(thread.parent)">{{ t('plaza.reply') }}</text>
+                <text v-if="!post.locked_at && !edit" class="cs-reply-btn hit-target" role="button" @click.stop="onCommentTap(thread.parent)">{{ t('plaza.reply') }}</text>
                 <view v-if="currentUser" class="cs-more hit-target" role="button" tabindex="0" :aria-label="t('a11y.more')" @click.stop="onCommentLongPress(thread.parent)" @touchstart.stop @touchend.stop></view>
               </view>
             </view>
@@ -315,7 +315,7 @@
                     <image :src="child.liked_by_me ? '/static/heart-filled.svg' : '/static/heart.svg'" alt="" class="cs-heart-img" />
                     <text v-if="(child.like_count ?? 0) > 0" :class="['cs-like-num', { active: child.liked_by_me }]">{{ child.like_count }}</text>
                   </view>
-                  <text v-if="!post.locked_at" class="cs-reply-btn hit-target" role="button" @click.stop="onCommentTap(child)">{{ t('plaza.reply') }}</text>
+                  <text v-if="!post.locked_at && !edit" class="cs-reply-btn hit-target" role="button" @click.stop="onCommentTap(child)">{{ t('plaza.reply') }}</text>
                   <view v-if="currentUser" class="cs-more hit-target" role="button" tabindex="0" :aria-label="t('a11y.more')" @click.stop="onCommentLongPress(child)" @touchstart.stop @touchend.stop></view>
                 </view>
               </view>
@@ -476,6 +476,7 @@ import { stopIfRestricted } from '../../composables/useRestriction'
 import { mutationCommitState } from '../../api/mutationCommit'
 import { formatTime, friendlyErrorMessage, navigateBackOr, quickTranslate, thumbUrl, listingPriceLabel, shareListing } from '../../utils'
 import { DIALOG_DANGER, DIALOG_INK, DIALOG_WARN } from '../../utils/dialogColors'
+import { createLeaveDialog } from '../../utils/leaveDialog'
 import { isSuspensionActive } from '../../utils/suspension'
 import { captureException } from '../../utils/sentry'
 import { hiddenTopicShare, POST_CATEGORIES, type PostCategory } from '../../utils/communityPost'
@@ -722,6 +723,7 @@ const editBoxEl = ref<unknown>(null)
 const moreEl = ref<unknown>(null)
 // A save made on another page of this topic while the editor was open: shown once the editor closes without one.
 let editedMeanwhile: TopicEdit | null = null
+const leaveDialog = createLeaveDialog(t)
 
 // Where the database would refuse an edit, the menu does not offer one: a pinned topic of a member stays as it was
 // pinned, and so does the discussion of an organization's event.
@@ -737,6 +739,7 @@ function openEditor() {
 }
 
 function dropEditor() {
+  leaveDialog.close()
   edit.value = null
   editedMeanwhile = null
   editSaving.value = false
@@ -895,12 +898,8 @@ function leaveEditor(then: () => void) {
     leave()
     return
   }
-  uni.showModal({
-    title: t('edit.leaveTitle'),
-    confirmText: t('edit.leave'),
-    cancelText: t('plaza.cancel'),
-    confirmColor: DIALOG_DANGER,
-    success: (r) => { if (r.confirm && edit.value === editor) leave() },
+  leaveDialog.ask(() => {
+    if (edit.value === editor) leave()
   })
 }
 
@@ -1692,11 +1691,11 @@ async function onCommentLongPress(c: PostComment) {
       }
     },
   })
-  // A closed topic takes no replies, so its menu does not offer one.
+  // A closed topic takes no replies, and while the topic is edited there is no box for one: the menu does not offer it.
   const actions: Array<{ label: string; run: () => void }> = isMine
     ? [{ label: t('plaza.delete'), run: confirmDelete }]
     : [
-      ...(post.value?.locked_at ? [] : [{ label: t('plaza.reply'), run: () => { if (!replyRestricted.value) { replyTo.value = c; returnedReplyToId.value = '' } } }]),
+      ...(post.value?.locked_at || edit.value ? [] : [{ label: t('plaza.reply'), run: () => { if (!replyRestricted.value) { replyTo.value = c; returnedReplyToId.value = '' } } }]),
       { label: t('plaza.reportComment'), run: () => promptReport('comment', c.id) },
       { label: t('plaza.reportUser'), run: () => promptReportUser(c.user_id) },
     ]

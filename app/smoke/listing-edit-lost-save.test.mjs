@@ -222,6 +222,7 @@ function editPage(h) {
     friendlyErrorMessage: error => String(error?.message),
     navigateBackOr: () => { h.left += 1 }, PUBLISHABLE_CATEGORIES: ['other'],
     hasVisibleText: text => text.trim() !== '', DIALOG_WARN: '',
+    createLeaveDialog: loadModule('utils/leaveDialog.ts').createLeaveDialog,
     captureException: (_error, context) => { h.reported.push(context?.tags?.source) },
     emptyListingDetailForm: () => ({}), hasCategoryDetails: () => false, listingDetailsFromForm: () => null,
     listingDetailsError: () => null, listingDetailFormFromValue: () => ({}),
