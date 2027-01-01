@@ -250,6 +250,83 @@ for(const lang of ['en','zh'] as const){
   await expect(page.locator('uni-toast')).toContainText(say(lang,'publish.draftRestored'))
  })
 }
+test.describe('the listing page after its editor saved',()=>{
+ const changed={title:'Desk lamp with a new bulb',price:'30',description:'Adjustable desk lamp with a new warm bulb. Pickup after class.'}
+ const listingReads=(requests:{url:URL;method:string}[],id=base.id)=>requests.filter(r=>r.method==='GET'&&r.url.pathname==='/rest/v1/items'&&r.url.searchParams.get('id')===`eq.${id}`&&!!r.url.searchParams.get('select')?.includes('profile:')).length
+ const viewCounts=(requests:{url:URL}[])=>requests.filter(r=>r.url.pathname==='/rest/v1/rpc/increment_view_count').length
+ const saveEdit=async(page:Page)=>{
+  // The save bar stays hidden while a field has the focus on a phone.
+  await page.locator('.image-tip').click();await page.getByRole('button',{name:'Save Changes',exact:true}).click()
+ }
+ test('shows what was saved at the same place without reading the listing again',async({page})=>{
+  const requests=await fixture(page);await page.goto(listingRoute)
+  await expect(page.locator('.info-card .title')).toHaveText(base.title)
+  await page.evaluate(()=>window.scrollTo(0,160));await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBeGreaterThan(0)
+  const scrolled=await page.evaluate(()=>window.scrollY)
+  await openEditor(page,'en');await expect(editTitle(page)).toHaveValue(base.title)
+  await editTitle(page).fill(changed.title)
+  await page.getByRole('spinbutton',{name:'Price',exact:true}).fill(changed.price)
+  await page.locator('.form-textarea textarea').fill(changed.description)
+  await page.locator('.image-item .remove-btn').first().click();await expect(page.locator('.image-item')).toHaveCount(1)
+  const reads=listingReads(requests),views=viewCounts(requests)
+  expect(views).toBe(1)
+  await saveEdit(page)
+  await expect(page).toHaveURL(onListing)
+  await expect(page.locator('.info-card .title')).toHaveText(changed.title)
+  await expect(page.locator('.info-card .price')).toContainText(changed.price)
+  await expect(page.locator('.desc-text')).toHaveText(changed.description)
+  await expect(page.locator('.img-area .swiper-img img')).toHaveCount(1)
+  await expect(page.locator('.img-area .swiper-img img')).toHaveAttribute('src',/\/back\.png/)
+  expect(await page.evaluate(()=>window.scrollY)).toBe(scrolled)
+  expect(listingReads(requests)).toBe(reads)
+  expect(viewCounts(requests)).toBe(views)
+ })
+ test('a Save answered after browser Back still reaches the listing page',async({page})=>{
+  await fixture(page)
+  let saveOut=false,releaseSave!:()=>void
+  const saveHeld=new Promise<void>(resolve=>{releaseSave=resolve})
+  await page.route('**/rest/v1/items?**',async route=>{
+   if(route.request().method()==='PATCH'){saveOut=true;await saveHeld}
+   return route.fallback()
+  })
+  await page.goto(listingRoute);await openEditor(page,'en');await expect(editTitle(page)).toHaveValue(base.title)
+  await editTitle(page).fill(changed.title)
+  await saveEdit(page)
+  await expect.poll(()=>saveOut).toBe(true)
+  await page.goBack();await expect(page).toHaveURL(onListing)
+  await expect(page.locator('.info-card .title')).toHaveText(base.title)
+  const saved=page.waitForResponse(response=>response.request().method()==='PATCH'&&response.url().includes('/rest/v1/items'))
+  releaseSave()
+  await (await saved).finished()
+  await expect(page.locator('.info-card .title')).toHaveText(changed.title)
+ })
+ test('leaving the editor without Save keeps the listing page as it was',async({page})=>{
+  const requests=await fixture(page);await page.goto(listingRoute)
+  await openEditor(page,'en');await expect(editTitle(page)).toHaveValue(base.title)
+  await editTitle(page).fill(changed.title)
+  const reads=listingReads(requests)
+  await page.locator('.back-btn').click()
+  await page.locator('uni-modal .uni-modal__btn').filter({hasText:say('en','edit.leave')}).click()
+  await expect(page).toHaveURL(onListing)
+  await expect(page.locator('.info-card .title')).toHaveText(base.title)
+  expect(listingReads(requests)).toBe(reads)
+  expect(requests.filter(r=>r.method==='PATCH'&&r.url.pathname==='/rest/v1/items')).toHaveLength(0)
+ })
+ test('a Save of another listing leaves the listing page below as it was',async({page})=>{
+  const requests=await fixture(page),other='22222222-2222-4222-8222-000000000002'
+  await page.goto(`/#/pages/detail/index?id=${other}`)
+  await expect(page.locator('.page.text-only')).toBeVisible()
+  const shown=await page.locator('.info-card .title').innerText()
+  await page.evaluate(id=>(window as any).uni.navigateTo({url:`/pages/publish/edit?id=${id}`}),base.id)
+  await expect(editTitle(page)).toHaveValue(base.title)
+  await editTitle(page).fill(changed.title)
+  await saveEdit(page)
+  await expect(page).toHaveURL(new RegExp(`pages/detail/index\\?id=${other}`))
+  expect(requests.filter(r=>r.method==='PATCH'&&r.url.pathname==='/rest/v1/items')).toHaveLength(1)
+  await expect(page.locator('.info-card .title')).toHaveText(shown)
+  await expect(page.locator('.page.text-only')).toBeVisible()
+ })
+})
 test('leaving the listing editor by browser Back keeps a checked address and its receipt',async({page})=>{
  const requests=await fixture(page),token='33333333-3333-4333-8333-333333333333',now=Date.now()
  await page.route(url=>url.pathname==='/api/geocode',route=>route.fulfill({contentType:'application/json',body:JSON.stringify({verification:{token,location:'Green Street, Champaign',checked_at:new Date(now).toISOString(),expires_at:new Date(now+600_000).toISOString()}})}))

@@ -438,7 +438,7 @@ import AppToast from '../../components/AppToast.vue'
 // #endif
 import { ref } from 'vue'
 import { onLoad, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
-import { useItems } from '../../composables/useItems'
+import { useItems, savedListing } from '../../composables/useItems'
 import { useHistory } from '../../composables/useHistory'
 import { useSupabase } from '../../composables/useSupabase'
 import { useAuth } from '../../composables/useAuth'
@@ -976,6 +976,20 @@ function resetDetailTranslation() {
   translatedDesc.value = ''
 }
 watch(lang, resetDetailTranslation)
+
+// An edit of this listing that was stored shows here at once, without reading the listing again.
+// The answer of the edit carries no profile of the seller.
+watch(savedListing, (saved) => {
+  const shown = item.value
+  if (!saved || !shown || saved.id !== shown.id) return
+  const photosChanged = (saved.images || []).join('\n') !== (shown.images || []).join('\n')
+  item.value = { ...shown, ...saved, profile: shown.profile }
+  resetDetailTranslation()
+  currentImg.value = Math.min(currentImg.value, Math.max(0, imgs.value.length - 1))
+  if (!photosChanged) return
+  measuredDims.value = []
+  void nextTick(() => measureHero())
+})
 
 let alive = true
 function detailRequestIsCurrent(accountToken: AccountRequestToken | null, requestEpoch: number): boolean {
