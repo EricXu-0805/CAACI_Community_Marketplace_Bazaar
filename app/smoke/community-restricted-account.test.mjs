@@ -258,6 +258,9 @@ function retryFixture(user, lang) {
     earlierComments: Vue.ref('end'), showNewestComments: (list, rows) => { list.comments.value = rows },
     fetchComments: async () => { h.reads++; return [] },
     clearLocalDuplicate: () => {},
+    // No reply a returned draft answered is noted here, so there is nothing to look up before a retry,
+    // and the failed send answered no reply.
+    restoreReplyTarget: async () => true, failedReplyTarget: null,
     onSubmitComment: async () => { h.resubmits++ },
   })
   // retryReply reads the thread through the function both pages share, as shipped in usePlaza.ts.
@@ -308,3 +311,26 @@ test('restriction changes retain profile-recovery, consent, and unauthenticated 
   await h.open()
   assert.equal(h.scope.showComposer.value, false)
 })
+
+// D-75 item 2: a lookup of the reply a kept text answers, given up while the account is restricted or the
+// topic is closed, keeps that reply noted, so that a send after the restriction ends still goes to it.
+for (const path of ['pages/post/index.vue', 'pages/plaza/index.vue']) {
+  for (const why of ['restricted', 'locked']) {
+    test(`${path} keeps the reply a kept text answers noted while the account is ${why}`, async () => {
+      const lockedAt = why === 'locked' ? '2026-12-01T00:00:00Z' : null
+      const scope = {
+        replyRestricted: Vue.ref(why === 'restricted'),
+        post: Vue.ref({ id: 'post-1', user_id: 'author', locked_at: lockedAt }),
+        commentingPost: Vue.ref({ id: 'post-1', user_id: 'author', locked_at: lockedAt }),
+        returnedReplyToId: Vue.ref('reply-x'), returnedReplyTo: Vue.ref({ id: 'reply-x', sheet: 0 }),
+        commentSheetEpoch: 0, loadingComments: Vue.ref(false), commentsError: Vue.ref(false),
+        comments: Vue.ref([]), earlierComments: Vue.ref('end'), replyTo: Vue.ref(null),
+        blockedIds: Vue.ref(new Set()), uni: { showToast() {} }, t: key => key,
+      }
+      await bind(functionSource(path, 'restoreReplyTarget'), 'restoreReplyTarget', scope)()
+      const noted = path.includes('/plaza/') ? scope.returnedReplyTo.value?.id : scope.returnedReplyToId.value
+      assert.equal(noted, 'reply-x')
+      assert.equal(scope.replyTo.value, null)
+    })
+  }
+}

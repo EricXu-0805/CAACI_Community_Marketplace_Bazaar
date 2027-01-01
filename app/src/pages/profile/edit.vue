@@ -225,6 +225,7 @@ async function prepareProfileEditPage() {
 
 const stopAccountTransitionListener = onAccountTransition(() => {
   resetProfilePrivateState()
+  closeLeaveDialog()
   // Resume the auth gate for anonymous settlement as well: resetting the
   // epoch already invalidated any preparation waiting on the expired session.
   if (!profileEditVisible) return
@@ -239,6 +240,7 @@ type LeftProfileForm = { openedForm: string; fields: string[] }
 function destroyProfileEditPage() {
   if (profileEditDestroyed) return
   profileEditDestroyed = true
+  closeLeaveDialog()
   if (profileEditReady.value && formState() !== openedForm) {
     leaveForm(pageAccountToken, 'profile', { openedForm, fields: JSON.parse(formState()) })
   }
@@ -280,17 +282,32 @@ function onBack() {
   if (saving.value) return
   if (!profileEditReady.value || formState() === openedForm) { goBack(); return }
   const accountToken = pageAccountToken
+  leaveDialogOpen = true
   uni.showModal({
     title: t('edit.leaveTitle'),
     confirmText: t('edit.leave'),
     cancelText: t('filter.cancel'),
     confirmColor: DIALOG_DANGER,
     success: (r) => {
+      leaveDialogOpen = false
       if (!r.confirm || !accountToken || pageAccountToken !== accountToken || !isAccountRequestCurrent(accountToken)) return
       openedForm = formState()
       goBack()
     },
+    fail: () => { leaveDialogOpen = false },
   })
+}
+
+// uni-h5 shows the dialog outside the page, so a page left by browser Back or a swipe would leave
+// it standing over the next one. The page closes its own dialog, never another page's.
+let leaveDialogOpen = false
+function closeLeaveDialog() {
+  if (!leaveDialogOpen) return
+  leaveDialogOpen = false
+  // #ifdef H5
+  const hideModal = (uni as unknown as { hideModal?: () => void }).hideModal
+  hideModal?.()
+  // #endif
 }
 
 function onChangeAvatar() {
@@ -460,6 +477,9 @@ async function onSave() {
       return
     }
     openedForm = formState()
+    // A form left by browser Back during this Save and not yet taken by a newer page is dropped now
+    // that the Save is stored; one a newer page has taken stays there.
+    takeLeftForm(submitAccountToken, 'profile')
 
     if (!operationStillCurrent()) return
     if (avatarFailure) {

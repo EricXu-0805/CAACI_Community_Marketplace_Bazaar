@@ -1561,6 +1561,9 @@ const commentSubmitting = ref(false)
 // it was written after all.
 const replyFailed = ref(false)
 let failedReply: FailedReply | null = null
+// The reply that failed send was kept as answering: that send may have gone to the update itself
+// while the reply was still to be looked up, and a retry is for the box as it was then.
+let failedReplyTarget: string | null = null
 watch(commentText, typed => {
   // The line belongs to the text that failed, not to whatever is typed next.
   if (replyFailed.value && typed !== failedReply?.typed) replyFailed.value = false
@@ -2400,7 +2403,9 @@ const replyTargetPending = computed(() => !!commentingPost.value
 let keepToken: AccountRequestToken | null = null
 watch([commentText, () => replyTo.value?.id || returnedReplyTo.value?.id || null], ([typed, replyToId]) => {
   const post = commentingPost.value
-  if (post) writeKept(keepToken, `reply:${post.id}`, typed ? { text: typed, replyToId } : null)
+  // Locked, or a restricted account: the lookup of the reply answered is given up, and what is kept
+  // for later stays as it is.
+  if (post && !post.locked_at && !replyRestricted.value) writeKept(keepToken, `reply:${post.id}`, typed ? { text: typed, replyToId } : null)
 })
 
 // `draft` is text to open the box with: a reply that came back with a sign-in (D-70 V4). It is
@@ -2517,11 +2522,13 @@ async function restoreReplyTarget() {
   const returned = returnedReplyTo.value
   if (!returned || loadingComments.value || commentsError.value) return
   const post = commentingPost.value
-  // Restricted, or closed meanwhile: the notice stands where the box would be.
-  if (returned.sheet !== commentSheetEpoch || !post || replyRestricted.value || post.locked_at) {
+  if (returned.sheet !== commentSheetEpoch || !post) {
     returnedReplyTo.value = null
     return
   }
+  // Restricted, or closed meanwhile: the notice stands where the box would be. The reply stays noted,
+  // as what is kept does, so a send once that is over still goes to it.
+  if (replyRestricted.value || post.locked_at) return
   let answered: PostComment | null | undefined = comments.value.find(comment => comment.id === returned.id) ?? null
   if (!answered && earlierComments.value !== 'end') {
     // Nothing more is read for an update whose author the reader has blocked.
@@ -2539,6 +2546,12 @@ async function restoreReplyTarget() {
   // Not there to read any more. The text stays, as a reply to the update.
   else uni.showToast({ title: t('plaza.replyTargetGone'), icon: 'none', duration: 3500 })
 }
+
+// A lookup given up while the account was restricted or the update closed runs again once that is over:
+// the reply stays noted meanwhile, and Send would stay held by it.
+watch(() => replyRestricted.value || !!commentingPost.value?.locked_at, (held, wasHeld) => {
+  if (wasHeld && !held && returnedReplyTo.value) void restoreReplyTarget()
+})
 
 /*
  * D-70 V4: a signed-out reader's reply, back with the account that signed in. The sheet it was
@@ -2654,10 +2667,15 @@ function onCommentKeydown(e: KeyboardEvent) {
   onSubmitComment()
 }
 
-async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
+async function onSubmitComment(_event?: unknown, retry?: FailedReply, pressed?: () => boolean) {
+  // Send while "Didn't send" stands under this same text settles it as the line does: the thread says
+  // whether that send was stored before anything goes out again.
+  if (!retry && replyFailed.value && failedReply && commentText.value === failedReply.typed) return retryReply(true)
   await awaitAuthReady()
+  // Send pressed while a reply waited to be retried goes on only with the box as it was at the press.
+  if (pressed && !pressed()) return
   if (retry && (failedReply !== retry || !isAccountRequestCurrent(retry.token)
-    || commentText.value !== retry.typed || (replyTo.value?.id ?? null) !== retry.replyToId)) return
+    || commentText.value !== retry.typed || (replyTo.value?.id || returnedReplyTo.value?.id || null) !== failedReplyTarget)) return
   if (!requireAuth({
     kind: 'reply', postId: commentingPost.value?.id ?? '', text: commentText.value, replyToId: replyTo.value?.id ?? null,
   }) || !currentUser.value) return
@@ -2668,6 +2686,8 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
   // looked up once this sheet's replies have been read. They are still on their way: sent now, the
   // text would go to the update itself. If they cannot be read, it is sent as it stands.
   if (replyTargetPending.value) return
+  // The reply the text answers, also one still to be looked up: a send that fails keeps it.
+  const keptReplyToId = replyTo.value?.id || returnedReplyTo.value?.id || null
   // A send starts here. Whatever it carries, the returned draft no longer waits for that reply: a
   // later read of the replies must not hold the next send, nor put the reply on the next text.
   returnedReplyTo.value = null
@@ -2734,7 +2754,7 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
     if (!isAccountRequestCurrent(commentAccountToken)) return
     // Also when the sheet was closed meanwhile, unless something newer is kept for the update by now.
     if (!readKept(commentAccountToken, `reply:${postId}`)) {
-      writeKept(commentAccountToken, `reply:${postId}`, { text: rawText, replyToId: replyToId ?? null })
+      writeKept(commentAccountToken, `reply:${postId}`, { text: rawText, replyToId: keptReplyToId })
     }
     if (sheetEpoch !== commentSheetEpoch) return
     const i = comments.value.findIndex(x => x.id === tempId)
@@ -2749,6 +2769,12 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
     if (restored) {
       commentText.value = rawText
       replyTo.value = reply
+      // The reply still to be looked up comes back with the text, and is searched at once in
+      // replies that can be read by now: Send would wait for it otherwise.
+      if (!reply && keptReplyToId) {
+        returnedReplyTo.value = { id: keptReplyToId, sheet: sheetEpoch }
+        void restoreReplyTarget()
+      }
     }
     if (restored && mutationCommitState(err) === 'unknown') {
       // The request went out and no answer says what became of it: a dropped
@@ -2759,6 +2785,7 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
         text: text.trim(), typed: rawText, token: commentAccountToken,
         replyToId: replyToId ?? null, parentId: parentId ?? null, knownIds,
       }
+      failedReplyTarget = keptReplyToId
       replyFailed.value = true
     } else {
       uni.showToast({
@@ -2773,33 +2800,82 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
   }
 }
 
-async function retryReply() {
+async function retryReply(sendChangedBox?: unknown) {
+  // Send passes true. The account, this page, the text and the reply the box answered at that press are
+  // what goes on: they are checked after each wait, and if any of them has changed nothing is sent and the
+  // box stays as it is. The line's own tap passes its event.
+  const sendBox = sendChangedBox === true
   if (replyRestricted.value) return
   const failed = failedReply
   const target = commentingPost.value
   if (!failed || !target || commentSubmitting.value || !isAccountRequestCurrent(failed.token)) return
   const sheetEpoch = commentSheetEpoch
   const shown = () => isAccountRequestCurrent(failed.token) && sheetEpoch === commentSheetEpoch
+  const pressed = { text: commentText.value, answering: replyTo.value?.id || returnedReplyTo.value?.id || null }
+  const asPressed = () => shown()
+    && commentText.value === pressed.text && (replyTo.value?.id || returnedReplyTo.value?.id || null) === pressed.answering
   const listEpoch = commentListEpoch
   commentSubmitting.value = true
+  let stored = false
   try {
     // The failed send may have been written after all, its answer lost on the
     // way back. The thread says which: a reply that is there is shown, and only
     // one that is not is sent again.
-    const found = await findFailedReply(failed, target, { comments, earlierComments, commentsError, commentText, replyTo }, fetchComments,
+    // Pressed with Send, the box is emptied below only as it was at the press; the shared check gets a
+    // box of its own to leave alone.
+    const found = await findFailedReply(failed, target, { comments, earlierComments, commentsError, commentText: sendBox ? ref('') : commentText, replyTo }, fetchComments,
       () => shown() && listEpoch === commentListEpoch)
     if (found === null) return
     if (found) {
       failedReply = null
       replyFailed.value = false
+      // That send was the reply. The box as the send left it (its text, answering the reply it was kept
+      // for, or nothing, as that send went) is emptied, also when that reply has been found again since;
+      // a box the reader has changed stays as it is.
+      const answering = replyTo.value?.id || returnedReplyTo.value?.id || null
+      if ((!sendBox || asPressed()) && commentText.value === failed.typed && (answering === failedReplyTarget || answering === failed.replyToId)) {
+        commentText.value = ''
+        replyTo.value = null
+      }
+      // Nothing waits for the reply it answered any more.
+      returnedReplyTo.value = null
       uni.showToast({ title: t('plaza.commented'), icon: 'success' })
-      return
+      stored = true
     }
   } catch {
-    // The thread cannot be read either. The line stays, to be tapped again.
+    // The thread cannot be read either. The line stays, to be tapped again; a press of Send says so.
+    if (sendBox && shown()) uni.showToast({ title: t('error.loadFailed'), icon: 'none' })
     return
   } finally {
     if (shown()) commentSubmitting.value = false
+  }
+  if (stored) {
+    // A box the reader had changed before pressing Send goes out on its own, as it was at the press.
+    if (sendBox && commentText.value && asPressed()) await onSubmitComment(undefined, undefined, asPressed)
+    return
+  }
+  // The reply the text answers is looked up in the replies just read, so the send goes to it.
+  await restoreReplyTarget()
+  // Changed while the thread was read or the reply looked up: nothing is sent, the box stays as it is.
+  if (sendBox && !asPressed()) return
+  // Not known yet (a read of the replies still out, or an earlier page that could not be read): the
+  // line stays, to be tapped again.
+  if (replyTargetPending.value) {
+    // Under a restriction or a closed update the notice says why; the line waits for that to end.
+    if (!replyRestricted.value && !commentingPost.value?.locked_at) uni.showToast({ title: t('error.loadFailed'), icon: 'none' })
+    return
+  }
+  // That send is known not to be there. A box that is no longer as it left it, answering another reply
+  // or one that is gone (said so above), is not that send: the line closes, and the box stays for a
+  // send of its own.
+  if (commentText.value !== failed.typed || (replyTo.value?.id || returnedReplyTo.value?.id || null) !== failedReplyTarget) {
+    if (failedReply === failed) {
+      failedReply = null
+      replyFailed.value = false
+    }
+    // Send was pressed for that box: it goes out as it was at the press.
+    if (sendBox) await onSubmitComment(undefined, undefined, asPressed)
+    return
   }
   await onSubmitComment(undefined, failed)
 }
@@ -2814,6 +2890,8 @@ async function onCommentTap(c: PostComment) {
   }) || !currentUser.value) return
   if (replyRestricted.value || commentingPost.value?.locked_at || isPendingComment(c)) return
   replyTo.value = c
+  // A reply the reader picks replaces one still to be looked up.
+  returnedReplyTo.value = null
   inputFocused.value = true
 }
 
@@ -2871,6 +2949,7 @@ async function onCommentLongPress(c: PostComment) {
   const reply = () => {
     if (replyRestricted.value) return
     replyTo.value = c
+    returnedReplyTo.value = null
     inputFocused.value = true
   }
   const confirmDelete = () => uni.showModal({

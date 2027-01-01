@@ -200,3 +200,29 @@ test('the list goes on when uni drops a "reached the bottom"', async ({ page }) 
   await page.waitForTimeout(600)
   expect(server.reads).toHaveLength(all)
 })
+
+test('the count of a category says when more listings follow', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const server = await feedFixture(page, feedRows(45, () => true), true)
+  await page.goto('/#/pages/index/index', { waitUntil: 'networkidle' })
+  server.start()
+  await page.locator('.cat-bar').getByRole('button', { name: text('cat.rideshare'), exact: true }).click()
+  const cards = page.locator('.feed .card:not(.skeleton-card)')
+  const count = page.locator('.feed .result-count')
+  await expect(cards).toHaveCount(20)
+  await expect(count).toContainText('20+')
+  await expect(count).toHaveText(text('home.resultsMore').replace('{n}', '20'))
+
+  const scroller = await feedScroller(page)
+  for (const shown of [40, 45]) {
+    // uni's scroll-view drops a "reached the bottom" that comes within 200 ms of the last one: scroll again
+    // while the next page is not there, and never once it is, so no page is read ahead of the count.
+    await expect.poll(async () => {
+      const now = await cards.count()
+      if (now < shown) await scroller.evaluate(element => { element.scrollTop = element.scrollHeight })
+      return now
+    }).toBeGreaterThanOrEqual(shown)
+  }
+  await expect(cards).toHaveCount(45)
+  await expect(count).toHaveText(`45 ${text('home.results').split('|')[1]}`)
+})
