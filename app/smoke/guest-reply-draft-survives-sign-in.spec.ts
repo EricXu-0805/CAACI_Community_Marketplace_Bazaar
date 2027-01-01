@@ -1,6 +1,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { installTopicFixture, announced, text, topicUrl, AUTHOR, READER, TOPIC } from './community-topic-fixture'
 import { returnFromProvider, serveSignIn, signInWithPassword, type SignInFixture } from './sign-in-fixture'
+import { CURRENT_CONSENT_VERSION } from '../src/legal'
 
 /*
  * D-70 V4: a reply written before signing in is still there after signing in.
@@ -796,6 +797,46 @@ test.describe('a reply a signed-in reader did not send', () => {
     })
   }
 
+  // The account is restricted, then no longer, while the page stays open: App.onShow reads the profile again.
+  async function restrictable(page: Page) {
+    let level = 0
+    await page.route('**/rest/v1/rpc/get_my_profile', route => route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({
+        id: READER, nickname: 'Reader', avatar_url: null, tos_version: CURRENT_CONSENT_VERSION, bio: '', location: 'UIUC',
+        is_illini_verified: true, suspension_level: level, suspended_until: level ? '2100-12-03T12:34:56Z' : null,
+      }),
+    }))
+    return {
+      restrict: () => { level = 2 },
+      lift: async () => {
+        level = 0
+        const read = page.waitForResponse(response => response.url().includes('/rpc/get_my_profile'))
+        await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+        await read
+      },
+    }
+  }
+
+  test('a kept answer to a reply goes to that reply once a restriction is lifted with the topic open', async ({ page }) => {
+    await installTopicFixture(page)
+    const account = await restrictable(page)
+    const replies = await serveReplies(page)
+    await page.goto(topicUrl(), { waitUntil: 'networkidle' })
+    await expect(page.locator('.cs-item-child')).toContainText(replies.nested.content)
+    await page.locator('.cs-item-child .cs-reply-btn').click()
+    await box(page).fill(KEPT)
+    await expect.poll(() => keptInStorage(page)).toContain(replies.nested.id)
+    account.restrict()
+    await page.reload({ waitUntil: 'networkidle' })
+    await expect(page.locator('.reply-restricted')).toBeVisible()
+    await expect(page.locator('.cs-item-child')).toContainText(replies.nested.content)
+    await account.lift()
+    await expect(box(page)).toHaveValue(KEPT)
+    await expect(page.locator('.reply-bar')).toContainText('Nested Author')
+    await expect(page.locator('.send-btn')).not.toHaveClass(/disabled/)
+  })
+
   test.describe('in the reply sheet of an update', () => {
     async function openSheetSignedIn(page: Page) {
       await installTopicFixture(page)
@@ -1002,6 +1043,24 @@ test.describe('a reply a signed-in reader did not send', () => {
       await sheet.locator('.reply-failed').click()
       await expect.poll(() => replies.writes.length).toBe(1)
       expect(replies.writes[0]).toMatchObject({ parent_comment_id: replies.top.id })
+    })
+
+    test('a kept answer to a reply in the sheet goes to that reply once a restriction is lifted with the sheet open', async ({ page }) => {
+      const { replies, sheet, open, close } = await openSheetSignedIn(page)
+      const account = await restrictable(page)
+      await sheet.locator('.cs-item-child .cs-reply-btn').click()
+      await sheet.locator('textarea').fill(KEPT)
+      await expect.poll(() => keptInStorage(page)).toContain(replies.nested.id)
+      await close()
+      account.restrict()
+      await page.reload({ waitUntil: 'networkidle' })
+      await open()
+      await expect(sheet.locator('.reply-restricted')).toBeVisible()
+      await expect(sheet.locator('.cs-item-child')).toContainText(replies.nested.content)
+      await account.lift()
+      await expect(sheet.locator('textarea')).toHaveValue(KEPT)
+      await expect(sheet.locator('.ci-reply-bar')).toContainText('Nested Author')
+      await expect(sheet.locator('.ci-send')).not.toHaveClass(/disabled/)
     })
   })
 })

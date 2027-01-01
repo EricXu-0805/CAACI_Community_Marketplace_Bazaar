@@ -823,6 +823,12 @@ async function findNamedReplies() {
   if (await restoreReplyTarget()) await applyReplyAnchor()
 }
 
+// A lookup given up while the account was restricted or the topic closed runs again once that is over:
+// the reply stays noted meanwhile, and Send would stay held by it.
+watch(() => replyRestricted.value || !!post.value?.locked_at, (held, wasHeld) => {
+  if (wasHeld && !held && returnedReplyToId.value && !loadingComments.value && !commentsError.value) void findNamedReplies()
+})
+
 // "Show earlier replies", and the retry of a read of them that failed. Sending is not held for it.
 async function loadEarlierReplies() {
   if (authorBlocked.value) return
@@ -1591,7 +1597,8 @@ async function retryReply() {
   // Not known yet (a read of the replies still out, or an earlier page that could not be read): the
   // line stays, to be tapped again.
   if (replyTargetPending.value) {
-    uni.showToast({ title: t('error.loadFailed'), icon: 'none' })
+    // Under a restriction or a closed topic the notice says why; the line waits for that to end.
+    if (!replyRestricted.value && !post.value?.locked_at) uni.showToast({ title: t('error.loadFailed'), icon: 'none' })
     return
   }
   // That send is known not to be there. A box that is no longer as it left it, answering another reply
