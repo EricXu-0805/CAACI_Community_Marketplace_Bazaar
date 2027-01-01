@@ -154,7 +154,7 @@ function fixture(which, {
   const page = source(`pages/${which}/index.vue`)
   // `unlock` lets a second undo be sent while one is out, which the page itself does not.
   const pageFunctions = input => bind(
-    input, `{ ${[...input.matchAll(/^(?:async )?function (\w+)\(/gm)].map(match => match[1]).join(', ')}, unlock: () => { undoing = false } }`, scope,
+    input, `{ ${[...input.matchAll(/^(?:async )?function (\w+)\(/gm)].map(match => match[1]).join(', ')}, unlock: () => { undoing = null } }`, scope,
   )
   const handlers = pageFunctions((which === 'detail'
     ? [['function applyRatingEligibility(', '\n/*'], ['function reportActionFailure(', '\nfunction previewImage(']]
@@ -599,6 +599,41 @@ test('profile: the undo of one account holds up no other that signs in meanwhile
   await secondUndo
   f.openMenu(onSale)
   assert.equal(f.sheets.length, 2)
+})
+
+test('profile: an account that comes back and undoes again waits for that answer, not for its older one', { timeout: 3000 }, async () => {
+  const older = deferred(), other = deferred(), newer = deferred()
+  const f = fixture('profile', { status: 'sold' })
+  f.server.gates = [{ asked: older.promise }, { asked: other.promise }, { answered: newer.promise }]
+  const sold = f.scope.myItems.value
+  const first = (await undoDialog(f)).success({ confirm: true })
+  await settled()
+  f.switchAccount()
+  f.scope.myItems.value = [{ ...f.scope.myItems.value[0], status: 'sold' }]
+  const between = (await undoDialog(f)).success({ confirm: true })
+  await settled()
+  f.scope.transitionAccount('seller')
+  f.scope.currentUser.value = { id: 'seller' }
+  f.scope.myItems.value = sold
+  const again = (await undoDialog(f)).success({ confirm: true })
+  await settled()
+  assert.equal(f.undos().length, 3)
+
+  older.resolve()
+  await first
+  const onSale = { id: 'item-2', user_id: 'seller', status: 'active' }
+  f.openMenu(onSale)
+  assert.equal(f.sheets.length, 0, 'the undo sent last is still on its way')
+  other.resolve()
+  await between
+  f.openMenu(onSale)
+  assert.equal(f.sheets.length, 0)
+  newer.resolve()
+  await again
+  assert.equal(f.shown(), 'active')
+  assert.deepEqual(f.toasts, [{ title: 'profile.soldUndone', icon: 'success' }])
+  f.openMenu(onSale)
+  assert.equal(f.sheets.length, 1)
 })
 
 test('profile: a sold card of a listing that was removed since is not called back on sale', async () => {

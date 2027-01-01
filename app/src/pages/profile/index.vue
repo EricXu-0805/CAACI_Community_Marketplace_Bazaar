@@ -682,7 +682,7 @@ onUnload(() => {
 const cardLongPress = useLongPress<[Item]>((item) => onCardLongPress(item), 3000)
 
 function onCardLongPress(item: Item) {
-  if (undoing === item.user_id || (item.status === 'sold' && stopIfRestricted())) return
+  if (undoing?.accountToken.userId === item.user_id || (item.status === 'sold' && stopIfRestricted())) return
   const actionRequest = beginOwnedItemAction(item)
   if (!actionRequest) return
   if (item.status === 'sold') {
@@ -903,8 +903,9 @@ async function unreserveItem(id: string, actionRequest: AccountPageRequest) {
 }
 
 // One undo at a time. Until it is answered its card still shows as sold, and no menu opens: another action begun on this
-// page would discard the answer. It names whose undo is out, so that another account signing in meanwhile is not held up.
-let undoing = ''
+// page would discard the answer. Kept is the request that is out, not only whose it is: another account signing in
+// meanwhile is not held up, and when the first one comes back and undoes again, its older answer ends nothing.
+let undoing: AccountPageRequest | null = null
 
 async function undoSale(id: string, actionRequest: AccountPageRequest) {
   const isCurrent = () => profileActionScope.isCurrent(actionRequest)
@@ -939,7 +940,7 @@ async function undoSale(id: string, actionRequest: AccountPageRequest) {
       confirmText: t('profile.undoSoldConfirm'),
       success: async (res) => {
         if (!res.confirm || !isCurrent()) return
-        undoing = uid
+        undoing = actionRequest
         try {
           await undoItemSale(id, confirmedAt, { accountToken })
           // Once this page was left, what the seller has written since can be about a later sale.
@@ -953,7 +954,7 @@ async function undoSale(id: string, actionRequest: AccountPageRequest) {
           fail(error)
           if (error?.message === 'sale_undo_changed') void loadMine(uid, { forceItems: true, showError: false })
         } finally {
-          if (undoing === uid) undoing = ''
+          if (undoing === actionRequest) undoing = null
         }
       },
     })

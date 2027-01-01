@@ -789,6 +789,46 @@ for (const late of ['reread', 'sale']) {
   }
 }
 
+test('Mark Sold pressed twice, one press hears of the offers late: a sale taken back meanwhile is not put to the seller again', { timeout: 3000 }, async () => {
+  const page = listingPage({ eligibility: async () => canRateBuyer, undoable: async () => SALE })
+  const offers = deferred(), answeredAtOnce = page.scope.fetchItemSaleCandidates
+  page.scope.fetchItemSaleCandidates = () => offers.promise
+  const late = page.markSold()
+  page.scope.fetchItemSaleCandidates = answeredAtOnce
+  await page.confirm(() => page.markSold())
+  await settled()
+  await page.undo()
+  await settled()
+  const asked = page.modals.length
+  assert.deepEqual([page.scope.item.value.status, page.writes.length], ['active', 1])
+
+  offers.resolve([CANDIDATE])
+  await late
+  await settled()
+  assert.equal(page.modals.length, asked)
+  // The next press is a sale of its own.
+  await page.confirm(() => page.markSold())
+  await settled()
+  assert.deepEqual([page.scope.item.value.status, page.writes.length], ['sold', 2])
+})
+
+test('Mark Sold pressed twice: once the first press has sold the listing, the dialog of the second sends nothing', { timeout: 3000 }, async () => {
+  const page = listingPage({ eligibility: async () => canRateBuyer, undoable: async () => SALE })
+  const sale = deferred()
+  page.scope.markItemSold = () => { page.writes.push('sale'); return sale.promise }
+  const first = page.confirm(() => page.markSold())
+  await settled()
+  await page.markSold()
+  const dialog = page.modals.at(-1)
+  sale.resolve()
+  await first
+  await settled()
+  assert.equal(page.scope.item.value.status, 'sold')
+  await dialog.success({ confirm: true })
+  await settled()
+  assert.deepEqual([page.scope.item.value.status, page.writes.length, page.toasts.length], ['sold', 1, 1])
+})
+
 test('a rating half written opens only for the person it was written for', async () => {
   const opened = async (kept, ratee) => {
     const scope = {

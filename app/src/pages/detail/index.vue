@@ -1329,12 +1329,12 @@ async function onMarkSold() {
     && item.value?.id === id
   )
   // Pressed twice, the other press can have brought the sale to the page already. What became of it since, a rating begun
-  // or the sale taken back, is newer than this answer.
+  // or the sale taken back, is newer than this press: none of its answers counts, and it puts no sale to the seller.
   const askedAbout = saleEpoch
   const answerCounts = () => actionIsCurrent() && askedAbout === saleEpoch
   try {
     const candidates = await fetchItemSaleCandidates(id, { accountToken })
-    if (!actionIsCurrent()) return
+    if (!answerCounts()) return
     if (candidates.length === 0) {
       // A lost response can hide a committed sale. Re-read the authoritative
       // row before offering another sale confirmation.
@@ -1361,7 +1361,7 @@ async function onMarkSold() {
       return
     }
     function confirmSale(candidate: typeof candidates[number] | null) {
-      if (!actionIsCurrent()) return
+      if (!answerCounts()) return
       uni.showModal({
         title: t('profile.markSoldTitle'),
         content: candidate
@@ -1371,7 +1371,7 @@ async function onMarkSold() {
           : t('profile.markSoldWithoutBuyerHint'),
         confirmText: t('profile.markSoldConfirm'),
         success: async (res) => {
-          if (!res.confirm || !actionIsCurrent()) return
+          if (!res.confirm || !answerCounts()) return
           try {
             if (candidate) await markItemSold(id, candidate.offer_id, { accountToken })
             else await markItemSoldWithoutBuyer(id, { accountToken })
