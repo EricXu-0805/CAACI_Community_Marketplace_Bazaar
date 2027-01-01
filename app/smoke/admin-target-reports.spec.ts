@@ -527,3 +527,22 @@ test.describe('somebody else was faster', () => {
     await expect(cards(page)).toHaveCount(2)
   })
 })
+
+test.describe('buttons that leave the console', () => {
+  test('stand alone below the line that says what leaving does, both in view at 390px', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await fixture(page)
+    await open(page)
+    const detail = page.locator('.detail-body')
+    const line = detail.locator('.card-meta').filter({ hasText: text('admin.leaveLocks') })
+    await expect(line).toHaveCount(1)
+    const row = line.locator('xpath=following-sibling::*[1]')
+    await expect(row).toHaveClass(/\bd-actions\b/)
+    const leaving = [text('admin.openTarget'), text('admin.openAuthorProfile')]
+    await expect(row.getByRole('button')).toHaveText(leaving)
+    for (const name of leaving) await expect(detail.getByRole('button', { name, exact: true })).toHaveCount(1)
+    await line.scrollIntoViewIfNeeded()
+    await expect(line).toBeInViewport()
+    for (const name of leaving) await expect(row.getByRole('button', { name, exact: true })).toBeInViewport()
+  })
+})

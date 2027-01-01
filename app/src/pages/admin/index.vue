@@ -930,12 +930,17 @@
           <view class="d-actions">
             <view v-if="detailGroup.pending_count > 0" :class="['mini-btn', 'primary', { disabled: reportMutationBusy(detailGroup) }]" role="button" :tabindex="reportMutationBusy(detailGroup) ? -1 : 0" :aria-disabled="reportMutationBusy(detailGroup) ? 'true' : 'false'" @click="resolveTargetReports(detailGroup, 'resolved')">{{ t('admin.resolveAll') }}</view>
             <view v-if="detailGroup.pending_count > 0" :class="['mini-btn', 'danger', { disabled: reportMutationBusy(detailGroup) }]" role="button" :tabindex="reportMutationBusy(detailGroup) ? -1 : 0" :aria-disabled="reportMutationBusy(detailGroup) ? 'true' : 'false'" @click="resolveTargetReports(detailGroup, 'dismissed')">{{ t('admin.dismissAll') }}</view>
-            <view v-if="canOpenTarget(detailRow)" class="mini-btn" role="button" tabindex="0" @click="openTarget(detailRow)">{{ t('admin.openTarget') }}</view>
             <view v-if="detailRow.target_type === 'comment' && detailRow.target_reply?.status === 'hidden'" :class="['mini-btn', 'primary', { disabled: takedownMutationBusy(detailRow) }]" role="button" :tabindex="takedownMutationBusy(detailRow) ? -1 : 0" :aria-disabled="takedownMutationBusy(detailRow) ? 'true' : 'false'" @click="onRestoreReply(detailRow)">{{ t('admin.restoreContent') }}</view>
             <view v-else-if="canTakedown(detailRow) && !detailRemoved" :class="['mini-btn', 'danger', { disabled: takedownMutationBusy(detailRow) }]" role="button" :tabindex="takedownMutationBusy(detailRow) ? -1 : 0" :aria-disabled="takedownMutationBusy(detailRow) ? 'true' : 'false'" @click="onTakedownContent(detailRow)">{{ t('admin.takedownContent') }}</view>
-            <view v-if="detailRow.target_user_id" class="mini-btn" role="button" tabindex="0" @click="openUser(detailRow.target_user_id)">{{ t('admin.openAuthorProfile') }}</view>
             <view v-if="detailRow.target_user_id" :class="['mini-btn', 'danger', { disabled: banMutationBusy(detailRow.target_user_id) }]" role="button" :tabindex="banMutationBusy(detailRow.target_user_id) ? -1 : 0" :aria-disabled="banMutationBusy(detailRow.target_user_id) ? 'true' : 'false'" @click="onBanPrompt(detailRow.target_user_id, detailRow.target_user_nickname)">{{ t('admin.banAuthor') }}</view>
           </view>
+          <template v-if="canOpenTarget(detailRow) || detailRow.target_user_id">
+            <text class="card-meta">{{ t('admin.leaveLocks') }}</text>
+            <view class="d-actions">
+              <view v-if="canOpenTarget(detailRow)" class="mini-btn" role="button" tabindex="0" @click="openTarget(detailRow)">{{ t('admin.openTarget') }}</view>
+              <view v-if="detailRow.target_user_id" class="mini-btn" role="button" tabindex="0" @click="openUser(detailRow.target_user_id)">{{ t('admin.openAuthorProfile') }}</view>
+            </view>
+          </template>
         </view>
         <view v-else-if="detailKind === 'suspension' && detailRow">
           <text class="d-row"><text class="d-key">{{ t('admin.dUser') }}</text>{{ detailRow.profile_nickname }} ({{ detailRow.profile_email || '—' }})</text>
@@ -952,8 +957,11 @@
             <text class="d-key">{{ t('admin.dLifted') }}</text>{{ fmtTime(detailRow.lifted_at) }} {{ t('admin.byName', { name: detailRow.lifted_by_nickname || t('admin.system') }) }} ({{ detailRow.lift_reason || '—' }})
           </text>
           <view class="d-actions">
-            <view class="mini-btn" role="button" tabindex="0" @click="openUser(detailRow.profile_id)">{{ t('admin.openProfile') }}</view>
             <view v-if="!detailRow.lifted_at && !isExpired(detailRow.ends_at)" :class="['mini-btn', 'primary', { disabled: liftMutationBusy(detailRow) }]" role="button" :tabindex="liftMutationBusy(detailRow) ? -1 : 0" :aria-disabled="liftMutationBusy(detailRow) ? 'true' : 'false'" @click="onLiftSuspension(detailRow)">{{ t('admin.lift') }}</view>
+          </view>
+          <text class="card-meta">{{ t('admin.leaveLocks') }}</text>
+          <view class="d-actions">
+            <view class="mini-btn" role="button" tabindex="0" @click="openUser(detailRow.profile_id)">{{ t('admin.openProfile') }}</view>
           </view>
         </view>
       </scroll-view>
@@ -5881,6 +5889,8 @@ function isExpired(endsAt: string | null): boolean {
 .d-removed { margin-top: 14px; padding: 10px; border-radius: 6px; border-left: 3px solid var(--accent-good); background: var(--success-soft); font-size: 13px; color: var(--text-primary); line-height: 1.6; }
 .d-appeal { background: var(--warning-soft); padding: 10px; border-radius: 6px; border-left: 3px solid var(--accent-warn); margin: 10px 0; }
 .d-actions { margin-top: 14px; display: flex; gap: 8px; flex-wrap: wrap; }
+.d-actions + .card-meta { display: block; margin-top: 14px; }
+.card-meta + .d-actions { margin-top: 6px; }
 
 /* #ifdef H5 */
 @media (prefers-reduced-motion: reduce) {

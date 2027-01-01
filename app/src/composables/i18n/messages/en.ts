@@ -1720,6 +1720,7 @@ const en: Record<string, string> = {
   'admin.system':           'system',
   'admin.openTarget':       'Open target',
   'admin.openAuthorProfile': 'Open author profile',
+  'admin.leaveLocks':       'The buttons below leave the console: it locks, unsent text is gone, and you need your token again',
   'admin.banAuthor':        'Warn or ban author',
   'admin.toastUpdated':     'Updated',
   'admin.toastUpdateFailed': 'Update failed',

@@ -75,7 +75,7 @@ async function fixture(page: Page, stored: unknown = snapshot, kind = 'item', la
   await page.locator('.gate-btn').click()
   await expect(page.locator('.card:has(.pill-count)')).toHaveCount(1)
   await page.locator('.card:has(.pill-count) .card-actions .mini-btn').first().click()
-  await expect(page.locator('.detail-body .d-actions')).toBeVisible()
+  await expect(page.locator('.detail-body .d-actions').first()).toBeVisible()
   return writes
 }
 
@@ -204,7 +204,7 @@ test('a stored photo opens the viewer with all of them and closing it keeps the 
   await viewer.click()
   await expect(page.locator('#u-a-p uni-swiper')).toHaveCount(0)
   await expect(page.locator('.detail-sheet')).toBeVisible()
-  await expect(page.locator('.detail-body .d-actions')).toBeVisible()
+  await expect(page.locator('.detail-body .d-actions').first()).toBeVisible()
 })
 
 for (const [kind, stored] of [

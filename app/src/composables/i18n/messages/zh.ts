@@ -1712,6 +1712,7 @@ const zh: Record<string, string> = {
   'admin.system':           '系统',
   'admin.openTarget':       '打开目标',
   'admin.openAuthorProfile': '查看作者资料',
+  'admin.leaveLocks':       '下面的按钮会离开后台：后台会锁定，没提交的文字会清掉，回来要重新输入令牌。',
   'admin.banAuthor':        '警告或封禁作者',
   'admin.toastUpdated':     '已更新',
   'admin.toastUpdateFailed': '更新失败',
