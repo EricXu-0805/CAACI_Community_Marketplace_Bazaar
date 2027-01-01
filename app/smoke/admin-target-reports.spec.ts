@@ -176,6 +176,20 @@ test('content somebody else has just removed says so, closes the detail and leav
   expect(seen).toEqual(['takedown_content', 'report_queue'])
 })
 
+test('the reason for a ban is asked over the menu of its levels, and the menu lies over the detail', async ({ page }) => {
+  await fixture(page)
+  await open(page)
+  await page.locator('.detail-body').getByRole('button', { name: text('admin.banAuthor'), exact: true }).click()
+  // A menu that closes stays a moment longer. Here its mask stays for good.
+  await page.addStyleTag({ content: '.uni-actionsheet__mask { display: block !important; }' })
+  await page.locator('.uni-actionsheet_toggle').getByText(text('admin.banL2'), { exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: text('admin.banConfirmTitle') })
+  await expect(dialog).toBeVisible()
+  await expect(page.locator('.uni-actionsheet__mask')).toBeVisible()
+  await dialog.locator('.reason-cancel').click()
+  await expect(dialog).toHaveCount(0)
+})
+
 test('switching reports or accounts discards late group reads', async ({ page }) => {
   let release!: () => void
   const gate = new Promise<void>(resolve => { release = resolve })

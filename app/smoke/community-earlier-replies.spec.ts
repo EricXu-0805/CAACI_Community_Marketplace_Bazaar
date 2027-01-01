@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Locator, type Page } from '@playwright/test'
 import zh from '../src/composables/i18n/messages/zh'
 import { announced, installTopicFixture, text, topicUrl, AUTHOR, READER, TOPIC } from './community-topic-fixture'
 import { serveSignIn, signInWithPassword } from './sign-in-fixture'
@@ -917,4 +917,75 @@ test('a link to a reply opens on it after its topic author is unblocked in the l
   await expect(target).toHaveClass(/cs-item--anchor/)
   await expect(target).toBeInViewport()
   expect(server.reads).toEqual(['newest'])
+})
+
+/*
+ * In the reply sheet a long press or Shift+F10 opens the menu of a reply. The menu lies over the sheet,
+ * in a wide window and on a phone held sideways as well, and the dialog an entry leads to lies over the menu.
+ */
+const menu = (page: Page) => page.locator('.uni-actionsheet_toggle')
+const entry = (page: Page, key: string) => menu(page).getByText(text(key), { exact: true })
+// What a press in the middle of each entry meets: the words of the entry, or what lies over it.
+const pressMeets = (page: Page) => menu(page).locator('.uni-actionsheet__cell:not(:empty)').filter({ visible: true })
+  .evaluateAll(cells => cells.map(cell => {
+    const box = cell.getBoundingClientRect()
+    const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+    return cell.contains(top) ? cell.textContent : `${cell.textContent} under ${top?.tagName}.${top?.className}`
+  }))
+async function menuFromKey(page: Page, reply: Locator) {
+  await reply.focus()
+  await page.keyboard.press('Shift+F10')
+  await expect(menu(page)).toHaveCount(1)
+}
+
+for (const [width, height] of [[390, 844], [844, 390], [768, 1024], [1280, 800]] as const) {
+  // uni hides its Cancel from 500 by 500 px on.
+  const labels = (...keys: string[]) => [...keys.map(text), ...(Math.min(width, height) < 500 ? ['Cancel'] : [])]
+
+  test(`every entry of a reply's menu can be pressed over the reply sheet at ${width} by ${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    const reports: string[] = []
+    const { list } = await openReplies(page, true, postId => replies(postId, 2), async () => {
+      await page.route('**/rest/v1/reports**', route => {
+        const sent = route.request().method() === 'POST' ? route.request().postDataJSON() : null
+        if (sent) reports.push(`${sent.target_type} ${numbered(sent.target_id)}: ${sent.reason}`)
+        return route.fulfill({ status: 201, contentType: 'application/json', body: '[]' })
+      })
+    })
+    await menuFromKey(page, list.locator('.cs-item').first())
+    await expect.poll(() => pressMeets(page)).toEqual(labels('plaza.reply', 'plaza.reportComment', 'plaza.reportUser'))
+    await entry(page, 'plaza.reportComment').click()
+    await expect.poll(() => pressMeets(page)).toEqual(labels('report.reasonSpam', 'report.reasonProhibited', 'report.reasonMisleading', 'report.reasonOther'))
+    await entry(page, 'report.reasonOther').click()
+    await page.getByRole('button', { name: text('welcome.skip'), exact: true }).click()
+    await expect.poll(() => reports).toEqual([`comment 1: ${text('report.reasonOther')}`])
+  })
+
+  test(`a press beside a reply's menu closes the menu and leaves the reply sheet open at ${width} by ${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    const { list, bar } = await openReplies(page, true, postId => replies(postId, 2), async () => {})
+    const reply = list.locator('.cs-item').first()
+    await reply.dispatchEvent('touchstart')
+    await expect(menu(page)).toHaveCount(1)
+    // Here a press that gets past the menu closes the sheet.
+    await page.mouse.click(4, 4)
+    await expect(menu(page)).toHaveCount(0)
+    await menuFromKey(page, reply)
+    await entry(page, 'plaza.reply').click()
+    await expect(bar).toHaveText(replyingTo('@Topic Author'))
+  })
+}
+
+test('whether to delete a reply is asked over its menu', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const { list } = await openReplies(page, true, postId => replies(postId, 2).map(row => ({ ...row, user_id: READER })), async () => {})
+  await menuFromKey(page, list.locator('.cs-item').first())
+  // A menu that closes stays a moment longer. Here its mask stays for good.
+  await page.addStyleTag({ content: '.uni-actionsheet__mask { display: block !important; }' })
+  await entry(page, 'plaza.delete').click()
+  const question = page.locator('uni-modal')
+  await expect(question).toContainText(text('plaza.commentDeleteConfirm'))
+  await expect(page.locator('.uni-actionsheet__mask')).toBeVisible()
+  await question.locator('.uni-modal__btn_default').click()
+  await expect(question).toBeHidden()
 })
