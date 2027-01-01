@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFile } from 'node:fs/promises'
+import { loadCheckContent } from '../../scripts/fixtures/content-safety-client.mjs'
 
 /**
  * Sharing contact details is allowed as of 2026-09-03: a phone number, an
@@ -20,38 +21,6 @@ import { readFile } from 'node:fs/promises'
  */
 
 const SOURCE_URL = new URL('../src/utils/contentSafety.ts', import.meta.url)
-
-/*
- * checkContent and everything it calls are pure functions over strings, but
- * the module's imports (BASE_URL, the account scope) cannot resolve outside a
- * bundler. Lift the pure region out and strip its type annotations, so this
- * exercises the shipped source rather than a copy of it.
- */
-async function loadCheckContent() {
-  const src = await readFile(SOURCE_URL, 'utf8')
-  const start = src.indexOf('const OK: SafetyResult')
-  const end = src.indexOf('/* ---------- Remote AI moderation')
-  assert.ok(start !== -1 && end > start, 'contentSafety.ts no longer exposes checkContent')
-
-  // D-64: checkContent uses communityEvents' class and hasVisibleText; their three lines go in front, as shipped.
-  const shared = (await readFile(new URL('../src/utils/communityEvents.ts', import.meta.url), 'utf8')).split('\n')
-    .filter(line => /^export (const EVENT_SPACE|const EVENT_INVISIBLE|function hasVisibleText)\b/.test(line))
-    .map(line => line.replace(/^export /, '').replace('(value: string): boolean', '(value)'))
-  const js = [...shared, src.slice(start, end)].join('\n')
-    .replace(/export interface CheckOptions \{[\s\S]*?\n\}\n/, '')
-    .replace(/^export /gm, '')
-    .replace(/\(text: string, opts: CheckOptions\): SafetyResult \{/, '(text, opts) {')
-    .replace(/const OK: SafetyResult =/, 'const OK =')
-    .replace(/\((\w+): string\): (?:string|boolean) \{/g, '($1) {')
-    .replace(/\((\w+): string\): \{ hit: boolean; matched: string\[\] \} \{/g, '($1) {')
-    .replace(/const matched: string\[\] = \[\]/g, 'const matched = []')
-
-  // If a future annotation survives the strip, `new Function` throws something
-  // unhelpful about an unexpected token. Say what actually happened instead.
-  assert.equal(/:\s*(string|boolean|SafetyResult|CheckOptions)\b/.test(js), false,
-    'a type annotation survived the strip — teach this loader about it')
-  return new Function(`${js}\nreturn checkContent`)()
-}
 
 /** Every surface that runs the client checker before a write. */
 const KINDS = ['post', 'comment', 'message', 'item_title', 'item_desc']
@@ -199,6 +168,63 @@ test('a link is allowed where the caller says links are allowed', async () => {
   // Control for the test above: it must be reacting to the link rule rather
   // than refusing everything that carries a dot.
   assert.equal(checkContent('see https://example.com/listing', { kind: 'post', allowLinks: true }).ok, true)
+})
+
+const EVERYDAY_PHRASES = JSON.parse(await readFile(new URL('../../scripts/fixtures/everyday-phrases.json', import.meta.url), 'utf8'))
+
+/** One text as typed, with spaces between the characters, and in full width. */
+const written = text => [text, [...text].join(' '), text.replace(/[!-~]/g, char => String.fromCharCode(char.charCodeAt(0) + 0xfee0))]
+
+// The fixture names these words on its own. Read from the shipped list, a word that went missing there would go missing here too.
+test('the client carries exactly the words its contract names, and refuses each of them', async () => {
+  const checkContent = await loadCheckContent()
+  const source = await readFile(SOURCE_URL, 'utf8')
+  const shipped = ['SENSITIVE_WORDS_ZH', 'SENSITIVE_WORDS_EN'].flatMap(name =>
+    new Function(`return ${new RegExp(`const ${name} = (\\[[\\s\\S]*?\\n\\])`).exec(source)[1]}`)())
+  const { words } = EVERYDAY_PHRASES.client
+  assert.deepEqual([...shipped].sort(), [...words].sort())
+  const leaked = words.flatMap(word => KINDS.filter(kind => checkContent(word, { kind }).category !== 'sensitive_word').map(kind => [word, kind]))
+  assert.deepEqual(leaked, [])
+})
+
+for (const { word, ordinary, refused } of EVERYDAY_PHRASES.client.phrases) {
+  test(`the client tells ordinary phrases from refused ones: ${word}`, async () => {
+    const checkContent = await loadCheckContent()
+    assert.ok(EVERYDAY_PHRASES.client.words.includes(word) && ordinary.length >= 2 && refused.length >= 2)
+    const answers = texts => texts.flatMap(written).flatMap(text => KINDS.map(kind => [text, kind, checkContent(text, { kind, checkLength: false }).category]))
+    assert.deepEqual(answers(ordinary).filter(([, , category]) => category !== 'ok'), [])
+    assert.deepEqual(answers(refused).filter(([, , category]) => category !== 'sensitive_word'), [])
+  })
+}
+
+test('ordinary campus phrases pass the client contentSafety check', async () => {
+  const checkContent = await loadCheckContent()
+  const cases = EVERYDAY_PHRASES
+  const refused = []
+  for (const text of [...cases.measured, ...cases.excused.flatMap(row => row.ordinary),
+    ...cases.replaced.flatMap(row => row.ordinary)]) {
+    for (const value of written(text)) {
+      const result = checkContent(value, { kind: 'post', checkLength: false, allowLinks: true })
+      if (!result.ok) refused.push([value, result.category, result.matched])
+    }
+  }
+  assert.deepEqual(refused, [])
+})
+
+// A mark takes the place of a surrounding that is set aside. Without it the characters on its two sides would meet and spell a word.
+test('the client keeps the two sides of an ordinary surrounding apart', async () => {
+  const checkContent = await loadCheckContent()
+  const source = await readFile(SOURCE_URL, 'utf8')
+  const surroundings = new Function(`return ${/const ORDINARY_SURROUNDINGS = (\[[\s\S]*?\n\])/.exec(source)[1]}`)()
+  const { apart } = EVERYDAY_PHRASES.client
+  assert.ok(apart.length >= 2)
+  for (const text of apart) {
+    const without = (pattern, mark) => text.replace(new RegExp(pattern, 'g'), mark)
+    assert.ok(surroundings.some(([word, pattern]) => without(pattern, '').includes(word) && !without(pattern, '\u2400').includes(word)),
+      `${JSON.stringify(text)} no longer needs the mark`)
+    assert.deepEqual(written(text).flatMap(value => KINDS.map(kind => checkContent(value, { kind, checkLength: false }).category))
+      .filter(category => category !== 'ok'), [], JSON.stringify(text))
+  }
 })
 
 test('the corpus keeps both halves, so no constant answer satisfies it', () => {

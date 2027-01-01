@@ -39,10 +39,10 @@ test('the corpora were generated against the latest definition of the function',
   assert.equal(
     definitions.at(-1),
     // scripts/moderation-latin-word-boundary.test.mjs cuts both corpora out of that test and reruns them on
-    // real PostgreSQL before and after this definition, on every keyword the migration chain seeds: no
-    // verdict differs, and they still read as that test pins them.
-    '20261223014705_moderation_latin_word_start.sql',
-    'content_moderation_check was redefined after 20261223014705: regenerate the corpora in '
+    // real PostgreSQL before 20261223014705, after it and after this definition, on every keyword the
+    // migration chain seeds: no verdict differs, and they still read as that test pins them.
+    '20270101030000_everyday_phrases.sql',
+    'content_moderation_check was redefined after 20270101030000: regenerate the corpora in '
       + 'scripts/moderation-contact-and-ad-policy.test.mjs against the new definition before '
       + 'changing this assertion',
   )
