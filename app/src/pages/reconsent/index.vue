@@ -1,6 +1,7 @@
 <template>
   <view class="page" :class="mpThemeClass" :style="mpChrome">
     <view class="header">
+      <LanguageToggle class="header-language" />
       <text class="badge">{{ t(firstConsent ? 'reconsent.firstBadge' : 'reconsent.badge') }}</text>
       <text class="title" role="heading" aria-level="1">{{ t(firstConsent ? 'reconsent.firstTitle' : 'reconsent.title') }}</text>
       <text class="sub">{{ t(firstConsent ? 'reconsent.firstSub' : 'reconsent.sub') }}</text>
@@ -67,6 +68,7 @@ import {
   CURRENT_CONSENT_VERSION,
 } from '../../legal'
 import { captureException } from '../../utils/sentry'
+import LanguageToggle from '../../components/LanguageToggle.vue'
 
 const { t, lang } = useI18n()
 const { supabase } = useSupabase()
@@ -185,6 +187,7 @@ function onDecline() {
   padding-top: calc(28px + var(--mp-status-bar, env(safe-area-inset-top, 0px)));
   display: flex; flex-direction: column; gap: 6px;
 }
+.header .header-language { padding: 0; }
 .badge {
   align-self: flex-start;
   padding: 3px 10px; border-radius: var(--radius-pill);
