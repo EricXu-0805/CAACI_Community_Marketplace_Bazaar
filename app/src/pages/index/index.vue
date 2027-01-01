@@ -1264,7 +1264,10 @@ function consumePendingSearch() {
       return
     }
     if (intent?.kind === 'saved-search') {
-      // A saved search opens on its own filters alone: what was chosen here before goes.
+      // A saved search opens on its own filters alone: what was chosen here before goes, with a
+      // filter sheet left open and the values it would put back.
+      filterSnapshot = null
+      showFilter.value = false
       resetFilters()
       selectedCategory.value = intent.category as ItemCategory | null
       listingType.value = intent.listingType

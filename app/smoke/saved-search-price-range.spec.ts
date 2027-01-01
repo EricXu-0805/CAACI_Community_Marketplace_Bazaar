@@ -234,6 +234,27 @@ test('a saved search of the other type never shows an empty list before its resu
   expect(await page.evaluate(() => (window as unknown as { emptySeen: string[] }).emptySeen)).toEqual([])
 })
 
+// A filter sheet left open on the market closes when a saved search opens, and brings back nothing.
+test('a saved search closes a filter sheet left open on the market', async ({ page }) => {
+  await fixture(page)
+  await page.goto('/#/pages/saved-searches/index')
+  await savedCard(page, 'mini fridge').click()
+  await expect(page).toHaveURL(home)
+  await page.locator('.active-filter-bar .afb-chip').click()
+  await expect(page.locator('.fs-apply')).toBeVisible()
+  await page.evaluate(() => {
+    const api = (window as unknown as { uni: { navigateTo: (value: { url: string }) => void } }).uni
+    api.navigateTo({ url: '/pages/saved-searches/index' })
+  })
+  const asked = searchFor(page, 'calculus')
+  await savedCard(page, 'calculus textbook').click()
+  await expect(page).toHaveURL(home)
+  await expect(page.locator('.search-proxy .sf-text:visible')).toHaveText('calculus textbook')
+  await expect(page.locator('.fs-apply')).toBeHidden()
+  await expect(page.locator('.active-filter-bar')).toHaveCount(0)
+  expect((await asked).postDataJSON()).toMatchObject({ price_min_in: null, price_max_in: null })
+})
+
 test('control: the bin of a saved search opens nothing', async ({ page }) => {
   await fixture(page)
   await page.goto('/#/pages/saved-searches/index')
