@@ -153,6 +153,8 @@ function page(path) {
     translationEpoch: 0, originalPosts: new Map(), resetComposer() {}, myActiveItems: Vue.ref([]),
     searchText: Vue.ref(''), searchDebounce: null, refreshing: Vue.ref(false), translatingId: Vue.ref(''),
     translations: {}, reportLoading: { cancel() {} }, clearHome() {}, pageIdx: Vue.ref(0),
+    // Send during a retry hands the shared check a box of its own.
+    ref: Vue.ref,
     // A reply kept in this browser (D-75 item 2): nothing is kept here.
     keepToken: null, sendingText: null, keptReplyId: () => '', readKept: () => null, writeKept() {},
   }

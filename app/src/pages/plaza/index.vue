@@ -2667,13 +2667,13 @@ function onCommentKeydown(e: KeyboardEvent) {
   onSubmitComment()
 }
 
-async function onSubmitComment(_event?: unknown, retry?: FailedReply, pressed?: { text: string; answering: string | null }) {
+async function onSubmitComment(_event?: unknown, retry?: FailedReply, pressed?: () => boolean) {
   // Send while "Didn't send" stands under this same text settles it as the line does: the thread says
   // whether that send was stored before anything goes out again.
   if (!retry && replyFailed.value && failedReply && commentText.value === failedReply.typed) return retryReply(true)
   await awaitAuthReady()
   // Send pressed while a reply waited to be retried goes on only with the box as it was at the press.
-  if (pressed && (commentText.value !== pressed.text || (replyTo.value?.id || returnedReplyTo.value?.id || null) !== pressed.answering)) return
+  if (pressed && !pressed()) return
   if (retry && (failedReply !== retry || !isAccountRequestCurrent(retry.token)
     || commentText.value !== retry.typed || (replyTo.value?.id || returnedReplyTo.value?.id || null) !== failedReplyTarget)) return
   if (!requireAuth({
@@ -2821,7 +2821,9 @@ async function retryReply(sendChangedBox?: unknown) {
     // The failed send may have been written after all, its answer lost on the
     // way back. The thread says which: a reply that is there is shown, and only
     // one that is not is sent again.
-    const found = await findFailedReply(failed, target, { comments, earlierComments, commentsError, commentText, replyTo }, fetchComments,
+    // Pressed with Send, the box is emptied below only as it was at the press; the shared check gets a
+    // box of its own to leave alone.
+    const found = await findFailedReply(failed, target, { comments, earlierComments, commentsError, commentText: sendBox ? ref('') : commentText, replyTo }, fetchComments,
       () => shown() && listEpoch === commentListEpoch)
     if (found === null) return
     if (found) {
@@ -2849,11 +2851,13 @@ async function retryReply(sendChangedBox?: unknown) {
   }
   if (stored) {
     // A box the reader had changed before pressing Send goes out on its own, as it was at the press.
-    if (sendBox && commentText.value && asPressed()) await onSubmitComment(undefined, undefined, pressed)
+    if (sendBox && commentText.value && asPressed()) await onSubmitComment(undefined, undefined, asPressed)
     return
   }
   // The reply the text answers is looked up in the replies just read, so the send goes to it.
   await restoreReplyTarget()
+  // Changed while the thread was read or the reply looked up: nothing is sent, the box stays as it is.
+  if (sendBox && !asPressed()) return
   // Not known yet (a read of the replies still out, or an earlier page that could not be read): the
   // line stays, to be tapped again.
   if (replyTargetPending.value) {
@@ -2861,8 +2865,6 @@ async function retryReply(sendChangedBox?: unknown) {
     if (!replyRestricted.value && !commentingPost.value?.locked_at) uni.showToast({ title: t('error.loadFailed'), icon: 'none' })
     return
   }
-  // Changed while the thread was read or the reply looked up: nothing is sent, the box stays as it is.
-  if (sendBox && !asPressed()) return
   // That send is known not to be there. A box that is no longer as it left it, answering another reply
   // or one that is gone (said so above), is not that send: the line closes, and the box stays for a
   // send of its own.
@@ -2872,7 +2874,7 @@ async function retryReply(sendChangedBox?: unknown) {
       replyFailed.value = false
     }
     // Send was pressed for that box: it goes out as it was at the press.
-    if (sendBox) await onSubmitComment(undefined, undefined, pressed)
+    if (sendBox) await onSubmitComment(undefined, undefined, asPressed)
     return
   }
   await onSubmitComment(undefined, failed)
