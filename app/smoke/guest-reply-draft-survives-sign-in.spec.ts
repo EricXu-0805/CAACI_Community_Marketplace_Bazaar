@@ -664,9 +664,9 @@ test.describe('a reply a signed-in reader did not send', () => {
   const EDITED = 'Edited before trying again'
   const RETRY_ROWS: { stored: boolean; before: boolean; reader: Reader }[] = []
   for (const stored of [true, false]) {
-    for (const reader of stored ? ['nothing', 'edited', 'other', 'deleted'] as const : ['nothing', 'edited'] as const) RETRY_ROWS.push({ stored, before: true, reader })
+    for (const reader of ['nothing', 'edited', 'other', 'deleted'] as const) RETRY_ROWS.push({ stored, before: true, reader })
     // Another reply cannot be picked while the replies cannot be read; "nothing" is covered above.
-    for (const reader of stored ? ['edited', 'deleted'] as const : ['edited'] as const) RETRY_ROWS.push({ stored, before: false, reader })
+    for (const reader of ['edited', 'deleted'] as const) RETRY_ROWS.push({ stored, before: false, reader })
   }
   const retryTitle = (where: string, row: typeof RETRY_ROWS[number]) =>
     `a kept answer to a reply is settled when its retry row ${where}is tapped again: ${row.stored ? 'written' : 'lost'}, replies read ${row.before ? 'before the tap' : 'by the tap'}, reader ${row.reader}`

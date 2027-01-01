@@ -1585,9 +1585,18 @@ async function retryReply() {
   } finally {
     if (isAccountRequestCurrent(failed.token)) submitting.value = false
   }
-  // The reply the text answers is looked up in the replies just read, so the send goes to it. One
-  // that is gone is said so, and the retry, no longer for the box as it is, sends nothing.
+  // The reply the text answers is looked up in the replies just read, so the send goes to it.
   await restoreReplyTarget()
+  // That send is known not to be there. A box that is no longer as it left it, answering another reply
+  // or one that is gone (said so above), is not that send: the line closes, and the box stays for a
+  // send of its own.
+  if (commentText.value !== failed.typed || (replyTo.value?.id || returnedReplyToId.value || null) !== failedReplyTarget) {
+    if (failedReply === failed) {
+      failedReply = null
+      replyFailed.value = false
+    }
+    return
+  }
   await onSubmitComment(undefined, failed)
 }
 </script>
