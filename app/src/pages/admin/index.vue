@@ -5153,14 +5153,16 @@ function onBanPrompt(targetId: string, nickname?: string) {
     success: (a) => {
       if (!isAdminSessionOwnerCurrent(owner)) return
       const level = a.tapIndex + 1
+      const warning = level === 1
       const target = adminProfileTarget(nickname, targetId)
       showModerationReason({
-        title: t('admin.banConfirmTitle'),
+        title: t(warning ? 'admin.warnConfirmTitle' : 'admin.banConfirmTitle'),
         content: t('admin.banConfirmBody', {
           target,
           impact: t(`admin.banL${level}`),
         }),
-            placeholderText: t('admin.banReasonPh'),
+        placeholderText: t(warning ? 'admin.warnReasonPh' : 'admin.banReasonPh'),
+        confirmText: warning ? t('admin.warnConfirm') : undefined,
         success: async (r) => {
           if (!r.confirm || !isAdminSessionOwnerCurrent(owner) || moderationMutationBusy(mutationKey)) return
           const reason = moderationReasonOrNotify(r.content)
@@ -5180,10 +5182,10 @@ function onBanPrompt(targetId: string, nickname?: string) {
               if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
             })
             if (isAdminSessionOwnerCurrent(owner)) {
-              uni.showToast({ title: t('admin.toastBanApplied'), icon: 'success' })
+              uni.showToast({ title: t(warning ? 'admin.toastWarned' : 'admin.toastBanApplied'), icon: 'success' })
             }
           } catch (err: any) {
-            showAdminRequestError(err, t('admin.toastBanFailed'))
+            showAdminRequestError(err, t(warning ? 'admin.toastWarnFailed' : 'admin.toastBanFailed'))
           } finally {
             if (isAdminSessionOwnerCurrent(owner)) endModerationMutation(mutationKey)
           }
