@@ -763,8 +763,20 @@ function showBlockedConversation() {
   peerOnline.value = false
 }
 
+/* A block lifted elsewhere reopens the conversation. Under another page that
+   waits for onPageShow; a lift that lands while this page is in front (an
+   unblock left behind still answering) reopens it here. */
+function reopenIfUnblocked(): boolean {
+  if (!blockedByCurrentUser.value || blockedIds.value.has(otherUserId.value)) return false
+  blockedByCurrentUser.value = false
+  conversationSetupStarted = false
+  void retryConversationAccess()
+  return true
+}
+
 watch(() => !!otherUserId.value && blockedIds.value.has(otherUserId.value), blocked => {
   if (blocked) showBlockedConversation()
+  else if (threadPageInFront()) reopenIfUnblocked()
 })
 
 function isThreadEpochCurrent(expectedEpoch: number): boolean {
@@ -1394,12 +1406,7 @@ function onPageShow() {
   shownBeforeHide = null
   if (!mounted || !id) return
   reportOpenConversation(id)
-  if (blockedByCurrentUser.value && !blockedIds.value.has(otherUserId.value)) {
-    blockedByCurrentUser.value = false
-    conversationSetupStarted = false
-    void retryConversationAccess()
-    return
-  }
+  if (reopenIfUnblocked()) return
   if (!conversationAccessReady.value || conversationUnavailable.value) return
   const epoch = threadEpoch
   const stillShown = () => isThreadEpochCurrent(epoch) && conversationId.value === id

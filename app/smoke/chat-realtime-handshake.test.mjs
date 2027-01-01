@@ -5827,6 +5827,18 @@ test('no "New message" toast for the conversation being read, but still for the 
     })
     assert.deepEqual(toasts, ['msg.newMessage', 'msg.newMessage', 'msg.newMessage'],
       'the thread shown beside the inbox is being read')
+
+    // Seen on arrival, then left for another page before the handler settles.
+    foregroundRoute = 'pages/chat/index'
+    const seen = onNewMessage({
+      id: '33333333-3333-4333-8333-333333333336',
+      conversation_id: openConv, sender_id: peer, content: 'one more photo',
+      message_type: 'text', is_read: false, created_at: '2026-09-04T00:00:06.000Z',
+    })
+    foregroundRoute = 'pages/detail/index'
+    await seen
+    assert.deepEqual(toasts, ['msg.newMessage', 'msg.newMessage', 'msg.newMessage'],
+      'a message read on arrival is not announced afterwards')
   } finally {
     module.setOpenConversation(null)
     unread.stopListening()

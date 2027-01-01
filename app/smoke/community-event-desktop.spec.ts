@@ -40,6 +40,33 @@ const placeholderFits = (page: Page) => page.locator('.cx-hdr:visible .cx-search
   const content = input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
   return words.length > 0 && context.measureText(words).width <= content
 })
+/**
+ * Sets the header's sans-serif text in IPA P Gothic, of the faces the Playwright image installs the one
+ * that widens it most, after checking that this machine has it. The word mark keeps its own face.
+ */
+async function wideHeaderFont(page: Page) {
+  expect(await page.evaluate(() => {
+    const context = document.createElement('canvas').getContext('2d')!
+    const width = (family: string) => { context.font = `14px ${family}`; return context.measureText('Search topics').width }
+    return width('monospace') !== width('serif') && width('IPAPGothic, monospace') === width('IPAPGothic, serif')
+  })).toBe(true)
+  await page.addStyleTag({ content: '.cx-hdr :not(.cx-wm, .cx-wm *) { font-family: IPAPGothic !important; }' })
+}
+/** Children of the header's row and of its right side that leave their box or cover the next one. */
+const crowded = (page: Page) => page.locator('.cx-hdr:visible .cx-hdr-in').evaluate((row) => {
+  const found: string[] = []
+  for (const box of [row, row.querySelector('.cx-right')!]) {
+    const outer = box.getBoundingClientRect()
+    const items = [...box.children].map(child => ({ name: child.className, rect: child.getBoundingClientRect() }))
+      .filter(item => item.rect.width > 0)
+    items.forEach((item, index) => {
+      if (item.rect.left < outer.left - 0.5 || item.rect.right > outer.right + 0.5) found.push(`${item.name} leaves its row`)
+      const next = items[index + 1]
+      if (next && item.rect.right > next.rect.left + 0.5) found.push(`${item.name} covers ${next.name}`)
+    })
+  }
+  return found
+})
 
 for (const width of [390, 768, 1280]) {
   test.describe(`event chrome at ${width}px`, () => {
@@ -125,6 +152,20 @@ test.describe('desktop event navigation', () => {
       await page.goto(`/#${path}`, { waitUntil: 'networkidle' })
       await expect(page.locator('.cx-hdr:visible .cx-ava')).toBeVisible()
       await expect(page.locator('.cx-hdr:visible .language-choice')).toHaveCount(0)
+    })
+  }
+
+  // The search keeps its whole placeholder whichever sans-serif face the system picks.
+  for (const width of [1024, 1279, 1280]) for (const lang of ['en', 'zh'] as const) for (const guest of [true, false]) {
+    test(`header search fits its placeholder in a wide font at ${width}px in ${lang}${guest ? ' signed out' : ''}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 })
+      await fixture(page, { guest, lang })
+      await page.goto('/#/pages/plaza/index', { waitUntil: 'networkidle' })
+      await expect(page.locator(guest ? '.cx-hdr:visible .cx-join' : '.cx-hdr:visible .cx-ava')).toBeVisible()
+      await wideHeaderFont(page)
+      expect(await placeholderFits(page)).toBe(true)
+      expect(await crowded(page)).toEqual([])
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     })
   }
 
