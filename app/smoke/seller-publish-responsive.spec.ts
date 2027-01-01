@@ -352,6 +352,85 @@ test.describe('profile moderation', () => {
     expect(f.deletes).toHaveLength(1)
   })
 
+  /* Two columns: the right column opens the conversation again once an unblock left behind is stored. */
+  test.describe('an unblock stored after the right column read the conversation', () => {
+    async function unblockLeftBehind(page: Page, options: { refuseUnblock?: boolean; gone?: boolean } = {}) {
+      await page.setViewportSize({ width: 1280, height: 800 })
+      const f = await fixture(page, { refuseUnblock: options.refuseUnblock })
+      f.conversations.push({ id: CONV, buyer_id: ME, seller_id: PEER, buyer: profile, seller: peer, item: null, is_direct: true })
+      await page.goto('/#/pages/messages/index')
+      await page.locator('.conv-item').click()
+      const pane = page.locator('.msg-thread-pane')
+      await expect(pane.locator('.msg-input textarea')).toBeVisible()
+      await page.evaluate(id => (window as any).uni.navigateTo({ url: `/pages/seller/index?id=${id}` }), PEER)
+      await page.locator('.seller-actions').getByRole('button', { name: en['a11y.more'], exact: true }).click()
+      await page.getByText(en['chat.blockUser'], { exact: true }).click()
+      await page.locator('.uni-modal__btn_primary').click()
+      const unblock = page.locator('.blocked-state').getByRole('button', { name: en['plaza.unblock'], exact: true })
+      await expect(unblock).toBeVisible()
+      // While the block stands (or the conversation is gone) the server answers the conversation as PostgREST does when it has no row.
+      let unblocked = false
+      let reads = 0
+      await page.route('**/rest/v1/conversations?**', route => {
+        if (!(route.request().headers().accept || '').includes('vnd.pgrst.object')) return route.fallback()
+        reads += 1
+        if (unblocked && !options.gone) return route.fallback()
+        return route.fulfill({ status: 406, contentType: 'application/json', body: JSON.stringify({
+          code: 'PGRST116', details: 'The result contains 0 rows', hint: null, message: 'JSON object requested, multiple (or no) rows returned',
+        }) })
+      })
+      let release!: () => void
+      const held = new Promise<void>(resolve => { release = resolve })
+      await page.route('**/rest/v1/blocks?**', async route => {
+        if (route.request().method() === 'DELETE') await held
+        await route.fallback()
+      })
+      const isDelete = (request: { method(): string; url(): string }) => request.method() === 'DELETE' && new URL(request.url()).pathname.endsWith('/blocks')
+      const requested = page.waitForRequest(isDelete)
+      await unblock.click()
+      await requested
+      const emptyAnswer = page.waitForResponse(response => response.status() === 406 && new URL(response.url()).pathname.endsWith('/conversations'))
+      await page.locator('.secondary-page--seller .back-btn').click()
+      await emptyAnswer
+      await expect(pane.locator('.cu-title')).toHaveText(en['chat.unavailableTitle'])
+      const readsBefore = reads
+      const removed = page.waitForResponse(response => isDelete(response.request()))
+      unblocked = !options.refuseUnblock
+      release()
+      const answer = await removed
+      return { f, pane, answer, readsBefore, reads: () => reads }
+    }
+    // Two frames: what the answer started has been drawn by then.
+    const drawn = (page: Page) => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+
+    test('the right column shows the message box again', async ({ page }) => {
+      const { f, pane, answer } = await unblockLeftBehind(page)
+      expect(answer.ok()).toBe(true)
+      await expect(pane.locator('.msg-input textarea')).toBeVisible()
+      await expect(pane.locator('.chat-unavailable')).toHaveCount(0)
+      expect(f.deletes).toHaveLength(1)
+    })
+
+    test('control: a refused unblock leaves it closed', async ({ page }) => {
+      const { pane, answer, readsBefore, reads } = await unblockLeftBehind(page, { refuseUnblock: true })
+      expect(answer.status()).toBe(503)
+      await drawn(page)
+      await expect(pane.locator('.cu-title')).toHaveText(en['chat.unavailableTitle'])
+      await expect(pane.locator('.msg-input textarea')).toHaveCount(0)
+      expect(reads()).toBe(readsBefore)
+    })
+
+    test('a conversation that is gone is asked for once more and stays closed', async ({ page }) => {
+      const { pane, answer, readsBefore, reads } = await unblockLeftBehind(page, { gone: true })
+      expect(answer.ok()).toBe(true)
+      await expect.poll(reads).toBe(readsBefore + 1)
+      await drawn(page)
+      await expect(pane.locator('.cu-title')).toHaveText(en['chat.unavailableTitle'])
+      await expect(pane.locator('.msg-input textarea')).toHaveCount(0)
+      expect(reads()).toBe(readsBefore + 1)
+    })
+  })
+
   test('a profile open twice follows an unblock on the upper one', async ({ page }) => {
     const f = await fixture(page, { blocked: true })
     const openPages = () => page.evaluate(() => (window as unknown as { getCurrentPages: () => unknown[] }).getCurrentPages().length)

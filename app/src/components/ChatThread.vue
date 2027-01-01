@@ -648,6 +648,9 @@ const moderationAccessFailed = ref(false)
 // link window where a fast tap could send before the asynchronous guard ended.
 const conversationAccessReady = ref(false)
 let conversationSetupStarted = false
+// The server refused this conversation; a block lifted since then owes it another try.
+let closedByServer = false
+let reopenOwed = false
 const convPinned = ref(false)
 const convMuted = ref(false)
 let unsubscribe: (() => void) | null = null
@@ -723,6 +726,8 @@ function resetThreadPrivateState() {
   receiptOwed = false
   reportLoading.cancel()
   conversationSetupStarted = false
+  closedByServer = false
+  reopenOwed = false
   teardownThreadSubscriptions()
   resetOffers()
   resetMeetups()
@@ -777,6 +782,22 @@ function reopenIfUnblocked(): boolean {
 watch(() => !!otherUserId.value && blockedIds.value.has(otherUserId.value), blocked => {
   if (blocked) showBlockedConversation()
   else if (threadPageInFront()) reopenIfUnblocked()
+})
+
+/* The server also refuses a conversation while a block of it still stands, so
+   a conversation it closed is asked for again once a block is lifted: at once
+   while this page is in front, else when it is shown (onPageShow). */
+function retryClosedByServer() {
+  closedByServer = false
+  reopenOwed = false
+  conversationSetupStarted = false
+  void retryConversationAccess()
+}
+
+watch(() => blockedIds.value.size, (size, before) => {
+  if (size >= before || !closedByServer) return
+  reopenOwed = true
+  if (threadPageInFront()) retryClosedByServer()
 })
 
 function isThreadEpochCurrent(expectedEpoch: number): boolean {
@@ -1070,6 +1091,7 @@ async function initializeConversationAfterGate() {
 
   if (options?.id) {
     conversationId.value = options.id
+    closedByServer = false
 
     // Resolve the peer before opening any realtime/presence channel. This is
     // intentionally client-side as well as DB-backed: until the new migration
@@ -1116,6 +1138,8 @@ async function initializeConversationAfterGate() {
         moderationAccessFailed.value = true
         conversationSetupStarted = false
         reportBackgroundFailure('chat.fetchConversationDetail', error)
+      } else {
+        closedByServer = true
       }
       uni.showToast({ title: t('chat.unavailableTitle'), icon: 'none' })
       return
@@ -1388,9 +1412,9 @@ watch(conversationId, id => reportOpenConversation(id || null), { immediate: tru
  * for an arriving message. When the page above was no chat, the timeline is
  * still this thread's and the live thread kept it current: the same steps run
  * at once, and what arrived meanwhile is read now. A chat closed because the
- * reader blocked the other person opens again once that block is lifted. A
- * hidden browser tab hides and shows the page too: nothing is torn down for
- * that.
+ * reader blocked the other person opens again once that block is lifted, and
+ * so is one the server refused before a lifted block was stored. A hidden
+ * browser tab hides and shows the page too: nothing is torn down for that.
  */
 let shownBeforeHide: { rows: Message[]; scrollTop: number } | null = null
 
@@ -1412,6 +1436,10 @@ function onPageShow() {
   if (!mounted || !id) return
   reportOpenConversation(id)
   if (reopenIfUnblocked()) return
+  if (reopenOwed) {
+    retryClosedByServer()
+    return
+  }
   if (!conversationAccessReady.value || conversationUnavailable.value) return
   // The page on top may have been this listing's, where it was sold or its sale taken back.
   void refreshItemSnapshot(id)
