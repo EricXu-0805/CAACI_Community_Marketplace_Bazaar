@@ -3089,9 +3089,12 @@ function closeDetail(restoreFocus = true) {
   detailTargetId.value = ''
   detailDialogOpener = null
   if (!restoreFocus || !opener || typeof opener.focus !== 'function') return
-  nextTick(() => {
+  const giveBack = () => {
     if (typeof document === 'undefined' || document.contains(opener)) opener.focus()
-  })
+  }
+  // A reason dialog still in front keeps the focus until it closes, and then hands it on here.
+  if (reasonPrompt.value) reasonFocusHandOff = giveBack
+  else nextTick(giveBack)
 }
 
 // Which panel is open, '' when none: an answer that arrives with nothing in front of the page closes only the
@@ -5130,6 +5133,8 @@ async function confirmReasonPrompt() {
   const content = moderationReasonOrNotify(reasonText.value)
   if (content === null) return
   reasonSending.value = true
+  // Its buttons are disabled while it sends: the dialog itself keeps the focus, not the page behind it.
+  resolveHtmlElement(reasonDialogEl.value)?.focus()
   try {
     if (await prompt.success({ confirm: true, content }) && reasonPrompt.value === prompt) closeReasonPrompt()
   } finally {

@@ -658,3 +658,38 @@ test.describe('a late answer closes only the panel it was given from', () => {
     await expect(page.locator('.detail-body .d-preview')).toContainText('Second target')
   })
 })
+
+test.describe('a reason dialog keeps the focus until it closes', () => {
+  test('a ban from the panel answered before the queue is read again keeps the focus in the dialog, then gives it to the card', async ({ page }) => {
+    await fixture(page)
+    let banned = false
+    let release!: () => void
+    const released = new Promise<void>(resolve => { release = resolve })
+    let arrived!: () => void
+    const held = new Promise<void>(resolve => { arrived = resolve })
+    // After the ban is answered, the queue read that follows it is held.
+    await page.route(url => url.pathname.startsWith('/api/'), async route => {
+      const request = route.request()
+      const resource = new URL(request.url()).searchParams.get('resource') || ''
+      if (request.method() === 'POST') banned = (request.postDataJSON() as Write).action === 'apply_ban'
+      else if (banned && (resource === 'report_queue' || resource === 'reports_grouped')) {
+        arrived()
+        await released
+      }
+      await route.fallback()
+    })
+    await open(page)
+    await page.locator('.detail-body').getByRole('button', { name: text('admin.banAuthor'), exact: true }).click()
+    await page.locator('.uni-actionsheet__cell').filter({ hasText: text('admin.banL2') }).click()
+    await expect(page.locator('.reason-dialog')).toBeFocused()
+    await page.locator('#admin-reason-input textarea').fill('Reviewed evidence')
+    await page.locator('.reason-confirm').click()
+    await held
+    await expect(page.locator('.detail-sheet')).toHaveCount(0)
+    await expect(page.locator('.reason-mask')).toBeVisible()
+    expect(await page.evaluate(() => !!document.activeElement?.closest('.reason-dialog'))).toBe(true)
+    release()
+    await expect(page.locator('.reason-mask')).toHaveCount(0)
+    await expect(page.locator('.card:has(.pill-count)').first().getByRole('button', { name: text('admin.open'), exact: true })).toBeFocused()
+  })
+})
