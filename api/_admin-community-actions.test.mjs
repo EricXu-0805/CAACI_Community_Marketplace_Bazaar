@@ -426,3 +426,54 @@ test('the topic list and the report queue are read through their own functions b
   assert.equal(response.status, 400)
   assert.deepEqual(await response.json(), { error: 'invalid_status' })
 })
+
+test('the hidden topic list answers a removed thumbnail with a short-lived address, in one request per page', async () => {
+  const OTHER_AUTHOR = '55555555-5555-4555-8555-555555555555'
+  const topic = (n, fields) => ({ id: `11111111-1111-4111-8111-11111111111${n}`, status: 'hidden', ...fields })
+  const rows = [
+    topic(1, { author_id: OWNER_DIR, thumbnail: image('a.jpg') }),
+    topic(2, { author_id: OWNER_DIR, thumbnail: image('b.jpg') }),
+    topic(3, { author_id: OTHER_AUTHOR, thumbnail: image('c.jpg') }),
+    topic(4, { author_id: OWNER_DIR, thumbnail: null }),
+  ]
+  const signed = key => `/object/sign/moderation-evidence/${key}?token=synthetic-signature`
+  const calls = []
+  globalThis.fetch = authenticatedFetch(calls, async (url, init) => {
+    if (url.pathname === '/rest/v1/rpc/admin_list_community_posts') return new Response(JSON.stringify(rows), { status: 200 })
+    assert.equal(url.pathname, '/storage/v1/object/sign/moderation-evidence')
+    const { paths } = JSON.parse(init.body)
+    return new Response(JSON.stringify(paths.map(path => path.endsWith('/a.jpg')
+      ? { error: null, path, signedURL: signed(path) }
+      : { error: 'Either the object does not exist or you do not have access to it', path, signedURL: null })), { status: 200 })
+  }, 'operator')
+  const handler = await loadHandler()
+  const response = await handler(request('?resource=community_posts&status=hidden', 'GET'))
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get('cache-control'), 'no-store')
+  const signing = calls.filter(call => call.url.pathname.startsWith('/storage/'))
+  assert.deepEqual(signing.map(call => [call.init.method, JSON.parse(call.init.body)]), [
+    ['POST', { expiresIn: 300, paths: [`items/${OWNER_DIR}/a.jpg`, `items/${OWNER_DIR}/b.jpg`] }],
+  ])
+  assert.deepEqual((await response.json()).data.map(row => row.thumbnail), [
+    `https://supabase.test/storage/v1${signed(`items/${OWNER_DIR}/a.jpg`)}`, image('b.jpg'), image('c.jpg'), null,
+  ])
+})
+
+test('control: the visible topic list asks for no address, and a security administrator is refused before any', async () => {
+  const rows = [{ id: POST_ID, status: 'active', author_id: OWNER_DIR, thumbnail: image('a.jpg') }]
+  for (const [query, role, status] of [
+    ['?resource=community_posts', 'operator', 200],
+    ['?resource=community_posts&status=hidden', 'security_admin', 403],
+  ]) {
+    const calls = []
+    globalThis.fetch = authenticatedFetch(calls, async url => {
+      assert.equal(url.pathname, '/rest/v1/rpc/admin_list_community_posts')
+      return new Response(JSON.stringify(rows), { status: 200 })
+    }, role)
+    const handler = await loadHandler()
+    const response = await handler(request(query, 'GET'))
+    assert.equal(response.status, status, query)
+    if (status === 200) assert.deepEqual(await response.json(), { data: rows })
+    assert.deepEqual(calls.filter(call => call.url.pathname.startsWith('/storage/')), [], query)
+  }
+})
