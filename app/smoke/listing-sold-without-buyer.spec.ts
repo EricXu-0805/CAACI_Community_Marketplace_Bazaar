@@ -414,7 +414,11 @@ for (const which of ['detail', 'profile'] as const) {
   })
 }
 
-test('an undo answered after its page was left does not delete what is written about the next buyer', async ({ page }) => {
+/*
+ * For one listing one request is out at a time. A sale confirmed before an undo is answered goes out after it: the undo
+ * cannot take the later sale back, and its answer finds nothing written about the next buyer that it could delete.
+ */
+test('a sale confirmed before an undo is answered goes out after it, and what is written about its buyer stays', async ({ page }) => {
   const f = await seedListing(page, 'en')
   const copy = messages.en!
   const WORDS = 'Kind and on time'
@@ -434,14 +438,19 @@ test('an undo answered after its page was left does not delete what is written a
   await expect(page.locator('.horz-card')).toBeVisible()
   await page.locator('.horz-card').click()
   f.buyers = [NEXT_BUYER]
-  await sell(page, 'detail', 'en')
+  await button(page, copy['profile.markSold']).click()
+  const dialog = page.getByRole('dialog', { name: copy['profile.markSoldTitle'], exact: true })
+  await button(dialog, copy['profile.markSoldConfirm']).click()
+  await expect(dialog).toBeHidden()
+  await page.waitForTimeout(400)
+  expect(f.item.status, 'the sale waits for the answer').toBe('active')
+  answer()
+  await expect(toast(page)).toHaveText(copy['profile.markedSold'])
+  expect(f.sale?.buyer).toEqual(NEXT_BUYER)
   await rate.click()
   await expect(sheet).toContainText(NEXT_BUYER.name)
   await sheet.locator('[role="radio"]').nth(3).click()
   await sheet.locator('textarea').fill(WORDS)
-  const answered = page.waitForResponse(result => result.url().endsWith('/rpc/undo_item_sale'))
-  answer()
-  await (await answered).finished()
   await button(sheet, copy['a11y.close']).click()
   await expect(sheet).toHaveCount(0)
   await rate.click()
