@@ -171,7 +171,7 @@ test('a failed list read leaves the detail and moderation action available', asy
   expect(submitted.postDataJSON()).toMatchObject({ action: 'takedown_content', target_type: 'item', target_id: TARGET })
 })
 
-test('content somebody else has just removed says so, closes the detail and leaves its report in the list', async ({ page }) => {
+test('content somebody else has just removed says so, keeps its report open where it is read and reads it again', async ({ page }) => {
   await fixture(page)
   await open(page)
   await expect(page.locator('.target-report')).toHaveCount(3)
@@ -189,12 +189,17 @@ test('content somebody else has just removed says so, closes the detail and leav
   await page.locator('#admin-reason-input textarea').fill('Reviewed evidence')
   await page.locator('.reason-confirm').click()
   await expect(page.locator('uni-toast')).toContainText(text('admin.toastContentGone'))
-  await expect(page.locator('.detail-sheet')).toHaveCount(0)
+  // The report still has to be resolved: it stays open as after a removal of one's own, and the reason dialog has its answer.
+  await expect(page.locator('.detail-sheet')).toBeVisible()
+  await expect(page.locator('.reason-mask')).toHaveCount(0)
+  await expect(page.locator('.detail-body').getByRole('status').filter({ hasText: text('admin.removedNext') })).toBeVisible()
   await expect(page.locator('.card:has(.pill-count)')).toHaveCount(2)
-  // One write and one new read of the list, also after a moment in which another could have gone out.
-  await expect.poll(() => seen.length).toBe(2)
+  // One write, one read each of the list and its count, and the report read again with its reports and sanctions,
+  // also after a moment in which another could have gone out.
+  const expected = ['takedown_content', 'report_queue', 'stats', 'report', 'target_reports', 'profile_suspensions'].sort()
+  await expect.poll(() => seen.length).toBe(expected.length)
   await page.waitForTimeout(300)
-  expect(seen).toEqual(['takedown_content', 'report_queue'])
+  expect([...seen].sort()).toEqual(expected)
 })
 
 test('the reason for a ban is asked over the menu of its levels, and the menu lies over the detail', async ({ page }) => {

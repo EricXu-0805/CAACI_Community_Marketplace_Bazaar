@@ -124,18 +124,30 @@ test('partial photo removal shows a persistent warning instead of a complete-suc
 })
 
 test('a removal somebody else was faster with reads the open tab again; another refusal is only told', async () => {
-  const javascript = ts.transpileModule(functionBlock('onTakedownContent', 'openUser'), {
+  // A whole function, async or not, from its first line to its closing brace at the start of a line.
+  const whole = name => {
+    const at = source.search(new RegExp(`(?:async )?function ${name}\\(`))
+    assert.notEqual(at, -1, `${name} exists`)
+    return source.slice(at, source.indexOf('\n}\n', at) + 2)
+  }
+  // The real goneMeanwhile of item 4 c and the check it asks whether the panel shows this target.
+  const javascript = ts.transpileModule([functionBlock('onTakedownContent', 'openUser'), whole('detailReportFor'), whole('goneMeanwhile')].join('\n'), {
     compilerOptions: { module: ts.ModuleKind.None, target: ts.ScriptTarget.ES2022 },
   }).outputText
-  const remove = async (refusal, sessionEnds = false) => {
+  const remove = async (refusal, sessionEnds = false, shown = null) => {
     const seen = [], owner = { key: 'synthetic' }
     let ask, current = true
     const deps = {
+      detailOpen: { value: !!shown }, detailKind: { value: 'report' }, detailRow: { value: shown },
+      showRemovedInDetail: async row => {
+        assert.equal(row, shown)
+        seen.push('panel read again')
+      },
       showModerationReason: options => { ask = options },
       captureAdminSessionOwner: () => owner, takedownMutationKey: () => 'target',
       moderationMutationBusy: () => false, isAdminSessionOwnerCurrent: () => current,
       moderationReasonOrNotify: () => 'spam', beginModerationMutation: () => true,
-      boundedAuditField: value => value, t: key => key,
+      boundedAuditField: value => value, reportKindWords: value => value, t: key => key,
       endModerationMutation: () => seen.push('unlocked'),
       apiPost: async () => {
         seen.push('write')
@@ -160,6 +172,11 @@ test('a removal somebody else was faster with reads the open tab again; another 
   }
   assert.deepEqual(await remove('admin_mutation_not_found'), [
     'write', 'detail closed', 'admin.toastContentGone', 'read community_posts', 'unlocked',
+  ])
+  // A panel that shows this target's report stays open and reads it again (item 3 c).
+  const report = { id: 'synthetic-report', target_type: 'post', target_id: 'synthetic-target' }
+  assert.deepEqual(await remove('admin_mutation_not_found', false, report), [
+    'write', 'admin.toastContentGone', 'read community_posts', 'panel read again', 'unlocked',
   ])
   assert.deepEqual(await remove('admin_mutation_conflict'), ['write', 'admin.toastTakedownFailed', 'unlocked'])
   // Locked or signed in with another token meanwhile: nothing of the new session is closed or read.

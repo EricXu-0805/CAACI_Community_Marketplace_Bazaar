@@ -261,9 +261,11 @@ test('a topic somebody else has just removed says so and leaves the list', async
   await expect(page.locator('uni-toast')).toContainText(text('admin.toastContentGone'))
   await expect(card).toHaveCount(0)
   await expect(page.locator(`.card[data-topic-id="${kept.id}"]`)).toBeVisible()
-  // One write and one new read of the list, also after a moment in which another could have gone out.
+  // One write and one new read each of the list and its count (item 4), also after a moment in which another could have gone out.
+  const expected = ['takedown_content', 'community_posts', 'stats'].sort()
+  await expect.poll(() => seen.length).toBe(expected.length)
   await page.waitForTimeout(300)
-  expect(seen).toEqual(['takedown_content', 'community_posts'])
+  expect([...seen].sort()).toEqual(expected)
 })
 
 for (const role of ['operator', 'owner'] as const) {
@@ -449,5 +451,19 @@ test.describe('a reason stays until the request has an answer', () => {
     await expect(page.getByRole('button', { name: 'Unlock', exact: true })).toBeVisible()
     await expect(dialog).toHaveCount(0)
     await expect(page.locator('.reason-mask')).toHaveCount(0)
+  })
+
+  test('the notice of a refusal stands above the dialog that stays', async ({ page }) => {
+    const { dialog, posts, box, mask } = await openLockDialog(page)
+    await box.fill(REASON)
+    await dialog.locator('.reason-confirm').click()
+    await expect.poll(() => posts.length).toBe(1)
+    posts[0].answer({ status: 409, json: { error: 'admin_mutation_conflict' } })
+    const toast = page.locator('uni-toast').filter({ hasText: text('admin.toastMutationConflict') })
+    await expect(toast).toBeVisible()
+    await expect(dialog).toBeVisible()
+    const zIndex = (shown: Locator) => shown.evaluate(node => Number(getComputedStyle(node).zIndex))
+    expect(await zIndex(mask)).toBe(1200)
+    expect(await zIndex(toast)).toBeGreaterThan(1200)
   })
 })

@@ -5359,13 +5359,8 @@ function onTakedownContent(row: any) {
         }
         return true
       } catch (err: any) {
-        if (err?.message === 'admin_mutation_not_found' && isAdminSessionOwnerCurrent(owner)) {
-          // Somebody else has removed it since the list was read.
-          closeDetail()
-          uni.showToast({ title: t('admin.toastContentGone'), icon: 'none' })
-          await loadTab(activeTab.value, owner)
-          return true
-        }
+        // Somebody else has removed it since the list was read: a report about it stays open where it is read.
+        if (await goneMeanwhile(err, owner, t('admin.toastContentGone'), row)) return true
         showAdminRequestError(err, t('admin.toastTakedownFailed'))
         return false
       } finally {
