@@ -222,3 +222,171 @@ test('an old account response cannot fill the next account detail', async ({ pag
   await expect(page.locator('.detail-body')).not.toContainText('First note')
   await expect(page.locator('.target-reports')).toHaveCount(0)
 })
+
+test.describe('earlier sanctions of the author', () => {
+  const DAY = 86_400_000
+  const sanctionId = (n: number) => `70430000-0000-4000-8000-${String(n).padStart(12, '0')}`
+  const sanction = (n: number, level: number, startedDaysAgo: number, fields: { ends_at?: string | null, lifted_at?: string | null } = {}) => {
+    const started = new Date(Date.now() - startedDaysAgo * DAY).toISOString()
+    return {
+      id: sanctionId(n), level, reason: `Sanction reason ${n}`, category: 'admin',
+      started_at: started, ends_at: null, lifted_at: null, appeal_note: null, created_at: started,
+      ...fields,
+    }
+  }
+  const inDays = (days: number) => new Date(Date.now() + days * DAY).toISOString()
+  const history = () => [
+    sanction(4, 2, 1, { ends_at: inDays(2) }),
+    sanction(3, 3, 20, { ends_at: inDays(-13) }),
+    sanction(2, 3, 40, { ends_at: inDays(-33), lifted_at: inDays(-38) }),
+    sanction(1, 1, 60),
+  ]
+  const restricted = (level: number, time: string) => text('admin.alreadyRestricted')
+    .replace('{level}', String(level)).replace('{time}', time).trim()
+  const restrictedPrefix = text('admin.alreadyRestricted').split('{level}')[0].trim()
+
+  // Registered after the shared fixture, so it answers this resource first.
+  async function sanctionsRoute(page: Page, answer: (route: Route, count: number) => Promise<void>) {
+    let count = 0
+    await page.route(url => url.pathname.startsWith('/api/') && url.searchParams.get('resource') === 'profile_suspensions', route => {
+      expect(new URL(route.request().url()).searchParams.get('profile_id')).toBe(OWNER)
+      return answer(route, ++count)
+    })
+  }
+  const held = () => {
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    return { gate, release }
+  }
+  async function chooseLevel(page: Page, level: string) {
+    await page.locator('.detail-body').getByRole('button', { name: text('admin.banAuthor'), exact: true }).click()
+    await page.locator('.uni-actionsheet__cell').filter({ hasText: text(level) }).click()
+  }
+
+  test('the panel lists every earlier sanction and only the one in force reads active', async ({ page }) => {
+    await fixture(page)
+    await sanctionsRoute(page, route => route.fulfill({ json: { data: history() } }))
+    await open(page)
+    const rows = page.locator('.past-sanctions .past-sanction')
+    await expect(rows).toHaveCount(4)
+    await expect(rows.filter({ hasText: text('admin.pillActive') })).toHaveCount(1)
+    await expect(page.locator(`.past-sanction[data-sanction-id="${sanctionId(4)}"]`)).toContainText(text('admin.pillActive'))
+    await expect(page.locator(`.past-sanction[data-sanction-id="${sanctionId(3)}"]`)).toContainText(text('admin.pillExpired'))
+    await expect(page.locator(`.past-sanction[data-sanction-id="${sanctionId(2)}"]`)).toContainText(text('admin.pillLifted'))
+    await expect(page.locator(`.past-sanction[data-sanction-id="${sanctionId(1)}"]`)).toContainText(text('suspended.l1Name'))
+    await expect(page.locator('.past-sanctions')).not.toContainText(text('admin.noSanctions'))
+  })
+
+  test('the newest five stand first and the rest wait behind show more, the actions still in reach at 390px', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await fixture(page, route => route.fulfill({ json: { data: single } }))
+    const many = Array.from({ length: 7 }, (_, i) => sanction(20 - i, 3, i + 10, { ends_at: inDays(-i - 3) }))
+    await sanctionsRoute(page, route => route.fulfill({ json: { data: many } }))
+    await open(page)
+    const rows = page.locator('.past-sanctions .past-sanction')
+    await expect(rows).toHaveCount(5)
+    await expect(rows.first()).toHaveAttribute('data-sanction-id', sanctionId(20))
+    await page.locator('.past-sanctions').getByRole('button', { name: text('detail.showMore'), exact: true }).click()
+    await expect(rows).toHaveCount(7)
+    const ban = page.locator('.detail-body').getByRole('button', { name: text('admin.banAuthor'), exact: true })
+    await ban.scrollIntoViewIfNeeded()
+    await expect(ban).toBeInViewport()
+  })
+
+  test('choosing a level waits for the sanctions before one dialog names the one in force', async ({ page }) => {
+    await fixture(page)
+    const second = held()
+    const rows = history()
+    await sanctionsRoute(page, async (route, count) => {
+      if (count > 1) await second.gate
+      await route.fulfill({ json: { data: rows } })
+    })
+    await open(page)
+    await expect(page.locator('.past-sanctions .past-sanction')).toHaveCount(4)
+    const asked = page.waitForRequest(r => new URL(r.url()).searchParams.get('resource') === 'profile_suspensions')
+    await chooseLevel(page, 'admin.banL3')
+    await asked
+    const loading = page.locator('.uni-toast__content').filter({ hasText: text('admin.loading') })
+    await expect(loading).toBeVisible()
+    await expect(page.locator('.reason-dialog')).toHaveCount(0)
+    second.release()
+    await expect(page.locator('.reason-dialog')).toHaveCount(1)
+    const end = await page.evaluate(iso => new Date(iso).toLocaleString(), rows[0].ends_at as string)
+    await expect(page.locator('#admin-reason-impact')).toContainText(restricted(2, end))
+    await expect(loading).toBeHidden()
+  })
+
+  test('a permanent restriction in force is named with its permanent end', async ({ page }) => {
+    await fixture(page)
+    await sanctionsRoute(page, route => route.fulfill({ json: { data: [sanction(5, 5, 3, { ends_at: 'infinity' })] } }))
+    await open(page)
+    await chooseLevel(page, 'admin.banL3')
+    await expect(page.locator('#admin-reason-impact')).toContainText(restricted(5, text('admin.permanent')))
+  })
+
+  test('while the panel read is out it says loading, not none', async ({ page }) => {
+    await fixture(page)
+    const first = held()
+    const asked = page.waitForRequest(r => new URL(r.url()).searchParams.get('resource') === 'profile_suspensions')
+    await sanctionsRoute(page, async route => {
+      await first.gate
+      await route.fulfill({ json: { data: [] } })
+    })
+    await open(page)
+    await asked
+    await expect(page.locator('.past-sanctions')).toContainText(text('admin.loading'))
+    await expect(page.locator('.past-sanctions')).not.toContainText(text('admin.noSanctions'))
+    first.release()
+    await expect(page.locator('.past-sanctions')).toContainText(text('admin.noSanctions'))
+  })
+
+  test('a failed read says so in the panel and in the dialog', async ({ page }) => {
+    await fixture(page)
+    await sanctionsRoute(page, route => route.fulfill({ status: 503, json: { error: 'unavailable' } }))
+    await open(page)
+    await expect(page.locator('.past-sanctions')).toContainText(text('admin.sanctionsFailed'))
+    await chooseLevel(page, 'admin.banL3')
+    await expect(page.locator('#admin-reason-impact')).toContainText(text('admin.sanctionsFailed'))
+  })
+
+  test('a level chosen while the report list is out leaves that list to finish', async ({ page }) => {
+    const list = held()
+    await fixture(page, async (route, target) => {
+      if (target === TARGET) await list.gate
+      await route.fulfill({ json: { data: target === TARGET ? reports : single } })
+    })
+    const started = page.waitForRequest(r => new URL(r.url()).searchParams.get('resource') === 'target_reports')
+    await open(page)
+    await started
+    await chooseLevel(page, 'admin.banL3')
+    await expect(page.locator('.reason-dialog')).toHaveCount(1)
+    await page.locator('.reason-cancel').click()
+    const finished = page.waitForResponse(r => new URL(r.url()).searchParams.get('resource') === 'target_reports')
+    list.release()
+    await finished
+    await expect(page.locator('.target-report')).toHaveCount(3)
+  })
+
+  test('after a failed sanctions read the report and the dialog still work', async ({ page }) => {
+    await fixture(page)
+    await sanctionsRoute(page, route => route.fulfill({ status: 503, json: { error: 'unavailable' } }))
+    await open(page)
+    await expect(page.locator('.target-report')).toHaveCount(3)
+    await expect(page.locator('.detail-body .d-preview')).toContainText('First target')
+    await chooseLevel(page, 'admin.banL3')
+    await page.locator('#admin-reason-input textarea').fill('Reviewed evidence')
+    const write = page.waitForRequest(r => r.method() === 'POST' && r.url().includes('/api/admin'))
+    await page.locator('.reason-confirm').click()
+    expect((await write).postDataJSON()).toMatchObject({ action: 'apply_ban', target_id: OWNER, level: 3 })
+  })
+
+  test('with only an expired restriction the dialog names none', async ({ page }) => {
+    await fixture(page)
+    await sanctionsRoute(page, route => route.fulfill({ json: { data: [history()[1]] } }))
+    await open(page)
+    await chooseLevel(page, 'admin.banL3')
+    await expect(page.locator('.reason-dialog')).toHaveCount(1)
+    await expect(page.locator('#admin-reason-impact')).not.toContainText(restrictedPrefix)
+    await expect(page.locator('#admin-reason-impact')).not.toContainText(text('admin.sanctionsFailed'))
+  })
+})

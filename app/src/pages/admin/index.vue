@@ -852,7 +852,7 @@
       v-if="detailOpen"
       ref="detailDialogEl"
       class="detail-sheet open"
-      :class="{ 'detail-sheet-reports': detailReports.length > 1 || detailSnapshotFields.length > 0 }"
+      :class="{ 'detail-sheet-reports': detailReports.length > 1 || detailSnapshotFields.length > 0 || (detailSanctions && detailSanctions.length > 0) }"
       role="dialog"
       aria-modal="true"
       aria-labelledby="admin-detail-title"
@@ -873,6 +873,22 @@
           <text class="d-row"><text class="d-key">{{ t('admin.dReporter') }}</text>{{ detailRow.reporter_nickname }} ({{ detailRow.reporter_email || '—' }})</text>
           <text class="d-row"><text class="d-key">{{ t('admin.dTarget') }}</text>{{ detailRow.target_type }} {{ detailRow.target_id }}</text>
           <text class="d-row"><text class="d-key">{{ t('admin.dAuthor') }}</text>{{ detailRow.target_user_nickname || detailRow.target_user_id || '—' }}</text>
+          <view v-if="detailRow.target_user_id" class="past-sanctions">
+            <text class="d-row d-key">{{ t('admin.pastSanctions') }}</text>
+            <text v-if="detailSanctionsError" class="d-row" role="status">{{ t('admin.sanctionsFailed') }}</text>
+            <text v-else-if="!detailSanctions" class="d-row" role="status">{{ t('admin.loading') }}</text>
+            <text v-else-if="!detailSanctions.length" class="d-row">{{ t('admin.noSanctions') }}</text>
+            <template v-else>
+              <view v-for="s in shownSanctions" :key="s.id" class="d-row past-sanction" :data-sanction-id="s.id">
+                <text>{{ sanctionLine(s) }}</text>
+                <text v-if="s.lifted_at" class="pill pill-lifted">{{ t('admin.pillLifted') }} {{ fmtTime(s.lifted_at) }}</text>
+                <text v-else-if="s.level === 1" class="pill pill-expired">{{ t('suspended.l1Name') }}</text>
+                <text v-else-if="isExpired(s.ends_at)" class="pill pill-expired">{{ t('admin.pillExpired') }}</text>
+                <text v-else class="pill pill-active">{{ t('admin.pillActive') }}</text>
+              </view>
+              <view v-if="!detailSanctionsExpanded && detailSanctions.length > 5" class="mini-btn" role="button" tabindex="0" @click="detailSanctionsExpanded = true">{{ t('detail.showMore') }}</view>
+            </template>
+          </view>
           <view v-if="detailSnapshotFields.length" class="report-snapshot">
             <text class="d-row d-key">{{ t('admin.reportSnapshot') }}</text>
             <view v-for="field in detailSnapshotFields" :key="field.name" :data-snapshot-field="field.name" class="d-row">
@@ -1054,6 +1070,12 @@ interface SuspensionRow {
   issued_by: string | null; issued_by_nickname: string | null
   lifted_by: string | null; lifted_by_nickname: string | null
 }
+// One earlier sanction of a person, as resource profile_suspensions answers it.
+interface SanctionRow {
+  id: string; level: number; reason: string; category: string
+  started_at: string; ends_at: string | null; lifted_at: string | null
+  appeal_note: string | null; created_at: string
+}
 interface AppealRow {
   id: string; profile_id: string; profile_nickname: string; profile_avatar_url: string | null
   level: number; reason: string; ends_at: string | null; appeal_note: string
@@ -1109,7 +1131,7 @@ interface AdminSessionOwner {
   readonly key: string
 }
 
-type AdminRequestScope = 'tab-load' | 'stats' | 'reports' | 'plaza' | 'tokens' | 'search-users' | 'linked-accounts' | 'detail' | 'banner-upload'
+type AdminRequestScope = 'tab-load' | 'stats' | 'reports' | 'plaza' | 'tokens' | 'search-users' | 'linked-accounts' | 'detail' | 'banner-upload' | 'sanctions'
 
 interface AdminRequestOwner extends AdminSessionOwner {
   readonly requestScope: AdminRequestScope
@@ -1804,6 +1826,21 @@ function isStrictSuspensionRow(value: unknown): value is SuspensionRow {
     && isNullableAdminString(value.issued_by_nickname)
     && isNullableAdminUuid(value.lifted_by)
     && isNullableAdminString(value.lifted_by_nickname)
+}
+
+function isStrictSanctionRow(value: unknown): value is SanctionRow {
+  if (!hasExactAdminKeys(value, [
+    'id', 'level', 'reason', 'category', 'started_at', 'ends_at', 'lifted_at', 'appeal_note', 'created_at',
+  ])) return false
+  return isAdminUuid(value.id)
+    && isAdminSafeInteger(value.level, 1, 5)
+    && typeof value.reason === 'string'
+    && typeof value.category === 'string'
+    && isAdminIsoTimestamp(value.started_at)
+    && isAdminSuspensionEnd(value.ends_at)
+    && isNullableAdminTimestamp(value.lifted_at)
+    && isNullableAdminString(value.appeal_note)
+    && isAdminIsoTimestamp(value.created_at)
 }
 
 function isStrictAppealRow(value: unknown): value is AppealRow {
@@ -2933,6 +2970,11 @@ const detailRow = ref<any>(null)
 const detailError = ref(false)
 const detailReports = ref<TargetReportRow[]>([])
 const detailReportsError = ref(false)
+// The author's earlier sanctions: null until their read answers.
+const detailSanctions = ref<SanctionRow[] | null>(null)
+const detailSanctionsError = ref(false)
+const detailSanctionsExpanded = ref(false)
+const shownSanctions = computed(() => (detailSanctions.value || []).slice(0, detailSanctionsExpanded.value ? undefined : 5))
 // The content stored with a report, as far as the API passes it on for its kind.
 const detailSnapshot = computed(() => {
   const snapshot = detailRow.value?.target_snapshot
@@ -3005,6 +3047,9 @@ function closeDetail(restoreFocus = true) {
   detailError.value = false
   detailReports.value = []
   detailReportsError.value = false
+  detailSanctions.value = null
+  detailSanctionsError.value = false
+  detailSanctionsExpanded.value = false
   detailTargetId.value = ''
   detailDialogOpener = null
   if (!restoreFocus || !opener || typeof opener.focus !== 'function') return
@@ -3834,6 +3879,9 @@ function resetAdminPrivateState() {
   detailError.value = false
   detailReports.value = []
   detailReportsError.value = false
+  detailSanctions.value = null
+  detailSanctionsError.value = false
+  detailSanctionsExpanded.value = false
   detailTargetId.value = ''
   detailDialogOpener = null
   loading.value = false
@@ -4323,6 +4371,17 @@ async function refreshAll() {
   ])
 }
 
+async function readSanctions(profileId: string, request: AdminRequestOwner): Promise<SanctionRow[]> {
+  const rows = await apiGet<unknown>({ resource: 'profile_suspensions', profile_id: profileId }, request)
+  if (!isStrictAdminRows(rows, isStrictSanctionRow)) throw new Error('admin_response_invalid')
+  return rows
+}
+
+function sanctionLine(s: SanctionRow): string {
+  const span = s.level === 1 ? fmtTime(s.started_at) : `${fmtTime(s.started_at)} \u2013 ${fmtSuspensionEnd(s.ends_at)}`
+  return `L${s.level} \u00b7 ${s.reason} \u00b7 ${span}`
+}
+
 async function loadAdminDetail(
   kind: 'report' | 'suspension',
   id: string,
@@ -4341,6 +4400,9 @@ async function loadAdminDetail(
   detailError.value = false
   detailReports.value = []
   detailReportsError.value = false
+  detailSanctions.value = null
+  detailSanctionsError.value = false
+  detailSanctionsExpanded.value = false
   detailLoading.value = true
   detailOpen.value = true
   try {
@@ -4357,6 +4419,13 @@ async function loadAdminDetail(
   }
   if (kind !== 'report' || !requestIsCurrent() || !detailRow.value) return
   const row = detailRow.value
+  // Beside the report list, not after it.
+  const sanctionsRead = row.target_user_id
+    ? readSanctions(row.target_user_id, request).then(
+      rows => { if (requestIsCurrent()) detailSanctions.value = rows },
+      () => { if (requestIsCurrent()) detailSanctionsError.value = true },
+    )
+    : undefined
   try {
     const rows = await apiGet<unknown>({
       resource: 'target_reports', target_type: row.target_type, target_id: row.target_id, limit: '100',
@@ -4366,6 +4435,7 @@ async function loadAdminDetail(
   } catch {
     if (requestIsCurrent()) detailReportsError.value = true
   }
+  await sanctionsRead
 }
 
 function retryDetail() {
@@ -5150,17 +5220,32 @@ function onBanPrompt(targetId: string, nickname?: string) {
       t('admin.banL4'),
       t('admin.banL5'),
     ],
-    success: (a) => {
+    success: async (a) => {
       if (!isAdminSessionOwnerCurrent(owner)) return
       const level = a.tapIndex + 1
       const warning = level === 1
       const target = adminProfileTarget(nickname, targetId)
+      // A scope of its own: this read cancels none of the panel's.
+      const request = beginAdminRequest('sanctions', owner)
+      if (!request) return
+      let restriction = ''
+      uni.showLoading({ title: t('admin.loading'), mask: true })
+      try {
+        const inForce = (await readSanctions(targetId, request))
+          .find(s => s.level >= 2 && !s.lifted_at && !isExpired(s.ends_at))
+        if (inForce) restriction = t('admin.alreadyRestricted', { level: inForce.level, time: fmtSuspensionEnd(inForce.ends_at) })
+      } catch {
+        restriction = `\n${t('admin.sanctionsFailed')}`
+      } finally {
+        uni.hideLoading()
+      }
+      if (!isAdminRequestCurrent(request)) return
       showModerationReason({
         title: t(warning ? 'admin.warnConfirmTitle' : 'admin.banConfirmTitle'),
         content: t('admin.banConfirmBody', {
           target,
           impact: t(`admin.banL${level}`),
-        }),
+        }) + restriction,
         placeholderText: t(warning ? 'admin.warnReasonPh' : 'admin.banReasonPh'),
         confirmText: warning ? t('admin.warnConfirm') : undefined,
         success: async (r) => {
@@ -5596,6 +5681,8 @@ function isExpired(endsAt: string | null): boolean {
 .snapshot-original, .snapshot-translation { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
 .target-reports { margin: 12px 0; }
 .target-report { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 10px; }
+.past-sanctions { margin: 12px 0; }
+.past-sanction { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; overflow-wrap: anywhere; }
 .d-key { color: var(--text-secondary); font-weight: 600; }
 .d-preview { background: var(--bg-subtle); padding: 8px 10px; border-radius: 6px; margin: 8px 0; font-style: italic; }
 .d-thumb { width: 120px; height: 120px; border-radius: 8px; margin: 4px 0 10px; background: var(--bg-inset); cursor: pointer; }
