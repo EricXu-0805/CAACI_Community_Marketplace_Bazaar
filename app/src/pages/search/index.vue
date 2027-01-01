@@ -101,12 +101,18 @@ import {
   removeAccountPrivateStorage,
   writeAccountPrivateStorage,
 } from '../../api/accountLocalPrivacy'
-import { stageHomeNavigationIntent } from '../../api/navigationIntent'
+import { consumeSearchWords, stageHomeNavigationIntent } from '../../api/navigationIntent'
 
 const { t } = useI18n()
 const { awaitAuthReady } = useAuth()
 
-const query = ref('')
+// The words the market is searching for, handed over once by its search field, or none.
+// An account change drops them with the rest of the page's state.
+let openedWith = consumeSearchWords({
+  userId: getActiveAccountId(),
+  identityGeneration: captureAccountIdentityGeneration(),
+}) ?? ''
+const query = ref(openedWith)
 const recent = ref<string[]>([])
 let pageMounted = true
 
@@ -114,6 +120,7 @@ const stopAccountTransitionListener = onAccountTransition(() => {
   // accountLocalPrivacy erases the durable keys immediately after the
   // authoritative transition. Clear the already-mounted refs synchronously so
   // the old owner's query/history cannot survive until Vue remounts this page.
+  openedWith = ''
   query.value = ''
   recent.value = []
 })
@@ -175,9 +182,12 @@ function saveToHistory(text: string) {
   writeAccountPrivateStorage(STORAGE_KEY, JSON.stringify(recent.value))
 }
 
-function onSubmit() {
+function onSubmit(e?: { detail?: { value?: string } }) {
+  // uni hands what is typed to `query` at most every 100 ms; Enter carries the words the box shows.
+  if (typeof e?.detail?.value === 'string') query.value = e.detail.value
   const text = query.value.trim()
-  if (!text) return
+  // Emptied on a page that opened with the words of a search, the market drops that search.
+  if (!text && !openedWith) return
   saveToHistory(text)
   stageHomeNavigationIntent(
     { kind: 'query', query: text },

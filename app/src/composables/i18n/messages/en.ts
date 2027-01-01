@@ -259,6 +259,7 @@ const en: Record<string, string> = {
   'home.browseByCategory': 'Browse by Category',
   'filter.cancel': 'Cancel',
   'home.results': 'item found|items found',
+  'home.resultsMore': '{n}+ items found',
   'home.noResults': 'No results',
   'home.tryOther': 'Try different keywords or filters',
   'home.clearSearch': 'Clear Search',
