@@ -167,12 +167,10 @@ for (const [width, height] of [[390, 844], [1280, 800]]) {
       await expect(photos).toHaveCount(4)
       await expect(photos.nth(3)).toHaveAttribute('aria-label', `${words[lang]['a11y.previewImage']} 4/4`)
 
-      const removal = detail.getByRole('button', { name: words[lang]['admin.takedownContent'], exact: true })
-      await removal.scrollIntoViewIfNeeded()
-      await expect(removal).toBeInViewport()
-      await expect(photos.nth(3)).toBeInViewport()
+      // Each in turn: the end of the stored text, the last photo, the removal button.
       // The last characters of the stored text are what a tap there would hit.
       const lastSeen = await content.locator('.snapshot-original').evaluate(element => {
+        element.scrollIntoView({ block: 'end', behavior: 'instant' })
         const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
         let node: Node | null
         let last: Text | null = null
@@ -185,6 +183,11 @@ for (const [width, height] of [[390, 844], [1280, 800]]) {
         return !!hit && element.contains(hit)
       })
       expect(lastSeen).toBe(true)
+      await photos.nth(3).scrollIntoViewIfNeeded()
+      await expect(photos.nth(3)).toBeInViewport()
+      const removal = detail.getByRole('button', { name: words[lang]['admin.takedownContent'], exact: true })
+      await removal.scrollIntoViewIfNeeded()
+      await expect(removal).toBeInViewport()
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
     })
   }
