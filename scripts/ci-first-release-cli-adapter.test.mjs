@@ -33,7 +33,7 @@ function harness(options = {}) {
     run: { id: 123, run_attempt: 2, repository: { id: REPOSITORY, full_name: RELEASE_REPOSITORY },
       path: '.github/workflows/ci.yml', name: 'CI', head_branch: 'main', head_sha: SHA,
       event: 'push', status: 'completed', conclusion: 'success' },
-    jobPages: [{ total_count: 7, jobs: REQUIRED_RELEASE_CHECKS.map((name, i) => job(i + 1, name)) }],
+    jobPages: [{ total_count: REQUIRED_RELEASE_CHECKS.length, jobs: REQUIRED_RELEASE_CHECKS.map((name, i) => job(i + 1, name)) }],
     config: { type: 'file', path: 'vercel.json', encoding: 'base64', content: config.toString('base64'), size: config.length },
     inventory: [{ deployments: [], pagination: { count: 0, next: null, prev: null } }],
     deployment: { id: DEPLOYMENT, projectId: RELEASE_PROJECT, ownerId: TEAM,
@@ -146,7 +146,7 @@ test('snapshot starts attempt-specific jobs with independent reads and rechecks 
     assert.equal(h.calls.filter(c => c.args[1].endsWith('/git/ref/heads/main')).length, 1)
     assert.equal(h.calls.filter(c => c.args[1].endsWith('/actions/runs/123')).length, 1)
   } finally { releaseConfig.resolve(); releaseJobs.resolve() }
-  assert.equal((await pending).jobs.items.length, 7)
+  assert.equal((await pending).jobs.items.length, REQUIRED_RELEASE_CHECKS.length)
   assert.equal(h.calls.filter(c => c.args[1].endsWith('/git/ref/heads/main')).length, 2)
   assert.equal(h.calls.filter(c => c.args[1].endsWith('/actions/runs/123')).length, 2)
 })
