@@ -23,7 +23,15 @@ async function unlock(page: Page, tokenCharacter = 'a') {
   await expect(page.locator('.card:has(.pill-count)')).toHaveCount(2)
 }
 
-async function fixture(page: Page, read?: (route: Route, target: string) => Promise<void>) {
+type Write = Record<string, unknown>
+// write answers a POST instead of the plain success, and report adds fields to the report the panel reads.
+type Options = { write?: (body: Write) => { status: number; json: unknown } | undefined; report?: Record<string, unknown> }
+
+async function fixture(page: Page, read?: (route: Route, target: string) => Promise<void>, options: Options = {}) {
+  const writes: Write[] = []
+  const reads: string[] = []
+  // A target whose reports were all closed leaves the queue.
+  const closed = new Set<string>()
   await page.addInitScript(() => {
     localStorage.setItem('welcomed', '1')
     localStorage.setItem('lang', 'en')
@@ -33,11 +41,16 @@ async function fixture(page: Page, read?: (route: Route, target: string) => Prom
   await page.route(url => url.pathname.startsWith('/api/'), async route => {
     const request = route.request()
     if (request.method() === 'POST') {
-      await route.fulfill({ json: { data: { ok: true, affected: 1 } } })
+      const body = request.postDataJSON() as Write
+      writes.push(body)
+      const answer = options.write?.(body)
+      if (body.action === 'resolve_target_reports' && !answer) closed.add(String(body.target_id))
+      await route.fulfill(answer || { json: { data: { ok: true, affected: 1 } } })
       return
     }
     const query = new URL(request.url()).searchParams
     const resource = query.get('resource')
+    reads.push(String(resource))
     let data: unknown = []
     if (resource === 'whoami') data = {
       admin_id: OWNER, token_id: OWNER, admin_name: 'Moderator', admin_email: 'moderator@example.test',
@@ -50,7 +63,7 @@ async function fixture(page: Page, read?: (route: Route, target: string) => Prom
     }
     if (resource === 'report_queue' || resource === 'reports_grouped') data = [
       [TARGET, reports], [OTHER_TARGET, single],
-    ].map(([target, rows]) => {
+    ].filter(([target]) => !closed.has(target as string)).map(([target, rows]) => {
       const entries = rows as typeof reports
       return {
         target_type: 'item', target_id: target, report_count: entries.length,
@@ -69,6 +82,7 @@ async function fixture(page: Page, read?: (route: Route, target: string) => Prom
         target_type: 'item', target_id: other ? OTHER_TARGET : TARGET,
         target_user_id: OWNER, target_user_nickname: 'Author',
         target_preview: other ? 'Second target' : 'First target', reporter_email: null,
+        ...options.report,
       }
     }
     if (resource === 'target_reports') {
@@ -80,6 +94,7 @@ async function fixture(page: Page, read?: (route: Route, target: string) => Prom
   })
   await page.goto('/#/pages/admin/index')
   await unlock(page)
+  return { writes, reads }
 }
 
 async function open(page: Page, index = 0) {
@@ -388,5 +403,81 @@ test.describe('earlier sanctions of the author', () => {
     await expect(page.locator('.reason-dialog')).toHaveCount(1)
     await expect(page.locator('#admin-reason-impact')).not.toContainText(restrictedPrefix)
     await expect(page.locator('#admin-reason-impact')).not.toContainText(text('admin.sanctionsFailed'))
+  })
+})
+
+test.describe('a report is closed where it is read', () => {
+  const detail = (page: Page) => page.locator('.detail-body')
+  const button = (page: Page, key: string) => detail(page).getByRole('button', { name: text(key), exact: true })
+  const removedLine = (page: Page) => detail(page).getByRole('status').filter({ hasText: text('admin.removedNext') })
+  async function remove(page: Page) {
+    await button(page, 'admin.takedownContent').scrollIntoViewIfNeeded()
+    await button(page, 'admin.takedownContent').click()
+    await page.locator('#admin-reason-input textarea').fill('Reviewed evidence')
+    await page.locator('.reason-confirm').click()
+  }
+
+  for (const [key, status] of [['admin.resolveAll', 'resolved'], ['admin.dismissAll', 'dismissed']] as const) {
+    test(`the panel closes the reports of its target as ${status}`, async ({ page }) => {
+      const { writes } = await fixture(page)
+      await open(page)
+      await button(page, key).click()
+      await page.locator('.uni-modal__btn_primary').click()
+      await expect(page.locator('.detail-sheet')).toHaveCount(0)
+      await expect(page.locator('.card:has(.pill-count)')).toHaveCount(1)
+      expect(writes).toEqual([{ action: 'resolve_target_reports', target_type: 'item', target_id: TARGET, status }])
+    })
+  }
+
+  test('a removal from the panel keeps it open with the report, and so does a warning after it', async ({ page }) => {
+    const { writes } = await fixture(page)
+    await open(page)
+    await remove(page)
+    await expect(removedLine(page)).toBeVisible()
+    await expect(page.locator('.detail-sheet')).toBeVisible()
+    await expect(button(page, 'admin.takedownContent')).toHaveCount(0)
+    await expect(button(page, 'admin.resolveAll')).toBeVisible()
+    expect(writes.map(write => write.action)).toEqual(['takedown_content'])
+
+    await button(page, 'admin.banAuthor').click()
+    await page.locator('.uni-actionsheet__cell').filter({ hasText: text('admin.banL1') }).click()
+    await page.locator('#admin-reason-input textarea').fill('Reviewed evidence')
+    await page.locator('.reason-confirm').click()
+    await expect.poll(() => writes.length).toBe(2)
+    expect(writes[1]).toMatchObject({ action: 'apply_ban', target_id: OWNER, level: 1 })
+    await expect(page.locator('.reason-mask')).toHaveCount(0)
+    await expect(page.locator('.detail-sheet')).toBeVisible()
+    await expect(removedLine(page)).toBeVisible()
+    await expect(button(page, 'admin.takedownContent')).toHaveCount(0)
+  })
+
+  test('at 390px the line after a removal takes the focus in view of the resolve button', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    const description = 'A sentence of the reported listing. '.repeat(40).trim()
+    await fixture(page, undefined, { report: { target_snapshot: { title: 'A long listing', description } } })
+    await open(page)
+    await expect(page.locator('.target-report')).toHaveCount(3)
+    await remove(page)
+    await expect(removedLine(page)).toBeFocused()
+    await expect(removedLine(page)).toBeInViewport()
+    await expect(button(page, 'admin.resolveAll')).toBeInViewport()
+    const sheet = (await page.locator('.detail-sheet').boundingBox())!
+    const buttons = detail(page).locator('.d-actions .mini-btn')
+    expect(await buttons.count()).toBeGreaterThan(1)
+    for (const box of await buttons.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().toJSON()))) {
+      expect(box.height).toBeGreaterThanOrEqual(44)
+      expect(box.left).toBeGreaterThanOrEqual(sheet.x)
+      expect(box.right).toBeLessThanOrEqual(sheet.x + sheet.width + 0.5)
+    }
+  })
+
+  test('a report with nothing pending offers neither resolve button', async ({ page }) => {
+    const third = '70410000-0000-4000-8000-000000000003'
+    await fixture(page, route => route.fulfill({ json: { data: [report(5, 'spam', null, 'resolved', 1)] } }),
+      { report: { target_id: third, status: 'resolved' } })
+    await open(page)
+    await expect(button(page, 'admin.takedownContent')).toBeVisible()
+    await expect(button(page, 'admin.resolveAll')).toHaveCount(0)
+    await expect(button(page, 'admin.dismissAll')).toHaveCount(0)
   })
 })

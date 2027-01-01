@@ -1761,6 +1761,7 @@ const zh: Record<string, string> = {
   'admin.takedownReasonPh':     '移除理由（必填，最多 1000 字）',
   'admin.takedownConfirm':      '移除',
   'admin.toastTakedownDone':    '内容已移除',
+  'admin.removedNext':          '内容已移除。举报还没有结案：看完后请点「全部解决」。',
   'admin.takedownMediaPendingTitle': '图片仍需处理',
   'admin.takedownMediaPendingBody': '内容已隐藏，部分图片或缓存仍在处理中，后台会自动重试。若问题持续，请联系平台负责人处理后再将举报标记为已解决。',
   'admin.takedownCachePendingBody': '内容已隐藏，图片已移出公开存储。各地缓存通常需约一分钟更新；浏览器已缓存的图片和其他人保存的副本可能继续显示。',

@@ -926,9 +926,12 @@
           </view>
           <text class="d-row"><text class="d-key">{{ t('admin.dStatus') }}</text>{{ reportStateWords(detailRow.status) }}</text>
           <text class="d-row"><text class="d-key">{{ t('admin.dFiled') }}</text>{{ fmtTime(detailRow.created_at) }}</text>
+          <view v-if="detailRemoved" ref="detailRemovedLineEl" class="d-removed" role="status" tabindex="-1"><text>{{ t(detailGroup.pending_count > 0 ? 'admin.removedNext' : 'admin.toastTakedownDone') }}</text></view>
           <view class="d-actions">
+            <view v-if="detailGroup.pending_count > 0" :class="['mini-btn', 'primary', { disabled: reportMutationBusy(detailGroup) }]" role="button" :tabindex="reportMutationBusy(detailGroup) ? -1 : 0" :aria-disabled="reportMutationBusy(detailGroup) ? 'true' : 'false'" @click="resolveTargetReports(detailGroup, 'resolved')">{{ t('admin.resolveAll') }}</view>
+            <view v-if="detailGroup.pending_count > 0" :class="['mini-btn', 'danger', { disabled: reportMutationBusy(detailGroup) }]" role="button" :tabindex="reportMutationBusy(detailGroup) ? -1 : 0" :aria-disabled="reportMutationBusy(detailGroup) ? 'true' : 'false'" @click="resolveTargetReports(detailGroup, 'dismissed')">{{ t('admin.dismissAll') }}</view>
             <view v-if="canOpenTarget(detailRow)" class="mini-btn" role="button" tabindex="0" @click="openTarget(detailRow)">{{ t('admin.openTarget') }}</view>
-            <view v-if="canTakedown(detailRow)" :class="['mini-btn', 'danger', { disabled: takedownMutationBusy(detailRow) }]" role="button" :tabindex="takedownMutationBusy(detailRow) ? -1 : 0" :aria-disabled="takedownMutationBusy(detailRow) ? 'true' : 'false'" @click="onTakedownContent(detailRow)">{{ t('admin.takedownContent') }}</view>
+            <view v-if="canTakedown(detailRow) && !detailRemoved" :class="['mini-btn', 'danger', { disabled: takedownMutationBusy(detailRow) }]" role="button" :tabindex="takedownMutationBusy(detailRow) ? -1 : 0" :aria-disabled="takedownMutationBusy(detailRow) ? 'true' : 'false'" @click="onTakedownContent(detailRow)">{{ t('admin.takedownContent') }}</view>
             <view v-if="detailRow.target_user_id" class="mini-btn" role="button" tabindex="0" @click="openUser(detailRow.target_user_id)">{{ t('admin.openAuthorProfile') }}</view>
             <view v-if="detailRow.target_user_id" :class="['mini-btn', 'danger', { disabled: banMutationBusy(detailRow.target_user_id) }]" role="button" :tabindex="banMutationBusy(detailRow.target_user_id) ? -1 : 0" :aria-disabled="banMutationBusy(detailRow.target_user_id) ? 'true' : 'false'" @click="onBanPrompt(detailRow.target_user_id, detailRow.target_user_nickname)">{{ t('admin.banAuthor') }}</view>
           </view>
@@ -2977,6 +2980,9 @@ const detailSanctions = ref<SanctionRow[] | null>(null)
 const detailSanctionsError = ref(false)
 const detailSanctionsExpanded = ref(false)
 const shownSanctions = computed(() => (detailSanctions.value || []).slice(0, detailSanctionsExpanded.value ? undefined : 5))
+// The panel keeps a report whose content it removed: the report itself is still open.
+const detailRemoved = ref(false)
+const detailRemovedLineEl = ref<unknown>(null)
 // The content stored with a report, as far as the API passes it on for its kind.
 const detailSnapshot = computed(() => {
   const snapshot = detailRow.value?.target_snapshot
@@ -3022,6 +3028,15 @@ const detailReportReasons = computed(() => {
   for (const report of detailReports.value) counts.set(report.reason, (counts.get(report.reason) || 0) + 1)
   return Array.from(counts, ([reason, count]) => ({ reason, count }))
 })
+// What the panel's resolve buttons close: the queue's group of this target, else the pending reports the panel read.
+const detailGroup = computed<Pick<ReportGroup, 'target_type' | 'target_id' | 'pending_count'>>(() => {
+  const row = detailKind.value === 'report' ? detailRow.value : null
+  if (!row) return { target_type: '', target_id: '', pending_count: 0 }
+  const group = reportGroups.value.find(g => g.target_type === row.target_type && g.target_id === row.target_id)
+  if (group) return group
+  const pending = detailReports.value.filter(report => report.status === 'pending').length
+  return { target_type: row.target_type, target_id: row.target_id, pending_count: Math.max(pending, row.status === 'pending' ? 1 : 0) }
+})
 const detailTargetId = ref('')
 let detailDialogOpener: HTMLElement | null = null
 const detailTitle = computed(() =>
@@ -3052,6 +3067,7 @@ function closeDetail(restoreFocus = true) {
   detailSanctions.value = null
   detailSanctionsError.value = false
   detailSanctionsExpanded.value = false
+  detailRemoved.value = false
   detailTargetId.value = ''
   detailDialogOpener = null
   if (!restoreFocus || !opener || typeof opener.focus !== 'function') return
@@ -3884,6 +3900,7 @@ function resetAdminPrivateState() {
   detailSanctions.value = null
   detailSanctionsError.value = false
   detailSanctionsExpanded.value = false
+  detailRemoved.value = false
   detailTargetId.value = ''
   detailDialogOpener = null
   loading.value = false
@@ -4464,6 +4481,7 @@ async function loadAdminDetail(
     && detailKind.value === kind
     && detailTargetId.value === id
   if (captureOpener) detailDialogOpener = activeAdminElement()
+  if (detailKind.value !== kind || detailTargetId.value !== id) detailRemoved.value = false
   detailKind.value = kind
   detailTargetId.value = id
   detailRow.value = null
@@ -4589,7 +4607,7 @@ function bulkResolve(status: 'resolved' | 'dismissed') {
   })
 }
 
-function resolveTargetReports(g: ReportGroup, status: 'resolved' | 'dismissed') {
+function resolveTargetReports(g: Pick<ReportGroup, 'target_type' | 'target_id' | 'pending_count'>, status: 'resolved' | 'dismissed') {
   const owner = captureAdminSessionOwner()
   const mutationKey = reportMutationKey(g)
   if (!owner || moderationMutationBusy(mutationKey)) return
@@ -4610,6 +4628,7 @@ function resolveTargetReports(g: ReportGroup, status: 'resolved' | 'dismissed') 
           status,
         }, owner, async () => {
           if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
+          closeDetail()
           await Promise.all([loadTab('reports', owner, true), loadStats(owner, true)])
           if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
         })
@@ -5061,6 +5080,23 @@ useDomKeydown(reasonDialogEl, event => {
   }
 })
 
+// After a removal, or a sanction given while it is shown, the panel reads its report again and keeps it open.
+async function showRemovedInDetail(row: { id: string } | null) {
+  if (!row || !detailOpen.value || detailKind.value !== 'report' || detailTargetId.value !== row.id) return
+  detailRemoved.value = true
+  await loadAdminDetail('report', row.id, false)
+}
+// Once that report stands again and no reason is asked for, the line saying what is left takes the focus.
+watch(() => detailRemoved.value && !!detailRow.value && !detailLoading.value && !reasonPrompt.value, ready => {
+  if (!ready) return
+  nextTick(() => {
+    const line = resolveHtmlElement(detailRemovedLineEl.value)
+    if (!line) return
+    line.scrollIntoView({ block: 'center' })
+    line.focus({ preventScroll: true })
+  })
+})
+
 function onDecideAppeal(a: AppealRow, decision: AppealDecision) {
   const owner = captureAdminSessionOwner()
   if (!owner || appealDecisionIds.value.includes(a.id)) return
@@ -5218,7 +5254,12 @@ function onTakedownContent(row: any) {
           reason,
         }, owner, async () => {
           if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
-          closeDetail()
+          // A report whose content this was stays open where it is read: it still has to be resolved.
+          const report = detailOpen.value && detailKind.value === 'report'
+            && detailRow.value?.target_type === row.target_type && detailRow.value?.target_id === row.target_id
+            ? detailRow.value : null
+          if (report) await showRemovedInDetail(report)
+          else closeDetail()
           await Promise.all([loadTab(activeTab.value, owner, true), loadStats(owner, true)])
           if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
         })
@@ -5355,7 +5396,8 @@ function onBanPrompt(targetId: string, nickname?: string) {
               category: 'admin',
             }, owner, async () => {
               if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
-              closeDetail()
+              if (detailRemoved.value) await showRemovedInDetail(detailRow.value)
+              else closeDetail()
               await Promise.all([loadTab(activeTab.value, owner, true), loadStats(owner, true)])
               if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
             })
@@ -5786,6 +5828,7 @@ function isExpired(endsAt: string | null): boolean {
 .d-thumb { width: 120px; height: 120px; border-radius: 8px; margin: 4px 0 10px; background: var(--bg-inset); cursor: pointer; }
 .snapshot-images { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; }
 .snapshot-images .d-thumb { margin: 0; }
+.d-removed { margin-top: 14px; padding: 10px; border-radius: 6px; border-left: 3px solid var(--accent-good); background: var(--success-soft); font-size: 13px; color: var(--text-primary); line-height: 1.6; }
 .d-appeal { background: var(--warning-soft); padding: 10px; border-radius: 6px; border-left: 3px solid var(--accent-warn); margin: 10px 0; }
 .d-actions { margin-top: 14px; display: flex; gap: 8px; flex-wrap: wrap; }
 

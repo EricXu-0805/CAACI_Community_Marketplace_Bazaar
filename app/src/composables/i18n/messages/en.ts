@@ -1769,6 +1769,7 @@ const en: Record<string, string> = {
   'admin.takedownReasonPh':     'Removal reason (required, up to 1,000 characters)',
   'admin.takedownConfirm':      'Hide',
   'admin.toastTakedownDone':    'Content removed',
+  'admin.removedNext':          'The content is removed. The report is still open: choose "Resolve all" when you are done',
   'admin.takedownMediaPendingTitle': 'Photos still need attention',
   'admin.takedownMediaPendingBody': 'The content is hidden. Some photos or cached copies still need processing; the background task will retry automatically. If the issue persists, contact the platform operator before resolving the report.',
   'admin.takedownCachePendingBody': 'The content is hidden and its photos have left public storage. CDN caches usually update within a minute. Browsers may retain older cached images, and copies saved by viewers cannot be recalled.',

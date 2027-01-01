@@ -44,6 +44,7 @@ function harness(read) {
     detailOpen: false, detailLoading: false, detailKind: '', detailRow: null,
     detailError: false, detailReports: [], detailReportsError: false, detailTargetId: '',
     detailSanctions: null, detailSanctionsError: false, detailSanctionsExpanded: false,
+    detailRemoved: false,
   }).map(([key, value]) => [key, { value }]))
   const script = [
     "const adminKey = { value: 'first' }; const unlocked = { value: true }; let adminSessionEpoch = 0;",
