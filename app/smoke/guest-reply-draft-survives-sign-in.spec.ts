@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Locator, type Page } from '@playwright/test'
 import { installTopicFixture, announced, text, topicUrl, AUTHOR, READER, TOPIC } from './community-topic-fixture'
 import { returnFromProvider, serveSignIn, signInWithPassword, type SignInFixture } from './sign-in-fixture'
 
@@ -654,6 +654,95 @@ test.describe('a reply a signed-in reader did not send', () => {
     })
   }
 
+  /*
+   * The retry path of a kept answer to a reply, row by row (evidence table of D-75 item 2, round 3):
+   * the first send went out while the replies could not be read and got no answer. Each row says whether
+   * it was stored, whether the replies were read again before the retry row was tapped, and what the
+   * reader did meanwhile; then the row is tapped.
+   */
+  type Reader = 'nothing' | 'edited' | 'other' | 'deleted'
+  const EDITED = 'Edited before trying again'
+  const RETRY_ROWS: { stored: boolean; before: boolean; reader: Reader }[] = []
+  for (const stored of [true, false]) {
+    for (const reader of stored ? ['nothing', 'edited', 'other', 'deleted'] as const : ['nothing', 'edited'] as const) RETRY_ROWS.push({ stored, before: true, reader })
+    // Another reply cannot be picked while the replies cannot be read; "nothing" is covered above.
+    for (const reader of stored ? ['edited', 'deleted'] as const : ['edited'] as const) RETRY_ROWS.push({ stored, before: false, reader })
+  }
+  const retryTitle = (where: string, row: typeof RETRY_ROWS[number]) =>
+    `a kept answer to a reply is settled when its retry row ${where}is tapped again: ${row.stored ? 'written' : 'lost'}, replies read ${row.before ? 'before the tap' : 'by the tap'}, reader ${row.reader}`
+  interface RetryBox { box: Locator; bar: Locator; send: Locator; retryRow: Locator; repliesRetry: Locator; item: (text: string) => Locator }
+  async function settleRetry(page: Page, ui: RetryBox, replies: Replies, unread: Awaited<ReturnType<typeof holdReplies>>,
+    sends: Awaited<ReturnType<typeof loseSends>>, row: typeof RETRY_ROWS[number]) {
+    await ui.send.click()
+    await expect(ui.retryRow).toBeVisible()
+    const drop = () => { replies.rows = replies.rows.filter(reply => reply.id !== replies.nested.id) }
+    if (!row.before) {
+      if (row.reader === 'edited') await ui.box.fill(EDITED)
+      if (row.reader === 'deleted') drop()
+    }
+    // The line belongs to the text that failed: typing closes it, and there is nothing to tap.
+    // The network is back.
+    unread.holdAgain()
+    unread.answer('rows')
+    sends.set('answer')
+    if (row.before) {
+      if (row.reader === 'deleted') drop()
+      await ui.repliesRetry.click()
+      await expect(ui.item(replies.top.content)).toBeVisible()
+      if (row.reader === 'deleted') await expect(ui.bar).toHaveCount(0)
+      else await expect(ui.bar).toContainText('Nested Author')
+      if (row.reader === 'edited') await ui.box.fill(EDITED)
+      if (row.reader === 'other') {
+        await ui.item(replies.top.content).locator('.cs-reply-btn').first().click()
+        await expect(ui.bar).toContainText('Thread Starter')
+      }
+    }
+    if (row.reader !== 'edited') await ui.retryRow.click()
+    await expect(ui.retryRow).toBeHidden()
+    const sent = !row.stored && row.reader === 'nothing'
+    const text = row.reader === 'edited' ? EDITED : sent || (row.stored && row.reader !== 'other') ? '' : KEPT
+    await expect(ui.box).toHaveValue(text)
+    const bar = row.reader === 'edited' ? (row.before ? 'Nested Author' : null) : row.reader === 'other' ? 'Thread Starter' : null
+    if (bar) await expect(ui.bar).toContainText(bar)
+    else await expect(ui.bar).toHaveCount(0)
+    if (sent) {
+      await expect.poll(() => replies.writes.length).toBe(1)
+      expect(replies.writes[0]).toMatchObject({ parent_comment_id: replies.top.id })
+    } else expect(replies.writes).toEqual([])
+    const kept = () => keptInStorage(page)
+    if (!text) await expect.poll(kept).not.toContain(KEPT)
+    else {
+      await expect.poll(kept).toContain(text)
+      const target = row.reader === 'edited' ? replies.nested.id : row.reader === 'other' ? replies.top.id : null
+      if (target) expect(await kept()).toContain(target)
+      else expect(await kept()).not.toContain(replies.nested.id)
+      // Nothing holds Send: the box goes out as it is.
+      await expect(ui.send).not.toHaveClass(/disabled/)
+    }
+  }
+
+  for (const row of RETRY_ROWS) {
+    test(retryTitle('', row), async ({ page }) => {
+      const replies = await openTopicSignedIn(page)
+      await page.locator('.cs-item-child .cs-reply-btn').click()
+      await box(page).fill(KEPT)
+      await expect.poll(() => keptInStorage(page)).toContain(replies.nested.id)
+      await leaveTopic(page)
+      const unread = await holdReplies(page)
+      unread.answer('failure')
+      const sends = await loseSends(page, replies)
+      if (row.stored) sends.set('store and lose')
+      await openTopicAgain(page)
+      await expect(page.locator('.cs-error')).toBeVisible()
+      await expect(box(page)).toHaveValue(KEPT)
+      await settleRetry(page, {
+        box: box(page), bar: page.locator('.reply-bar'), send: page.locator('.send-btn'),
+        retryRow: page.locator('.reply-failed'), repliesRetry: page.locator('.cs-retry'),
+        item: text => page.locator('.cs-item').filter({ hasText: text }).first(),
+      }, replies, unread, sends, row)
+    })
+  }
+
   test.describe('in the reply sheet of an update', () => {
     async function openSheetSignedIn(page: Page) {
       await installTopicFixture(page)
@@ -793,6 +882,28 @@ test.describe('a reply a signed-in reader did not send', () => {
         await sheet.locator('.ci-send').click()
         await expect.poll(() => replies.writes.length).toBe(1)
         expect(replies.writes[0]).toMatchObject({ content: 'The next reply' })
+      })
+    }
+
+    for (const row of RETRY_ROWS) {
+      test(retryTitle('in the sheet ', row), async ({ page }) => {
+        const { replies, sheet, open, close } = await openSheetSignedIn(page)
+        await sheet.locator('.cs-item-child .cs-reply-btn').click()
+        await sheet.locator('textarea').fill(KEPT)
+        await expect.poll(() => keptInStorage(page)).toContain(replies.nested.id)
+        await close()
+        const unread = await holdReplies(page)
+        unread.answer('failure')
+        const sends = await loseSends(page, replies)
+        if (row.stored) sends.set('store and lose')
+        await open()
+        await expect(sheet.locator('.ci-error')).toBeVisible()
+        await expect(sheet.locator('textarea')).toHaveValue(KEPT)
+        await settleRetry(page, {
+          box: sheet.locator('textarea'), bar: sheet.locator('.ci-reply-bar'), send: sheet.locator('.ci-send'),
+          retryRow: sheet.locator('.reply-failed'), repliesRetry: sheet.locator('.ci-retry'),
+          item: text => sheet.locator('.cs-item').filter({ hasText: text }).first(),
+        }, replies, unread, sends, row)
       })
     }
   })

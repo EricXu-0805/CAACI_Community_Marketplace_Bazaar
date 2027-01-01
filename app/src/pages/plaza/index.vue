@@ -2806,7 +2806,15 @@ async function retryReply() {
     if (found) {
       failedReply = null
       replyFailed.value = false
-      // That send was the reply; nothing waits for the reply it answered any more.
+      // That send was the reply. The box as the send left it (its text, answering the reply it was kept
+      // for, or nothing, as that send went) is emptied, also when that reply has been found again since;
+      // a box the reader has changed stays as it is.
+      const answering = replyTo.value?.id || returnedReplyTo.value?.id || null
+      if (commentText.value === failed.typed && (answering === failedReplyTarget || answering === failed.replyToId)) {
+        commentText.value = ''
+        replyTo.value = null
+      }
+      // Nothing waits for the reply it answered any more.
       returnedReplyTo.value = null
       uni.showToast({ title: t('plaza.commented'), icon: 'success' })
       return
