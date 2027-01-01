@@ -4654,7 +4654,7 @@ function resolveTargetReports(g: Pick<ReportGroup, 'target_type' | 'target_id' |
     confirmText: status === 'resolved' ? t('admin.resolve') : t('admin.dismiss'),
     success: async (r) => {
       if (!r.confirm || !isAdminSessionOwnerCurrent(owner) || !beginModerationMutation(mutationKey)) return
-      // The dialog is gone while the request runs: another report may be opened before the answer.
+      // The target's report can open while this runs; a different target keeps its panel.
       const panel = shownPanel()
       try {
         await apiPost({
@@ -4664,7 +4664,7 @@ function resolveTargetReports(g: Pick<ReportGroup, 'target_type' | 'target_id' |
           status,
         }, owner, async () => {
           if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
-          closeDetailIfStill(panel)
+          closeDetailIfStill(detailReportFor(g) ? shownPanel() : panel)
           await Promise.all([loadTab('reports', owner, true), loadStats(owner, true)])
           if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
         })
@@ -4672,7 +4672,7 @@ function resolveTargetReports(g: Pick<ReportGroup, 'target_type' | 'target_id' |
           uni.showToast({ title: t('admin.toastUpdated'), icon: 'success' })
         }
       } catch (err: any) {
-        if (await goneMeanwhile(err, owner, undefined, undefined, panel)) return
+        if (await goneMeanwhile(err, owner, undefined, undefined, detailReportFor(g) ? shownPanel() : panel)) return
         showAdminRequestError(err, t('admin.toastUpdateFailed'))
       } finally {
         if (isAdminSessionOwnerCurrent(owner)) endModerationMutation(mutationKey)

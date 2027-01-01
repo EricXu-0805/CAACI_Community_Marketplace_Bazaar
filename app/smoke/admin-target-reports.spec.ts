@@ -693,3 +693,40 @@ test.describe('a reason dialog keeps the focus until it closes', () => {
     await expect(page.locator('.card:has(.pill-count)').first().getByRole('button', { name: text('admin.open'), exact: true })).toBeFocused()
   })
 })
+
+test.describe('a target answer closes its report panel', () => {
+  for (const outcome of ['success', 'already handled'] as const) {
+    test(`the target panel closes after ${outcome}`, async ({ page }) => {
+      const { writes, reads } = await fixture(page, undefined, {
+        write: () => outcome === 'already handled'
+          ? { status: 404, json: { error: 'admin_mutation_not_found' } }
+          : undefined,
+      })
+      let release!: () => void
+      const released = new Promise<void>(resolve => { release = resolve })
+      await page.route(url => url.pathname.startsWith('/api/'), async route => {
+        if (route.request().method() === 'POST') await released
+        await route.fallback()
+      })
+      const submitted = page.waitForRequest(request =>
+        request.method() === 'POST' && request.url().includes('/api/admin'))
+      await page.locator('.card:has(.pill-count)').first()
+        .getByRole('button', { name: text('admin.resolveAll'), exact: true }).click()
+      await page.locator('.uni-modal__btn_primary').click()
+      await submitted
+      await open(page)
+      await expect(page.locator('.detail-body .d-preview')).toContainText('First target')
+      const before = reads.filter(resource => resource === 'stats').length
+      release()
+      if (outcome === 'already handled') {
+        await expect(page.locator('uni-toast')).toContainText(text('admin.goneMeanwhile'))
+      }
+      await expect(page.locator('.card:has(.pill-count)')).toHaveCount(1)
+      await expect.poll(() => reads.filter(resource => resource === 'stats').length).toBeGreaterThan(before)
+      expect(writes).toEqual([{
+        action: 'resolve_target_reports', target_type: 'item', target_id: TARGET, status: 'resolved',
+      }])
+      await expect(page.locator('.detail-sheet')).toHaveCount(0)
+    })
+  }
+})
