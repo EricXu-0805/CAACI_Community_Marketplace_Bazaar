@@ -265,3 +265,16 @@ test.describe('a reported reply opens its topic', () => {
     await expect(page.locator('.detail-body').getByRole('button', { name: en['admin.openTarget'], exact: true })).toHaveCount(0)
   })
 })
+
+test('a reported reply names its kind and state in words on the card and in the detail', async ({ page }) => {
+  await fixture(page, { content: 'A reported reply' }, 'comment', 'zh')
+  const card = page.locator('.card:has(.pill-count)')
+  const detail = page.locator('.detail-body')
+  await expect(card.locator('.card-title')).toHaveText(`${zh['admin.kind.comment']} \u00b7 other`)
+  await expect(detail).toContainText(zh['admin.kind.comment'])
+  await expect(detail).toContainText(zh['admin.state.pending'])
+  for (const shown of [card, detail]) {
+    await expect(shown).not.toContainText('comment')
+    await expect(shown).not.toContainText('pending')
+  }
+})

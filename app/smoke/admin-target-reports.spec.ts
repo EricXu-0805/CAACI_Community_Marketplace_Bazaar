@@ -101,7 +101,7 @@ for (const width of [1280, 390]) {
       const entry = detail.locator(`[data-report-id="${row.id}"]`)
       await expect(entry.locator('.target-report-reporter')).toContainText(row.reporter_nickname)
       await expect(entry.locator('.target-report-reason')).toContainText(row.reason)
-      await expect(entry.locator('.target-report-status')).toContainText(row.status)
+      await expect(entry.locator('.target-report-status')).toContainText(text(`admin.state.${row.status}`))
       await expect(entry.locator('.target-report-time')).not.toBeEmpty()
       if (row.note) await expect(entry.locator('.target-report-note')).toContainText(row.note)
     }

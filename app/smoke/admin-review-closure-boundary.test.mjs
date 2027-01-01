@@ -150,8 +150,20 @@ test('destructive confirmations sanitize display names and always retain immutab
   assert.match(post, /excerpt: boundedAuditField\(post\.content\) \|\| '—'/)
   assert.match(post, /postId: boundedAuditField\(post\.id\) \|\| '—'/)
   const report = functionBlock('adminReportTarget', 'adminSuspensionTarget')
-  assert.match(report, /type: boundedAuditField\(report\.target_type\) \|\| '—'/)
+  assert.match(report, /type: reportKindWords\(report\.target_type\)/)
   assert.match(report, /targetId: boundedAuditField\(report\.target_id\) \|\| '—'/)
+  const kindSource = functionBlock('reportKindWords', 'reportStateWords')
+    .replace('value: unknown', 'value')
+    .replace('): string {', ') {')
+  const kindWords = Function(
+    'boundedAuditField',
+    'REPORT_TARGET_KINDS',
+    't',
+    `"use strict"; ${kindSource}; return reportKindWords`,
+  )(bounded, ['item', 'user', 'message', 'post', 'comment'], key => `words of ${key}`)
+  assert.equal(kindWords('comment'), 'words of admin.kind.comment')
+  assert.equal(kindWords('future\u202Ekind'), 'future kind')
+  assert.equal(kindWords(null), '\u2014')
   const suspension = functionBlock('adminSuspensionTarget', 'appealDecisionTarget')
   assert.match(suspension, /profile: adminProfileTarget\(nickname, profileId\)/)
   assert.match(suspension, /suspensionId: boundedAuditField\(suspensionId\) \|\| '—'/)
@@ -234,7 +246,7 @@ test('user search rejects one-character enumeration and labels the 50-row displa
 
 test('lift and content removal require bounded operator reasons and name the target impact', () => {
   const takedown = functionBlock('onTakedownContent', 'openUser')
-  assert.match(takedown, /admin\.takedownConfirmBody[\s\S]*?type: boundedAuditField\(row\.target_type\)[\s\S]*?id: boundedAuditField\(row\.target_id\)/)
+  assert.match(takedown, /admin\.takedownConfirmBody[\s\S]*?type: reportKindWords\(row\.target_type\)[\s\S]*?id: boundedAuditField\(row\.target_id\)/)
   assert.match(takedown, /showModerationReason\(/)
   assert.match(takedown, /const reason = moderationReasonOrNotify\(r\.content\)/)
   assert.match(takedown, /action: 'takedown_content'[\s\S]*?reason/)

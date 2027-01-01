@@ -93,7 +93,7 @@ test('partial photo removal shows a persistent warning instead of a complete-suc
       captureAdminSessionOwner: () => ({}), takedownMutationKey: () => 'target',
       moderationMutationBusy: () => false, isAdminSessionOwnerCurrent: () => true,
       moderationReasonOrNotify: () => 'spam', beginModerationMutation: () => true,
-      boundedAuditField: value => value, t: key => key,
+      boundedAuditField: value => value, reportKindWords: value => value, t: key => key,
       endModerationMutation: () => { released = true },
       apiPost: async (body, owner, apply) => {
         assert.equal(body.action, 'takedown_content')

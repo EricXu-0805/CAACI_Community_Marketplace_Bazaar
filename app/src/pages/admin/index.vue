@@ -218,7 +218,7 @@
               <view v-if="selectMode" :class="['select-box', { checked: isSelected(g), disabled: g.pending_count <= 0 }]">
                 <UIcon v-if="isSelected(g)" name="check" size="xs" color="#fff" />
               </view>
-              <text class="card-title">{{ g.target_type }} · {{ g.last_reason }}</text>
+              <text class="card-title">{{ reportKindWords(g.target_type) }} &middot; {{ g.last_reason }}</text>
               <text v-if="reportWait(g)" class="pill pill-wait">{{ t(reportWait(g) === 48 ? 'admin.waitOver48' : 'admin.waitOver24') }}</text>
               <text class="pill pill-count">{{ t('admin.reportGroupCount', { reports: g.report_count, people: g.reporter_count }) }}</text>
             </view>
@@ -871,7 +871,7 @@
         </view>
         <view v-else-if="detailKind === 'report' && detailRow">
           <text class="d-row"><text class="d-key">{{ t('admin.dReporter') }}</text>{{ detailRow.reporter_nickname }} ({{ detailRow.reporter_email || '—' }})</text>
-          <text class="d-row"><text class="d-key">{{ t('admin.dTarget') }}</text>{{ detailRow.target_type }} {{ detailRow.target_id }}</text>
+          <text class="d-row"><text class="d-key">{{ t('admin.dTarget') }}</text>{{ reportKindWords(detailRow.target_type) }} {{ detailRow.target_id }}</text>
           <text class="d-row"><text class="d-key">{{ t('admin.dAuthor') }}</text>{{ detailRow.target_user_nickname || detailRow.target_user_id || '—' }}</text>
           <view v-if="detailRow.target_user_id" class="past-sanctions">
             <text class="d-row d-key">{{ t('admin.pastSanctions') }}</text>
@@ -918,11 +918,11 @@
               <text class="d-row target-report-reporter"><text class="d-key">{{ t('admin.dReporter') }}</text>{{ report.reporter_nickname }}</text>
               <text class="d-row target-report-reason"><text class="d-key">{{ t('admin.dReason') }}</text>{{ report.reason }}</text>
               <text v-if="report.note" class="d-row target-report-note"><text class="d-key">{{ t('admin.dNote') }}</text>{{ report.note }}</text>
-              <text class="d-row target-report-status"><text class="d-key">{{ t('admin.dStatus') }}</text>{{ report.status }}</text>
+              <text class="d-row target-report-status"><text class="d-key">{{ t('admin.dStatus') }}</text>{{ reportStateWords(report.status) }}</text>
               <text class="d-row target-report-time"><text class="d-key">{{ t('admin.dFiled') }}</text>{{ fmtTime(report.created_at) }}</text>
             </view>
           </view>
-          <text class="d-row"><text class="d-key">{{ t('admin.dStatus') }}</text>{{ detailRow.status }}</text>
+          <text class="d-row"><text class="d-key">{{ t('admin.dStatus') }}</text>{{ reportStateWords(detailRow.status) }}</text>
           <text class="d-row"><text class="d-key">{{ t('admin.dFiled') }}</text>{{ fmtTime(detailRow.created_at) }}</text>
           <view class="d-actions">
             <view v-if="canOpenTarget(detailRow)" class="mini-btn" role="button" tabindex="0" @click="openTarget(detailRow)">{{ t('admin.openTarget') }}</view>
@@ -4245,6 +4245,20 @@ function withAuditEvidence(summary: string, evidence: string): string {
   return evidence ? `${summary} · ${evidence}` : summary
 }
 
+// Kinds and states of reports are shown in words; a value the page does not know keeps its bounded code.
+const REPORT_TARGET_KINDS: readonly string[] = ['item', 'user', 'message', 'post', 'comment']
+const REPORT_STATES: readonly string[] = ['pending', 'reviewed', 'resolved', 'dismissed']
+
+function reportKindWords(value: unknown): string {
+  const kind = boundedAuditField(value)
+  return kind && REPORT_TARGET_KINDS.includes(kind) ? t(`admin.kind.${kind}`) : kind || '\u2014'
+}
+
+function reportStateWords(value: unknown): string {
+  const state = boundedAuditField(value)
+  return state && REPORT_STATES.includes(state) ? t(`admin.state.${state}`) : state || '\u2014'
+}
+
 function fmtAuditEvent(r: AuditRow): string {
   const actor = boundedAuditField(r.actor_nickname)
     || boundedAuditField(r.actor_id)?.slice(0, 8)
@@ -4267,13 +4281,13 @@ function fmtAuditEvent(r: AuditRow): string {
       return t('admin.auditReportStatus', {
         actor,
         id: boundedAuditField(r.target_id)?.slice(0, 8) || '—',
-        from: boundedAuditField(details.from) || '—',
-        to: boundedAuditField(details.to) || '—',
+        from: reportStateWords(details.from),
+        to: reportStateWords(details.to),
       })
     case 'content_takedown':
       return withAuditEvidence(t('admin.auditTakedown', {
         actor,
-        type: boundedAuditField(details.target_type) || '—',
+        type: reportKindWords(details.target_type),
         target: boundedAuditField(r.target_id)?.slice(0, 8) || '—',
       }), auditEvidence(details, ['reason']))
     case 'actor_blocked':
@@ -4590,7 +4604,7 @@ function adminPostTarget(post: PlazaPostRow): string {
 
 function adminReportTarget(report: Pick<ReportGroup, 'target_type' | 'target_id'>): string {
   return t('admin.reportTarget', {
-    type: boundedAuditField(report.target_type) || '—',
+    type: reportKindWords(report.target_type),
     targetId: boundedAuditField(report.target_id) || '—',
   })
 }
@@ -4892,6 +4906,11 @@ function onLockTopic(p: CommunityPostRow) {
     { action: 'set_post_locked', post_id: p.id, locked: !p.locked_at })
 }
 function onOfficialTopic(p: CommunityPostRow) {
+  // A topic in "Start here" must stay official, so it leaves Start here first.
+  if (p.is_official && p.is_featured) {
+    uni.showToast({ title: t('admin.unfeatureFirst'), icon: 'none' })
+    return
+  }
   governTopic(p, t(p.is_official ? 'admin.unsetOfficial' : 'admin.setOfficial'),
     { action: 'set_post_official', post_id: p.id, official: !p.is_official })
 }
@@ -5110,7 +5129,7 @@ function onTakedownContent(row: any) {
     title: t('admin.takedownConfirmTitle'),
     // In a list of cards an id alone does not say which one is meant.
     content: (row.title ? `${row.title}\n` : '') + t('admin.takedownConfirmBody', {
-      type: boundedAuditField(row.target_type) || '—',
+      type: reportKindWords(row.target_type),
       id: boundedAuditField(row.target_id) || '—',
     }),
     placeholderText: t('admin.takedownReasonPh'),

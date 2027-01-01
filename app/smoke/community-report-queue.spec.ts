@@ -84,7 +84,7 @@ test('the pending queue keeps the order it is given and paints a wait over 24 ho
     waiting(2, 'Thirty hours', now - 30 * HOUR, now - 29 * HOUR, 3),
     waiting(3, 'One hour', now - HOUR, now - HOUR, 2),
   ] })
-  await expect(reportCards(page).locator('.card-title')).toHaveText(['post · Sixty hours', 'post · Thirty hours', 'post · One hour'])
+  await expect(reportCards(page).locator('.card-title')).toHaveText(['Sixty hours', 'Thirty hours', 'One hour'].map(reason => `${text('admin.kind.post')} \u00b7 ${reason}`))
 
   const card = (reason: string) => reportCards(page).filter({ hasText: reason })
   // What each surface token paints where the cards are, read from the page itself.
@@ -107,7 +107,7 @@ test('the pending queue keeps the order it is given and paints a wait over 24 ho
   // Settling one target reads the queue again: the rest keep their order and their marks.
   await card('Thirty hours').getByRole('button', { name: 'Resolve all', exact: true }).click()
   await page.locator('.uni-modal__btn_primary').click()
-  await expect(reportCards(page).locator('.card-title')).toHaveText(['post · Sixty hours', 'post · One hour'])
+  await expect(reportCards(page).locator('.card-title')).toHaveText(['Sixty hours', 'One hour'].map(reason => `${text('admin.kind.post')} \u00b7 ${reason}`))
   await expect.poll(() => paint(card('Sixty hours'))).toBe(danger)
   await expect(card('One hour').locator('.pill-wait')).toHaveCount(0)
 })
@@ -250,3 +250,27 @@ for (const role of ['operator', 'owner'] as const) {
     await expect(actions).toHaveText([text('admin.restoreContent')])
   })
 }
+
+test.describe('an official topic in Start here', () => {
+  test('asks to take it out of Start here first and sends nothing', async ({ page }) => {
+    // Every notice the page shows is kept, so one shown before or after cannot hide this one.
+    await page.addInitScript(() => {
+      const shown: string[] = []
+      Object.assign(window, { shownToasts: shown })
+      new MutationObserver(() => {
+        const words = document.querySelector('.uni-simple-toast__text')?.textContent
+        if (words && shown[shown.length - 1] !== words) shown.push(words)
+      }).observe(document, { subtree: true, childList: true, characterData: true })
+    })
+    const featured = topic({ id: uuid(3), title: 'Read this first', is_official: true, is_featured: true })
+    const writes = await openConsole(page, { topics: status => (status === 'hidden' ? [] : [featured]) })
+    await page.getByRole('tab', { name: text('admin.tabTopics'), exact: true }).click()
+    const unset = page.locator(`.card[data-topic-id="${featured.id}"]`).getByRole('button', { name: text('admin.unsetOfficial'), exact: true })
+    await expect(unset).toHaveAttribute('aria-disabled', 'false')
+    await unset.click()
+    await expect.poll(() => page.evaluate(() => (window as unknown as { shownToasts: string[] }).shownToasts))
+      .toContain(text('admin.unfeatureFirst'))
+    await expect(page.getByRole('dialog', { name: text('admin.unsetOfficial') })).toHaveCount(0)
+    expect(writes).toHaveLength(0)
+  })
+})
