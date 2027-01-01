@@ -19,6 +19,15 @@ export interface NavigationIntentOwner {
 export type HomeNavigationIntent =
   | { readonly kind: 'query'; readonly query: string }
   | { readonly kind: 'category'; readonly category: ItemCategoryIntent }
+  // A saved search opens the market with what it was saved with. A price left empty is null.
+  | {
+    readonly kind: 'saved-search'
+    readonly query: string
+    readonly category: ItemCategoryIntent | null
+    readonly listingType: 'sell' | 'wanted'
+    readonly priceMin: number | null
+    readonly priceMax: number | null
+  }
 
 type ItemCategoryIntent =
   | 'electronics'
@@ -92,6 +101,21 @@ export function stageSavedSearchNavigationIntent(value: SavedSearchNavigationInt
 export function consumeSavedSearchNavigationIntent(owner: NavigationIntentOwner): SavedSearchNavigationIntent | null {
   const pending = pendingSavedSearchNavigationIntent
   pendingSavedSearchNavigationIntent = null
+  return pending && sameOwner(pending.owner, cleanOwner(owner)) ? pending.value : null
+}
+
+/** The words the market is searching for, for the search page its search field opens. */
+let pendingSearchWords: { owner: NavigationIntentOwner; value: string } | null = null
+
+export function stageSearchWords(words: string, owner: NavigationIntentOwner): void {
+  // The market searches for at most 120 characters (stageHomeNavigationIntent). No words stage nothing.
+  const valid = typeof words === 'string' && !!words.trim() && words.length <= 120
+  pendingSearchWords = valid ? { owner: cleanOwner(owner), value: words } : null
+}
+
+export function consumeSearchWords(owner: NavigationIntentOwner): string | null {
+  const pending = pendingSearchWords
+  pendingSearchWords = null
   return pending && sameOwner(pending.owner, cleanOwner(owner)) ? pending.value : null
 }
 
@@ -268,14 +292,37 @@ export function stageHomeNavigationIntent(
 ): boolean {
   let normalized: HomeNavigationIntent | null = null
   if (value?.kind === 'query') {
-    const query = String(value.query || '').trim().slice(0, 120)
-    if (query) normalized = { kind: 'query', query }
+    // An empty query is a search emptied on the search page: the market drops it.
+    normalized = { kind: 'query', query: String(value.query || '').trim().slice(0, 120) }
   } else if (value?.kind === 'category' && ITEM_CATEGORIES.has(value.category)) {
     normalized = { kind: 'category', category: value.category }
+  } else if (value?.kind === 'saved-search') {
+    const query = typeof value.query === 'string' ? value.query.trim() : ''
+    if (
+      query
+      && query.length <= 120
+      && (value.category === null || ITEM_CATEGORIES.has(value.category))
+      && (value.listingType === 'sell' || value.listingType === 'wanted')
+      && isPriceOrNull(value.priceMin)
+      && isPriceOrNull(value.priceMax)
+    ) {
+      normalized = {
+        kind: 'saved-search',
+        query,
+        category: value.category,
+        listingType: value.listingType,
+        priceMin: value.priceMin,
+        priceMax: value.priceMax,
+      }
+    }
   }
   if (!normalized) return false
   pendingHomeNavigationIntent = { owner: cleanOwner(owner), value: normalized }
   return true
+}
+
+function isPriceOrNull(value: unknown): value is number | null {
+  return value === null || (typeof value === 'number' && Number.isFinite(value) && value >= 0)
 }
 
 export function consumeHomeNavigationIntent(
