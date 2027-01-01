@@ -202,3 +202,35 @@ test.describe('the restricted page shows the member only what concerns them', ()
     })
   }
 })
+
+test.describe('an outcome read that a newer read replaces', () => {
+  async function setTab(page: Page, state: 'hidden' | 'visible') {
+    await page.evaluate(next => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => next })
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => next === 'hidden' })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, state)
+  }
+
+  test('when the newer read fails, the appeal stays received once the older one ends', async ({ page }) => {
+    const state = await signIn(page, { lang: 'en', level: 3, notice: 'held' })
+    const asked = page.waitForRequest((request: Request) => isNoticeRead(request.url()))
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/#/pages/suspended/index')
+    await asked
+    await expect(page.getByText('Repeated spam listings')).toBeVisible()
+    // Registered after the fixture, so it answers the next read of the sanction first.
+    await page.route(url => isSanctionRead(url.toString()), route => route.fulfill({
+      status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'unavailable' }),
+    }))
+    const failed = page.waitForResponse(response => isSanctionRead(response.url()) && response.status() === 503)
+    await setTab(page, 'hidden')
+    await setTab(page, 'visible')
+    await failed
+    const othersAnswered = page.waitForResponse(response => isOthersRead(response.url()))
+    state.release()
+    await othersAnswered
+    await expectSent(page, 'en')
+    await expect(page.getByText('Repeated spam listings')).toBeVisible()
+  })
+})

@@ -131,6 +131,8 @@ let pageVisible = false
 let suspensionLoadEpoch = 0
 let appealSubmitEpoch = 0
 let gateRefreshEpoch = 0
+// The read of the sanction that hid the appeal while it reads the outcome.
+let appealCheckEpoch = 0
 let expiryTimer: ReturnType<typeof setTimeout> | null = null
 let periodicRefreshTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -367,7 +369,7 @@ async function loadActiveSuspension(): Promise<boolean> {
     uni.showToast({ title: t('error.loadFailed'), icon: 'none', duration: 2500 })
     return false
   }
-  const shownId = appealSubmitted.value ? activeSuspension.value?.id : undefined
+  const shownId = appealSubmitted.value && !appealChecking.value ? activeSuspension.value?.id : undefined
   activeSuspension.value = data ? data as SuspensionRow : null
   appealSubmitted.value = !!data?.appeal_note
   // A row can expire between the PostgREST snapshot and this callback. Do not
@@ -385,12 +387,20 @@ async function loadActiveSuspension(): Promise<boolean> {
     return true
   }
   // The card stands now; a text that already stands for this sanction stays while the outcome is read.
-  if (shownId !== sanction.id) appealChecking.value = true
-  const denied = await readAppealDenied(userId, sanction.id)
+  if (shownId !== sanction.id) {
+    appealChecking.value = true
+    appealCheckEpoch = requestEpoch
+  }
+  let denied: boolean
+  try {
+    denied = await readAppealDenied(userId, sanction.id)
+  } finally {
+    // However this read ends, what it hid stands again unless a newer read hid it since.
+    if (appealCheckEpoch === requestEpoch) appealChecking.value = false
+  }
   if (!isSuspensionRequestCurrent(accountToken, requestEpoch)) return false
   if (denied) deniedAppealIds.add(sanction.id)
   appealDenied.value = denied
-  appealChecking.value = false
   return true
 }
 
