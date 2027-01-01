@@ -333,3 +333,21 @@ test.describe('a hidden reply can be shown again from its report', () => {
     await expect(button(page, 'admin.restoreContent')).toHaveCount(0)
   })
 })
+
+test.describe('after a reply is shown again its report keeps the focus', () => {
+  const button = (page: Page, key: string) => page.locator('.detail-body').getByRole('button', { name: en[key], exact: true })
+
+  test('the focus is inside the panel and Escape closes it', async ({ page }) => {
+    await fixture(page, { content: 'A reported reply' }, 'comment', 'en', {
+      target_reply: { post_id: '71510000-0000-4000-8000-000000000003', created_at: TIME, status: 'hidden' },
+    })
+    await button(page, 'admin.restoreContent').click()
+    await page.locator('#admin-reason-input textarea').fill('Reviewed again')
+    await page.locator('.reason-confirm').click()
+    await expect(page.locator('.reason-mask')).toHaveCount(0)
+    await expect(button(page, 'admin.takedownContent')).toBeVisible()
+    expect(await page.evaluate(() => !!document.activeElement?.closest('.detail-sheet'))).toBe(true)
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.detail-sheet')).toHaveCount(0)
+  })
+})

@@ -4848,6 +4848,8 @@ function onRestoreReply(row: any) {
         loadStats(owner, true),
         detailReportFor(row) && loadAdminDetail('report', row.id, false),
       ])
+      // Restore went with the hidden reply: the panel, still open, takes the focus once the dialog closes.
+      if (detailReportFor(row)) reasonFocusHandOff = focusDetailDialog
     }, true)
 }
 // P4.9: the events list. The discussion topic is the owner's to open, once per
@@ -5084,6 +5086,8 @@ const reasonText = ref('')
 const reasonSending = ref(false)
 const reasonDialogEl = ref<unknown>(null)
 let reasonOpener: HTMLElement | null = null
+// Where the focus goes when the dialog closes and its opener went away with what the answer changed.
+let reasonFocusHandOff: (() => void) | null = null
 let reasonFocusEpoch = 0
 function showModerationReason(prompt: ModerationReasonPrompt) {
   if (reasonPrompt.value) return
@@ -5103,10 +5107,14 @@ function closeReasonPrompt(restoreFocus = true) {
   reasonText.value = ''
   reasonSending.value = false
   const opener = reasonOpener
+  const handOff = reasonFocusHandOff
   reasonOpener = null
+  reasonFocusHandOff = null
   const epoch = ++reasonFocusEpoch
   nextTick(() => {
-    if (restoreFocus && epoch === reasonFocusEpoch && typeof document !== 'undefined' && opener && document.contains(opener)) opener.focus()
+    if (!restoreFocus || epoch !== reasonFocusEpoch || typeof document === 'undefined') return
+    if (opener && document.contains(opener)) opener.focus()
+    else handOff?.()
   })
 }
 // A tap beside the dialog closes it only while nothing is typed. uni-h5 hands the handler copies of target and
