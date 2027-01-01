@@ -194,6 +194,7 @@
         <view v-else-if="currentListings.length === 0" id="profile-listings-panel" class="empty-mini" role="tabpanel">
           <UEmptyArt name="bag" :size="104" />
           <text class="empty-mini-text">{{ myTab === 'sold' ? t('profile.noSold') : t('profile.noListings') }}</text>
+          <view v-if="myTab !== 'sold'" class="mini-retry" role="button" tabindex="0" @click="goPublish" @keydown.enter.prevent="goPublish" @keydown.space.prevent="goPublish">{{ t('home.publishSell') }}</view>
         </view>
         <scroll-view v-else id="profile-listings-panel" scroll-x class="horz-scroll" :show-scrollbar="false" role="tabpanel">
           <view class="horz-row u-stagger" :key="myTab">
@@ -292,6 +293,7 @@
         <view v-else-if="savedItems.length === 0" class="empty-mini">
           <UEmptyArt name="favorites" :size="104" />
           <text class="empty-mini-text">{{ t('profile.noSaved') }}</text>
+          <view class="mini-retry" role="button" tabindex="0" @click="goBrowse" @keydown.enter.prevent="goBrowse" @keydown.space.prevent="goBrowse">{{ t('discovery.browse') }}</view>
         </view>
         <view v-else class="fav-grid u-stagger">
           <view
@@ -384,6 +386,8 @@ import { onShow, onHide, onPullDownRefresh, onShareAppMessage, onShareTimeline, 
 import { useAuth } from '../../composables/useAuth'
 import { useI18n } from '../../composables/useI18n'
 import { stopIfRestricted } from '../../composables/useRestriction'
+import { captureAccountIdentityGeneration, getActiveAccountId } from '../../composables/accountScope'
+import { stagePublishNavigationIntent } from '../../api/navigationIntent'
 import { useTheme } from '../../composables/useTheme'
 // #ifdef H5
 import AppSidebar from '../../components/AppSidebar.vue'
@@ -739,6 +743,15 @@ function goLogin() {
 
 function goDetail(id: string) {
   uni.navigateTo({ url: `/pages/detail/index?id=${id}` })
+}
+
+function goBrowse() { uni.switchTab({ url: '/pages/index/index' }) }
+function goPublish() {
+  if (stopIfRestricted()) return
+  stagePublishNavigationIntent({ listingType: 'sell', category: '' }, {
+    userId: getActiveAccountId(), identityGeneration: captureAccountIdentityGeneration(),
+  })
+  uni.switchTab({ url: '/pages/publish/index' })
 }
 
 function goEdit(id: string) {

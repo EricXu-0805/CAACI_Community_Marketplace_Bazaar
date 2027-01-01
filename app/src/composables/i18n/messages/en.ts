@@ -895,6 +895,7 @@ const en: Record<string, string> = {
   'seller.tabPosts': 'Posts',
   'seller.blockedTitle': 'User blocked',
   'seller.blockedSub': 'You blocked this user. Unblock from settings to view their profile.',
+  'seller.blockedHere': 'You blocked this user. Unblock them to view their profile.',
   'seller.active': 'Active',
   'seller.sold': 'Sold',
   'seller.joined': 'Joined',

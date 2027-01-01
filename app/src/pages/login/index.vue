@@ -319,7 +319,7 @@ function focusField(id: 'login-email-error' | 'login-password-error' | 'login-ni
   if (typeof document === 'undefined') return
   nextTick(() => {
     const described = document.querySelector<HTMLElement>(`[aria-describedby="${id}"]`)
-    described?.focus?.()
+    ;(described?.querySelector<HTMLElement>('input') ?? described)?.focus()
   })
   // #endif
 }
@@ -734,7 +734,12 @@ async function onForgotPassword() {
   try {
     const { error } = await supabase.auth.resetPasswordForEmail(trimmedEmail)
     if (error) throw error
-    if (mounted) uni.navigateTo({ url: `/pages/reset-password/index?email=${encodeURIComponent(trimmedEmail)}` })
+    if (mounted) {
+      password.value = ''
+      showPw.value = false
+      clearFormErrors()
+      uni.navigateTo({ url: `/pages/reset-password/index?email=${encodeURIComponent(trimmedEmail)}` })
+    }
   } catch (error) {
     captureAuthFailure(error, 'login-reset-request')
     if (mounted) {

@@ -60,6 +60,8 @@
     <view v-else-if="currentList.length === 0" id="my-items-panel" class="empty" role="tabpanel">
       <UEmptyArt :name="tab === 'saved' ? 'favorites' : 'bag'" :size="104" />
       <text class="empty-text">{{ t(EMPTY_KEY[tab]) }}</text>
+      <view v-if="tab === 'listed'" class="retry" role="button" tabindex="0" @click="goPublish" @keydown.enter.prevent="goPublish" @keydown.space.prevent="goPublish">{{ t('home.publishSell') }}</view>
+      <view v-else-if="tab === 'saved'" class="retry" role="button" tabindex="0" @click="goBrowse" @keydown.enter.prevent="goBrowse" @keydown.space.prevent="goBrowse">{{ t('discovery.browse') }}</view>
     </view>
 
     <view v-else id="my-items-panel" class="grid u-stagger" role="tabpanel">
@@ -127,6 +129,9 @@ import AppToast from '../../components/AppToast.vue'
 import UEmptyArt from '../../components/UEmptyArt.vue'
 import UIcon from '../../components/UIcon.vue'
 import { useAuth } from '../../composables/useAuth'
+import { stopIfRestricted } from '../../composables/useRestriction'
+import { captureAccountIdentityGeneration, getActiveAccountId } from '../../composables/accountScope'
+import { stagePublishNavigationIntent } from '../../api/navigationIntent'
 import { useI18n } from '../../composables/useI18n'
 import { useItems } from '../../composables/useItems'
 import { useFavorites } from '../../composables/useFavorites'
@@ -208,6 +213,14 @@ onLoad((query) => {
 
 onShow(() => { void load() })
 function goSavedTopics() { uni.redirectTo({ url: '/pages/my-topics/index?view=saved' }) }
+function goBrowse() { uni.switchTab({ url: '/pages/index/index' }) }
+function goPublish() {
+  if (stopIfRestricted()) return
+  stagePublishNavigationIntent({ listingType: 'sell', category: '' }, {
+    userId: getActiveAccountId(), identityGeneration: captureAccountIdentityGeneration(),
+  })
+  uni.switchTab({ url: '/pages/publish/index' })
+}
 onUnload(() => { pageScope.dispose() })
 
 async function load() {
