@@ -2674,6 +2674,9 @@ const commentModel = computed({
 watch(commentInputEl, (reference, _previous, onCleanup) => {
   const native = resolveHtmlElement(reference)?.querySelector<HTMLTextAreaElement>('textarea')
   if (!native) return
+  // uni writes the confirm type into enterkeyhint, and no browser knows `return`: the phone's key
+  // would not say Send.
+  native.setAttribute('enterkeyhint', 'send')
   const syncInput = () => { commentText.value = native.value }
   native.addEventListener('input', syncInput)
   onCleanup(() => native.removeEventListener('input', syncInput))
