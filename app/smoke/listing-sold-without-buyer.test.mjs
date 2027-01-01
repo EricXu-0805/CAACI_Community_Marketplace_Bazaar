@@ -150,7 +150,7 @@ function fixture(which, {
   Object.assign(scope, bind(saleSource, `{ ${saleFunctions.join(', ')} }`, scope))
   scope.profileActionScope = createAccountPageScope(() => {})
   const actionRequest = scope.profileActionScope.begin('seller')
-  scope.beginOwnedItemAction = () => scope.profileActionScope.begin('seller')
+  scope.beginOwnedItemAction = () => scope.profileActionScope.begin(currentUser.value.id)
   const page = source(`pages/${which}/index.vue`)
   // `unlock` lets a second undo be sent while one is out, which the page itself does not.
   const pageFunctions = input => bind(
@@ -573,6 +573,33 @@ for (const which of ['detail', 'profile']) {
     assert.deepEqual(picture(f), before)
   })
 }
+
+test('profile: the undo of one account holds up no other that signs in meanwhile, and does not open its menus early', { timeout: 3000 }, async () => {
+  const first = deferred(), second = deferred()
+  const f = fixture('profile', { status: 'sold' })
+  f.server.gates = [{ asked: first.promise }, { asked: second.promise }]
+  const firstUndo = (await undoDialog(f)).success({ confirm: true })
+  await settled()
+  f.switchAccount()
+  const onSale = f.scope.myItems.value[0]
+  f.openMenu(onSale)
+  assert.equal(f.sheets.length, 1)
+
+  // This account takes a sale of its own back. Then the first account's undo is answered.
+  f.scope.myItems.value = [{ ...onSale, status: 'sold' }]
+  const secondUndo = (await undoDialog(f)).success({ confirm: true })
+  await settled()
+  assert.equal(f.undos().length, 2)
+  first.resolve()
+  await firstUndo
+  f.openMenu(onSale)
+  assert.equal(f.sheets.length, 1, 'its own undo is still on its way')
+
+  second.resolve()
+  await secondUndo
+  f.openMenu(onSale)
+  assert.equal(f.sheets.length, 2)
+})
 
 test('profile: a sold card of a listing that was removed since is not called back on sale', async () => {
   const f = fixture('profile', { status: 'sold' })
