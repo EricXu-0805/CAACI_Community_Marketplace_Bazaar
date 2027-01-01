@@ -5384,7 +5384,7 @@ function isExpired(endsAt: string | null): boolean {
 .reason-actions { display: flex; gap: 12px; margin-top: 20px; }
 .reason-cancel, .reason-confirm { flex: 1; margin: 0; min-height: 44px; border-radius: 12px; font-size: 15px; }
 .reason-cancel { background: var(--bg-subtle); color: var(--ink); }
-.reason-confirm { background: var(--accent); color: var(--on-accent, #fff); }
+.reason-confirm { background: var(--accent-action); color: var(--ink-inverse); }
 @keyframes reasonEnter { from { opacity: .65; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .reason-dialog { animation: none; } }
 

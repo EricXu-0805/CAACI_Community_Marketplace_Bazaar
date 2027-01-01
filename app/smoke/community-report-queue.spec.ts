@@ -293,3 +293,42 @@ test.describe('a group without pending reports in the filter All', () => {
       .replace('{status}', text('admin.state.dismissed')).replace('{name}', 'Test reporter'))
   })
 })
+
+test.describe('the buttons of the reason dialog can be seen', () => {
+  // A button's own background, and the WCAG contrast of its text against the first opaque
+  // background behind it.
+  const buttonPaint = (button: Locator) => button.evaluate(node => {
+    const channels = (color: string) => (color.match(/[\d.]+/g) || []).map(Number)
+    const luminance = ([r, g, b]: number[]) => [r, g, b].map(value => {
+      const c = value / 255
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+    }).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0)
+    let behind: Element | null = node
+    let background = [255, 255, 255]
+    for (; behind; behind = behind.parentElement) {
+      const [r, g, b, alpha = 1] = channels(getComputedStyle(behind).backgroundColor)
+      if (alpha === 1) { background = [r, g, b]; break }
+    }
+    const style = getComputedStyle(node)
+    const [light, dark] = [luminance(channels(style.color)), luminance(background)].sort((a, b) => b - a)
+    return { own: style.backgroundColor, ratio: (light + 0.05) / (dark + 0.05) }
+  })
+
+  for (const theme of ['light', 'dark'] as const) {
+    test(`the confirm and cancel buttons stand out from the dialog, ${theme}`, async ({ page }) => {
+      await page.addInitScript(value => localStorage.setItem('theme_pref', value), theme)
+      const official = topic({ id: uuid(3), title: 'Read this first', is_official: true })
+      await openConsole(page, { topics: status => (status === 'hidden' ? [] : [official]) })
+      expect(await page.evaluate(() => document.documentElement.getAttribute('data-theme'))).toBe(theme)
+      await page.getByRole('tab', { name: text('admin.tabTopics'), exact: true }).click()
+      await page.locator(`.card[data-topic-id="${official.id}"]`).getByRole('button', { name: text('admin.lockReplies'), exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: text('admin.lockReplies') })
+      await expect(dialog).toBeVisible()
+      for (const selector of ['.reason-cancel', '.reason-confirm']) {
+        const paint = await buttonPaint(dialog.locator(selector))
+        expect(paint.own, selector).not.toBe('rgba(0, 0, 0, 0)')
+        expect(paint.ratio, selector).toBeGreaterThanOrEqual(4.5)
+      }
+    })
+  }
+})
