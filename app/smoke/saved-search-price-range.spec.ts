@@ -235,6 +235,42 @@ test('a saved price above the market limit opens a filter that applies as it is'
   await expect(page.locator('.fs-apply')).toBeVisible()
 })
 
+// Reset in the sheet, then closed without Apply, puts the saved price back as it was, still taken as saved;
+// Reset confirmed with Apply drops it.
+test('a saved price above the market limit survives a reset that is not applied', async ({ page }) => {
+  await fixture(page, [search('s-above', 'used piano', null, 2_000_000)])
+  await page.goto('/#/pages/saved-searches/index')
+  await savedCard(page, 'used piano').click()
+  await expect(page).toHaveURL(home)
+  const chip = page.locator('.active-filter-bar .afb-chip')
+  await expect(chip).toContainText('2,000,000')
+  await chip.click()
+  await page.locator('.fs-reset').click()
+  await expect(page.getByRole('spinbutton', { name: copy['filter.priceMax'], exact: true })).toHaveValue('')
+  await page.locator('.fs-close').click()
+  await expect(page.locator('.fs-apply')).toBeHidden()
+  await chip.click()
+  const max = page.getByRole('spinbutton', { name: copy['filter.priceMax'], exact: true })
+  await expect(max).toHaveValue('2000000')
+  await expect(page.locator('.fs-error')).toHaveCount(0)
+  await expect(page.locator('.fs-apply')).toHaveAttribute('aria-disabled', 'false')
+  const kept = searchFor(page, 'piano')
+  await page.locator('.fs-apply').click()
+  expect((await kept).postDataJSON()).toMatchObject({ price_min_in: null, price_max_in: 2_000_000 })
+  await expect(chip).toContainText('2,000,000')
+
+  await chip.click()
+  await page.locator('.fs-reset').click()
+  const cleared = searchFor(page, 'piano')
+  await page.locator('.fs-apply').click()
+  expect((await cleared).postDataJSON()).toMatchObject({ price_min_in: null, price_max_in: null })
+  await expect(page.locator('.active-filter-bar')).toHaveCount(0)
+  // The saved price is gone with the reset: typed again, it is checked as any typed price.
+  await page.locator('.filter-btn:visible').click()
+  await max.fill('2000000')
+  await expect(page.locator('.fs-error')).toHaveText(copy['filter.priceInvalid'])
+})
+
 const listing = (n: number, title: string, listing_type: 'sell' | 'wanted') => ({
   id: `40000000-0000-4000-8000-${String(n).padStart(12, '0')}`, user_id: ME, title, title_i18n: null, description_i18n: null, price: 20 + n,
   category: 'other', condition: 'good', listing_type, images: [], image_dimensions: [], location: 'ISR', location_verified: false,

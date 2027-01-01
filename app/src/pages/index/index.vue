@@ -750,6 +750,8 @@ type FilterSnapshot = {
   location: string
   nearbySource: string
   sort: string
+  // A reset that is not applied also leaves the prices of a saved search taken as saved.
+  savedPrices: { min: string; max: string } | null
 }
 let filterSnapshot: FilterSnapshot | null = null
 let filterReturnFocus: HTMLElement | null = null
@@ -773,6 +775,7 @@ function openFilterSheet() {
       location: filterLocation.value,
       nearbySource: nearbySource.value,
       sort: sortBy.value,
+      savedPrices: savedSearchPrices.value,
     }
   }
   showFilter.value = true
@@ -798,6 +801,7 @@ function cancelFilterEdit() {
     filterLocation.value = filterSnapshot.location
     nearbySource.value = filterSnapshot.nearbySource
     sortBy.value = filterSnapshot.sort
+    savedSearchPrices.value = filterSnapshot.savedPrices
   }
   filterSnapshot = null
   showFilter.value = false
