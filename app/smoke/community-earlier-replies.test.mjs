@@ -303,7 +303,7 @@ function topicPage(server) {
     anchorQuery: { at: '', id: '' }, anchorId: Vue.ref(''), anchorTarget: Vue.ref(''), returnedReplyToId: Vue.ref(''),
     fetchGoneTopic: async () => ({ state: 'missing', own: null }),
     loadAttachPending: async () => {}, loadMarks: async () => {}, loadTopicEvent() {}, reopenEditor() {}, dropEditor() {},
-    translated: Vue.ref(false), originalShown: Vue.ref(false), translationEpoch: 0, translatedContent: Vue.ref(''),
+    translated: Vue.ref(false), originalShown: Vue.ref(false), translationFailed: Vue.ref(false), translationEpoch: 0, translatedContent: Vue.ref(''),
     marks: Vue.ref({ watch: false, save: false }),
     unblocking: Vue.ref(false),
     unblockUser: async userId => { scope.blockedIds.value.delete(userId) },
@@ -349,7 +349,7 @@ function replySheet(server) {
     inputFocused: Vue.ref(false), commentDialogOpener: null, activeElement: () => null,
     translationEpoch: 0, originalPosts: new Map(), resetComposer() {}, myActiveItems: Vue.ref([]),
     searchText: Vue.ref(''), searchDebounce: null, refreshing: Vue.ref(false), translatingId: Vue.ref(''),
-    translations: {}, clearHome() {}, pageIdx: Vue.ref(0),
+    translations: {}, failedTranslations: new Set(), clearHome() {}, pageIdx: Vue.ref(0),
     // A reply kept in this browser (D-75 item 2): nothing is kept here.
     keepToken: null, readKept: () => null, writeKept() {},
   }

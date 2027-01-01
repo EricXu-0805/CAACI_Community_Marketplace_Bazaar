@@ -124,10 +124,10 @@ test('account-bound external side effects cannot cross the A to B handoff', () =
   ]) assert.match(meetupBoundaryMigration, signature)
 
   const translate = source('src/composables/useTranslate.ts')
-  const translateResult = functionBlock(translate, 'async function translateResult', 'async function translate(')
+  const translateResult = functionBlock(translate, 'async function translateResult', 'function scriptMatchesTarget')
   const captureIndex = translateResult.indexOf('const accountToken = captureAccountRequest(entryUserId)')
   const sessionIndex = translateResult.indexOf('await supabase.auth.getSession()')
-  const cacheReadIndex = translateResult.indexOf('const cached = getCached(text, target)')
+  const cacheReadIndex = translateResult.indexOf('const cached = getCached(text, target, keepNames)')
   const fetchIndex = translateResult.indexOf('platformFetch(endpoint')
   assert.ok(captureIndex >= 0 && captureIndex < sessionIndex && sessionIndex < cacheReadIndex && cacheReadIndex < fetchIndex)
   assert.match(translateResult, /session\.user\.id !== accountToken\.userId[^]*?\|\| !isAccountRequestCurrent\(accountToken\)/)

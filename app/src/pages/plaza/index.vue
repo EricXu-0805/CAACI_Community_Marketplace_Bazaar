@@ -246,6 +246,7 @@
 
             <view class="post-content-wrap">
               <text class="post-content">{{ displayPostContent(post) }}</text>
+              <text v-if="failedTranslations.has(post.id)" class="pc-translate-failed" role="status">{{ t('detail.translationFailed') }}</text>
               <view
                 v-if="post.content && post.content.trim().length > 0"
                 :class="['pc-translate', 'hit-target', { loading: translatingId === post.id }]"
@@ -253,8 +254,8 @@
                 :aria-label="t('a11y.translate')"
                 @click.stop="togglePostTranslate(post)"
               >
-                <text v-if="translatingId !== post.id" class="pc-translate-label">{{ t(displayPostContent(post) !== post.content ? 'detail.showOriginal' : 'detail.showTranslation') }}</text>
-                <text v-else class="pc-translate-label">···</text>
+                <text v-if="translatingId !== post.id" class="pc-translate-label">{{ t(failedTranslations.has(post.id) ? 'home.retry' : displayPostContent(post) !== post.content ? 'detail.showOriginal' : 'detail.showTranslation') }}</text>
+                <text v-else class="pc-translate-label">{{ t('detail.translating') }}</text>
               </view>
             </view>
 
@@ -814,7 +815,7 @@ import { readAccountPrivateStorage, writeAccountPrivateStorage, removeAccountPri
 import type { Post, PostComment, Item } from '../../types'
 import { POST_CATEGORIES, POST_TITLE_MAX, normalizePostTopic, type PostCategory } from '../../utils/communityPost'
 import { safeItemMediaUrls } from '../../utils/publicResource'
-import { debounce, formatTime, formatPrice, compressImage, friendlyErrorMessage, quickTranslate, thumbUrl, listingPriceLabel, shareListing } from '../../utils'
+import { debounce, formatTime, formatPrice, compressImage, friendlyErrorMessage, thumbUrl, listingPriceLabel, shareListing } from '../../utils'
 import { DIALOG_DANGER, DIALOG_WARN } from '../../utils/dialogColors'
 import { isSuspensionActive } from '../../utils/suspension'
 import { dimsToAspectStyle, readNaturalDims } from '../../utils/imgStyle'
@@ -1645,9 +1646,11 @@ const commentThreads = computed(() => groupCommentsByParent(comments.value))
    translations[post.id] holds the translated content; presence of a
    non-empty string means 'translated', absence means 'show original'.
    Toggle is per-card, so a user can translate one noisy post without
-   redrawing the whole feed. Uses the same /api/translate + quickTranslate
-   fallback pipeline as the detail page, keyed to the current app lang. */
+   redrawing the whole feed. Uses the same /api/translate pipeline as the
+   detail page, keyed to the current app lang. */
 const translations = reactive<Record<string, string>>({})
+// Updates whose last translation could not finish: their author's words stay, with a line that says so (D-78 item 21).
+const failedTranslations = reactive(new Set<string>())
 const originalPosts = reactive(new Set<string>())
 let translationEpoch = 0
 function displayPostContent(post: Post) {
@@ -1656,6 +1659,7 @@ function displayPostContent(post: Post) {
 watch(lang, () => {
   translationEpoch += 1
   originalPosts.clear()
+  failedTranslations.clear()
   translatingId.value = ''
   for (const id of Object.keys(translations)) delete translations[id]
 })
@@ -1670,7 +1674,7 @@ const translatingId = ref('')
  * is fine (user explicitly chose to expand it before).
  */
 const pinnedExpanded = reactive(new Set<string>())
-const { translate: translateText, getCached } = useTranslate()
+const { translateResult, getCached } = useTranslate()
 
 function resetPlazaAccountState() {
   translationEpoch += 1
@@ -1687,6 +1691,7 @@ function resetPlazaAccountState() {
   commentSubmitting.value = false
   translatingId.value = ''
   for (const id of Object.keys(translations)) delete translations[id]
+  failedTranslations.clear()
   reportLoading.cancel()
   pageIdx.value = 0
   clearPosts()
@@ -1774,15 +1779,19 @@ async function togglePostTranslate(post: Post) {
   const target = lang.value as 'en' | 'zh'
   const epoch = translationEpoch
   const accountEpoch = plazaAccountEpoch
-  const cached = getCached(post.content, target)
+  failedTranslations.delete(post.id)
+  // An English translation of an update may keep a Chinese name.
+  const cached = getCached(post.content, target, true)
   if (cached) { translations[post.id] = cached; return }
   await awaitAuthReady()
   if (epoch !== translationEpoch || accountEpoch !== plazaAccountEpoch || !requireAuth()) return
-  translations[post.id] = quickTranslate(post.content, target)
   translatingId.value = post.id
   try {
-    const live = await translateText(post.content, target)
-    if (epoch === translationEpoch && accountEpoch === plazaAccountEpoch && lang.value === target && live) translations[post.id] = live
+    const live = await translateResult(post.content, target, true)
+    if (epoch === translationEpoch && accountEpoch === plazaAccountEpoch && lang.value === target) {
+      if (live.verified) translations[post.id] = live.text
+      else failedTranslations.add(post.id)
+    }
   } finally {
     if (epoch === translationEpoch && translatingId.value === post.id) translatingId.value = ''
   }
@@ -3438,6 +3447,7 @@ function promptReport(targetType: 'post' | 'user' | 'item' | 'comment', targetId
 }
 
 .post-content-wrap { display: flex; flex-direction: column; align-items: flex-start; }
+.pc-translate-failed { display: block; margin-top: 6px; font-size: 13px; line-height: 1.45; color: var(--text-secondary); }
 .post-content {
   font-size: 15px; color: var(--text-primary); line-height: 1.5;
   white-space: pre-wrap; word-break: break-word; display: block;

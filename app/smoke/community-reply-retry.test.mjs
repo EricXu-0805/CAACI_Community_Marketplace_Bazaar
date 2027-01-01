@@ -160,7 +160,7 @@ function page(path) {
     commentDialogOpener: null, activeElement: () => null, addPostToHistory() {},
     translationEpoch: 0, originalPosts: new Map(), resetComposer() {}, myActiveItems: Vue.ref([]),
     searchText: Vue.ref(''), searchDebounce: null, refreshing: Vue.ref(false), translatingId: Vue.ref(''),
-    translations: {}, reportLoading: { cancel() {} }, clearHome() {}, pageIdx: Vue.ref(0),
+    translations: {}, failedTranslations: new Set(), reportLoading: { cancel() {} }, clearHome() {}, pageIdx: Vue.ref(0),
     // Send during a retry hands the shared check a box of its own.
     ref: Vue.ref,
     // The limit of what a reply sends, as shipped.

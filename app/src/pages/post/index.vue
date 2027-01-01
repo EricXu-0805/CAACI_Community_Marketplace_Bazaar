@@ -106,6 +106,7 @@
             </template>
           </view>
           <text v-else class="content">{{ displayContent }}</text>
+          <text v-if="translationFailed" class="translate-failed" role="status">{{ t('detail.translationFailed') }}</text>
           <view
             v-if="post.content && post.content.trim().length > 0"
             :class="['translate-btn', { loading: translatePending }]"
@@ -113,8 +114,8 @@
             :aria-label="t('a11y.translate')"
             @click.stop="toggleTranslate"
           >
-            <text v-if="!translatePending" class="translate-btn-label">{{ t(displayContent !== post.content ? 'detail.showOriginal' : 'detail.showTranslation') }}</text>
-            <text v-else class="translate-btn-label">···</text>
+            <text v-if="!translatePending" class="translate-btn-label">{{ t(translationFailed ? 'home.retry' : displayContent !== post.content ? 'detail.showOriginal' : 'detail.showTranslation') }}</text>
+            <text v-else class="translate-btn-label">{{ t('detail.translating') }}</text>
           </view>
         </view>
 
@@ -489,7 +490,7 @@ import {
 import { leaveForm, readKept, takeLeftForm, writeKept } from '../../composables/keptInput'
 import { stopIfRestricted } from '../../composables/useRestriction'
 import { mutationCommitState } from '../../api/mutationCommit'
-import { formatTime, friendlyErrorMessage, navigateBackOr, quickTranslate, thumbUrl, listingPriceLabel, shareListing } from '../../utils'
+import { formatTime, friendlyErrorMessage, navigateBackOr, thumbUrl, listingPriceLabel, shareListing } from '../../utils'
 import { DIALOG_DANGER, DIALOG_INK, DIALOG_WARN } from '../../utils/dialogColors'
 import { createLeaveDialog } from '../../utils/leaveDialog'
 import { isSuspensionActive } from '../../utils/suspension'
@@ -1058,6 +1059,7 @@ function resetPostAccountState() {
   failedReply = null
   translated.value = false
   originalShown.value = false
+  translationFailed.value = false
   translationEpoch += 1
   translatedContent.value = ''
   dropEditor()
@@ -1203,12 +1205,13 @@ function onImgLoad(e: any, idx: number) {
 }
 
 /* ---------- AI translation (post content)
-   Mirrors the detail-page pattern: cache-first, A文/文A toggle,
-   static-dictionary fallback when /api/translate is unavailable or the
-   OPENAI_API_KEY isn't set on the edge function. */
-const { translate: translateText, getCached, pending: translatePending } = useTranslate()
+   Mirrors the detail-page pattern: cache-first, one button between the translation
+   and the original. A translation that could not finish leaves the author's words, with a line that says so
+   (D-78 item 21). */
+const { translateResult, getCached, pending: translatePending } = useTranslate()
 const translated = ref(false)
 const originalShown = ref(false)
+const translationFailed = ref(false)
 let translationEpoch = 0
 const translatedContent = ref('')
 
@@ -1242,13 +1245,21 @@ async function ensureTranslation() {
   const target = lang.value as 'en' | 'zh'
   const epoch = translationEpoch
   const loadEpoch = postLoadEpoch
-  const cached = getCached(source.content, target)
-  translatedContent.value = cached || quickTranslate(source.content, target)
-  if (cached) return
-  const result = await translateText(source.content, target)
+  translationFailed.value = false
+  // An English translation of a topic may keep a Chinese name.
+  const cached = getCached(source.content, target, true)
+  if (cached) {
+    translatedContent.value = cached
+    return
+  }
+  const result = await translateResult(source.content, target, true)
   if (pageMounted && epoch === translationEpoch && loadEpoch === postLoadEpoch
-    && lang.value === target && post.value?.id === source.id && post.value.content === source.content && result) {
-    translatedContent.value = result
+    && lang.value === target && post.value?.id === source.id && post.value.content === source.content) {
+    if (result.verified) translatedContent.value = result.text
+    else {
+      translated.value = false
+      translationFailed.value = true
+    }
   }
 }
 
@@ -1271,6 +1282,7 @@ function resetTranslation() {
   translationEpoch += 1
   originalShown.value = false
   translated.value = false
+  translationFailed.value = false
   translatedContent.value = ''
 }
 watch(lang, resetTranslation)
@@ -2106,6 +2118,7 @@ async function retryReply(sendChangedBox?: unknown) {
 }
 
 .content-wrap { display: flex; flex-direction: column; align-items: flex-start; }
+.translate-failed { display: block; margin-top: 6px; font-size: 13px; line-height: 1.45; color: var(--text-secondary); }
 .content {
   font-size: 15px; color: var(--text-primary); line-height: 1.55;
   white-space: pre-wrap; word-break: break-word; display: block;
