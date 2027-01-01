@@ -1398,7 +1398,6 @@ const en: Record<string, string> = {
   'suspended.subPerma':   "Your access to Cornfield has been permanently terminated. Creating a new account is also a violation.",
   'suspended.level':      'Level',
   'suspended.reason':     'Reason',
-  'suspended.category':   'Category',
   'suspended.endsAt':     'Ends',
   'suspended.endsPerma':  'Permanent',
   'suspended.l0Name': 'Content action',

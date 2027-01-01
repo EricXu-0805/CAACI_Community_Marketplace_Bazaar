@@ -1390,7 +1390,6 @@ const zh: Record<string, string> = {
   'suspended.subPerma':   '你访问玉米地的权限已被永久终止。通过新账号继续使用同样属于违规。',
   'suspended.level':      '等级',
   'suspended.reason':     '原因',
-  'suspended.category':   '分类',
   'suspended.endsAt':     '解除时间',
   'suspended.endsPerma':  '永久',
   'suspended.l0Name': '内容处置',

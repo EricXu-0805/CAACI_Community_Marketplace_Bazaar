@@ -21,10 +21,6 @@
         <text class="row-label">{{ t('suspended.endsAt') }}</text>
         <text class="row-value">{{ endsText }}</text>
       </view>
-      <view class="row" v-if="activeSuspension.category">
-        <text class="row-label">{{ t('suspended.category') }}</text>
-        <text class="row-value">{{ activeSuspension.category }}</text>
-      </view>
     </view>
 
     <view class="card">

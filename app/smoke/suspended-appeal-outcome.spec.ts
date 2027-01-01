@@ -191,3 +191,14 @@ test.describe('the outcome of an appeal on the restricted page', () => {
     expect(state.noticeReads).toBe(1)
   })
 })
+
+test.describe('the restricted page shows the member only what concerns them', () => {
+  for (const lang of ['en', 'zh'] as const) {
+    test(`the page does not hold the word admin (${lang})`, async ({ page }) => {
+      await signIn(page, { lang, level: 3 })
+      await open(page)
+      await expectDenied(page, lang)
+      expect(await page.locator('.page').innerText()).not.toMatch(/admin/i)
+    })
+  }
+})
