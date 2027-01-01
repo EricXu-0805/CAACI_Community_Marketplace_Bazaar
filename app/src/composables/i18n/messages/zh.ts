@@ -1759,7 +1759,7 @@ const zh: Record<string, string> = {
   'admin.cannotOpenTarget': '无法打开该类型的目标',
   'admin.takedownContent':      '移除内容',
   'admin.takedownConfirmTitle': '移除该内容?',
-  'admin.takedownConfirmBody':  '目标：{type} {id}\n影响：将从公开页面移除该内容。被隐藏的话题可以在「话题」页的「已隐藏」里恢复，回复和商品在后台没有恢复入口。理由只写进审计记录，作者看不到。请核对目标并在输入框写明理由。',
+  'admin.takedownConfirmBody':  '目标：{type} {id}\n影响：从公开页面移除该内容。话题可以在「话题」页的「已隐藏」里恢复，回复可以在它的举报里恢复，商品不能恢复。理由只写进审计记录，作者看不到。请核对目标并写明理由。',
   'admin.takedownReasonPh':     '移除理由（必填，最多 1000 字）',
   'admin.takedownConfirm':      '移除',
   'admin.toastTakedownDone':    '内容已移除',

@@ -1767,7 +1767,7 @@ const en: Record<string, string> = {
   'admin.cannotOpenTarget': 'Cannot open this target type',
   'admin.takedownContent':      'Remove content',
   'admin.takedownConfirmTitle': 'Remove this content?',
-  'admin.takedownConfirmBody':  'Target: {type} {id}\nImpact: removes this content from public pages. A hidden topic can be restored under Topics, Hidden; replies and listings have no restore control in this dashboard. The reason goes to the audit record only and is not shown to the author. Verify the target and enter a reason below.',
+  'admin.takedownConfirmBody':  'Target: {type} {id}\nImpact: removes this content from public pages. A topic can be restored under Topics, Hidden; a reply from its report; a listing cannot be restored. The reason goes to the audit record only and is not shown to the author. Verify the target and enter a reason below',
   'admin.takedownReasonPh':     'Removal reason (required, up to 1,000 characters)',
   'admin.takedownConfirm':      'Hide',
   'admin.toastTakedownDone':    'Content removed',

@@ -32,7 +32,15 @@ async function fixture(page: Page, stored: unknown = snapshot, kind = 'item', la
   await page.route('**/storage/v1/object/public/post-images/**', route => route.fulfill({
     contentType: 'image/png', body: readFileSync(resolve('src/static/banner-safety.png')),
   }))
+  const writes: Array<Record<string, unknown>> = []
   await page.route(url => url.pathname.startsWith('/api/'), async route => {
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON()
+      writes.push(body)
+      // What the report says once a restored reply is back.
+      if (body.action === 'restore_content' && report.target_reply) report.target_reply = { ...(report.target_reply as object), status: 'active' }
+      return route.fulfill({ json: { data: { ok: true, affected: 1 } } })
+    }
     const resource = new URL(route.request().url()).searchParams.get('resource')
     let data: unknown = []
     if (resource === 'whoami') data = {
@@ -68,6 +76,7 @@ async function fixture(page: Page, stored: unknown = snapshot, kind = 'item', la
   await expect(page.locator('.card:has(.pill-count)')).toHaveCount(1)
   await page.locator('.card:has(.pill-count) .card-actions .mini-btn').first().click()
   await expect(page.locator('.detail-body .d-actions')).toBeVisible()
+  return writes
 }
 
 for (const width of [1280, 390]) {
@@ -277,4 +286,29 @@ test('a reported reply names its kind and state in words on the card and in the 
     await expect(shown).not.toContainText('comment')
     await expect(shown).not.toContainText('pending')
   }
+})
+
+test.describe('a hidden reply can be shown again from its report', () => {
+  const POST = '71510000-0000-4000-8000-000000000003'
+  const button = (page: Page, key: string) => page.locator('.detail-body').getByRole('button', { name: en[key], exact: true })
+
+  test('a hidden reply offers restoring it with a reason, and then its removal again', async ({ page }) => {
+    const writes = await fixture(page, { content: 'A reported reply' }, 'comment', 'en', {
+      target_reply: { post_id: POST, created_at: TIME, status: 'hidden' },
+    })
+    await expect(button(page, 'admin.restoreContent')).toBeVisible()
+    await expect(button(page, 'admin.takedownContent')).toHaveCount(0)
+    await button(page, 'admin.restoreContent').click()
+    await page.locator('#admin-reason-input textarea').fill('Reviewed again')
+    await page.locator('.reason-confirm').click()
+    await expect(button(page, 'admin.takedownContent')).toBeVisible()
+    await expect(button(page, 'admin.restoreContent')).toHaveCount(0)
+    expect(writes).toEqual([{ action: 'restore_content', target_type: 'comment', target_id: ID, reason: 'Reviewed again' }])
+  })
+
+  test('a listing offers no restoring', async ({ page }) => {
+    await fixture(page, snapshot, 'item')
+    await expect(button(page, 'admin.takedownContent')).toBeVisible()
+    await expect(button(page, 'admin.restoreContent')).toHaveCount(0)
+  })
 })

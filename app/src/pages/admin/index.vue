@@ -931,7 +931,8 @@
             <view v-if="detailGroup.pending_count > 0" :class="['mini-btn', 'primary', { disabled: reportMutationBusy(detailGroup) }]" role="button" :tabindex="reportMutationBusy(detailGroup) ? -1 : 0" :aria-disabled="reportMutationBusy(detailGroup) ? 'true' : 'false'" @click="resolveTargetReports(detailGroup, 'resolved')">{{ t('admin.resolveAll') }}</view>
             <view v-if="detailGroup.pending_count > 0" :class="['mini-btn', 'danger', { disabled: reportMutationBusy(detailGroup) }]" role="button" :tabindex="reportMutationBusy(detailGroup) ? -1 : 0" :aria-disabled="reportMutationBusy(detailGroup) ? 'true' : 'false'" @click="resolveTargetReports(detailGroup, 'dismissed')">{{ t('admin.dismissAll') }}</view>
             <view v-if="canOpenTarget(detailRow)" class="mini-btn" role="button" tabindex="0" @click="openTarget(detailRow)">{{ t('admin.openTarget') }}</view>
-            <view v-if="canTakedown(detailRow) && !detailRemoved" :class="['mini-btn', 'danger', { disabled: takedownMutationBusy(detailRow) }]" role="button" :tabindex="takedownMutationBusy(detailRow) ? -1 : 0" :aria-disabled="takedownMutationBusy(detailRow) ? 'true' : 'false'" @click="onTakedownContent(detailRow)">{{ t('admin.takedownContent') }}</view>
+            <view v-if="detailRow.target_type === 'comment' && detailRow.target_reply?.status === 'hidden'" :class="['mini-btn', 'primary', { disabled: takedownMutationBusy(detailRow) }]" role="button" :tabindex="takedownMutationBusy(detailRow) ? -1 : 0" :aria-disabled="takedownMutationBusy(detailRow) ? 'true' : 'false'" @click="onRestoreReply(detailRow)">{{ t('admin.restoreContent') }}</view>
+            <view v-else-if="canTakedown(detailRow) && !detailRemoved" :class="['mini-btn', 'danger', { disabled: takedownMutationBusy(detailRow) }]" role="button" :tabindex="takedownMutationBusy(detailRow) ? -1 : 0" :aria-disabled="takedownMutationBusy(detailRow) ? 'true' : 'false'" @click="onTakedownContent(detailRow)">{{ t('admin.takedownContent') }}</view>
             <view v-if="detailRow.target_user_id" class="mini-btn" role="button" tabindex="0" @click="openUser(detailRow.target_user_id)">{{ t('admin.openAuthorProfile') }}</view>
             <view v-if="detailRow.target_user_id" :class="['mini-btn', 'danger', { disabled: banMutationBusy(detailRow.target_user_id) }]" role="button" :tabindex="banMutationBusy(detailRow.target_user_id) ? -1 : 0" :aria-disabled="banMutationBusy(detailRow.target_user_id) ? 'true' : 'false'" @click="onBanPrompt(detailRow.target_user_id, detailRow.target_user_nickname)">{{ t('admin.banAuthor') }}</view>
           </view>
@@ -4760,14 +4761,21 @@ async function setTopicStatus(status: 'active' | 'hidden') {
   await loadTab('community_posts', owner)
 }
 
-// Every governance action asks for a reason, goes through the journaled POST and then re-reads the list.
-function governTopic(p: CommunityPostRow, label: string, change: Record<string, unknown>) {
+// Every governance action asks for a reason, goes through the journaled POST and then re-reads what it changed.
+// readsGone: a target somebody else already handled is told as such and read again.
+function governWithReason(
+  mutationKey: string,
+  label: string,
+  content: string,
+  change: Record<string, unknown>,
+  reread: (owner: AdminSessionOwner) => Promise<unknown>,
+  readsGone = false,
+) {
   const owner = captureAdminSessionOwner()
-  const mutationKey = topicMutationKey(p)
   if (!owner || moderationMutationBusy(mutationKey)) return
   showModerationReason({
     title: label,
-    content: topicLine(p),
+    content,
     placeholderText: t('admin.governReasonPh'),
     confirmText: label,
     success: async (r) => {
@@ -4778,7 +4786,7 @@ function governTopic(p: CommunityPostRow, label: string, change: Record<string, 
       try {
         const result = await apiPost<{ media_restore_pending?: boolean }>({ ...change, reason }, owner, async () => {
           if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
-          await loadTab('community_posts', owner, true)
+          await reread(owner)
           if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
         })
         if (!isAdminSessionOwnerCurrent(owner)) return false
@@ -4787,6 +4795,7 @@ function governTopic(p: CommunityPostRow, label: string, change: Record<string, 
         else uni.showToast({ title: t('admin.toastGovernDone'), icon: 'success' })
         return true
       } catch (err: any) {
+        if (readsGone && await goneMeanwhile(err, owner)) return true
         showAdminRequestError(err, t('admin.toastGovernFailed'))
         return false
       } finally {
@@ -4794,6 +4803,23 @@ function governTopic(p: CommunityPostRow, label: string, change: Record<string, 
       }
     },
   })
+}
+function governTopic(p: CommunityPostRow, label: string, change: Record<string, unknown>) {
+  governWithReason(topicMutationKey(p), label, topicLine(p), change, owner => loadTab('community_posts', owner, true))
+}
+// A hidden reply is shown again from its report, under the same lock as its removal; tab, counts and report are
+// read again.
+function onRestoreReply(row: any) {
+  governWithReason(takedownMutationKey(row), t('admin.restoreContent'), adminReportTarget(row),
+    { action: 'restore_content', target_type: 'comment', target_id: row.target_id },
+    async owner => {
+      if (detailReportFor(row)) detailRemoved.value = false
+      await Promise.all([
+        loadTab(activeTab.value, owner, true),
+        loadStats(owner, true),
+        detailReportFor(row) && loadAdminDetail('report', row.id, false),
+      ])
+    }, true)
 }
 // P4.9: the events list. The discussion topic is the owner's to open, once per
 // organization's event; a member's event already has its own topic.
