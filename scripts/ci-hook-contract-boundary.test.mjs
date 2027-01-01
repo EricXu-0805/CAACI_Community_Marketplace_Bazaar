@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { readFile, readdir } from 'node:fs/promises'
 import test from 'node:test'
 import { LINUX_PG17_BIN } from './_postgres-bin.mjs'
+import { REQUIRED_RELEASE_CHECKS } from './check-ci-first-release.mjs'
 
 const ROOT = new URL('../', import.meta.url)
 
@@ -55,6 +56,42 @@ test('public smoke skips missing configuration while account smoke is protected 
   assert.match(ci, /SMOKE_DATASET_IS_SYNTHETIC:\s*\$\{\{ secrets\.SMOKE_DATASET_IS_SYNTHETIC \}\}/)
   assert.doesNotMatch(ci, /actions\/upload-artifact/)
   assert.doesNotMatch(ci, /app\/test-results/)
+})
+
+test('each sweep runs all of its parts, and the release checks know every job by name', async () => {
+  const ci = await source('.github/workflows/ci.yml')
+  const jobs = Object.fromEntries(ci.slice(ci.indexOf('\njobs:\n')).split(/\n(?=  [a-z0-9-]+:\n)/).slice(1)
+    .map(text => [text.match(/^  ([a-z0-9-]+):/)[1], text]))
+  const names = Object.values(jobs).flatMap(text => {
+    const name = text.match(/\n    name: (.+)\n/)[1]
+    const parts = text.match(/\n        part: \[(.+)\]\n/)?.[1].split(', ')
+    return parts ? parts.map(part => name.replace('${{ matrix.part }}', part)) : [name]
+  })
+  assert.deepEqual([...names].sort(), [...REQUIRED_RELEASE_CHECKS].sort())
+  for (const sweep of ['public-smoke-part', 'staging-smoke-part']) {
+    const parts = jobs[sweep].match(/\n        part: \[(.+)\]\n/)[1].split(', ')
+    assert.deepEqual(parts, parts.map((_, i) => String(i + 1)))
+    assert.ok(jobs[sweep].includes(`part \${{ matrix.part }} of ${parts.length}\n`))
+    // The whole step, so that no other condition can leave a part green without its specs.
+    const step = jobs[sweep].split('\n      - name: ').find(text => text.includes('npm run smoke -- '))
+    assert.ok(step.includes(`\n        working-directory: app\n        run: npm run smoke -- --shard=\${{ matrix.part }}/${parts.length}\n`))
+    assert.deepEqual(step.match(/\n        if: .+/g), sweep === 'public-smoke-part' ? ["\n        if: steps.smoke-config.outputs.can_run == 'true'"] : null)
+    assert.doesNotMatch(jobs[sweep].slice(0, jobs[sweep].indexOf('\n    steps:')), sweep === 'public-smoke-part' ? /\n    if:/ : /pull_request/)
+    assert.match(jobs[sweep], /\n      fail-fast: false\n/)
+    assert.doesNotMatch(jobs[sweep], /SMOKE_(EMAIL|PASSWORD|ACCOUNT|DATASET|EXPECTED)/)
+  }
+  assert.match(jobs['public-smoke'], /needs: \[public-smoke-part\]\n    if: \$\{\{ !cancelled\(\) \}\}/)
+  assert.match(jobs['public-smoke'], /RESULT: \$\{\{ needs\.public-smoke-part\.result \}\}\n        run: test "\$RESULT" = success\n/)
+})
+
+test('the account goes to the one spec that signs in with it', async () => {
+  const ci = await source('.github/workflows/ci.yml')
+  const folder = new URL('../app/smoke/', import.meta.url)
+  const specs = (await readdir(folder)).filter(name => name.endsWith('.spec.ts'))
+  const withAccount = []
+  for (const name of specs) if (/SMOKE_(EMAIL|PASSWORD)/.test(await readFile(new URL(name, folder), 'utf8'))) withAccount.push(name)
+  assert.equal(withAccount.length, 1)
+  assert.ok(ci.includes(`\n        run: npm run smoke -- smoke/${withAccount[0]}\n`))
 })
 
 test('deterministic builds use an explicit non-production app origin', async () => {

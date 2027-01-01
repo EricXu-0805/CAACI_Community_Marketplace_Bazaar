@@ -2379,6 +2379,118 @@ A ledger read by name for `20261230202314_everyday_words` gives the starting ste
 W adds no function. The schema probe does not compare keyword rows; its ledger entry and
 VERIFY establish whether the word list is applied as reviewed.
 
+### Undo sale and unarchive release
+
+after W: three functions on staging, then a read-only comparison with production, then production, all before the merge
+
+Run this sequence once on staging and then on production, after the Everyday words release
+above has passed step 12 there. One run applies Y alone. The release owner applies the
+reviewed files. Remove only the lines listed below and apply through the ledger-aware
+migrations endpoint under the full filename stem. Send each PRECHECK and VERIFY separately
+through the Management API SQL endpoint as the database owner, not through a read-only role:
+VERIFY of Y calls the three new functions, which only `authenticated` may execute besides the
+owner. Before sending either, check that it contains `SET TRANSACTION READ ONLY`, ends in
+`ROLLBACK;` and has no `COMMIT;`. A PRECHECK or VERIFY passes only on HTTP 200 or 201 with
+exactly the empty JSON array `[]`; any other response or no response fails. An APPLY passes
+only on HTTP 200 or 201 followed by a fresh ledger read holding its full filename stem.
+
+Take fingerprints of functions, triggers, policies, indexes, columns and tables before step 1
+on staging. After step 12 on staging and before step 1 on production, compare those fingerprints
+with production, read its ledger by name and run each VERIFY of steps 4-12 once there.
+Older differences recorded before staging are no mismatch. Y adds three functions and rewords
+the comment on `private.item_deals`; these are the only new differences. Any other new
+difference or any failed step is a mismatch: stop and wait for the owner.
+
+#### Migration bytes
+
+| Migration file | File SHA-256 | BEGIN line | COMMIT line | Sent SQL SHA-256 |
+|---|---|---:|---:|---|
+| `20270101010000_undo_sale_and_unarchive.sql` | `642e79d87b1b10551827f7ad11c3579831b69bed5fd916382cc8905d2a5b1a64` | 5 | 258 | `2871c3258f5da6bb60fb9ccbbf93c5c3f0b3aff22ca17a20dc49b18d280a9b67` |
+
+#### SQL client directives
+
+| PRECHECK or VERIFY file | Remove line | File SHA-256 | Sent SQL SHA-256 |
+|---|---:|---|---|
+| `PRECHECK_20270101010000_undo_sale_and_unarchive.sql` | 2 | `88bcf3dac79b1cfd22f84299eda2b6d49e86693a43934ce8a29cca00642e787c` | `57afe53f7365f29e0fdc969d72b58a30b54ce42c6a5d4713e905746b562bdba6` |
+| `VERIFY_20270101010000_undo_sale_and_unarchive.sql` | 2 | `1c79469c6bb5aab6a605c0c981f577c31a0bba57a847b67b2555f52cf838ad27` | `5cb1606d480196b707d7fadb374a9949d7770235c706e275e9cf4d88210c7f96` |
+| `VERIFY_20261230202314_everyday_words.sql` | 2 | `97eb517def712196eb2e906de2bef8a24f168e6dac6a2fd4e4906b12f0c860e6` | `04ca73c1e99c6a0f5b9814cdcda6ba6a1d1ff5b632c3ac08abc34da13b7cf8f5` |
+| `VERIFY_20261229171725_saved_search_ride_route.sql` | 6 | `4745bf8b8cc8511e86f1fb17a2aa76843acdafee3bd1e68b9b2a4ff637fc7fa7` | `79b963d6b286c2697998d99d4bfcf37eaf0cb04c2b02ec9ad6f3c7b61fd3d33f` |
+| `VERIFY_20261224165903_email_reminder_switch.sql` | 2 | `3532b9828c75a57486d25b28206ee64c00878f38ebbfd68a41827c11baea90c0` | `eb2cb2f7746572b896c21e8cf65bc6075a1747c31b83716a583abe5f23748ac4` |
+| `VERIFY_20261223014707_block_boundary_allows_closing.sql` | 2 | `b0c980fa1e439c6ccb04d090264e55ec45dd06efc193e369f23025446d33cab3` | `9c46d0517f4fc7763b0be3c54c09c2b006b6522441e84b48cc9b68a59806aba5` |
+| `VERIFY_20261222182610_listing_sold_without_buyer.sql` | 2 | `c2cd3f6a95749ff84681645dd36a25c45fe29d238bcccb66980e96b84d849e7d` | `194524e7221d907a1d7acb1e78e0755f2b8af01918a0f82b078ff370a1ac86e1` |
+| `VERIFY_20261222180810_community_reply_survives_parent.sql` | 2 | `ff47cd6404973217b5d858dee8d132db42a6df26611bd79b850967d391048b47` | `e33a1e45c4ded6e5729e7fe06dc9e43e7367669269619cdf4b8ab5aad656f5d1` |
+| `VERIFY_20261207155104_community_campus_manual.sql` | 3 | `2ef9161b8348bda5484bdd48772d119ef9b1ddbe192e038712b7b1c12a3356f8` | `f8c9f71c9fc8a9f93f8f89ee1b75ebe351898d670249641b9a0c4219a736e528` |
+| `VERIFY_20261125004742_community_event_sync_cap.sql` | 3 | `9100124c52d6c9524b4a28ce24a9bf7b67f0dfc460f8e5f458fc2c4729b36f5d` | `f73ce24d57fc8fa638e82ef66de6efe21e163883afa0e51bbfcc95032851d1e7` |
+| `VERIFY_reply_notice_switch.sql` | 19 | `5b07b7308f7c825273af387ad15749eac8fc98947730a4bbeb0d67e5e88caa82` | `201b50abd79e145736d32e2ff3682da2d61578f1fca129ef4c80208b5d8c6ebe` |
+
+#### Before every run
+
+- `COMMUNITY_SYNC_CAMPUS_EVENTS` is not set in any Vercel environment; otherwise stop.
+- A ledger read by name holds `20261230202314_everyday_words`, and the release owner holds the result that W passed step 12 on this database; otherwise stop.
+- `SELECT singleton, enabled FROM private.community_member_event_config;` returns exactly one row with singleton true and enabled true; otherwise stop.
+- `SELECT singleton, enabled FROM private.community_reply_notice_config;` returns exactly one row with singleton true and enabled true; otherwise stop.
+
+#### Application steps
+
+| Step | Operation | File | Expected NOTICE |
+|---:|---|---|---|
+| 1 | PRECHECK | `PRECHECK_20270101010000_undo_sale_and_unarchive.sql` | none |
+| 2 | APPLY | `20270101010000_undo_sale_and_unarchive.sql` | none |
+| 3 | VERIFY | `VERIFY_20270101010000_undo_sale_and_unarchive.sql` | `undo_sale_and_unarchive_verified` |
+| 4 | VERIFY | `VERIFY_20261230202314_everyday_words.sql` | `everyday_words_verified` |
+| 5 | VERIFY | `VERIFY_20261229171725_saved_search_ride_route.sql` | `community_member_events_switch\|enabled=t` |
+| 6 | VERIFY | `VERIFY_20261224165903_email_reminder_switch.sql` | `email_reminder_switch_verified` |
+| 7 | VERIFY | `VERIFY_20261223014707_block_boundary_allows_closing.sql` | `block_boundary_allows_closing_verified` |
+| 8 | VERIFY | `VERIFY_20261222182610_listing_sold_without_buyer.sql` | `listing_sold_without_buyer_verified` |
+| 9 | VERIFY | `VERIFY_20261222180810_community_reply_survives_parent.sql` | `community_reply_survives_parent_verified` |
+| 10 | VERIFY | `VERIFY_20261207155104_community_campus_manual.sql` | `community_campus_manual_verified` |
+| 11 | VERIFY | `VERIFY_20261125004742_community_event_sync_cap.sql` | `community_event_sync_cap_verified` |
+| 12 | VERIFY | `VERIFY_reply_notice_switch.sql` | `community_reply_notice_switch\|enabled=t` |
+
+The order is `20270101010000` (Y). Run through step 12, then repeat both switch reads above;
+each still returns one row with enabled true. A run that stops after step 3 has not finished.
+Never run both databases at once. The Expected NOTICE column describes psql; a fresh local
+replay prints the switches at their default, enabled=f. The hosted endpoint returns no NOTICE,
+so its response is judged by the rule above.
+
+Y supersedes no earlier VERIFY. It reads and writes neither the word list nor the function that
+checks it, so VERIFY of I is not one of its steps. The switch sections keep VERIFY of Q.
+`REGRESSION_20270101010000_undo_sale_and_unarchive.sql` runs only in a local replay, inside a transaction that rolls back.
+
+#### If a step fails
+
+Stop at the first failure and record the HTTP status and first error line. Do not edit the ledger
+or repair database objects by hand. Read the ledger by name before sending an APPLY again.
+
+| Failure | State of the database | Next |
+|---|---|---|
+| No answer to a PRECHECK, VERIFY or switch read | Not judged: no response, an unrecognized response body, or a connection, load, timeout or shutdown error (SQLSTATE classes 08, 40, 53, 57 and 58, and 55P03 and XX000). That request changed nothing; the ledger says whether Y is applied | Stop. Only with the release owner's approval, start again at the step given by the ledger. |
+| PRECHECK fails | This run changed nothing; `undo_sale_and_unarchive_precheck_already_applied` means Y was applied before this run; `undo_sale_and_unarchive_precheck_drift` means a function, column, grant or trigger that Y relies on differs from the reviewed one, and the rest of the line names it | Stop. Fix nothing on the database; the release owner reviews the error. |
+| APPLY: committed | The ledger holds the stem | Continue at step 3. |
+| APPLY: absent | Repeated reads do not hold the stem | Stop. Only with the release owner's approval, start again at PRECHECK. |
+| APPLY: unknown | No ledger read succeeded | Send nothing until a ledger read by name succeeds. |
+| VERIFY of Y fails | Y is applied but not as reviewed | Stop. Follow Migration roll-forward. |
+| Steps 4-12 or a switch read fail | Y is applied | Stop. Change no switch. Revise this section and its test first. |
+
+A ledger read by name for `20270101010000_undo_sale_and_unarchive` gives the starting step:
+
+| Ledger holds | Start at step |
+|---|---:|
+| `20270101010000_undo_sale_and_unarchive` absent | 1 |
+| `20270101010000_undo_sale_and_unarchive` | 3 |
+
+Y adds `public.undoable_item_sale(uuid, uuid)`, `public.undo_item_sale(uuid, timestamptz, uuid)`
+and `public.unarchive_conversation(uuid, uuid)`. It replaces no function, adds no table, column,
+index, policy or trigger and writes no row. The website calls all three, so this change merges
+only after step 12 has passed on staging and on production: while staging lacks them, main's CI
+step `Verify staging has the RPCs this client calls` fails, and that holds back every H5 release.
+The order is: staging, then production, then the merge, then a supervised H5 release. The website
+from before the merge calls none of the three. The new one on a database without Y would offer no
+undo while its sale dialogs already promise one for 48 hours, so it never goes first. Until step 2
+has passed on a database, `scripts/schema-drift-probe.mjs` lists the three functions as missing
+there; that is expected, not drift. To withdraw Y, release a website that calls none of them first
+and then drop them in a new migration; follow Migration roll-forward.
+
 ## Reply notice switch
 
 > When: migration `20261120100354_community_watch_save_activity` has been

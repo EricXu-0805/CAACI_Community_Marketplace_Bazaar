@@ -17,8 +17,9 @@ force-promote or remove it.
 For a separately authorized release:
 
 1. Serialize release activity. Re-read this repository's current full main SHA
-   and its complete `CI` run/attempt. Require the six upstream jobs and
-   `Production release readiness` to have actually succeeded on that exact SHA.
+   and its complete `CI` run/attempt. Require every job of
+   `REQUIRED_RELEASE_CHECKS`, `Production release readiness` among them, to have
+   actually succeeded on that exact SHA.
    A green PR, weekly audit, skipped staging check, stale run or another workflow
    is insufficient. Resolve any outstanding production candidate before
    creating another; never cancel or promote one blindly.
