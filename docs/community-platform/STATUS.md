@@ -2,8 +2,16 @@
 
 写于 2026-11-27 16:00 CT · 作者：OMO（tony-ws）。OMO 每完成一个任务改写本文件，并在 [STATUS_LOG.md](STATUS_LOG.md) 末尾追加一条。证据标签定义见 [README.md](README.md#证据标签)。
 
-`next_task_id: D-75（进行中：A codex/community-keep-20261231、C codex/community-steps-20261231 从 main 8c2667be 起，B codex/community-saved-20261231 等 A、C 各推过一次后从当时的 main 起；三个草稿 PR，base main，合并顺序 A、C、B；无迁移；本批不接 BACKLOG）`
+`next_task_id: D-75 已收尾；下一条等 supervisor 下达（DECISIONS 已有 D-76、D-77、D-78）。第二十九批 #429、#430、#428 已合并，合并后受监督的 H5；无迁移；本批不接 BACKLOG`
 `latest_batch: appendix/batch/FINAL.md`
+
+D-75 第二十九批：第 0 至 35 项完成（第 35 项收尾见 STATUS_LOG L1000），没有【跳过】；软限内没有砍。第 5、6、11、13、14、15、16、30、31 项照裁定 9 不在本批。A、C、B 各一个草稿 PR（base main），没有迁移、没有 SQL、没有新依赖，服务端只改 api/share.js 与 api/share-post.js。A、C 从 main 8c2667be 起，第一次推送前并入 main 30abb3cb（含 #420、#419）、d8c28cc1（#426）与 9427bf02（#427）；B 在 A、C 各推一次后从 9427bf02 起（L953、L955）。号池复审：A 第 1 轮 1 条 major、C 第 1 轮 1 条 major，A 共五轮（a1 至 a4 有 major，a5 0 个 major；另有推送前只读审查五遍），C 两轮（c2 0 个 major），B 三轮（b3 0 个 major）。代码推送：A 5 次（supervisor 把上限加两次，L989），C 2 次，B 3 次；最后一次并 main 由 supervisor 用 update-branch 做。
+
+| 分支 | 起点 | head | PR | PR CI | 合并顺序与之后的发布 |
+|---|---|---|---|---|---|
+| A codex/community-keep-20261231 | 8c2667be（之后并入 main 30abb3cb、d8c28cc1、9427bf02） | 42eee3c5 | #428 已合并（main cab54496） | 53139710821：全部通过 | 已合并；合并后受监督的 H5 |
+| C codex/community-steps-20261231 | 8c2667be（之后并入 main 30abb3cb、d8c28cc1、9427bf02） | 89d96650 | #429 已合并（main 4d411293） | 53089571598：全部通过 | 已合并；合并后受监督的 H5 |
+| B codex/community-saved-20261231 | 9427bf02 | c593187e（PR 头 754b5d4a，含 main 4d411293） | #430 已合并（main 870c3860） | 53125779273：全部通过 | 已合并；合并后受监督的 H5 |
 
 D-70 第二十四批：第 0 至 17 项完成（第 17 项收尾见 STATUS_LOG L859），没有【跳过】，软截止之前进了最终门禁，没有砍。V、T 各推送 1 次，各一个草稿 PR（base main）：V 从 main 3a45256a 建，是 V1 至 V8 十五条客户端与接口修复，不加迁移，审查四轮，之后照 supervisor 的指示两次 `merge --no-ff` 并入 main（28d0a810、a96f0f4a，L844、L848）；T 从 S 的 head 59a11aca 建，是迁移 K（20261223073549，六节：连发照片动态不判重复、搜索订阅按词匹配、报价重发不变两份且删号不再死锁、举报组每个人的理由可见、过时约见不能接受、不再提醒落选买家，只换函数体加一个只读函数）与它要用的接口、页面，三份 _ops、根 RUNBOOK K 节与登记，之后并入 S 的 head a81c583f，再以 `-s ours` 并入 main a96f0f4a（树不变）。状态：K 已上两库，#405、#404 均已合并（main b8b804f5）；V 照 #404 复审又推送 1 次（8f7f4043），补的四处见 STATUS_LOG L860。门禁、两审一驳与 sha256 见 STATUS_LOG L830 至 L859 与 FINAL 第二十四批。材料：第一次推送 95caf2f4，FINAL 第二十四批与本文件同一提交（追加前材料 HEAD 95caf2f4）。
 
@@ -28,6 +36,24 @@ D-58已完成：FINAL与STATUS同提交baa2695，L369收尾7ecac74；目标已�
 ## 第二十九批开工背景（D-75 第 0 项，逐字照录）
 
 D-73 is on main; D-74 is not decided yet. This batch comes from a reading of the code on 2026-12-30 and 31: what is still open from earlier reports, and where somebody who looks for a room, a ride or a bicycle, asks a question or answers a message finds typed text gone or no next step. Nothing was tried in a browser, on a phone or in the mini-program. No stored data is repaired.
+
+## D-75 本批不做与已知限制（D-75 第 2 项 g 与第 35 项要求写明）
+
+- 第 2 项 g：发送的答复丢了、页面又离开时，留存的文字会回来，虽然它可能已经发出去了。
+- 第 2 项 g：发送途中浏览器丢掉的页面，文字也丢了。
+- 第 2 项 g（A 第 1 轮审查后记入，AD1）：发送途中又打开同一话题或回复面板、随后发送被拒，被拒的文字下次打开才回来；在此之前那个框里打了新字，就被覆盖。
+- 第 2 项 g（A1 实现时发现）：发送失败时读者已改选回复对象，留存的是旧文字和旧对象。
+- 第 2 项 g（A1 实现时发现）：话题已不能回复时，留存的文字看不到，能回复后再出现。
+- 第 2 项 g（号池第 1 轮 minor）：同一标签页里叠开同一话题的两页共用一条留存文字；上面一页发出后，下面一页的框里可能还留着这段字。
+- 第 2 项 g（号池第 5 轮 minor）：话题页在「没发出去」重读回复时离开，旧页仍会把那段文字补发一次（面板不会）；话题页重读期间改选回答对象，下次打开回复条仍是原来那条；所回答的那条已删时，第一次点发送只提示已删，要再点一次才发到话题。
+- 第 2 项（不在这里）：回来之后的「没发出」提示；同一话题开在两个标签页。
+- 第 3 项（号池第 1 轮 minor）：保存进行中按浏览器返回、又在写入落库前重新打开，新页会放回一份随后就已保存的表单。
+- 第 3 项：按返回前最后约 100 毫秒打的字，离开前的改动检查看不到；保存已落库途中按返回离开的资料页，留下的表单会丢。
+- 第 4 项：话题页回复框在手机上要换行，只能用带 Shift 的键盘或粘贴；回复面板的键盘键本批不改。
+- 第 10 项（不在这里）：以前存下的订阅搜索不改（B 已合并，照旧）。
+- 第 12 c 项（【OMO自决】，L969、L972）：订阅打开市场时价格照保存的原样放回，也可高于筛选框自己输入时的 1,000,000 上限；筛选面板对仍是订阅放进去的价格不报错，不改就能「应用」；会员一改这一栏就照旧检查。重置筛选、换账号、打开另一条订阅时这个标记清掉。文案和上限都没改。
+- 第 28 项（号池 C 第 2 轮 minor）：双栏消息页里，在对方主页取消屏蔽、请求还没答复就返回，右栏可能停在「会话不可用」，要离开消息页再回来；单独的聊天页会自己重开。
+- 裁定 9：第 5、6、13、14、30 项以后做；第 11、15、16、31 项等发布负责人（原因见 FINAL 第二十九批 ⑦）。
 
 ## 第二十七批开工背景（D-73 第 0 项，逐字照录）
 
