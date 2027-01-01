@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { messages } from '../src/composables/i18n/messages'
 import { BUYER, CONV, ITEM, SELLER, listingFixture } from './listing-trust-fixture'
 import { dealFixture } from './chat-deal-fixture'
@@ -110,3 +110,93 @@ for (const lang of ['zh', 'en'] as const) {
     })
   }
 }
+
+/* An answer or a sale the server stored is shown as done, also when the read after it fails. */
+test.describe('an answer stored before the next read fails', () => {
+  const OFFER = '55555555-5555-4555-8555-555555555555'
+  const unavailable = { status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'unavailable' }) }
+
+  async function answered(page: Page, lang: 'zh' | 'en', options: { refuse?: string; readFails?: boolean; accepted?: boolean } = {}) {
+    const f = await dealFixture(page, { lang, owner: true, accepted: options.accepted ?? false })
+    let stored: string | null = null
+    await page.route('**/rest/v1/rpc/respond_to_offer', async route => {
+      const action = String((route.request().postDataJSON() as { p_action?: unknown }).p_action)
+      if (options.refuse) {
+        return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ code: '55000', message: options.refuse }) })
+      }
+      stored = action === 'accept' ? 'accepted' : 'declined'
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ id: OFFER, status: stored }) })
+    })
+    await page.route('**/rest/v1/rpc/mark_item_sold', route => {
+      stored = 'sold'
+      f.item.status = 'sold'
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify(f.item) })
+    })
+    // The first read served after the write, with the status it was given.
+    let readAfterWrite!: (status: number) => void
+    const nextRead = new Promise<number>(done => { readAfterWrite = done })
+    await page.route('**/rest/v1/offers?**', async route => {
+      if (!stored) return route.fallback()
+      if (options.readFails !== false) {
+        await route.fulfill(unavailable)
+        return readAfterWrite(503)
+      }
+      await route.fulfill({ json: [{
+        id: OFFER, conversation_id: CONV, item_id: ITEM, from_user: BUYER, to_user: SELLER, price: 75,
+        status: stored === 'sold' ? 'accepted' : stored, parent_offer_id: null, note: null,
+        created_at: '2027-01-12T17:00:00Z', updated_at: '2027-01-12T18:00:00Z', expires_at: '2027-01-13T17:00:00Z',
+      }] })
+      readAfterWrite(200)
+    })
+    await page.goto(`/#/pages/chat/index?id=${CONV}`)
+    await expect(page.locator('.offer-card')).toBeVisible()
+    return { ...f, nextRead }
+  }
+
+  // Two frames: a notice caused by the read has been drawn by then.
+  const drawn = (page: Page) => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+
+  for (const lang of ['zh', 'en'] as const) {
+    const copy = messages[lang]!
+    for (const action of ['accept', 'decline'] as const) {
+      test(`${action} stays done when the next read fails ${lang}`, async ({ page }) => {
+        const { nextRead } = await answered(page, lang)
+        await page.locator(action === 'accept' ? '.oc-accept' : '.oc-decline').click()
+        expect(await nextRead).toBe(503)
+        const card = page.locator('.offer-card')
+        await expect(card.locator('.oc-actions'), 'the stored answer still offers its buttons').toHaveCount(0)
+        await expect(card.locator('.oc-status')).toHaveText(copy[`chat.offerStatus.${action === 'accept' ? 'accepted' : 'declined'}`])
+        await expect(page.locator('uni-toast')).toContainText(copy['chat.doneRefreshPending'])
+      })
+    }
+
+    test(`a confirmed sale stays done when the next read fails ${lang}`, async ({ page }) => {
+      const { nextRead } = await answered(page, lang, { accepted: true })
+      await page.locator('.deal-confirm').click()
+      await page.locator('.uni-modal__btn_primary').click()
+      expect(await nextRead).toBe(503)
+      await expect(page.locator('.ic-sold')).toBeVisible()
+      await expect(page.locator('.deal-confirm')).toHaveCount(0)
+      await expect(page.locator('uni-toast')).toContainText(copy['chat.doneRefreshPending'])
+    })
+
+    test(`control: a refused answer keeps its words and its buttons ${lang}`, async ({ page }) => {
+      await answered(page, lang, { refuse: 'rate_limit_offers_hour' })
+      const refused = page.waitForResponse(response => response.url().includes('/rpc/respond_to_offer'))
+      await page.locator('.oc-accept').click()
+      expect((await refused).status()).toBe(400)
+      await expect(page.locator('uni-toast')).toContainText(copy['error.rate_limit_offers_hour'])
+      await expect(page.locator('.offer-card .oc-actions')).toBeVisible()
+      await expect(page.locator('.offer-card .oc-status')).toHaveText(copy['chat.offerStatus.pending'])
+    })
+
+    test(`control: a good read after an answer adds no notice ${lang}`, async ({ page }) => {
+      const { nextRead } = await answered(page, lang, { readFails: false })
+      await page.locator('.oc-accept').click()
+      expect(await nextRead).toBe(200)
+      await expect(page.locator('.offer-card .oc-status')).toHaveText(copy['chat.offerStatus.accepted'])
+      await drawn(page)
+      await expect(page.getByText(copy['chat.doneRefreshPending'])).toHaveCount(0)
+    })
+  }
+})

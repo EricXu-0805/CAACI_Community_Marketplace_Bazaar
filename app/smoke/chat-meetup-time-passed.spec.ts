@@ -180,3 +180,47 @@ for (const lang of ['en', 'zh'] as const) {
     await expect(card.locator('.oc-decline'), 'the refused proposal can no longer be answered').toBeVisible()
   })
 }
+
+/* An answer to a meeting that the server stored is shown as done, also when the read after it fails. */
+test.describe('a meeting answer stored before the next read fails', () => {
+  // The first read of the meetings asked for after the answer, with its status.
+  async function readAfterAnswer(page: Page, thread: Thread, fails: boolean): Promise<number> {
+    if (fails) {
+      await page.route('**/rest/v1/meetups?**', route => (thread.answers.length
+        ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'unavailable' }) })
+        : route.fallback()))
+    }
+    const request = await page.waitForRequest(request => (
+      thread.answers.length > 0 && request.method() === 'GET' && new URL(request.url()).pathname.endsWith('/meetups')
+    ))
+    return (await request.response())!.status()
+  }
+
+  for (const lang of ['en', 'zh'] as const) {
+    for (const action of ['accept', 'decline'] as const) {
+      test(`${action} stays done when the next read fails (${lang})`, async ({ page }) => {
+        const thread = await openThread(page, 1, lang)
+        const card = page.locator('.meetup-card')
+        const read = readAfterAnswer(page, thread, true)
+        await card.locator(action === 'accept' ? '.oc-accept' : '.oc-decline').click()
+        expect(await read).toBe(503)
+        await expect(card.locator('.oc-actions'), 'the stored answer still offers its buttons').toHaveCount(0)
+        await expect(card.locator('.oc-status')).toHaveText(catalogs[lang][`chat.meetupStatus.${action === 'accept' ? 'accepted' : 'declined'}`])
+        await expect(page.locator('uni-toast')).toContainText(catalogs[lang]['chat.doneRefreshPending'])
+        expect(thread.answers).toEqual([action])
+      })
+    }
+  }
+
+  test('control: a good read after an answer adds no notice', async ({ page }) => {
+    const thread = await openThread(page, 1)
+    const card = page.locator('.meetup-card')
+    const read = readAfterAnswer(page, thread, false)
+    await card.locator('.oc-accept').click()
+    expect(await read).toBe(200)
+    await expect(card.locator('.oc-status')).toHaveText(en['chat.meetupStatus.accepted'])
+    // Two frames: a notice caused by the read has been drawn by then.
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+    await expect(page.getByText(en['chat.doneRefreshPending'])).toHaveCount(0)
+  })
+})

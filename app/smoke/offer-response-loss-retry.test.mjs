@@ -192,6 +192,7 @@ test('an own offer or meetup that is stored has the list read again if the conve
           rereadIfArchived: id => reread.push(id),
           makeOffer: write, respondToOffer: write, proposeMeetup: write, respondToMeetup: write, rescheduleAccepted: write,
           fetchOffers: async () => {}, fetchMeetups: async () => {}, refreshSentProposal: async () => {},
+          offers: Vue.ref([]), meetups: Vue.ref([]),
           conversationId: Vue.ref('conversation'),
           offerPriceInput: Vue.ref('25'), offerNoteInput: Vue.ref(''),
           offerSubmitting: Vue.ref(false), offerPendingSheet: Vue.shallowRef(null),

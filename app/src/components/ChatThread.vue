@@ -2093,9 +2093,9 @@ function confirmAcceptedOfferSale(offer: Offer) {
         // A read that is out may not know of this sale; a new one knows that, and what became of the listing since.
         itemReadShown = ++itemReads
         if (itemInfo.value) itemInfo.value.status = 'sold'
+        uni.showToast({ title: t('profile.markedSold'), icon: 'success' })
         void refreshItemSnapshot(conversationId.value)
-        await fetchOffers(conversationId.value)
-        if (isCurrent()) uni.showToast({ title: t('profile.markedSold'), icon: 'success' })
+        await refreshSentProposal(() => fetchOffers(conversationId.value), actionEpoch, 'offer', 'chat.doneRefreshPending')
       } catch (error: any) {
         if (!isCurrent()) return
         captureException(error, { tags: { source: 'chat.mark_item_sold' } })
@@ -2213,7 +2213,7 @@ async function submitOfferSheet() {
     if (offerSheet.value === actionSheet && actionSheet.open) {
       closeOfferSheet()
     }
-    await refreshSentProposal(() => fetchOffers(actionConversationId), actionEpoch, 'offer')
+    await refreshSentProposal(() => fetchOffers(actionConversationId), actionEpoch, 'offer', 'chat.sentRefreshPending')
     if (isThreadEpochCurrent(actionEpoch) && offerSheet.value === actionSheet && !offerSheet.value.open && !meetupSheet.value.open) {
       nextTick(() => scrollToBottom())
     }
@@ -2233,14 +2233,20 @@ async function submitOfferSheet() {
   }
 }
 // The write has already succeeded. A failed follow-up read must not turn it
-// into a send failure or leave the submitted form available for a duplicate.
-async function refreshSentProposal(refresh: () => Promise<unknown>, actionEpoch: number, kind: 'offer' | 'meetup') {
+// into a failure or leave the submitted form available for a duplicate; the
+// notice says what was done (sent, or an answer or a sale done).
+async function refreshSentProposal(
+  refresh: () => Promise<unknown>,
+  actionEpoch: number,
+  kind: 'offer' | 'meetup',
+  words: 'chat.sentRefreshPending' | 'chat.doneRefreshPending',
+) {
   try {
     await refresh()
   } catch (error) {
     if (!isThreadEpochCurrent(actionEpoch)) return
     captureException(error, { tags: { source: `chat.${kind}.refresh_after_send` } })
-    uni.showToast({ title: t('chat.sentRefreshPending'), icon: 'none', duration: 3500 })
+    uni.showToast({ title: t(words), icon: 'none', duration: 3500 })
   }
 }
 async function acceptOffer(o: Offer) { await respondOffer(o, 'accept') }
@@ -2253,7 +2259,10 @@ async function respondOffer(o: Offer, action: 'accept' | 'decline') {
     await respondToOffer(o.id, action)
     rereadIfArchived(actionConversationId)
     if (!isThreadEpochCurrent(actionEpoch)) return
-    await fetchOffers(actionConversationId)
+    // Stored: the card shows the answer before, and without, the read.
+    const row = offers.value.find(offer => offer.id === o.id)
+    if (row) row.status = action === 'accept' ? 'accepted' : 'declined'
+    await refreshSentProposal(() => fetchOffers(actionConversationId), actionEpoch, 'offer', 'chat.doneRefreshPending')
     if (!isThreadEpochCurrent(actionEpoch)) return
     nextTick(() => scrollToBottom())
   } catch (err: any) {
@@ -2427,7 +2436,7 @@ async function submitMeetupSheet() {
     if (meetupSheet.value === actionSheet && actionSheet.open) {
       closeMeetupSheet()
     }
-    await refreshSentProposal(() => fetchMeetups(actionConversationId), actionEpoch, 'meetup')
+    await refreshSentProposal(() => fetchMeetups(actionConversationId), actionEpoch, 'meetup', 'chat.sentRefreshPending')
     if (isThreadEpochCurrent(actionEpoch) && meetupSheet.value === actionSheet && !meetupSheet.value.open && !offerSheet.value.open) {
       nextTick(() => scrollToBottom())
     }
@@ -2454,7 +2463,10 @@ async function respondMeetup(m: Meetup, action: 'accept' | 'decline') {
     await respondToMeetup(m.id, action)
     rereadIfArchived(actionConversationId)
     if (!isThreadEpochCurrent(actionEpoch)) return
-    await fetchMeetups(actionConversationId)
+    // Stored: the card shows the answer before, and without, the read.
+    const row = meetups.value.find(meetup => meetup.id === m.id)
+    if (row) row.status = action === 'accept' ? 'accepted' : 'declined'
+    await refreshSentProposal(() => fetchMeetups(actionConversationId), actionEpoch, 'meetup', 'chat.doneRefreshPending')
     if (!isThreadEpochCurrent(actionEpoch)) return
     nextTick(() => scrollToBottom())
   } catch (err: any) {
