@@ -1755,6 +1755,7 @@ const zh: Record<string, string> = {
   'admin.auditTakedown':        '{actor} 移除了 {type} {target}',
   'admin.reportGroupCount':       '{reports} 条举报 · {people} 人',
   'admin.reportGroupMeta':        '待处理 {pending} · 最近 {name}',
+  'admin.closedMeta':             '已结案 · 最近一条：{status} · 举报人 {name}',
   'admin.reportGroupAge':         '最早举报于 {time}',
   'admin.reportFilterPending':    '待处理',
   'admin.reportFilterAll':        '全部',

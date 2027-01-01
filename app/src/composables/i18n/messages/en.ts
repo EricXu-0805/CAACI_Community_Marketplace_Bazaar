@@ -1763,6 +1763,7 @@ const en: Record<string, string> = {
   'admin.auditTakedown':        '{actor} removed {type} {target}',
   'admin.reportGroupCount':       '{reports} reports · {people} people',
   'admin.reportGroupMeta':        '{pending} pending · latest by {name}',
+  'admin.closedMeta':             'Closed · latest report: {status} · reported by {name}',
   'admin.reportGroupAge':         'First reported {time}',
   'admin.reportFilterPending':    'Pending',
   'admin.reportFilterAll':        'All',

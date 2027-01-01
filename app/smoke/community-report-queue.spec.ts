@@ -274,3 +274,22 @@ test.describe('an official topic in Start here', () => {
     expect(writes).toHaveLength(0)
   })
 })
+
+test.describe('a group without pending reports in the filter All', () => {
+  test('says it is closed and how its latest report ended', async ({ page }) => {
+    const now = Date.now()
+    // The list of all groups carries no time of waiting.
+    const closed = { ...waiting(1, 'Settled earlier', now - 30 * HOUR, now - 29 * HOUR, 2), pending_count: 0, last_status: 'dismissed' }
+    const open = waiting(2, 'Still open', now - HOUR, now - HOUR, 1)
+    for (const row of [closed, open]) delete row.oldest_pending_at
+    await openConsole(page, { queue: [waiting(2, 'Still open', now - HOUR, now - HOUR, 1)] })
+    await page.route(url => url.pathname.startsWith('/api/') && url.searchParams.get('resource') === 'reports_grouped',
+      route => route.fulfill({ json: { data: [closed, open] } }))
+    await page.getByRole('button', { name: text('admin.reportFilterAll'), exact: true }).click()
+    const card = (reason: string) => reportCards(page).filter({ hasText: reason }).locator('.card-meta')
+    await expect(card('Still open')).toHaveText(text('admin.reportGroupMeta')
+      .replace('{pending}', '1').replace('{name}', 'Test reporter'))
+    await expect(card('Settled earlier')).toHaveText(text('admin.closedMeta')
+      .replace('{status}', text('admin.state.dismissed')).replace('{name}', 'Test reporter'))
+  })
+})

@@ -222,7 +222,9 @@
               <text v-if="reportWait(g)" class="pill pill-wait">{{ t(reportWait(g) === 48 ? 'admin.waitOver48' : 'admin.waitOver24') }}</text>
               <text class="pill pill-count">{{ t('admin.reportGroupCount', { reports: g.report_count, people: g.reporter_count }) }}</text>
             </view>
-            <text class="card-meta">{{ t('admin.reportGroupMeta', { pending: g.pending_count, name: g.last_reporter_nickname || '—' }) }}</text>
+            <text class="card-meta">{{ g.pending_count > 0
+              ? t('admin.reportGroupMeta', { pending: g.pending_count, name: g.last_reporter_nickname || '\u2014' })
+              : t('admin.closedMeta', { status: reportStateWords(g.last_status), name: g.last_reporter_nickname || '\u2014' }) }}</text>
             <text v-if="g.last_note" class="card-note">“{{ g.last_note }}”</text>
             <text class="card-time">{{ t('admin.reportGroupAge', { time: fmtTime(g.first_created_at) }) }}</text>
             <view v-if="!selectMode" class="card-actions">
