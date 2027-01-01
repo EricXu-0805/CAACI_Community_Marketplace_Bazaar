@@ -241,3 +241,22 @@ test('a signed-out visitor who opens the saved topics signs in and is back on th
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(text('profile.savedSection'))
   await expect(page.locator('[data-test=topic-rows] .row-title')).toHaveText([TOPIC.title])
 })
+
+// D-78 item 29: on a narrow phone the Edit button and the campus mark of a verified member both stand whole.
+for (const lang of ['en', 'zh'] as const) {
+  test(`at 320px the Edit button does not cover the campus mark of a verified member (${lang})`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await installTopicFixture(page, { verified: true, lang })
+    await page.goto('/#/pages/profile/index', { waitUntil: 'networkidle' })
+    const mark = page.locator('.user-row .u-badge--illini')
+    const edit = page.locator('.user-row .edit-btn')
+    await expect(mark).toBeVisible()
+    await expect(edit).toBeVisible()
+    const [a, b] = [await mark.boundingBox(), await edit.boundingBox()]
+    if (!a || !b) throw new Error('both boxes are drawn')
+    const meet = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+    expect(meet, `campus mark ${JSON.stringify(a)} and Edit ${JSON.stringify(b)}`).toBe(false)
+    // Both stay inside the window.
+    for (const box of [a, b]) expect(box.x + box.width).toBeLessThanOrEqual(320)
+  })
+}
