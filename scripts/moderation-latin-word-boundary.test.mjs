@@ -23,7 +23,7 @@ import { uniqueTitles } from './verify-staging-write-path.mjs'
 const STEM = '20261223014705_moderation_latin_word_start'
 const MIGRATION_I = `${STEM}.sql`
 // The next definition of the keyword filter, and the word list it was written against.
-const NEXT_STEM = '20261231120000_everyday_phrases'
+const NEXT_STEM = '20270101030000_everyday_phrases'
 const NEXT = `${NEXT_STEM}.sql`
 const WORDS = '20261230202314_everyday_words.sql'
 const PATTERNS = '20260916222000_precompute_moderation_patterns.sql'

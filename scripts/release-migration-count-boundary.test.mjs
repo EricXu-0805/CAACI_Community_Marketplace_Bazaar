@@ -44,5 +44,5 @@ test('README migration inventory matches the repository and names all three prod
   assert.match(readme, /20261230202314/)
   assert.match(readme, /20270101010000/)
   assert.match(readme, /20270101020000/)
-  assert.match(readme, /20261231120000/)
+  assert.match(readme, /20270101030000/)
 })

@@ -3,7 +3,7 @@
 -- counts only when it is still there once they are set aside. Where a longer refused phrase begins or ends the way an
 -- ordinary surrounding does, that phrase is a row of its own, and it holds a word that was refused before. Only words
 -- that stand beside anything in everyday text are switched off. No row is deleted.
--- VERIFY_20261231120000_everyday_phrases.sql checks the result.
+-- VERIFY_20270101030000_everyday_phrases.sql checks the result.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';

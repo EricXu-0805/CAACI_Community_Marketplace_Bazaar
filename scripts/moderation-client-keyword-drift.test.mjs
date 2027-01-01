@@ -237,7 +237,7 @@ describe('client keyword drift: what contentSafety.ts refuses, the database refu
   const ADDED = EVERYDAY_PHRASES.replaced.flatMap(row => row.replacements.map(added => added.keyword))
   const among = words => `keyword IN (SELECT jsonb_array_elements_text($words$${JSON.stringify(words)}$words$::jsonb))`
 
-  // The word list as it was before 20261231120000: its new rows off, the rows it switched off on, no pattern anywhere.
+  // The word list as it was before 20270101030000: its new rows off, the rows it switched off on, no pattern anywhere.
   const BEFORE = `
     UPDATE public.moderation_keywords SET ordinary_pattern = NULL WHERE ordinary_pattern IS NOT NULL;
     UPDATE public.moderation_keywords SET active = true WHERE ${among(EVERYDAY_PHRASES.replaced.flatMap(row => row.stored))};
@@ -287,7 +287,7 @@ describe('client keyword drift: what contentSafety.ts refuses, the database refu
 
   it('asks in both of its guards for every row it changes and every row it adds', () => {
     const [inside, before] = ['migrations/', '_ops/PRECHECK_'].map(place =>
-      /DO \$precheck\$[\s\S]*?\$precheck\$;/.exec(readFileSync(path.join(ROOT, `supabase/${place}20261231120000_everyday_phrases.sql`), 'utf8'))[0])
+      /DO \$precheck\$[\s\S]*?\$precheck\$;/.exec(readFileSync(path.join(ROOT, `supabase/${place}20270101030000_everyday_phrases.sql`), 'utf8'))[0])
     assert.equal(inside, before)
     const listed = end => {
       assert.ok(inside.includes(end), `the guards no longer list ${end}`)
@@ -306,7 +306,7 @@ describe('client keyword drift: what contentSafety.ts refuses, the database refu
 
   it('has VERIFY read the comment of the new column', () => {
     const [migration, verify] = ['migrations/', '_ops/VERIFY_'].map(place =>
-      readFileSync(path.join(ROOT, `supabase/${place}20261231120000_everyday_phrases.sql`), 'utf8'))
+      readFileSync(path.join(ROOT, `supabase/${place}20270101030000_everyday_phrases.sql`), 'utf8'))
     const [, comment] = /COMMENT ON COLUMN public\.moderation_keywords\.ordinary_pattern IS\s+'([^']+)';/.exec(migration)
     const md5 = createHash('md5').update(comment).digest('hex')
     assert.ok(verify.includes(`pg_catalog.md5(pg_catalog.col_description(a.attrelid, a.attnum)) IS DISTINCT FROM '${md5}'`))

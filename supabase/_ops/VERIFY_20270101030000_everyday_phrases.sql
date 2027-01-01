@@ -1,4 +1,4 @@
--- Read-only verification for 20261231120000_everyday_phrases.sql. Run as postgres.
+-- Read-only verification for 20270101030000_everyday_phrases.sql. Run as postgres.
 \set ON_ERROR_STOP on
 BEGIN;
 SET TRANSACTION READ ONLY;

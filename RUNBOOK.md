@@ -2635,9 +2635,9 @@ ledger and VERIFY of T show whether T is applied as reviewed.
 
 ### Everyday phrases release
 
-after W: the word list and its check on staging, then a read-only comparison with production, then production, all before the merge
+after T: the word list and its check on staging, then a read-only comparison with production, then production, all before the merge
 
-Run this sequence once on staging and then on production, after the Everyday words release
+Run this sequence once on staging and then on production, after the Topic editing release
 above has passed step 12 there. One run applies X alone. The release owner applies the
 reviewed files. Remove only the lines listed below and apply through the ledger-aware
 migrations endpoint under the full filename stem. Send each PRECHECK and VERIFY separately
@@ -2660,15 +2660,15 @@ long transaction is open. After a lock timeout, do not repeat the step at once: 
 table below applies, and the transaction that held the table has to end first.
 
 Take fingerprints of functions, triggers, policies, indexes, columns and tables before step 1
-on staging. After step 12 on staging and before step 1 on production, compare those fingerprints
-with production, read its ledger by name and run each VERIFY of steps 4-12 once there.
+on staging. After step 13 on staging and before step 1 on production, compare those fingerprints
+with production, read its ledger by name and run each VERIFY of steps 4-13 once there.
 Older differences recorded before staging are no mismatch. The function and the column above are
 the only new differences. The fingerprints leave the rows out, so before step 1 on staging
 also save, on both databases, the output of this read-only query:
 `SELECT category, keyword, severity, active FROM public.moderation_keywords ORDER BY lower(keyword), category;`.
-After step 12 on staging and before step 1 on production, run it again on both databases.
+After step 13 on staging and before step 1 on production, run it again on both databases.
 On staging only rows named in X may differ from its saved output; production must equal its
-saved output. After step 12 on production, run it there once more: only rows named in X may
+saved output. After step 13 on production, run it there once more: only rows named in X may
 differ from its saved output. Any other new difference or any failed step is a mismatch: stop
 and wait for the owner.
 
@@ -2676,16 +2676,17 @@ and wait for the owner.
 
 | Migration file | File SHA-256 | BEGIN line | COMMIT line | Sent SQL SHA-256 |
 |---|---|---:|---:|---|
-| `20261231120000_everyday_phrases.sql` | `bdbb38b5a317fdd714a901918f1d91a8ad2d33a9d627e703552b2a30c74b24cc` | 7 | 749 | `77c4e399a1c48e0c6b12a82459ceaaff6c055d8887f6365eb4165ab37ac0ed71` |
+| `20270101030000_everyday_phrases.sql` | `55cc8e594a460aaf228c05c908432bb36db8e585a243f1b57d92d3deae532f54` | 7 | 749 | `213b5668269ea8c36d97a59223f5731aa7a86e4ba4c013beeca375d5eaee3044` |
 
 #### SQL client directives
 
 | PRECHECK or VERIFY file | Remove line | File SHA-256 | Sent SQL SHA-256 |
 |---|---:|---|---|
-| `PRECHECK_20261231120000_everyday_phrases.sql` | 2 | `14d3d4a333e5b097fbe96e57037c3b235b2e60e6f238ff4cc5c6e91b8ac912ea` | `fdc9410becf757d52efd9b4df4d324dc2387ee791b37bca347660a3e2d60c0ba` |
-| `VERIFY_20261231120000_everyday_phrases.sql` | 2 | `0b31d40c37a4ce887b651938de445e737ed6b92d0c2f852c3fbdd49431aa38a8` | `f63a9919fcfb954026448fa288958ef7cb0b6e688da2025cac7f5e55a787b39c` |
+| `PRECHECK_20270101030000_everyday_phrases.sql` | 2 | `14d3d4a333e5b097fbe96e57037c3b235b2e60e6f238ff4cc5c6e91b8ac912ea` | `fdc9410becf757d52efd9b4df4d324dc2387ee791b37bca347660a3e2d60c0ba` |
+| `VERIFY_20270101030000_everyday_phrases.sql` | 2 | `d01d8891cf07f66cfd178a94a4d745388481edeae54aca9dbf86b355888eed09` | `2170f101c15c4df451055a194984fd33047b75821066c9c2585f8c10fe11435c` |
+| `VERIFY_20270101020000_edit_my_topic.sql` | 5 | `a8ed71b6a6d9dc9b1067c68b0a490f3a9b8be94248c8805628959550075a3f26` | `b0441d77f53fd0665f405aba13f47e1c1630022e53cfc282d80e8755b0e89acb` |
+| `VERIFY_20270101010000_undo_sale_and_unarchive.sql` | 2 | `1c79469c6bb5aab6a605c0c981f577c31a0bba57a847b67b2555f52cf838ad27` | `5cb1606d480196b707d7fadb374a9949d7770235c706e275e9cf4d88210c7f96` |
 | `VERIFY_20261230202314_everyday_words.sql` | 2 | `97eb517def712196eb2e906de2bef8a24f168e6dac6a2fd4e4906b12f0c860e6` | `04ca73c1e99c6a0f5b9814cdcda6ba6a1d1ff5b632c3ac08abc34da13b7cf8f5` |
-| `VERIFY_20261229171725_saved_search_ride_route.sql` | 6 | `4745bf8b8cc8511e86f1fb17a2aa76843acdafee3bd1e68b9b2a4ff637fc7fa7` | `79b963d6b286c2697998d99d4bfcf37eaf0cb04c2b02ec9ad6f3c7b61fd3d33f` |
 | `VERIFY_20261224165903_email_reminder_switch.sql` | 2 | `3532b9828c75a57486d25b28206ee64c00878f38ebbfd68a41827c11baea90c0` | `eb2cb2f7746572b896c21e8cf65bc6075a1747c31b83716a583abe5f23748ac4` |
 | `VERIFY_20261223014707_block_boundary_allows_closing.sql` | 2 | `b0c980fa1e439c6ccb04d090264e55ec45dd06efc193e369f23025446d33cab3` | `9c46d0517f4fc7763b0be3c54c09c2b006b6522441e84b48cc9b68a59806aba5` |
 | `VERIFY_20261222182610_listing_sold_without_buyer.sql` | 2 | `c2cd3f6a95749ff84681645dd36a25c45fe29d238bcccb66980e96b84d849e7d` | `194524e7221d907a1d7acb1e78e0755f2b8af01918a0f82b078ff370a1ac86e1` |
@@ -2697,7 +2698,7 @@ and wait for the owner.
 #### Before every run
 
 - `COMMUNITY_SYNC_CAMPUS_EVENTS` is not set in any Vercel environment; otherwise stop.
-- A ledger read by name holds `20261230202314_everyday_words`, and the release owner holds the result that W passed step 12 on this database; otherwise stop.
+- A ledger read by name holds `20270101020000_edit_my_topic`, and the release owner holds the result that T passed step 12 on this database; otherwise stop.
 - `SELECT singleton, enabled FROM private.community_member_event_config;` returns exactly one row with singleton true and enabled true; otherwise stop.
 - `SELECT singleton, enabled FROM private.community_reply_notice_config;` returns exactly one row with singleton true and enabled true; otherwise stop.
 
@@ -2705,36 +2706,38 @@ and wait for the owner.
 
 | Step | Operation | File | Expected NOTICE |
 |---:|---|---|---|
-| 1 | PRECHECK | `PRECHECK_20261231120000_everyday_phrases.sql` | none |
-| 2 | APPLY | `20261231120000_everyday_phrases.sql` | none |
-| 3 | VERIFY | `VERIFY_20261231120000_everyday_phrases.sql` | `everyday_phrases_verified` |
-| 4 | VERIFY | `VERIFY_20261230202314_everyday_words.sql` | `everyday_words_verified` |
-| 5 | VERIFY | `VERIFY_20261229171725_saved_search_ride_route.sql` | `community_member_events_switch\|enabled=t` |
-| 6 | VERIFY | `VERIFY_20261224165903_email_reminder_switch.sql` | `email_reminder_switch_verified` |
-| 7 | VERIFY | `VERIFY_20261223014707_block_boundary_allows_closing.sql` | `block_boundary_allows_closing_verified` |
-| 8 | VERIFY | `VERIFY_20261222182610_listing_sold_without_buyer.sql` | `listing_sold_without_buyer_verified` |
-| 9 | VERIFY | `VERIFY_20261222180810_community_reply_survives_parent.sql` | `community_reply_survives_parent_verified` |
-| 10 | VERIFY | `VERIFY_20261207155104_community_campus_manual.sql` | `community_campus_manual_verified` |
-| 11 | VERIFY | `VERIFY_20261125004742_community_event_sync_cap.sql` | `community_event_sync_cap_verified` |
-| 12 | VERIFY | `VERIFY_reply_notice_switch.sql` | `community_reply_notice_switch\|enabled=t` |
+| 1 | PRECHECK | `PRECHECK_20270101030000_everyday_phrases.sql` | none |
+| 2 | APPLY | `20270101030000_everyday_phrases.sql` | none |
+| 3 | VERIFY | `VERIFY_20270101030000_everyday_phrases.sql` | `everyday_phrases_verified` |
+| 4 | VERIFY | `VERIFY_20270101020000_edit_my_topic.sql` | `community_member_events_switch\|enabled=t` |
+| 5 | VERIFY | `VERIFY_20270101010000_undo_sale_and_unarchive.sql` | `undo_sale_and_unarchive_verified` |
+| 6 | VERIFY | `VERIFY_20261230202314_everyday_words.sql` | `everyday_words_verified` |
+| 7 | VERIFY | `VERIFY_20261224165903_email_reminder_switch.sql` | `email_reminder_switch_verified` |
+| 8 | VERIFY | `VERIFY_20261223014707_block_boundary_allows_closing.sql` | `block_boundary_allows_closing_verified` |
+| 9 | VERIFY | `VERIFY_20261222182610_listing_sold_without_buyer.sql` | `listing_sold_without_buyer_verified` |
+| 10 | VERIFY | `VERIFY_20261222180810_community_reply_survives_parent.sql` | `community_reply_survives_parent_verified` |
+| 11 | VERIFY | `VERIFY_20261207155104_community_campus_manual.sql` | `community_campus_manual_verified` |
+| 12 | VERIFY | `VERIFY_20261125004742_community_event_sync_cap.sql` | `community_event_sync_cap_verified` |
+| 13 | VERIFY | `VERIFY_reply_notice_switch.sql` | `community_reply_notice_switch\|enabled=t` |
 
-The order is `20261231120000` (X). Run through step 12, then repeat both switch reads above;
+The order is `20270101030000` (X). Run through step 13, then repeat both switch reads above;
 each still returns one row with enabled true. A run that stops after step 3 has not finished.
 Never run both databases at once. The Expected NOTICE column describes psql; a fresh local
 replay prints the switches at their default, enabled=f. The hosted endpoint returns no NOTICE,
-so its response is judged by the rule above. The branch merges only after step 12 passes on
+so its response is judged by the rule above. The branch merges only after step 13 passes on
 production, then receives its supervised H5 release.
 
 X replaces the function that VERIFY of I pins, so that file no longer belongs to the checks.
 Its exact first error once X is applied:
 
-- After `20261231120000`, VERIFY_20261223014705:
+- After `20270101030000`, VERIFY_20261223014705:
   `moderation_latin_word_start_function_body:public.content_moderation_check(text):2745c58f7edb1f13b8f81ae2c22c3b9a`.
 
-`REGRESSION_20261231120000_everyday_phrases.sql` runs only in a local replay, inside a transaction that rolls back.
+`REGRESSION_20270101030000_everyday_phrases.sql` runs only in a local replay, inside a transaction that rolls back.
 To restore the prior word list, a new migration clears `ordinary_pattern`, turns the old rows on
 and the new rows off; follow Migration roll-forward. The function then answers as before X.
-The switch sections keep VERIFY of Q.
+The switch sections keep VERIFY of T. VERIFY of Q is not one of the steps: it stops by design after T,
+and VERIFY of T carries its checks.
 
 #### If a step fails
 
@@ -2749,14 +2752,14 @@ or repair database objects by hand. Read the ledger by name before sending an AP
 | APPLY: absent | Repeated reads do not hold the stem | Stop. Only with the release owner's approval, start again at PRECHECK. |
 | APPLY: unknown | No ledger read succeeded | Send nothing until a ledger read by name succeeds. |
 | VERIFY of X fails | X is applied but not as reviewed | Stop. Follow Migration roll-forward. |
-| Steps 4-12 or a switch read fail | X is applied | Stop. Change no switch. Revise this section and its test first. |
+| Steps 4-13 or a switch read fail | X is applied | Stop. Change no switch. Revise this section and its test first. |
 
-A ledger read by name for `20261231120000_everyday_phrases` gives the starting step:
+A ledger read by name for `20270101030000_everyday_phrases` gives the starting step:
 
 | Ledger holds | Start at step |
 |---|---:|
-| `20261231120000_everyday_phrases` absent | 1 |
-| `20261231120000_everyday_phrases` | 3 |
+| `20270101030000_everyday_phrases` absent | 1 |
+| `20270101030000_everyday_phrases` | 3 |
 
 X adds no function, so the schema probe lists nothing new for it; the ledger and VERIFY of X
 show whether X is applied as reviewed.
