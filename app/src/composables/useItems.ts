@@ -265,6 +265,9 @@ function miniProgramUploadWithTimeout(
  */
 const MY_ITEMS_TTL = 30_000
 let myItemsCache: { userId: string; at: number; data: Item[] } | null = null
+// What sells a listing and what takes its sale back goes out one at a time, in the order it was asked for: a sale request
+// served after an undo would sell the listing again. By owner and listing, the last one that is out or waits.
+const saleRequests = new Map<string, { what: string; answer: Promise<Item> }>()
 function invalidateMyItems() {
   myItemsCache = null
 }
@@ -1500,21 +1503,47 @@ export function useItems() {
     if (accountToken.userId !== entryUserId || !isAccountRequestCurrent(accountToken)) {
       throw accountChangedError()
     }
-    const { data, error } = offerId !== null
-      ? await supabase.rpc('mark_item_sold', {
-        p_item_id: id,
-        p_offer_id: offerId,
-        expected_user_id_in: accountToken.userId,
+    return saleRequestInTurn(id, `sale:${offerId ?? ''}`, accountToken, async () => {
+      const { data, error } = offerId !== null
+        ? await supabase.rpc('mark_item_sold', {
+          p_item_id: id,
+          p_offer_id: offerId,
+          expected_user_id_in: accountToken.userId,
+        })
+        : await supabase.rpc('mark_item_sold_without_buyer', {
+          p_item_id: id,
+          expected_user_id_in: accountToken.userId,
+        })
+      if (!isAccountRequestCurrent(accountToken)) throw accountChangedError(!error)
+      if (error) throw error
+      items.value = items.value.filter(item => item.id !== id)
+      invalidateMyItems()
+      return data as Item
+    })
+  }
+
+  async function saleRequestInTurn(
+    id: string,
+    what: string,
+    accountToken: AccountRequestToken,
+    send: () => Promise<Item>,
+  ): Promise<Item> {
+    const key = `${accountToken.userId}:${id}`
+    const before = saleRequests.get(key)
+    const answer = before
+      ? before.answer.catch(() => null).then(done => {
+        if (!isAccountRequestCurrent(accountToken)) throw accountChangedError()
+        // The same, asked for twice running, has just been done. Sent again it could still be out after an undo.
+        return done && before.what === what ? done : send()
       })
-      : await supabase.rpc('mark_item_sold_without_buyer', {
-        p_item_id: id,
-        expected_user_id_in: accountToken.userId,
-      })
-    if (!isAccountRequestCurrent(accountToken)) throw accountChangedError(!error)
-    if (error) throw error
-    items.value = items.value.filter(item => item.id !== id)
-    invalidateMyItems()
-    return data as Item
+      : send()
+    const request = { what, answer }
+    saleRequests.set(key, request)
+    try {
+      return await answer
+    } finally {
+      if (saleRequests.get(key) === request) saleRequests.delete(key)
+    }
   }
 
   function markItemSold(
@@ -1565,15 +1594,17 @@ export function useItems() {
     if (accountToken.userId !== entryUserId || !isAccountRequestCurrent(accountToken)) {
       throw accountChangedError()
     }
-    const { data, error } = await supabase.rpc('undo_item_sale', {
-      p_item_id: id,
-      confirmed_at_in: confirmedAt,
-      expected_user_id_in: accountToken.userId,
+    return saleRequestInTurn(id, `undo:${confirmedAt}`, accountToken, async () => {
+      const { data, error } = await supabase.rpc('undo_item_sale', {
+        p_item_id: id,
+        confirmed_at_in: confirmedAt,
+        expected_user_id_in: accountToken.userId,
+      })
+      if (!isAccountRequestCurrent(accountToken)) throw accountChangedError(!error)
+      if (error) throw error
+      invalidateMyItems()
+      return data as Item
     })
-    if (!isAccountRequestCurrent(accountToken)) throw accountChangedError(!error)
-    if (error) throw error
-    invalidateMyItems()
-    return data as Item
   }
 
   async function removeOwnedItemImages(

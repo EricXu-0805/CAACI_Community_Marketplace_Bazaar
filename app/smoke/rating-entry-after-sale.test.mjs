@@ -151,7 +151,7 @@ function deferred() {
 
 /* The listing page as its owner sees it before the sale: for sale, nobody to rate. */
 function listingPage({ candidates = [CANDIDATE], eligibility, reread = 'active', undoable = async () => '', undo } = {}) {
-  const toasts = [], reports = [], modals = [], writes = [], eligibilityReads = [], undos = []
+  const toasts = [], reports = [], modals = [], writes = [], eligibilityReads = [], undos = [], sheets = []
   const row = { id: 'item-1', user_id: SELLER, status: 'active' }
   const scope = {
     item: ref({ ...row }),
@@ -191,13 +191,16 @@ function listingPage({ candidates = [CANDIDATE], eligibility, reread = 'active',
     uni: {
       showToast: toast => toasts.push(toast),
       showModal: options => modals.push(options),
-      showActionSheet: () => assert.fail('one candidate needs no chooser'),
+      showActionSheet: options => {
+        assert.ok(candidates.length > 1, 'one candidate needs no chooser')
+        sheets.push(options)
+      },
       switchTab: () => assert.fail('the sale does not leave the page'),
     },
   }
   const onMarkSold = pageFunction('onMarkSold', scope)
   return {
-    scope, toasts, reports, modals, writes, eligibilityReads, undos,
+    scope, toasts, reports, modals, writes, eligibilityReads, undos, sheets,
     undoShown: () => undoEntryShown({
       item: scope.item.value,
       undoableSale: scope.undoableSale.value,
@@ -789,27 +792,66 @@ for (const late of ['reread', 'sale']) {
   }
 }
 
-test('Mark Sold pressed twice, one press hears of the offers late: a sale taken back meanwhile is not put to the seller again', { timeout: 3000 }, async () => {
-  const page = listingPage({ eligibility: async () => canRateBuyer, undoable: async () => SALE })
-  const offers = deferred(), answeredAtOnce = page.scope.fetchItemSaleCandidates
-  page.scope.fetchItemSaleCandidates = () => offers.promise
-  const late = page.markSold()
-  page.scope.fetchItemSaleCandidates = answeredAtOnce
-  await page.confirm(() => page.markSold())
-  await settled()
-  await page.undo()
-  await settled()
-  const asked = page.modals.length
-  assert.deepEqual([page.scope.item.value.status, page.writes.length], ['active', 1])
+const offersOf = count => Array.from({ length: count }, (_, index) => ({ ...CANDIDATE, offer_id: `offer-${index + 1}` }))
+for (const count of [1, 2, 7]) {
+  test(`Mark Sold pressed twice, one press hears of ${count} offers late: a sale taken back meanwhile is not put to the seller again`, { timeout: 3000 }, async () => {
+    const page = listingPage({ eligibility: async () => canRateBuyer, undoable: async () => SALE })
+    const offers = deferred(), answeredAtOnce = page.scope.fetchItemSaleCandidates
+    page.scope.fetchItemSaleCandidates = () => offers.promise
+    page.scope.uni.showActionSheet = options => page.sheets.push(options)
+    const late = page.markSold()
+    page.scope.fetchItemSaleCandidates = answeredAtOnce
+    await page.confirm(() => page.markSold())
+    await settled()
+    await page.undo()
+    await settled()
+    const asked = page.modals.length
+    assert.deepEqual([page.scope.item.value.status, page.writes.length], ['active', 1])
 
-  offers.resolve([CANDIDATE])
-  await late
+    offers.resolve(offersOf(count))
+    await late
+    await settled()
+    assert.deepEqual([page.modals.length, page.sheets.length], [asked, 0])
+    // The next press is a sale of its own.
+    await page.confirm(() => page.markSold())
+    await settled()
+    assert.deepEqual([page.scope.item.value.status, page.writes.length], ['sold', 2])
+  })
+}
+
+test('Mark Sold pressed twice: a chooser still open once the other press has sold the listing leads nowhere', { timeout: 3000 }, async () => {
+  const page = listingPage({ candidates: offersOf(2), eligibility: async () => canRateBuyer, undoable: async () => SALE })
+  await page.markSold()
+  await page.markSold()
+  await page.confirm(() => page.sheets[1].success({ tapIndex: 0 }))
   await settled()
-  assert.equal(page.modals.length, asked)
-  // The next press is a sale of its own.
-  await page.confirm(() => page.markSold())
+  assert.deepEqual([page.scope.item.value.status, page.writes.length], ['sold', 1])
+  const asked = page.modals.length
+  page.sheets[0].success({ tapIndex: 1 })
   await settled()
-  assert.deepEqual([page.scope.item.value.status, page.writes.length], ['sold', 2])
+  assert.deepEqual([page.modals.length, page.writes.length], [asked, 1])
+})
+
+test('Mark Sold pressed twice: once the page shows the listing sold, a press that fails is not told', { timeout: 3000 }, async () => {
+  const page = listingPage({ eligibility: async () => canRateBuyer, undoable: async () => SALE })
+  const lost = [deferred(), deferred()], answeredAtOnce = page.scope.fetchItemSaleCandidates
+  // One press never hears of the offers. The other one's sale is recorded, but its answer is lost: a third press finds it.
+  page.scope.fetchItemSaleCandidates = () => lost[0].promise
+  const unheard = page.markSold()
+  page.scope.fetchItemSaleCandidates = answeredAtOnce
+  page.scope.markItemSold = () => lost[1].promise
+  const sale = page.confirm(() => page.markSold())
+  page.scope.fetchItemSaleCandidates = async () => []
+  page.scope.fetchItem = async () => ({ ...page.scope.item.value, status: 'sold' })
+  await settled()
+  await page.markSold()
+  await settled()
+  const said = () => [page.scope.item.value.status, page.toasts.map(toast => toast.title), page.reports]
+  assert.deepEqual(said(), ['sold', ['profile.markedSold'], []])
+  for (const press of lost) press.reject(new TypeError('Load failed'))
+  await Promise.all([unheard, sale])
+  await settled()
+  assert.deepEqual(said(), ['sold', ['profile.markedSold'], []])
 })
 
 test('Mark Sold pressed twice: once the first press has sold the listing, the dialog of the second sends nothing', { timeout: 3000 }, async () => {
