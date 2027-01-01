@@ -4261,6 +4261,20 @@ function reportStateWords(value: unknown): string {
   return state && REPORT_STATES.includes(state) ? t(`admin.state.${state}`) : state || '\u2014'
 }
 
+// The short id of an audit entry: the first of the ids it names.
+function auditShortId(...values: unknown[]): string {
+  for (const value of values) {
+    const id = boundedAuditField(value)
+    if (id) return id.slice(0, 8)
+  }
+  return '\u2014'
+}
+
+function auditBoardWords(value: unknown): string {
+  const board = boundedAuditField(value)
+  return board && (POST_CATEGORIES as readonly string[]).includes(board) ? t(`plaza.category.${board}`) : board || '\u2014'
+}
+
 function fmtAuditEvent(r: AuditRow): string {
   const actor = boundedAuditField(r.actor_nickname)
     || boundedAuditField(r.actor_id)?.slice(0, 8)
@@ -4269,8 +4283,12 @@ function fmtAuditEvent(r: AuditRow): string {
     || boundedAuditField(r.target_id)?.slice(0, 8)
     || '—'
   const details = auditDetails(r)
+  const reason = auditEvidence(details, ['reason'])
   switch (r.event_kind) {
     case 'ban_applied':
+      if (boundedAuditField(details.level) === '1') {
+        return t('admin.audit.warned', { actor, target, reason: boundedAuditField(details.reason) || '\u2014' })
+      }
       return t('admin.auditBanApplied', {
         actor,
         target,
@@ -4280,6 +4298,10 @@ function fmtAuditEvent(r: AuditRow): string {
     case 'suspension_lifted':
       return t('admin.auditLifted', { actor, target, reason: boundedAuditField(details.reason) || '—' })
     case 'report_status_changed':
+      // Closing a whole group records no earlier state.
+      if (!boundedAuditField(details.from)) {
+        return t('admin.audit.reportsClosed', { actor, id: auditShortId(r.target_id), to: reportStateWords(details.to) })
+      }
       return t('admin.auditReportStatus', {
         actor,
         id: boundedAuditField(r.target_id)?.slice(0, 8) || '—',
@@ -4291,7 +4313,39 @@ function fmtAuditEvent(r: AuditRow): string {
         actor,
         type: reportKindWords(details.target_type),
         target: boundedAuditField(r.target_id)?.slice(0, 8) || '—',
-      }), auditEvidence(details, ['reason']))
+      }), reason)
+    case 'content_restored':
+      return withAuditEvidence(t('admin.audit.content_restored', {
+        actor,
+        type: reportKindWords(details.target_type),
+        id: auditShortId(details.post_id, details.event_id, r.target_id),
+      }), reason)
+    case 'post_lock_changed':
+    case 'post_official_changed':
+    case 'post_featured_changed': {
+      const on = r.event_kind === 'post_lock_changed' ? details.locked
+        : r.event_kind === 'post_official_changed' ? details.official
+          : details.featured
+      return withAuditEvidence(t(`admin.audit.${r.event_kind}${on === false ? '.off' : ''}`, {
+        actor,
+        id: auditShortId(details.post_id, details.event_id, r.target_id),
+      }), reason)
+    }
+    case 'post_category_changed':
+      return withAuditEvidence(t('admin.audit.post_category_changed', {
+        actor,
+        id: auditShortId(details.post_id, details.event_id, r.target_id),
+        from: auditBoardWords(details.from),
+        to: auditBoardWords(details.to),
+      }), reason)
+    // A discussion also names its topic; the sentence is about the event.
+    case 'event_hidden':
+    case 'event_unhidden':
+    case 'event_discussion_created':
+      return withAuditEvidence(t(`admin.audit.${r.event_kind}`, {
+        actor,
+        id: auditShortId(details.event_id, r.target_id),
+      }), reason)
     case 'actor_blocked':
       return t('admin.auditActorBlocked', {
         actor,
