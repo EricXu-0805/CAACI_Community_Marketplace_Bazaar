@@ -312,7 +312,7 @@ function topicPage(server) {
   }
   const page = cut.assemble(scope, ['authorBlocked', 'replyTargetPending', 'returnedDraftWaits', 'commentThreads', 'replyPrefix', 'replyOver'], [
     'loadPostForCurrentAccount', 'retryComments', 'applyReplyAnchor', 'restoreReplyTarget', 'findNamedReplies',
-    'repliesShown', 'findEarlierReply', 'offerReturnedDraft', 'onUnblockAuthor', cut.earlier?.tap, 'onCommentLongPress', 'onSubmitComment', 'retryReply', 'resetPostAccountState',
+    'repliesShown', 'findEarlierReply', 'offerReturnedDraft', 'onUnblockAuthor', cut.earlier?.tap, 'onCommentLongPress', 'rereadReplies', 'onSubmitComment', 'retryReply', 'resetPostAccountState',
   ].filter(Boolean))
   return Object.assign(controls(h, scope, page, cut, path), {
     open: () => page.loadPostForCurrentAccount(),

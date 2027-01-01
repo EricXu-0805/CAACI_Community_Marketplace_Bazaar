@@ -1136,3 +1136,83 @@ test('whether to delete a reply is asked over its menu', async ({ page }) => {
   await question.locator('.uni-modal__btn_default').click()
   await expect(question).toBeHidden()
 })
+
+/*
+ * D-78 item 20: back on a topic from another page, its replies and its count are read again. What the reader has on
+ * the page (the earlier replies read, the text typed, the reply answered, a thread unfolded, the place in the list) stays.
+ */
+test.describe('back on a topic, its replies are read again', () => {
+  // Reply 230 has four replies under it, on the newest page: one of them is folded until its thread is unfolded.
+  const threaded = () => replies(TOPIC.id, 250, { 241: 230, 242: 230, 243: 230, 244: 230 })
+  const row = (page: Page, n: number) => page.locator(`[id="reply-${replyId(n)}"]`)
+  const written = (n: number) => ({ ...replies(TOPIC.id, n)[n - 1], content: 'Written while the reader was away' })
+
+  async function openAndSettle(page: Page) {
+    await page.setViewportSize({ width: 390, height: 844 })
+    const fixture = await installTopicFixture(page)
+    fixture.topic.comment_count = 250
+    const server = await serveReplyPages(page, threaded())
+    await serveProfiles(page)
+    await page.goto(topicUrl(), { waitUntil: 'networkidle' })
+    await page.locator('[data-test=earlier-replies]').getByRole('button').click()
+    await expect(row(page, 51)).toHaveCount(1)
+    await row(page, 200).locator('.cs-reply-btn').click()
+    await page.locator('.input-wrapper textarea').fill(TYPED)
+    await page.locator('.cs-expand-link').click()
+    await expect(row(page, 244)).toBeVisible()
+    await row(page, 120).scrollIntoViewIfNeeded()
+    // The same element after the return: the rows were not drawn anew.
+    await row(page, 120).evaluate(element => { element.dataset.seen = 'before' })
+    const place = (await row(page, 120).boundingBox())!.y
+    const count = await page.locator('.comments-section .cs-item').count()
+    return { fixture, server, place, count }
+  }
+  async function awayAndBack(page: Page, meanwhile: () => void) {
+    await navigateTo(page, `/pages/seller/index?id=${AUTHOR}`)
+    const theirs = page.locator('.secondary-page--seller')
+    await expect(theirs.locator('.back-btn')).toBeVisible()
+    meanwhile()
+    await theirs.locator('.back-btn').click()
+    await expect(theirs).toHaveCount(0)
+  }
+
+  for (const closed of [true, false]) {
+    test(`a reply written while the reader was on another page is there on the return${closed ? ', and so is the closing of the topic' : ''}`, async ({ page }) => {
+      const { fixture, server, place, count } = await openAndSettle(page)
+      await awayAndBack(page, () => {
+        server.rows = [...server.rows, written(251)]
+        fixture.topic.comment_count = 251
+        if (closed) fixture.topic.locked_at = '2026-11-03T00:00:00Z'
+      })
+      await expect(page.locator('.comments-section .cs-title')).toContainText('(251)')
+      await expect(row(page, 251)).toHaveCount(1)
+      await expect(page.locator('.comments-section .cs-item')).toHaveCount(count + 1)
+      if (closed) {
+        await expect(page.locator('[data-test="reply-locked"]')).toBeVisible()
+      } else {
+        await expect(page.locator('.input-wrapper textarea')).toHaveValue(TYPED)
+        await expect(page.locator('.reply-bar')).toHaveText(replyingTo('@Topic Author'))
+      }
+      await expect(row(page, 244)).toBeVisible()
+      await expect(row(page, 120)).toHaveAttribute('data-seen', 'before')
+      // A closed topic draws no Reply in the rows, which moves them a little: the row is still in view.
+      if (closed) await expect(row(page, 120)).toBeInViewport()
+      else await expect.poll(async () => Math.round((await row(page, 120).boundingBox())!.y)).toBe(Math.round(place))
+      expect(server.reads).toEqual(['newest', 'before 151', 'newest'])
+    })
+  }
+
+  test('a read on the return that fails leaves the replies as they were and says nothing', async ({ page }) => {
+    const { server, place, count } = await openAndSettle(page)
+    const failed = page.waitForResponse(response => response.url().includes('/rest/v1/post_comments') && response.status() === 500)
+    await awayAndBack(page, () => { server.failOnce.add('newest') })
+    await failed
+    expect(server.reads).toEqual(['newest', 'before 151', 'newest'])
+    await expect(page.locator('.comments-section .cs-item')).toHaveCount(count)
+    await expect(page.locator('.cs-error')).toHaveCount(0)
+    await expect(page.locator('.input-wrapper textarea')).toHaveValue(TYPED)
+    await expect(row(page, 120)).toHaveAttribute('data-seen', 'before')
+    expect(Math.round((await row(page, 120).boundingBox())!.y)).toBe(Math.round(place))
+    expect(await announced(page)).toEqual([])
+  })
+})

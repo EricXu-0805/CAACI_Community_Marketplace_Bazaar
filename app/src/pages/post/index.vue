@@ -1475,6 +1475,59 @@ async function retryComments() {
   }
 }
 
+/*
+ * The replies and the topic read again, and what the server has is shown: after a reply is removed, and when the page is
+ * back in front (D-78 item 20). The count is the one read, never the larger of it and the local one. Only what was read
+ * again is replaced: the earlier replies the page has read back to stay, and so do the rows drawn, the box, the reply it
+ * answers and the threads unfolded. The topic's text and board follow editedTopic. Answers the epoch of the read once the
+ * list is replaced, 'gone' when the topic is not there any more, else null.
+ */
+async function rereadReplies(current: () => boolean): Promise<number | 'gone' | null> {
+  const topicId = post.value?.id
+  if (!topicId) return null
+  const reread = ++commentListEpoch
+  let rows: PostComment[]
+  let fresh: Post | null
+  try {
+    [rows, fresh] = await Promise.all([fetchComments(topicId), fetchPost(topicId)])
+  } catch {
+    return null
+  }
+  if (!current()) return null
+  if (!fresh) return 'gone'
+  // The two reads are as old as their requests. A reply sent since then, or another one removed, is not in them, and a
+  // reply still being sent may already be: the list is newer than they are, and stays as shown.
+  if (reread !== commentListEpoch || submitting.value) return null
+  showNewestComments({ comments, earlierComments }, rows, true)
+  commentsError.value = false
+  // The community list keeps its own copy of this topic.
+  for (const topic of [post.value, posts.value.find(p => p.id === topicId)]) {
+    if (!topic) continue
+    topic.comment_count = fresh.comment_count
+    topic.locked_at = fresh.locked_at
+  }
+  // The reply a returned draft answers may be among the replies read again.
+  if (returnedReplyToId.value) void findNamedReplies()
+  return reread
+}
+
+// Back on the topic from another page, what was written and changed meanwhile is shown (D-78 item 20). Not the first time
+// the page shows, when it reads the topic itself, nor while it loads, after a read that failed (that has its retry), or
+// while a reply is being sent or looked for.
+let shownBefore = false
+onShow(() => {
+  if (!shownBefore) {
+    shownBefore = true
+    return
+  }
+  if (!post.value || loading.value || loadingComments.value || loadError.value || commentsError.value || submitting.value) return
+  const shown = repliesShown()
+  void rereadReplies(shown).then(read => {
+    // Removed or hidden meanwhile: the page says which, as on opening.
+    if (read === 'gone' && shown()) void loadPostForCurrentAccount()
+  })
+})
+
 function goBack() { navigateBackOr(goPlaza) }
 function onBack() { leaveEditor(goBack) }
 function goPlaza() { uni.switchTab({ url: '/pages/plaza/index' }) }
@@ -1711,26 +1764,10 @@ async function onCommentLongPress(c: PostComment) {
         // so the header count would otherwise go stale.
         if (post.value) post.value.comment_count = Math.max(0, (post.value.comment_count || 0) - 1)
         // What else changed is the server's to say: the replies under this one are removed with
-        // it, or kept as replies to the topic. Read the list and the count again and show what
-        // the server has; the count is the one read, never the larger of it and the local one.
-        // If either cannot be read, the removal above stays as shown and nothing is reported.
-        const reread = ++commentListEpoch
-        const [rows, fresh] = await Promise.all([fetchComments(actionPostId), fetchPost(actionPostId)])
-          .catch(() => [null, null] as const)
-        if (!rows || !fresh || !actionIsCurrent()) return
-        // The two reads are as old as their requests. A reply sent since then, or another one
-        // removed, is not in them, and a reply still being sent may already be: the list is newer
-        // than they are, and the removal above stays as shown.
-        if (reread !== commentListEpoch || submitting.value) return
-        // Only what was read again is replaced: the earlier replies the page has read back to stay.
-        showNewestComments({ comments, earlierComments }, rows, true)
-        commentsError.value = false
-        if (post.value) post.value.comment_count = fresh.comment_count
-        // The community list keeps its own copy of this topic, which deleteComment took one off.
-        const listed = posts.value.find(p => p.id === actionPostId)
-        if (listed) listed.comment_count = fresh.comment_count
-        // The reply a returned draft answers may be among the replies read again.
-        if (returnedReplyToId.value) void findNamedReplies()
+        // it, or kept as replies to the topic. If the list or the count cannot be read again, the
+        // removal above stays as shown and nothing is reported.
+        const reread = await rereadReplies(actionIsCurrent)
+        if (typeof reread !== 'number') return
         // Replies under the removed one that lie further back than that read are asked for themselves.
         await rereadCommentsUnder({ comments, earlierComments }, actionPostId, c.id,
           () => actionIsCurrent() && reread === commentListEpoch && !submitting.value)

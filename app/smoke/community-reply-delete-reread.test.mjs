@@ -138,7 +138,7 @@ function page(path, replies = [OWN, ...UNDER, OTHER]) {
     },
   }
   // The page's own handlers, in one scope, so that they share what the page keeps between them.
-  const names = ['onCommentLongPress', 'onSubmitComment', ...(sheet ? ['closeComments'] : [])]
+  const names = ['onCommentLongPress', 'onSubmitComment', ...(sheet ? ['closeComments'] : ['rereadReplies'])]
   // With the page's own name in front of a reply and its count against the limit.
   const counted = ['replyPrefix', 'replyOver'].map(name => `const ${name} = ${compile(cut.initializer(name))}`).join('\n')
   const handlers = new Function(...Object.keys(scope),

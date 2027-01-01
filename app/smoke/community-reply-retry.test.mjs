@@ -170,7 +170,7 @@ function page(path) {
   }
   // The page's own handlers, in one scope, so that they share what the page keeps between them.
   const names = ['onSubmitComment', 'onCommentLongPress', ...(cut.retryLine ? [cut.retryLine.tap] : []),
-    ...(sheet ? ['closeComments', 'openComments', 'loadCommentSheet', 'restoreReplyTarget', 'resetPlazaAccountState'] : [])]
+    ...(sheet ? ['closeComments', 'openComments', 'loadCommentSheet', 'restoreReplyTarget', 'resetPlazaAccountState'] : ['rereadReplies'])]
   // With the page's own name in front of a reply and its count against the limit.
   const counted = ['replyPrefix', 'replyOver'].map(name => `const ${name} = ${compile(cut.initializer(name))}`).join('\n')
   const handlers = new Function(...Object.keys(scope),
