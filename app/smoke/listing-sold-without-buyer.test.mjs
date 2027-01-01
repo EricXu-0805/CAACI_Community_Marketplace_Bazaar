@@ -297,9 +297,9 @@ for (const which of ['detail', 'profile']) {
     assert.deepEqual(f.reports, [])
   })
 
-  test(`${which}: pressed and confirmed twice, no sale request is left to be served after the undo`, { timeout: 3000 }, async () => {
-    const served = [deferred(), deferred(), deferred()]
-    const f = fixture(which, { response: name => (name === 'undo_item_sale' ? null : served[f.writes().length - 1].promise) })
+  test(`${which}: pressed and confirmed twice, one sale request goes out, so none is left to be served after the undo`, { timeout: 3000 }, async () => {
+    const served = deferred()
+    const f = fixture(which, { response: name => (name === 'undo_item_sale' ? null : served.promise) })
     const confirmed = []
     for (const press of [1, 2]) {
       await pressSold(f)
@@ -307,25 +307,43 @@ for (const which of ['detail', 'profile']) {
       confirmed.push(f.modals.at(-1).success({ confirm: true }))
       await settled()
     }
-    assert.equal(f.sent().length, 1, 'one request at a time')
-    served[0].resolve()
-    await settled()
-    assert.deepEqual([f.row.status, f.sent().length], ['sold', 2])
-    // The listing page shows the sale by now, and the seller is quicker than the second request.
-    let undone = which === 'detail' ? (await undoDialog(f)).success({ confirm: true }) : null
-    await settled()
-    assert.deepEqual(f.undos(), [], 'the undo waits for it')
-    served[1].resolve()
+    served.resolve()
     await Promise.all(confirmed)
     await settled()
-    undone ??= (await undoDialog(f)).success({ confirm: true })
-    await undone
+    assert.deepEqual([f.row.status, f.shown()], ['sold', 'sold'])
+    await (await undoDialog(f)).success({ confirm: true })
     await settled()
     assert.deepEqual([f.row.status, f.shown()], ['active', 'active'])
-    assert.deepEqual(f.sent(), ['mark_item_sold_without_buyer', 'mark_item_sold_without_buyer', 'undo_item_sale'])
+    assert.deepEqual(f.sent(), ['mark_item_sold_without_buyer', 'undo_item_sale'])
     assert.deepEqual(f.toasts.map(toast => toast.title), ['profile.markedSold', 'profile.soldUndone'])
     assert.deepEqual(f.reports, [])
   })
+
+  for (const lost of ['before it got there', 'after it was recorded']) {
+    test(`${which}: pressed and confirmed twice, the first one lost ${lost}: the second asks the server itself`, { timeout: 3000 }, async () => {
+      const served = deferred(), failure = new TypeError('Load failed')
+      const f = fixture(which, {
+        response: async () => {
+          if (f.writes().length > 1) return
+          await served.promise
+          if (lost === 'before it got there') throw failure
+        },
+        late: async () => { if (f.writes().length === 1) throw failure },
+      })
+      const confirmed = []
+      for (let press = 0; press < 2; press += 1) {
+        await pressSold(f)
+        confirmed.push(f.modals.at(-1).success({ confirm: true }))
+      }
+      await settled()
+      assert.equal(f.sent().length, 1, 'one request at a time')
+      served.resolve()
+      await Promise.all(confirmed)
+      await settled()
+      assert.deepEqual([f.row.status, f.shown(), f.sent().length], ['sold', 'sold', 2])
+      assert.equal(f.toasts.at(-1).title, 'profile.markedSold')
+    })
+  }
 
   test(`${which}: a sale whose answer is late can be taken back and made again`, { timeout: 3000 }, async () => {
     const answers = [deferred(), deferred()]
@@ -381,7 +399,8 @@ for (const which of ['detail', 'profile']) {
       assert.deepEqual(f.writes().map(call => call.args.p_offer_id), ['offer-1', 'offer-2'])
       assert.equal(f.server.offer, first === 'never gets there' ? 'offer-2' : 'offer-1')
       assert.equal(f.row.status, 'sold')
-      if (which === 'profile' || first !== 'goes through but its answer is lost') assert.equal(f.shown(), 'sold')
+      assert.equal(f.shown(), 'sold')
+      if (which === 'detail') assert.equal(f.scope.undoableSale.value, f.server.sale, 'and it can be taken back')
       assert.equal(f.toasts.at(-1).title, messages.en[told] && told.startsWith('error.') ? messages.en[told] : told)
     })
   }
@@ -871,7 +890,7 @@ test('profile: a failed reread opens no sale confirmation', async () => {
   assert.deepEqual(f.writes(), [])
 })
 
-test('chat: a read of the listing that was out when it was sold there, or that a newer one has overtaken, changes nothing', async () => {
+test('chat: of the reads of the listing the one asked for last counts, and none from before it was sold there', async () => {
   const thread = source('components/ChatThread.vue')
   const reads = [], modals = [], toasts = []
   const scope = {
@@ -881,8 +900,12 @@ test('chat: a read of the listing that was out when it was sold there, or that a
     otherUserName: ref('Buyer'), fmtOfferPrice: String, t: key => key, lang: ref('en'), friendlyErrorMessage,
     fetchConversationDetail: () => {
       const read = deferred()
-      reads.push(status => read.resolve({ item: { id: 'item-1', user_id: 'seller', status } }))
-      return read.promise
+      reads.push(async status => {
+        read.resolve(status && { item: { id: 'item-1', user_id: 'seller', status } })
+        await settled()
+        return scope.itemInfo.value.status
+      })
+      return read.promise.then(answer => answer || Promise.reject(new TypeError('Load failed')))
     },
     markItemSold: async () => {}, fetchOffers: async () => {}, captureException: error => assert.fail(error),
     uni: { showModal: options => modals.push(options), showToast: options => toasts.push(options.title) },
@@ -891,21 +914,27 @@ test('chat: a read of the listing that was out when it was sold there, or that a
     `${block(thread, 'let itemReads = 0', '\nfunction itemClosedUnderneath(')}\n${block(thread, 'function confirmAcceptedOfferSale(', '\n// ---- Offer composer')}`,
     '{ refreshItemSnapshot, confirmAcceptedOfferSale }', scope,
   )
-  const shown = () => scope.itemInfo.value.status
+  const sell = async () => {
+    confirmAcceptedOfferSale({ id: 'offer-1', status: 'accepted', price: 15 })
+    await modals.at(-1).success({ confirm: true })
+    return scope.itemInfo.value.status
+  }
   // Back from the listing page: the read starts, and the seller sells from the chat before it is answered.
-  const back = refreshItemSnapshot('conversation-1')
-  confirmAcceptedOfferSale({ id: 'offer-1', status: 'accepted', price: 15 })
-  await modals[0].success({ confirm: true })
-  assert.deepEqual([shown(), toasts], ['sold', ['profile.markedSold']])
-  reads[0]('active')
-  await back
-  assert.equal(shown(), 'sold')
-  // Taken back on the listing page: two reads, the older one answered last.
-  const older = refreshItemSnapshot('conversation-1'), newer = refreshItemSnapshot('conversation-1')
-  reads[2]('active')
-  await newer
-  assert.equal(shown(), 'active')
-  reads[1]('sold')
-  await older
-  assert.equal(shown(), 'active')
+  void refreshItemSnapshot('conversation-1')
+  assert.equal(await sell(), 'sold')
+  assert.deepEqual(toasts, ['profile.markedSold'])
+  assert.equal(reads.length, 2, 'the listing is read again')
+  assert.equal(await reads[0]('active'), 'sold', 'the read from before the sale')
+  // Meanwhile the sale was taken back in another window.
+  assert.equal(await reads[1]('active'), 'active', 'the read from after it')
+
+  void refreshItemSnapshot('conversation-1')
+  void refreshItemSnapshot('conversation-1')
+  assert.equal(await reads[3]('reserved'), 'reserved')
+  assert.equal(await reads[2]('active'), 'reserved', 'overtaken')
+
+  void refreshItemSnapshot('conversation-1')
+  void refreshItemSnapshot('conversation-1')
+  assert.equal(await reads[5](null), 'reserved', 'a read that fails')
+  assert.equal(await reads[4]('sold'), 'sold', 'leaves the one before it to count')
 })

@@ -1338,14 +1338,8 @@ async function onMarkSold() {
     if (candidates.length === 0) {
       // A lost response can hide a committed sale. Re-read the authoritative
       // row before offering another sale confirmation.
-      const refreshed = await fetchItem(id, { incrementView: false })
-      if (!answerCounts()) return
-      if (refreshed.status === 'sold') {
-        item.value = refreshed
-        forgetSale()
+      if (await showSaleOnRecord()) {
         uni.showToast({ title: t('profile.markedSold'), icon: 'success' })
-        void loadRatingEntry(id, accountToken, actionIsCurrent)
-        void loadUndoEntry(id, accountToken, actionIsCurrent)
         return
       }
       confirmSale(null)
@@ -1359,6 +1353,15 @@ async function onMarkSold() {
         success: (res) => { if (res.confirm && actionIsCurrent()) uni.switchTab({ url: '/pages/messages/index' }) },
       })
       return
+    }
+    async function showSaleOnRecord(): Promise<boolean> {
+      const refreshed = await fetchItem(id, { incrementView: false })
+      if (!answerCounts() || refreshed.status !== 'sold') return false
+      item.value = refreshed
+      forgetSale()
+      void loadRatingEntry(id, accountToken, actionIsCurrent)
+      void loadUndoEntry(id, accountToken, actionIsCurrent)
+      return true
     }
     function confirmSale(candidate: typeof candidates[number] | null) {
       if (!answerCounts()) return
@@ -1398,6 +1401,8 @@ async function onMarkSold() {
               icon: 'none',
               duration: 2500,
             })
+            // Sold already, which this page did not know: the answer to that sale was lost, or it was made elsewhere.
+            if (error?.message === 'sale_already_attributed') void showSaleOnRecord().catch(() => {})
           }
         },
       })
