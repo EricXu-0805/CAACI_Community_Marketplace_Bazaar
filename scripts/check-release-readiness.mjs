@@ -2,7 +2,7 @@ import { pathToFileURL } from 'node:url'
 
 export const REQUIRED_RELEASE_JOBS = Object.freeze([
   'typecheck', 'boundary-tests', 'build-h5', 'build-mp-weixin',
-  'public-smoke', 'authenticated-smoke',
+  'public-smoke', 'authenticated-smoke', 'staging-smoke-part',
 ])
 
 export function releaseFailures(results) {
@@ -22,6 +22,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.error(`Release blocked: ${failures.join(', ')}`)
     process.exitCode = 1
   } else {
-    console.log('All six checks passed for this production commit.')
+    console.log('Every check passed for this production commit.')
   }
 }
