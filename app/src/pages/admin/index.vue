@@ -4370,7 +4370,9 @@ function fmtAuditEvent(r: AuditRow): string {
       const on = r.event_kind === 'post_lock_changed' ? details.locked
         : r.event_kind === 'post_official_changed' ? details.official
           : details.featured
-      return withAuditEvidence(t(`admin.audit.${r.event_kind}${on === false ? '.off' : ''}`, {
+      // Details that do not say which way it went get the general line.
+      if (typeof on !== 'boolean') break
+      return withAuditEvidence(t(`admin.audit.${r.event_kind}${on ? '' : '.off'}`, {
         actor,
         id: auditShortId(details.post_id, details.event_id, r.target_id),
       }), reason)
@@ -4454,9 +4456,8 @@ function fmtAuditEvent(r: AuditRow): string {
       )
     case 'admin_unauthorized':
       return t('admin.auditUnauthorized')
-    default:
-      return t('admin.auditDefault', { kind: boundedAuditField(r.event_kind) || '—', actor })
   }
+  return t('admin.auditDefault', { kind: boundedAuditField(r.event_kind) || '\u2014', actor })
 }
 
 async function setTab(id: TabId) {

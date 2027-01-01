@@ -98,3 +98,14 @@ for (const lang of ['zh', 'en']) {
     assert.equal(fmtAuditEvent(row('future_kind', {})), t('admin.auditDefault', { kind: 'future_kind', actor: ACTOR }))
   })
 }
+
+for (const lang of ['zh', 'en']) {
+  test(`a change whose details do not say which way it went gets the general line in ${lang}`, () => {
+    const { t, fmtAuditEvent } = formatter(lang)
+    for (const [kind, flag] of [['post_lock_changed', 'locked'], ['post_official_changed', 'official'], ['post_featured_changed', 'featured']]) {
+      for (const details of [{}, { post_id: POST, reason: REASON }, { post_id: POST, [flag]: 'false', reason: REASON }]) {
+        assert.equal(fmtAuditEvent(row(kind, details)), t('admin.auditDefault', { kind, actor: ACTOR }), `${kind} ${JSON.stringify(details)}`)
+      }
+    }
+  })
+}
