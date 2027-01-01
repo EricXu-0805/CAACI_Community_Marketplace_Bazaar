@@ -211,6 +211,22 @@ test('ordinary campus phrases pass the client contentSafety check', async () => 
   assert.deepEqual(refused, [])
 })
 
+// A mark takes the place of a surrounding that is set aside. Without it the characters on its two sides would meet and spell a word.
+test('the client keeps the two sides of an ordinary surrounding apart', async () => {
+  const checkContent = await loadCheckContent()
+  const source = await readFile(SOURCE_URL, 'utf8')
+  const surroundings = new Function(`return ${/const ORDINARY_SURROUNDINGS = (\[[\s\S]*?\n\])/.exec(source)[1]}`)()
+  const { apart } = EVERYDAY_PHRASES.client
+  assert.ok(apart.length >= 2)
+  for (const text of apart) {
+    const without = (pattern, mark) => text.replace(new RegExp(pattern, 'g'), mark)
+    assert.ok(surroundings.some(([word, pattern]) => without(pattern, '').includes(word) && !without(pattern, '\u2400').includes(word)),
+      `${JSON.stringify(text)} no longer needs the mark`)
+    assert.deepEqual(written(text).flatMap(value => KINDS.map(kind => checkContent(value, { kind, checkLength: false }).category))
+      .filter(category => category !== 'ok'), [], JSON.stringify(text))
+  }
+})
+
 test('the corpus keeps both halves, so no constant answer satisfies it', () => {
   assert.ok(MUST_PUBLISH.length >= 20, 'lost the contact-channel half')
   // The haggling line has to stay: it is the one that proves the checker is

@@ -969,6 +969,10 @@ test('the everyday phrases have their own release after T', async () => {
   const migration = '20270101030000_everyday_phrases.sql'
   // VERIFY of Q stops by design after T, and VERIFY of T carries its checks and its notice.
   const verifyT = 'VERIFY_20270101020000_edit_my_topic.sql'
+  const regressionName = 'REGRESSION_' + migration
+  const regression = await readFile(new URL('supabase/_ops/' + regressionName, root), 'utf8')
+  assert.deepEqual([sha256(regression), sha256(regression.split('\n').filter(line => line !== '\\set ON_ERROR_STOP on').join('\n'))],
+    FROZEN[regressionName], 'X: regression bytes')
   const source = await readFile(new URL('RUNBOOK.md', root), 'utf8')
   const { section, tables, steps } = await checkRelease(source, {
     heading: '### Everyday phrases release', files: [migration],

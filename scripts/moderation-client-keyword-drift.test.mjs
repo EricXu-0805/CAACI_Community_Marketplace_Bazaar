@@ -326,7 +326,7 @@ describe('client keyword drift: what contentSafety.ts refuses, the database refu
 
   it('answers the same on the client and in the database for the words the client carries', async () => {
     const checkContent = await loadCheckContent()
-    const { words, phrases } = EVERYDAY_PHRASES.client
+    const { words, phrases, apart } = EVERYDAY_PHRASES.client
     // Only the rows that hold one of those words, and no advertising rule: the part the client answers for.
     const rows = `
       UPDATE public.moderation_intent_rules SET active = false;
@@ -334,7 +334,7 @@ describe('client keyword drift: what contentSafety.ts refuses, the database refu
         SELECT 1 FROM jsonb_array_elements_text($words$${JSON.stringify(words)}$words$::jsonb) AS carried(word) WHERE strpos(lower(keyword), carried.word) > 0);`
     // The database alone answers for traditional characters and for the split form.
     const [traditional] = foldingTable()
-    const corpus = [...EVERYDAY_PHRASES.measured, ...[...PHRASE_ROWS, ...phrases].flatMap(row => [...row.ordinary, ...row.refused])]
+    const corpus = [...EVERYDAY_PHRASES.measured, ...apart, ...[...PHRASE_ROWS, ...phrases].flatMap(row => [...row.ordinary, ...row.refused])]
       .filter(text => ![...text].some(char => traditional.includes(char)))
     const texts = [...new Set(corpus.flatMap(typed))]
     const refused = texts.filter(text => checkContent(text, { kind: 'post', checkLength: false, allowLinks: true }).category === 'sensitive_word')
@@ -346,7 +346,7 @@ describe('client keyword drift: what contentSafety.ts refuses, the database refu
     const checkContent = await loadCheckContent()
     const patterns = clientWords('ORDINARY_SURROUNDINGS').map(([, pattern]) => pattern).join('')
     const signs = ['\u00b7', '+', '\u3002', '\ud83d\ude42', '\u200b', '1', 'a']
-    const base = [...EVERYDAY_PHRASES.measured, ...PHRASE_ROWS.flatMap(row => [...row.ordinary, ...row.refused])]
+    const base = [...EVERYDAY_PHRASES.measured, ...EVERYDAY_PHRASES.client.apart, ...PHRASE_ROWS.flatMap(row => [...row.ordinary, ...row.refused])]
     const near = PHRASE_ROWS.filter(row => row.stored.some(word => clientWords('SENSITIVE_WORDS_ZH').includes(word)))
       .flatMap(row => [...row.ordinary, ...row.refused])
       .flatMap(text => [...text].flatMap((_, place) => signs.map(sign => [...text].toSpliced(place, 0, sign).join(''))))
