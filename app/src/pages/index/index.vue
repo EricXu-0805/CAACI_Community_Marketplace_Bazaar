@@ -838,10 +838,17 @@ function validFilterPrice(raw: string): boolean {
   return Number.isFinite(value) && value >= 0 && value <= MAX_FILTER_PRICE
 }
 
+// The prices a saved search opened the market with. A price that is still exactly that is taken as
+// saved, also above the limit of a typed price; once it is edited, it is checked as typed.
+const savedSearchPrices = ref<{ min: string; max: string } | null>(null)
+
 const priceFilterError = computed(() => {
   const minRaw = filterPriceMin.value.trim()
   const maxRaw = filterPriceMax.value.trim()
-  if (!validFilterPrice(minRaw) || !validFilterPrice(maxRaw)) return 'filter.priceInvalid'
+  const saved = savedSearchPrices.value
+  const minValid = (!!saved && minRaw === saved.min) || validFilterPrice(minRaw)
+  const maxValid = (!!saved && maxRaw === saved.max) || validFilterPrice(maxRaw)
+  if (!minValid || !maxValid) return 'filter.priceInvalid'
   if (minRaw && maxRaw && Number(minRaw) > Number(maxRaw)) return 'filter.priceRangeInvalid'
   return ''
 })
@@ -1100,6 +1107,7 @@ function applyFilters() {
 
 function resetFilters() {
   nearbySource.value = ''
+  savedSearchPrices.value = null
   filterPriceMin.value = ''
   filterPriceMax.value = ''
   filterDetailDate.value = ''
@@ -1272,10 +1280,10 @@ function consumePendingSearch() {
       selectedCategory.value = intent.category as ItemCategory | null
       listingType.value = intent.listingType
       searchText.value = intent.query
-      // An end left empty is no limit; a price of 0 is one. A saved price above what the filter
-      // takes, the most a listing can cost, opens as that.
-      filterPriceMin.value = intent.priceMin === null ? '' : String(Math.min(intent.priceMin, MAX_FILTER_PRICE))
-      filterPriceMax.value = intent.priceMax === null ? '' : String(Math.min(intent.priceMax, MAX_FILTER_PRICE))
+      // Prices as saved: an end left empty is no limit; a price of 0 is one.
+      filterPriceMin.value = intent.priceMin === null ? '' : String(intent.priceMin)
+      filterPriceMax.value = intent.priceMax === null ? '' : String(intent.priceMax)
+      savedSearchPrices.value = { min: filterPriceMin.value, max: filterPriceMax.value }
       saveSearch(intent.query)
       if (firstReadAhead) return
       // Read at once, not after the pause of typed words: the type may have changed, and the rows

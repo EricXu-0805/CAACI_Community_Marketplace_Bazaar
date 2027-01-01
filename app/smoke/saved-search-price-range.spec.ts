@@ -208,7 +208,7 @@ test('a saved search with a category the market no longer has opens every catego
   expect((await asked).postDataJSON()).toMatchObject({ category_in: null, listing_type_in: 'sell' })
 })
 
-// The market filters prices up to the most a listing can cost; a higher saved price opens as that.
+// A saved price is kept as it was saved, also above the limit of a typed price; a price typed over it is checked.
 test('a saved price above the market limit opens a filter that applies as it is', async ({ page }) => {
   await fixture(page, [search('s-above', 'used piano', null, 2_000_000)])
   await page.goto('/#/pages/saved-searches/index')
@@ -221,9 +221,18 @@ test('a saved price above the market limit opens a filter that applies as it is'
   await expect(page.locator('.fs-error')).toHaveCount(0)
   const applied = searchFor(page, 'piano')
   await page.locator('.fs-apply').click()
-  await expect(page.locator('.active-filter-bar .afb-chip')).toContainText('1,000,000')
-  expect((await applied).postDataJSON()).toMatchObject({ price_min_in: null, price_max_in: 1_000_000 })
-  expect(first.postDataJSON()).toMatchObject({ price_min_in: null, price_max_in: 1_000_000 })
+  await expect(page.locator('.active-filter-bar .afb-chip')).toContainText('2,000,000')
+  expect((await applied).postDataJSON()).toMatchObject({ price_min_in: null, price_max_in: 2_000_000 })
+  expect(first.postDataJSON()).toMatchObject({ price_min_in: null, price_max_in: 2_000_000 })
+
+  await page.locator('.active-filter-bar .afb-chip').click()
+  await page.getByRole('spinbutton', { name: copy['filter.priceMax'], exact: true }).fill('2000001')
+  await expect(page.locator('.fs-error')).toHaveText(copy['filter.priceInvalid'])
+  // Apply reads as disabled; a tap on it still only answers with the error.
+  await expect(page.locator('.fs-apply')).toHaveAttribute('aria-disabled', 'true')
+  await page.locator('.fs-apply').click({ force: true })
+  await expect(page.locator('uni-toast').getByText(copy['filter.priceInvalid'])).toBeVisible()
+  await expect(page.locator('.fs-apply')).toBeVisible()
 })
 
 const listing = (n: number, title: string, listing_type: 'sell' | 'wanted') => ({
