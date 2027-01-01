@@ -93,7 +93,7 @@
       scroll-x
       class="quick-replies"
     >
-      <view class="qr-chip" role="button" :aria-label="t('chat.qrLowerPrice')" @click="sendQuickReply(t('chat.qrLowerPrice'))">{{ t('chat.qrLowerPrice') }}</view>
+      <view v-if="itemInfo.listing_type !== 'wanted'" class="qr-chip" role="button" :aria-label="t('chat.qrLowerPrice')" @click="sendQuickReply(t('chat.qrLowerPrice'))">{{ t('chat.qrLowerPrice') }}</view>
       <view class="qr-chip" role="button" :aria-label="t('chat.qrWhenMeet')" @click="sendQuickReply(t('chat.qrWhenMeet'))">{{ t('chat.qrWhenMeet') }}</view>
       <view class="qr-chip" role="button" :aria-label="t('chat.qrMoreDetails')" @click="sendQuickReply(t('chat.qrMoreDetails'))">{{ t('chat.qrMoreDetails') }}</view>
     </scroll-view>
@@ -763,8 +763,20 @@ function showBlockedConversation() {
   peerOnline.value = false
 }
 
+/* A block lifted elsewhere reopens the conversation. Under another page that
+   waits for onPageShow; a lift that lands while this page is in front (an
+   unblock left behind still answering) reopens it here. */
+function reopenIfUnblocked(): boolean {
+  if (!blockedByCurrentUser.value || blockedIds.value.has(otherUserId.value)) return false
+  blockedByCurrentUser.value = false
+  conversationSetupStarted = false
+  void retryConversationAccess()
+  return true
+}
+
 watch(() => !!otherUserId.value && blockedIds.value.has(otherUserId.value), blocked => {
   if (blocked) showBlockedConversation()
+  else if (threadPageInFront()) reopenIfUnblocked()
 })
 
 function isThreadEpochCurrent(expectedEpoch: number): boolean {
@@ -1394,12 +1406,7 @@ function onPageShow() {
   shownBeforeHide = null
   if (!mounted || !id) return
   reportOpenConversation(id)
-  if (blockedByCurrentUser.value && !blockedIds.value.has(otherUserId.value)) {
-    blockedByCurrentUser.value = false
-    conversationSetupStarted = false
-    void retryConversationAccess()
-    return
-  }
+  if (reopenIfUnblocked()) return
   if (!conversationAccessReady.value || conversationUnavailable.value) return
   const epoch = threadEpoch
   const stillShown = () => isThreadEpochCurrent(epoch) && conversationId.value === id
@@ -2656,6 +2663,7 @@ function scrollToBottom() {
 }
 .quick-replies {
   white-space: nowrap; padding: 8px 12px 4px;
+  box-sizing: border-box;
 }
 .qr-chip {
   display: inline-block; padding: 7px 14px; margin-right: 8px;

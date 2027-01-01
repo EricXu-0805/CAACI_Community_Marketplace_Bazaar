@@ -150,6 +150,9 @@ async function loadWithRuntime(relativePath, replacements, runtime, transform = 
   input = input.replace("import { validChatMediaPath } from '../utils/chatMedia'", () => source('src/utils/chatMedia.ts'))
   // D-49 write backstop; these tests exercise unrestricted accounts.
   input = input.replace("import { assertWritesAllowed } from './useRestriction'", 'const assertWritesAllowed = () => {}')
+  input = input.replace("import { currentPageAllowsIncomingPrompts, currentPageShowsChat } from '../utils/incomingPrompts'", () =>
+    `const { getCurrentPages } = globalThis.${runtimeKey}\n${source('src/utils/incomingPrompts.ts')}`)
+  // useNotifications.ts imports only the first of the two.
   input = input.replace("import { currentPageAllowsIncomingPrompts } from '../utils/incomingPrompts'", () =>
     `const { getCurrentPages } = globalThis.${runtimeKey}\n${source('src/utils/incomingPrompts.ts')}`)
   const compiled = ts.transpileModule(input, {
@@ -5803,6 +5806,39 @@ test('no "New message" toast for the conversation being read, but still for the 
     })
     assert.deepEqual(toasts, ['msg.newMessage', 'msg.newMessage'],
       'closing the thread must put its notifications back')
+
+    // A thread still open under another page is not being read.
+    module.setOpenConversation(openConv)
+    foregroundRoute = 'pages/detail/index'
+    await onNewMessage({
+      id: '33333333-3333-4333-8333-333333333334',
+      conversation_id: openConv, sender_id: peer, content: 'any news?',
+      message_type: 'text', is_read: false, created_at: '2026-09-04T00:00:04.000Z',
+    })
+    assert.deepEqual(toasts, ['msg.newMessage', 'msg.newMessage', 'msg.newMessage'],
+      'a thread covered by another page must announce its messages')
+
+    // Control: the two-column inbox shows the open thread.
+    foregroundRoute = 'pages/messages/index'
+    await onNewMessage({
+      id: '33333333-3333-4333-8333-333333333335',
+      conversation_id: openConv, sender_id: peer, content: 'see it here',
+      message_type: 'text', is_read: false, created_at: '2026-09-04T00:00:05.000Z',
+    })
+    assert.deepEqual(toasts, ['msg.newMessage', 'msg.newMessage', 'msg.newMessage'],
+      'the thread shown beside the inbox is being read')
+
+    // Seen on arrival, then left for another page before the handler settles.
+    foregroundRoute = 'pages/chat/index'
+    const seen = onNewMessage({
+      id: '33333333-3333-4333-8333-333333333336',
+      conversation_id: openConv, sender_id: peer, content: 'one more photo',
+      message_type: 'text', is_read: false, created_at: '2026-09-04T00:00:06.000Z',
+    })
+    foregroundRoute = 'pages/detail/index'
+    await seen
+    assert.deepEqual(toasts, ['msg.newMessage', 'msg.newMessage', 'msg.newMessage'],
+      'a message read on arrival is not announced afterwards')
   } finally {
     module.setOpenConversation(null)
     unread.stopListening()

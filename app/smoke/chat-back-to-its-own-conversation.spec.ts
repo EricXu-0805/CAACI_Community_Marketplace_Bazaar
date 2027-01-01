@@ -530,14 +530,18 @@ test('a message that arrives under the listing page is read once the chat is bac
   await expect.poll(() => state.receipts(LISTING)).toBe(1)
   await openListingPage(page)
 
+  const toasts = await recordToasts(page)
   const arrived = state.deliver(LISTING, 'Arrived on the listing page')
   await expect.poll(() => inTimeline(page, arrived.id)).toBe(true)
+  await expect.poll(() => inboxPreview(page, LISTING)).toBe(arrived.content)
+  expect(await toasts(), 'a notice while the listing page is in front').toEqual([en['msg.newMessage']])
   await receiptsSettled(page, LISTING)
   expect(state.receipts(LISTING), 'a receipt while the listing page is in front').toBe(1)
 
   await backFromListingPage(page)
   await expect(shown(page, '.message-list').getByText(arrived.content, { exact: true })).toBeInViewport({ ratio: 1 })
   await expect.poll(() => state.receipts(LISTING)).toBe(2)
+  expect(await toasts()).toEqual([en['msg.newMessage']])
 })
 
 test('a chat closed by a block opens again when the block is lifted before coming back', async ({ page }) => {
@@ -552,7 +556,7 @@ test('a chat closed by a block opens again when the block is lifted before comin
   await page.getByText(en['chat.blockUser'], { exact: true }).click()
   await page.locator('.uni-modal__btn_primary').click()
   await expect(shown(page, '.blocked-state')).toBeVisible()
-  // The profile has no way to lift a block; the shared block list is what the chat follows.
+  // The block is lifted in the shared block list directly; this test covers only the chat following it.
   await page.evaluate(async (id) => {
     const modulePath = '/src/composables/useModeration.ts'
     const { useModeration } = await import(modulePath)

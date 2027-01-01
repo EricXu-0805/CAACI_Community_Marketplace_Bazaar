@@ -162,11 +162,13 @@ async function responseForRequest(req, boundary) {
   let post = null
   let authorName = ''
   let unavailable = false
+  let readFailed = false
   if (id && SUPABASE_URL && SUPABASE_ANON_KEY) {
     const rows = await readPublicRows(
       `posts_visible?id=eq.${encodeURIComponent(id)}`
       + '&select=id,content,images,user_id,source_lang,title&limit=1',
     )
+    readFailed = rows === null
     post = rows?.[0] || null
     unavailable = rows !== null && rows.length === 0
     // An update that is only photos or linked items is stored with one space where its text would
@@ -176,6 +178,7 @@ async function responseForRequest(req, boundary) {
       const profiles = await readPublicRows(
         `profiles?id=eq.${encodeURIComponent(post.user_id)}&select=nickname&limit=1`,
       )
+      if (profiles === null) readFailed = true
       authorName = typeof profiles?.[0]?.nickname === 'string' ? profiles[0].nickname : ''
     }
   }
@@ -223,9 +226,11 @@ ${unavailable ? '<meta name="robots" content="noindex">' : `<meta name="twitter:
 <body><p lang="en">Loading Cornfield...</p></body>
 </html>`
 
+  // A card built on a failed read is not kept by any cache in front of this function, so the next
+  // request reads again; a read that answered, with or without a usable row, is kept as before.
   return new Response(html, {
     status: 200,
-    headers: responseHeaders(boundary),
+    headers: readFailed ? { ...responseHeaders(boundary), 'cache-control': 'no-store, max-age=0' } : responseHeaders(boundary),
   })
 }
 
