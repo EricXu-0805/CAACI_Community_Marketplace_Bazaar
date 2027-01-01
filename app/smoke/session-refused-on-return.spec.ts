@@ -174,7 +174,10 @@ test('saved searches send a session refused on return to sign in once', async ({
   await watchSignOut(page)
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
+  // "No saved searches" is shown from the start. Only the read says that the page knows its member.
+  const read = page.waitForResponse(response => response.url().includes('/rest/v1/saved_searches'))
   await page.goto('/#/pages/saved-searches/index', { waitUntil: 'domcontentloaded' })
+  await read
   await expect(page.getByText(en['savedSearch.empty'], { exact: true })).toBeVisible()
   expect(await watched(page, '__removed')).toBe(0)
 
