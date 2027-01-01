@@ -476,17 +476,37 @@ test.describe('a reply a signed-in reader did not send', () => {
 
   // The next reply sent gets no answer: lost on the way, or stored and its answer lost.
   async function loseSends(page: Page, replies: Replies) {
-    let mode: 'lose' | 'store and lose' | 'answer' = 'lose'
+    let mode: 'lose' | 'store and lose' | 'answer' | 'refuse' = 'lose'
+    let held: { arrive: () => void; gate: Promise<void> } | null = null
     await page.route('**/rest/v1/post_comments?**', async route => {
       const request = route.request()
       if (request.method() !== 'POST' || mode === 'answer') return route.fallback()
+      if (mode === 'refuse') {
+        return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: '42501', message: 'new row violates row-level security policy' }) })
+      }
+      if (held) {
+        const { arrive, gate } = held
+        held = null
+        arrive()
+        await gate
+      }
       if (mode === 'store and lose') {
         const body = request.postDataJSON()
         replies.rows.push({ ...replies.top, id: '44444444-4444-4444-8444-000000000201', user_id: body.user_id, content: body.content, parent_comment_id: body.parent_comment_id ?? null, created_at: '2026-11-02T00:05:00Z', profile: profile(READER, 'Reader') })
       }
       return route.fulfill({ status: 503, contentType: 'application/json', body: '{"message":"unavailable"}' })
     })
-    return { set: (next: typeof mode) => { mode = next } }
+    return {
+      set: (next: typeof mode) => { mode = next },
+      // The next send waits until open() is called; arrived settles once it is out.
+      hold: () => {
+        let arrive!: () => void
+        let open!: () => void
+        const arrived = new Promise<void>(resolve => { arrive = resolve })
+        held = { arrive, gate: new Promise<void>(resolve => { open = resolve }) }
+        return { arrived, open }
+      },
+    }
   }
 
   test('text typed under a topic is there again after Back and opening the topic again', async ({ page }) => {
@@ -660,20 +680,36 @@ test.describe('a reply a signed-in reader did not send', () => {
    * it was stored, whether the replies were read again before the retry row was tapped, and what the
    * reader did meanwhile; then the row is tapped.
    */
-  type Reader = 'nothing' | 'edited' | 'other' | 'deleted'
+  // 'removed': the reader took the found reply off the box; 'send': the reader taps Send, not the row;
+  // 'deleted after': the reply was found, then deleted, and the server refuses a reply to it.
+  type Reader = 'nothing' | 'edited' | 'other' | 'deleted' | 'removed' | 'send' | 'deleted after'
+  // true: read again before the tap; false: read by the tap; 'pending': read while the first send is out.
+  type Read = boolean | 'pending'
   const EDITED = 'Edited before trying again'
-  const RETRY_ROWS: { stored: boolean; before: boolean; reader: Reader }[] = []
+  const RETRY_ROWS: { stored: boolean; before: Read; reader: Reader }[] = []
   for (const stored of [true, false]) {
-    for (const reader of ['nothing', 'edited', 'other', 'deleted'] as const) RETRY_ROWS.push({ stored, before: true, reader })
+    for (const reader of ['nothing', 'edited', 'other', 'deleted', 'send'] as const) RETRY_ROWS.push({ stored, before: true, reader })
     // Another reply cannot be picked while the replies cannot be read; "nothing" is covered above.
     for (const reader of ['edited', 'deleted'] as const) RETRY_ROWS.push({ stored, before: false, reader })
+    for (const reader of ['send'] as const) RETRY_ROWS.push({ stored, before: 'pending', reader })
   }
+  const readWhen = (before: Read) => before === 'pending' ? 'while the first send was out' : before ? 'before the tap' : 'by the tap'
   const retryTitle = (where: string, row: typeof RETRY_ROWS[number]) =>
-    `a kept answer to a reply is settled when its retry row ${where}is tapped again: ${row.stored ? 'written' : 'lost'}, replies read ${row.before ? 'before the tap' : 'by the tap'}, reader ${row.reader}`
-  interface RetryBox { box: Locator; bar: Locator; send: Locator; retryRow: Locator; repliesRetry: Locator; item: (text: string) => Locator }
+    `a kept answer to a reply is settled when its retry row ${where}is tapped again: ${row.stored ? 'written' : 'lost'}, replies read ${readWhen(row.before)}, reader ${row.reader}`
+  interface RetryBox { box: Locator; bar: Locator; barClose: Locator; send: Locator; retryRow: Locator; repliesRetry: Locator; item: (text: string) => Locator }
   async function settleRetry(page: Page, ui: RetryBox, replies: Replies, unread: Awaited<ReturnType<typeof holdReplies>>,
     sends: Awaited<ReturnType<typeof loseSends>>, row: typeof RETRY_ROWS[number]) {
+    const held = row.before === 'pending' ? sends.hold() : null
     await ui.send.click()
+    if (held) {
+      // While the first send is out, the network comes back and the reader reads the replies again.
+      await held.arrived
+      unread.holdAgain()
+      unread.answer('rows')
+      await ui.repliesRetry.click()
+      await expect(ui.item(replies.top.content)).toBeVisible()
+      held.open()
+    }
     await expect(ui.retryRow).toBeVisible()
     const drop = () => { replies.rows = replies.rows.filter(reply => reply.id !== replies.nested.id) }
     if (!row.before) {
@@ -687,7 +723,7 @@ test.describe('a reply a signed-in reader did not send', () => {
     sends.set('answer')
     if (row.before) {
       if (row.reader === 'deleted') drop()
-      await ui.repliesRetry.click()
+      if (row.before === true) await ui.repliesRetry.click()
       await expect(ui.item(replies.top.content)).toBeVisible()
       if (row.reader === 'deleted') await expect(ui.bar).toHaveCount(0)
       else await expect(ui.bar).toContainText('Nested Author')
@@ -696,13 +732,28 @@ test.describe('a reply a signed-in reader did not send', () => {
         await ui.item(replies.top.content).locator('.cs-reply-btn').first().click()
         await expect(ui.bar).toContainText('Thread Starter')
       }
+      if (row.reader === 'removed') {
+        await ui.barClose.click()
+        await expect(ui.bar).toHaveCount(0)
+      }
+      if (row.reader === 'deleted after') {
+        drop()
+        sends.set('refuse')
+      }
     }
-    if (row.reader !== 'edited') await ui.retryRow.click()
+    const refused = row.reader === 'deleted after'
+      ? page.waitForResponse(response => response.request().method() === 'POST' && response.url().includes('/rest/v1/post_comments'))
+      : null
+    if (row.reader === 'send') await ui.send.click()
+    else if (row.reader !== 'edited') await ui.retryRow.click()
+    if (refused) await refused
     await expect(ui.retryRow).toBeHidden()
-    const sent = !row.stored && row.reader === 'nothing'
-    const text = row.reader === 'edited' ? EDITED : sent || (row.stored && row.reader !== 'other') ? '' : KEPT
+    const sent = !row.stored && (row.reader === 'nothing' || row.reader === 'send')
+    const text = row.reader === 'edited' ? EDITED
+      : sent || (row.stored && row.reader !== 'other') ? '' : KEPT
     await expect(ui.box).toHaveValue(text)
-    const bar = row.reader === 'edited' ? (row.before ? 'Nested Author' : null) : row.reader === 'other' ? 'Thread Starter' : null
+    const bar = row.reader === 'edited' ? (row.before ? 'Nested Author' : null)
+      : row.reader === 'other' ? 'Thread Starter' : row.reader === 'deleted after' ? 'Nested Author' : null
     if (bar) await expect(ui.bar).toContainText(bar)
     else await expect(ui.bar).toHaveCount(0)
     if (sent) {
@@ -713,7 +764,8 @@ test.describe('a reply a signed-in reader did not send', () => {
     if (!text) await expect.poll(kept).not.toContain(KEPT)
     else {
       await expect.poll(kept).toContain(text)
-      const target = row.reader === 'edited' ? replies.nested.id : row.reader === 'other' ? replies.top.id : null
+      const target = row.reader === 'edited' || row.reader === 'deleted after' ? replies.nested.id
+        : row.reader === 'other' ? replies.top.id : null
       if (target) expect(await kept()).toContain(target)
       else expect(await kept()).not.toContain(replies.nested.id)
       // Nothing holds Send: the box goes out as it is.
@@ -736,7 +788,7 @@ test.describe('a reply a signed-in reader did not send', () => {
       await expect(page.locator('.cs-error')).toBeVisible()
       await expect(box(page)).toHaveValue(KEPT)
       await settleRetry(page, {
-        box: box(page), bar: page.locator('.reply-bar'), send: page.locator('.send-btn'),
+        box: box(page), bar: page.locator('.reply-bar'), barClose: page.locator('.reply-bar .reply-x'), send: page.locator('.send-btn'),
         retryRow: page.locator('.reply-failed'), repliesRetry: page.locator('.cs-retry'),
         item: text => page.locator('.cs-item').filter({ hasText: text }).first(),
       }, replies, unread, sends, row)
@@ -900,11 +952,12 @@ test.describe('a reply a signed-in reader did not send', () => {
         await expect(sheet.locator('.ci-error')).toBeVisible()
         await expect(sheet.locator('textarea')).toHaveValue(KEPT)
         await settleRetry(page, {
-          box: sheet.locator('textarea'), bar: sheet.locator('.ci-reply-bar'), send: sheet.locator('.ci-send'),
+          box: sheet.locator('textarea'), bar: sheet.locator('.ci-reply-bar'), barClose: sheet.locator('.ci-reply-x'), send: sheet.locator('.ci-send'),
           retryRow: sheet.locator('.reply-failed'), repliesRetry: sheet.locator('.ci-retry'),
           item: text => sheet.locator('.cs-item').filter({ hasText: text }).first(),
         }, replies, unread, sends, row)
       })
     }
+
   })
 })

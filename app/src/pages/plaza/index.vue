@@ -2660,6 +2660,9 @@ function onCommentKeydown(e: KeyboardEvent) {
 }
 
 async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
+  // Send while "Didn't send" stands under this same text settles it as the line does: the thread says
+  // whether that send was stored before anything goes out again.
+  if (!retry && replyFailed.value && failedReply && commentText.value === failedReply.typed) return retryReply()
   await awaitAuthReady()
   if (retry && (failedReply !== retry || !isAccountRequestCurrent(retry.token)
     || commentText.value !== retry.typed || (replyTo.value?.id || returnedReplyTo.value?.id || null) !== failedReplyTarget)) return
