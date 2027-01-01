@@ -380,11 +380,30 @@ jobs:
         working-directory: app
         run: node ../scripts/verify-build-artifact.mjs dist/build/mp-weixin none
 
+  # The one name for all parts of the page sweep: green only when every part is.
   public-smoke:
     name: Smoke (public page sweep)
+    needs: [public-smoke-part]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every part to succeed
+        env:
+          RESULT: ${{ needs.public-smoke-part.result }}
+        run: test "$RESULT" = success
+
+  public-smoke-part:
+    name: Page sweep, part ${{ matrix.part }} of 4
+    # Every spec runs once, in one of the parts, one browser at a time as on a
+    # single machine, where the sweep had come to take more than an hour.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     # Playwright 1.60 browser dependencies support Ubuntu 24.04, not 26.04.
     runs-on: ubuntu-24.04
-    timeout-minutes: 100
+    timeout-minutes: 45
     # A schema-changing PR must test the prepared candidate database. Main
     # still checks the deployed production schema. These PR values are public
     # anonymous client configuration, never account or service credentials.
@@ -447,7 +466,7 @@ jobs:
       # same-repository pull request. It is not a PR merge gate, but it must
       # pass on main before the production release readiness check succeeds.
       - name: Verify touch zoom before the full browser sweep
-        if: steps.smoke-config.outputs.can_run == 'true'
+        if: steps.smoke-config.outputs.can_run == 'true' && matrix.part == 1
         working-directory: app
         run: npx playwright test smoke/input-preview-supplement.spec.ts --grep 'browser touch pinch'
 
@@ -455,7 +474,7 @@ jobs:
         id: smoke-run
         if: steps.smoke-config.outputs.can_run == 'true'
         working-directory: app
-        run: npm run smoke
+        run: npm run smoke -- --shard=${{ matrix.part }}/4
 
   authenticated-smoke:
     name: Smoke (protected staging account)
@@ -468,7 +487,7 @@ jobs:
     environment: staging-smoke
     # Playwright 1.60 browser dependencies support Ubuntu 24.04, not 26.04.
     runs-on: ubuntu-24.04
-    timeout-minutes: 100
+    timeout-minutes: 45
     steps:
       - name: Checkout reviewed main commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -549,15 +568,15 @@ jobs:
           SMOKE_EXPECTED_SUPABASE_PROJECT_REF: ${{ vars.SMOKE_EXPECTED_SUPABASE_PROJECT_REF }}
           SMOKE_EXPECTED_USER_ID: ${{ vars.SMOKE_EXPECTED_USER_ID }}
 
-      # This job runs the same `npm run smoke`, so it needs Chromium for the
-      # CDP-based keyboard-journey sweep too.
       - name: Install Playwright (webkit + chromium)
         working-directory: app
         run: bash ../scripts/install-ci-browsers.sh webkit chromium
 
+      # The only spec that signs in with the account. Every spec, this one
+      # without the account, also runs against staging in staging-smoke-part.
       - name: Smoke (synthetic authenticated flow)
         working-directory: app
-        run: npm run smoke
+        run: npm run smoke -- smoke/pages.smoke.spec.ts
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
@@ -570,6 +589,47 @@ jobs:
           SMOKE_EXPECTED_SUPABASE_PROJECT_REF: ${{ vars.SMOKE_EXPECTED_SUPABASE_PROJECT_REF }}
           SMOKE_EXPECTED_USER_ID: ${{ vars.SMOKE_EXPECTED_USER_ID }}
 
+  # What the protected job did before in one run of over an hour: every spec
+  # against staging, on main. No part receives the account.
+  staging-smoke-part:
+    name: Staging sweep, part ${{ matrix.part }} of 4
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    environment: staging-smoke
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout reviewed main commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install
+        working-directory: app
+        run: npm ci --legacy-peer-deps
+
+      - name: Install Playwright (webkit + chromium)
+        working-directory: app
+        run: bash ../scripts/install-ci-browsers.sh webkit chromium
+
+      - name: Smoke (every spec against staging, logged out)
+        working-directory: app
+        run: npm run smoke -- --shard=${{ matrix.part }}/4
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+
   production-release-readiness:
     name: Production release readiness
     # Vercel imports this main-only check before assigning production domains.
@@ -577,7 +637,7 @@ jobs:
     if: >-
       always() && github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    needs: [typecheck, boundary-tests, build-h5, build-mp-weixin, public-smoke, authenticated-smoke]
+    needs: [typecheck, boundary-tests, build-h5, build-mp-weixin, public-smoke, authenticated-smoke, staging-smoke-part]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
