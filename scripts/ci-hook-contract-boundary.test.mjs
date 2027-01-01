@@ -42,7 +42,7 @@ test('public smoke skips missing configuration while account smoke is protected 
   const publicJob = ci.slice(ci.indexOf('  public-smoke:'), ci.indexOf('  authenticated-smoke:'))
   assert.doesNotMatch(publicJob, /SMOKE_EMAIL|SMOKE_PASSWORD/)
   assert.match(publicJob, /github\.event_name == 'pull_request' && vars\.PR_SMOKE_SUPABASE_URL/)
-  assert.ok(publicJob.indexOf('verify-public-read-schema.mjs') < publicJob.indexOf('npx playwright install'))
+  assert.ok(publicJob.indexOf('verify-public-read-schema.mjs') < publicJob.indexOf('install-ci-browsers.sh'))
   const boundaryJob = ci.slice(ci.indexOf('  boundary-tests:'), ci.indexOf('  build-h5:'))
   assert.match(boundaryJob, /postgresql-17/)
   assert.ok(boundaryJob.indexOf(`${LINUX_PG17_BIN}/initdb --version`) < boundaryJob.indexOf('node --test'))
