@@ -230,6 +230,7 @@ test('the wording matches what the notification list says', async () => {
     new_listing_from_followee: 'notif.followeeListing',
     transaction_rating_received: 'notif.ratingReceived',
     deal_marked_sold: 'notif.dealMarkedSold',
+    deal_sale_undone: 'notif.saleUndone',
     new_follower: 'notif.newFollower',
     post_comment: 'notif.postComment',
     post_like: 'notif.postLike',
@@ -237,6 +238,12 @@ test('the wording matches what the notification list says', async () => {
     report_outcome_resolved: 'notif.reportResolved',
     report_outcome_dismissed: 'notif.reportDismissed',
     appeal_outcome_denied: 'notif.appealDenied',
+  }
+  // The list has to know the body in the first place. One it does not know is shown as it is stored.
+  const list = await readFile(new URL('../app/src/composables/useNotifications.ts', import.meta.url), 'utf8')
+  const known = /const BODY_SENTINEL_KEYS[^{]*\{([\s\S]*?)\n\}/.exec(list)[1]
+  for (const sentinel of Object.keys(BODY_SENTINELS)) {
+    assert.ok(known.includes(`\n  ${sentinel}: '${KEY_FOR[sentinel]}',`), `${sentinel} reaches the notification list as it is stored`)
   }
   for (const [file, lang] of APP_I18N.map((u, i) => [u, ['en', 'zh'][i]])) {
     const messages = await readFile(file, 'utf8')
@@ -385,6 +392,7 @@ function linkedRows({ BILINGUAL_TITLES }) {
       { type: 'system', title: LISTING_TITLE, body: 'new_listing_from_followee', item_id: ITEM_ID }, listing, 'body'],
     ['a rating', { type: 'rating', title: title('New rating'), body: 'transaction_rating_received', item_id: ITEM_ID }, listing, 'body'],
     ['a purchase marked sold', { type: 'sold', title: title('Marked sold'), body: 'deal_marked_sold', item_id: ITEM_ID }, listing, 'body'],
+    ['a sale taken back', { type: 'system', title: title('Sale taken back'), body: 'deal_sale_undone', item_id: ITEM_ID }, listing, 'body'],
   ].map(([label, row, path, says]) => [label, { created_at: WRITTEN_AT, ...row }, path, says])
 }
 

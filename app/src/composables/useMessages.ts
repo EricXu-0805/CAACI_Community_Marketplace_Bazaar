@@ -50,6 +50,8 @@ export const CONVERSATION_FIELDS =
   'id, is_direct, item_id, buyer_id, seller_id, last_message_at, created_at, is_pinned_buyer, is_pinned_seller, is_muted_buyer, is_muted_seller, is_unread_buyer, is_unread_seller' as const
 
 const conversations = ref<Conversation[]>([])
+// What this member archived, in the same order. No conversation is in both lists.
+const archivedConversations = ref<Conversation[]>([])
 const messages = ref<Message[]>([])
 // True while the server holds messages older than the oldest one loaded here.
 const hasEarlierMessages = ref(false)
@@ -162,6 +164,7 @@ const readStateWrites = new Map<string, Promise<void>>()
 function resetMessageState() {
   readStateWrites.clear()
   conversations.value = []
+  archivedConversations.value = []
   messages.value = []
   hasEarlierMessages.value = false
   earlierMessagesKnown = false
@@ -251,16 +254,18 @@ export function applyIncomingMessage(
 }
 
 /*
- * The profile's Message opens a conversation's chat page. When that page
- * already lies under the profile (its header opened it), Message goes back to
- * it instead, so a conversation has one page, one live thread and one draft.
- * The listing page and an event organizer's button still open their own.
+ * The profile's Message and the listing's contact button open a conversation's
+ * chat page, the listing's with its first message as `prefill`. When that page
+ * already lies below (a chat's header opened the profile, its item card the
+ * listing), they go back to it instead and its draft stays, so a conversation
+ * has one page, one live thread and one draft. An event organizer's button
+ * still opens its own.
  */
-export function openConversationPage(conversationId: string) {
+export function openConversationPage(conversationId: string, prefill = '') {
   const pages = getCurrentPages() as Array<{ route?: string; options?: Record<string, string | undefined> }>
   const index = pages.map(page => page.route === 'pages/chat/index' && page.options?.id === conversationId).lastIndexOf(true)
   if (index >= 0) uni.navigateBack({ delta: pages.length - 1 - index })
-  else uni.navigateTo({ url: `/pages/chat/index?id=${conversationId}` })
+  else uni.navigateTo({ url: `/pages/chat/index?id=${conversationId}${prefill ? `&prefill=${encodeURIComponent(prefill)}` : ''}` })
 }
 
 export function useMessages() {
@@ -332,6 +337,7 @@ export function useMessages() {
       // A stale inbox can contain a now-blocked peer, so do not preserve it
       // when the authoritative block snapshot is unavailable.
       conversations.value = []
+      archivedConversations.value = []
       conversationsError.value = true
       loading.value = false
       invalidateConversations()
@@ -341,6 +347,10 @@ export function useMessages() {
       return false
     }
 
+    const notBlocked = (conversation: Conversation) => (
+      !blockedIds.value.has(conversation.buyer_id) && !blockedIds.value.has(conversation.seller_id)
+    )
+
     if (
       !opts.force &&
       conversationsFetchedFor === userId &&
@@ -348,10 +358,8 @@ export function useMessages() {
       Date.now() - conversationsFetchedAt < CONVERSATIONS_TTL
     ) {
       if (blockedIds.value.size > 0) {
-        conversations.value = conversations.value.filter(
-          conversation => !blockedIds.value.has(conversation.buyer_id)
-            && !blockedIds.value.has(conversation.seller_id),
-        )
+        conversations.value = conversations.value.filter(notBlocked)
+        archivedConversations.value = archivedConversations.value.filter(notBlocked)
       }
       loading.value = false
       return true
@@ -411,7 +419,7 @@ export function useMessages() {
         }
       }
       if (blockedIds.value.size > 0) {
-        convs = convs.filter(c => !blockedIds.value.has(c.buyer_id) && !blockedIds.value.has(c.seller_id))
+        convs = convs.filter(notBlocked)
       }
 
       // Archiving is per participant. The separate relation keeps the base
@@ -421,10 +429,9 @@ export function useMessages() {
         isOwnerCurrent: ownerIsCurrent,
       })
       if (archivedIds === null || !ownerIsCurrent()) return false
-      if (archivedIds.size > 0) convs = convs.filter(c => !archivedIds.has(c.id))
 
       if (!isAccountRequestCurrent(requestToken) || requestId !== latestConversationsRequestId) return false
-      const currentById = new Map(conversations.value.map(c => [c.id, c]))
+      const currentById = new Map([...conversations.value, ...archivedConversations.value].map(c => [c.id, c]))
       for (const conversation of convs as any[]) {
         if (
           (conversationLiveVersionById.get(conversation.id) || 0)
@@ -437,7 +444,8 @@ export function useMessages() {
         conversation.last_message_type = live.last_message_type
       }
       sortConversationsInPlace(convs, userId)
-      conversations.value = convs
+      conversations.value = convs.filter(c => !archivedIds.has(c.id))
+      archivedConversations.value = convs.filter(c => archivedIds.has(c.id))
       conversationsFetchedAt = Date.now()
       conversationsFetchedFor = userId
       return true
@@ -446,7 +454,7 @@ export function useMessages() {
       console.error('[messages] fetch conversations failed')
       // Only flag the dedicated error surface when there's no prior list to
       // fall back on — otherwise keep the stale list visible and just toast.
-      if (conversations.value.length === 0) conversationsError.value = true
+      if (conversations.value.length === 0 && archivedConversations.value.length === 0) conversationsError.value = true
       if (!opts.silent) {
         uni.showToast({ title: friendlyErrorMessage(error, lang.value as 'en' | 'zh') || t('error.loadFailed'), icon: 'none', duration: 3000 })
       }
@@ -751,6 +759,7 @@ export function useMessages() {
       // fresh fetch next time the conversations tab is shown.
       invalidateConversations()
       settlePendingMessage(messageId, sanitizeMessageResources(data as Message))
+      rereadIfArchived(conversationId)
 
       /*
        * No client-side conversations.last_message_at UPDATE here:
@@ -971,6 +980,20 @@ export function useMessages() {
     return setReadState(conversationId, userId, false, stillVisible)
   }
 
+  // Archiving and bringing back move the row at once. A read that began before the write still has the old archive and
+  // would put the row back; the one started here makes it stale.
+  function moveConversation(id: string, userId: string, from: typeof conversations, to: typeof conversations) {
+    const row = from.value.find(c => c.id === id)
+    if (row) {
+      from.value = from.value.filter(c => c.id !== id)
+      const moved = [...to.value, row]
+      sortConversationsInPlace(moved, userId)
+      to.value = moved
+    }
+    invalidateConversations()
+    void fetchConversations(userId, { force: true, silent: true })
+  }
+
   async function archiveConversation(conversationId: string) {
     const accountToken = captureActiveAccountRequest()
     if (!accountToken) throw new Error('Not authenticated')
@@ -981,8 +1004,29 @@ export function useMessages() {
 
     if (!isAccountRequestCurrent(accountToken)) return
     if (error) throw error
-    conversations.value = conversations.value.filter(c => c.id !== conversationId)
+    moveConversation(conversationId, accountToken.userId, conversations, archivedConversations)
+  }
+
+  async function unarchiveConversation(conversationId: string) {
+    const accountToken = captureActiveAccountRequest()
+    if (!accountToken) throw new Error('Not authenticated')
+    const { error } = await supabase.rpc('unarchive_conversation', {
+      conversation_id_in: conversationId,
+      expected_user_id_in: accountToken.userId,
+    })
+
+    if (!isAccountRequestCurrent(accountToken)) return
+    if (error) throw error
+    moveConversation(conversationId, accountToken.userId, archivedConversations, conversations)
+  }
+
+  // The member's own message, offer or meetup takes the conversation out of the archive on the server. The other
+  // person's activity has the list read again when it arrives.
+  function rereadIfArchived(conversationId: string) {
+    const userId = getActiveAccountId()
+    if (!userId || !archivedConversations.value.some(c => c.id === conversationId)) return
     invalidateConversations()
+    void fetchConversations(userId, { force: true, silent: true })
   }
 
   async function fetchConversationDetail(conversationId: string) {
@@ -1041,6 +1085,7 @@ export function useMessages() {
 
   return {
     conversations,
+    archivedConversations,
     messages,
     hasEarlierMessages,
     loading,
@@ -1058,6 +1103,8 @@ export function useMessages() {
     markAsRead,
     markConversationUnread,
     archiveConversation,
+    unarchiveConversation,
+    rereadIfArchived,
     fetchConversationDetail,
     setConversationPinned,
     setConversationMuted,

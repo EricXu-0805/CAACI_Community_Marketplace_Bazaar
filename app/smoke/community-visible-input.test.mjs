@@ -136,7 +136,7 @@ function reply(path, text, replyTo) {
   const writes = []
   const scope = {
     hasVisibleText, awaitAuthReady: async () => {}, requireAuth: () => true,
-    currentUser: ref({ id: 'user-a' }), replyRestricted: ref(false),
+    currentUser: ref({ id: 'user-a' }), replyRestricted: ref(false), authorBlocked: ref(false), blockedIds: ref(new Set()),
     commentText: ref(text), replyTo: ref(replyTo),
     post: ref({ id: 'post-1', comment_count: 0 }), commentingPost: ref({ id: 'post-1' }),
     comments: ref([]), commentSubmitting: ref(false), submitting: ref(false), replyFailed: ref(false),
@@ -145,6 +145,8 @@ function reply(path, text, replyTo) {
     // meanwhile (D-70 V4). No draft came back here.
     returnedReplyTo: ref(null), returnedReplyToId: ref(''), replyTargetPending: ref(false),
     captureAccountRequest: () => token, isAccountRequestCurrent: candidate => candidate === token,
+    // A reply kept in this browser (D-75 item 2): nothing is kept here.
+    keepToken: null, sendingText: null, keptReplyId: () => '', readKept: () => null, writeKept() {},
     uni: { showToast() {} }, t, friendlyErrorMessage,
     createComment: async (...args) => { writes.push(args); return { id: 'reply-1', content: args[1] } },
   }

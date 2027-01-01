@@ -1,12 +1,13 @@
 import { test, expect, type Page } from '@playwright/test'
 import { installMemberEvents, EVENT_ID, NOW } from './community-member-event-fixture'
-import { text } from './community-topic-fixture'
+import { text, TOPIC } from './community-topic-fixture'
+import zh from '../src/composables/i18n/messages/zh'
 import { asksForTitle, searchesPosts, withSearch } from './posts-table.mjs'
 import { visualAudit } from './visual-audit'
 
-async function fixture(page: Page, options: { lang?: 'zh' | 'en'; theme?: 'light' | 'dark'; guest?: boolean; open?: boolean } = {}) {
+async function fixture(page: Page, options: { lang?: 'zh' | 'en' | null; theme?: 'light' | 'dark'; guest?: boolean; open?: boolean } = {}) {
   const state = await installMemberEvents(page, {
-    reader: options.guest ? 'guest' : 'member', lang: options.lang ?? 'en', theme: options.theme ?? 'light',
+    reader: options.guest ? 'guest' : 'member', lang: options.lang === undefined ? 'en' : options.lang, theme: options.theme ?? 'light',
     open: options.open ?? true,
   })
   state.rows = Array.from({ length: 20 }, (_, index) => ({
@@ -29,6 +30,43 @@ async function fixture(page: Page, options: { lang?: 'zh' | 'en'; theme?: 'light
 const header = (page: Page) => page.locator('.ev-desktop-header:visible .cx-hdr')
 const eventsNav = (page: Page) => header(page).locator('[data-test="nav-events"]')
 const stackSize = (page: Page) => page.evaluate(() => getCurrentPages().length)
+/** The search placeholder's text, set in the input's own font, fits the input's content box. */
+const placeholderFits = (page: Page) => page.locator('.cx-hdr:visible .cx-search').evaluate((search) => {
+  const input = search.querySelector('input')!
+  const words = search.querySelector('.uni-input-placeholder')?.textContent?.trim() || ''
+  const style = getComputedStyle(input)
+  const context = document.createElement('canvas').getContext('2d')!
+  context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+  const content = input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+  return words.length > 0 && context.measureText(words).width <= content
+})
+/**
+ * Sets the header's sans-serif text in IPA P Gothic, of the faces the Playwright image installs the one
+ * that widens it most, after checking that this machine has it. The word mark keeps its own face.
+ */
+async function wideHeaderFont(page: Page) {
+  expect(await page.evaluate(() => {
+    const context = document.createElement('canvas').getContext('2d')!
+    const width = (family: string) => { context.font = `14px ${family}`; return context.measureText('Search topics').width }
+    return width('monospace') !== width('serif') && width('IPAPGothic, monospace') === width('IPAPGothic, serif')
+  })).toBe(true)
+  await page.addStyleTag({ content: '.cx-hdr :not(.cx-wm, .cx-wm *) { font-family: IPAPGothic !important; }' })
+}
+/** Children of the header's row and of its right side that leave their box or cover the next one. */
+const crowded = (page: Page) => page.locator('.cx-hdr:visible .cx-hdr-in').evaluate((row) => {
+  const found: string[] = []
+  for (const box of [row, row.querySelector('.cx-right')!]) {
+    const outer = box.getBoundingClientRect()
+    const items = [...box.children].map(child => ({ name: child.className, rect: child.getBoundingClientRect() }))
+      .filter(item => item.rect.width > 0)
+    items.forEach((item, index) => {
+      if (item.rect.left < outer.left - 0.5 || item.rect.right > outer.right + 0.5) found.push(`${item.name} leaves its row`)
+      const next = items[index + 1]
+      if (next && item.rect.right > next.rect.left + 0.5) found.push(`${item.name} covers ${next.name}`)
+    })
+  }
+  return found
+})
 
 for (const width of [390, 768, 1280]) {
   test.describe(`event chrome at ${width}px`, () => {
@@ -80,7 +118,56 @@ for (const width of [390, 768, 1280]) {
 }
 
 test.describe('desktop event navigation', () => {
-  test.use({ viewport: { width: 1280, height: 800 }, screen: { width: 1280, height: 800 }, isMobile: false, deviceScaleFactor: 1 })
+  test.use({ locale: 'en-US', viewport: { width: 1280, height: 800 }, screen: { width: 1280, height: 800 }, isMobile: false, deviceScaleFactor: 1 })
+
+  for (const width of [1280, 1024]) for (const [name, path] of [
+    ['home', '/pages/plaza/index'],
+    ['board', `/pages/plaza/index?board=${TOPIC.category}`],
+    ['events', '/pages/events/index'],
+  ] as const) {
+    test(`${name} at ${width}px keeps the guest language choice after reload`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 })
+      await fixture(page, { guest: true, lang: null })
+      await page.goto(`/#${path}`, { waitUntil: 'networkidle' })
+      const chrome = page.locator('.cx-hdr:visible')
+      const choice = chrome.locator('.language-choice:visible').getByRole('button')
+      await expect(choice).toHaveCount(1)
+      const controls = await Promise.all(['.cx-search', '.cx-compose'].map(async selector => (await chrome.locator(selector).boundingBox())!.height))
+      expect((await choice.boundingBox())!.height).toBeLessThanOrEqual(Math.max(...controls))
+      expect(await placeholderFits(page)).toBe(true)
+      await expect(chrome.locator('[data-test="nav-events"]')).toHaveText(text('nav.events'))
+      await choice.click()
+      await expect(chrome.locator('[data-test="nav-events"]')).toHaveText(zh['nav.events'])
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+      await page.reload({ waitUntil: 'networkidle' })
+      await expect(chrome.locator('[data-test="nav-events"]')).toHaveText(zh['nav.events'])
+      await expect(choice).toHaveCount(1)
+      expect(await placeholderFits(page)).toBe(true)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    })
+
+    test(`control ${name} at ${width}px leaves the signed-in header without a language choice`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 })
+      await fixture(page, { lang: null })
+      await page.goto(`/#${path}`, { waitUntil: 'networkidle' })
+      await expect(page.locator('.cx-hdr:visible .cx-ava')).toBeVisible()
+      await expect(page.locator('.cx-hdr:visible .language-choice')).toHaveCount(0)
+    })
+  }
+
+  // The search keeps its whole placeholder whichever sans-serif face the system picks.
+  for (const width of [1024, 1279, 1280]) for (const lang of ['en', 'zh'] as const) for (const guest of [true, false]) {
+    test(`header search fits its placeholder in a wide font at ${width}px in ${lang}${guest ? ' signed out' : ''}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 })
+      await fixture(page, { guest, lang })
+      await page.goto('/#/pages/plaza/index', { waitUntil: 'networkidle' })
+      await expect(page.locator(guest ? '.cx-hdr:visible .cx-join' : '.cx-hdr:visible .cx-ava')).toBeVisible()
+      await wideHeaderFont(page)
+      expect(await placeholderFits(page)).toBe(true)
+      expect(await crowded(page)).toEqual([])
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    })
+  }
 
   test('list header and source filters remain usable at the bottom without a duplicate stack entry', async ({ page }) => {
     await fixture(page)

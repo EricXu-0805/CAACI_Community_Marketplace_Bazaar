@@ -1,4 +1,5 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Locator, type Page } from '@playwright/test'
+import zh from '../src/composables/i18n/messages/zh'
 import { announced, installTopicFixture, text, topicUrl, AUTHOR, READER, TOPIC } from './community-topic-fixture'
 import { serveSignIn, signInWithPassword } from './sign-in-fixture'
 
@@ -42,19 +43,33 @@ interface ReplyServer {
   /** A read named here is answered with a failure, once. */
   failOnce: Set<string>
   /** Makes every read named so wait. `asked` settles when the page first makes one; `release` answers them all. */
-  hold(read: string): { asked: Promise<void>; release: () => void }
+  hold(read: string): Held
+  /** Makes the next reply sent wait in the same way. Then it is stored and answered, or its answer is lost, stored or not. */
+  holdNextWrite(outcome: 'answered' | 'stored, answer lost' | 'not stored'): Held
 }
+interface Held { asked: Promise<void>; release: () => void }
 
 async function serveReplyPages(page: Page, rows: Reply[]): Promise<ReplyServer> {
-  const held = new Map<string, { noteAsked: () => void; released: Promise<void> }>()
+  interface Gate { noteAsked: () => void; released: Promise<void> }
+  const gate = (): [Gate, Held] => {
+    let noteAsked!: () => void
+    let release!: () => void
+    const asked = new Promise<void>(resolve => { noteAsked = resolve })
+    return [{ noteAsked, released: new Promise<void>(resolve => { release = resolve }) }, { asked, release }]
+  }
+  const held = new Map<string, Gate>()
+  let heldWrite: (Gate & { outcome: string }) | null = null
   const server: ReplyServer = {
     rows, reads: [], likeReads: 0, writes: [], failOnce: new Set(),
     hold(read) {
-      let noteAsked!: () => void
-      let release!: () => void
-      const asked = new Promise<void>(resolve => { noteAsked = resolve })
-      held.set(read, { noteAsked, released: new Promise<void>(resolve => { release = resolve }) })
-      return { asked, release }
+      const [waiting, control] = gate()
+      held.set(read, waiting)
+      return control
+    },
+    holdNextWrite(outcome) {
+      const [waiting, control] = gate()
+      heldWrite = { ...waiting, outcome }
+      return control
     },
   }
   const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
@@ -67,12 +82,21 @@ async function serveReplyPages(page: Page, rows: Reply[]): Promise<ReplyServer> 
     if (request.method() === 'POST') {
       const body = request.postDataJSON()
       server.writes.push(body)
-      return route.fulfill(json({
+      const written = {
         id: replyId(Math.max(0, ...server.rows.map(row => numbered(row.id))) + server.writes.length),
         post_id: body.post_id, user_id: body.user_id, content: body.content,
         content_i18n: null, parent_comment_id: body.parent_comment_id, like_count: 0,
         created_at: new Date().toISOString(), profile: profile(READER, 'Reader'),
-      }, 201))
+      }
+      const waiting = heldWrite
+      heldWrite = null
+      if (waiting) {
+        waiting.noteAsked()
+        await waiting.released
+        if (waiting.outcome !== 'not stored') server.rows = [...server.rows, written]
+        if (waiting.outcome !== 'answered') return route.abort()
+      }
+      return route.fulfill(json(written, 201))
     }
     const query = new URL(request.url()).searchParams
     const ofTopic = server.rows.filter(row => `eq.${row.post_id}` === query.get('post_id'))
@@ -99,13 +123,16 @@ async function serveReplyPages(page: Page, rows: Reply[]): Promise<ReplyServer> 
   return server
 }
 
-async function serveBlockedAuthor(page: Page) {
-  let blocked = true
-  await page.route('**/rest/v1/blocks?**', route => {
-    if (route.request().method() === 'DELETE') blocked = false
+// The reader's block of one person, there from the start or made in the app.
+async function serveBlockedAuthor(page: Page, person: string = AUTHOR, blocked = true) {
+  // The request that blocks somebody has no query; the read and the one that unblocks have.
+  await page.route(/\/rest\/v1\/blocks(?:\?|$)/, route => {
+    const method = route.request().method()
+    if (method === 'POST') blocked = true
+    if (method === 'DELETE') blocked = false
     return route.fulfill({
-      status: 200, contentType: 'application/json',
-      body: JSON.stringify(blocked ? [{ blocked_id: AUTHOR }] : []),
+      status: method === 'POST' ? 201 : 200, contentType: 'application/json',
+      body: JSON.stringify(blocked ? [{ blocked_id: person }] : []),
     })
   })
 }
@@ -124,15 +151,17 @@ function drawn(rows: Reply[], oldest: number) {
 const shown = async (page: Page, list: string) => (await page.locator(`${list} .cs-item .cs-content`).allTextContents()).map(said => said.trim())
 
 const UPDATE = { ...TOPIC, id: '66666666-6666-4666-8666-666666666666', title: null, category: null, content: 'A campus update without a title' }
-async function openSheet(page: Page, rows: Reply[], options: Parameters<typeof installTopicFixture>[1] = {}) {
+const saying = { en: text, zh: (key: string) => (zh as Record<string, string>)[key] }
+async function openSheet(page: Page, rows: Reply[], options: Parameters<typeof installTopicFixture>[1] = {}, alsoServe = async () => {}) {
   await installTopicFixture(page, options)
   const server = await serveReplyPages(page, rows)
+  await alsoServe()
   await page.route('**/rest/v1/posts?**', route => route.fulfill({
     status: 200, contentType: 'application/json', headers: { 'content-range': '0-0/1' },
     body: JSON.stringify([{ ...UPDATE, comment_count: server.rows.length }]),
   }))
   await page.goto('/#/pages/plaza/index?view=all', { waitUntil: 'networkidle' })
-  await page.locator('.post-card').getByRole('button', { name: text('a11y.comment'), exact: true }).click()
+  await page.locator('.post-card').getByRole('button', { name: saying[options.lang ?? 'en']('a11y.comment'), exact: true }).click()
   return { server, sheet: page.locator('.comment-sheet') }
 }
 
@@ -240,7 +269,10 @@ test('the reply sheet of an update with 250 replies shows every one, and says th
   const rows = replies(UPDATE.id, 250, { 200: 120 })
   const { server, sheet } = await openSheet(page, rows)
   const earlier = sheet.locator('[data-test=earlier-replies]')
+  const title = sheet.locator('#plaza-comments-title')
   await expect(sheet.locator('.cs-item')).toHaveCount(100)
+  // The title counts the update's replies, not the ones read so far.
+  await expect(title).toHaveText(text('plaza.commentCount').replace('{count}', '250'))
   expect(await shown(page, '.comment-sheet')).toEqual(drawn(rows, 151))
   await expect(earlier).toBeVisible()
   await expect(sheet.locator('.cmt-end')).toHaveCount(0)
@@ -255,7 +287,24 @@ test('the reply sheet of an update with 250 replies shows every one, and says th
   expect(await shown(page, '.comment-sheet')).toEqual(drawn(rows, 1))
   await expect(earlier).toHaveCount(0)
   await expect(sheet.locator('.cmt-end')).toBeVisible()
+  await expect(title).toHaveText(text('plaza.commentCount').replace('{count}', '250'))
   expect(server.reads).toEqual(['newest', 'before 151', 'before 51'])
+})
+
+test('the reply sheet of an update with two replies counts them, and a reply sent there once', async ({ page }) => {
+  const { server, sheet } = await openSheet(page, replies(UPDATE.id, 2))
+  const title = sheet.locator('#plaza-comments-title')
+  await expect(sheet.locator('.cs-item')).toHaveCount(2)
+  await expect(title).toHaveText(text('plaza.commentCount').replace('{count}', '2'))
+  await sheet.locator('textarea').fill('One more reply')
+  // The sheet shows the reply before it is stored, so the count is read once the write has answered.
+  const sent = page.waitForResponse(response => response.request().method() === 'POST'
+    && response.url().includes('/rest/v1/post_comments'))
+  await sheet.locator('.ci-send').click()
+  await sent
+  await expect(sheet.locator('.cs-item')).toHaveCount(3)
+  await expect(title).toHaveText(text('plaza.commentCount').replace('{count}', '3'))
+  expect(server.writes).toHaveLength(1)
 })
 
 test('the reply sheet of an update with exactly one page of replies learns from one more read that it has them all', async ({ page }) => {
@@ -291,7 +340,7 @@ test('a reply written to the fifth of 250 replies before signing in still answer
   await expect(page.locator('.comments-section .cs-item')).toHaveCount(200)
   await earlier.getByRole('button').click()
   await expect(page.locator('.comments-section .cs-item')).toHaveCount(250)
-  const box = page.locator('.input-wrapper input')
+  const box = page.locator('.input-wrapper textarea')
   const send = page.locator('.send-btn')
   await box.fill(TYPED)
   await page.locator(`[id="reply-${replyId(5)}"] .cs-reply-btn`).click()
@@ -341,7 +390,7 @@ for (const removed of [false, true]) {
       await earlier.getByRole('button').click()
       await expect(page.locator('.comments-section .cs-item')).toHaveCount(count)
     }
-    const input = page.locator('.input-wrapper input')
+    const input = page.locator('.input-wrapper textarea')
     const typed = 'A reply kept while its author was blocked'
     await input.fill(typed)
     await page.locator(`[id="reply-${replyId(5)}"] .cs-reply-btn`).click()
@@ -447,7 +496,7 @@ for (const inSheet of [false, true]) {
         await serveSignIn(page)
         const list = inSheet ? '.comment-sheet' : '.comments-section'
         const earlier = page.locator(`${list} [data-test=earlier-replies]`)
-        const input = page.locator(inSheet ? '.comment-sheet textarea' : '.input-wrapper input')
+        const input = page.locator(inSheet ? '.comment-sheet textarea' : '.input-wrapper textarea')
         const send = page.locator(inSheet ? '.comment-sheet .ci-send' : '.send-btn')
         const target = page.locator(`${list} .cs-item[aria-label="Reply number 5"]`)
         for (const count of [200, 250]) {
@@ -491,3 +540,599 @@ for (const inSheet of [false, true]) {
     }
   }
 }
+
+/*
+ * A reply by somebody the reader has blocked is one line that says so and nothing else, on the topic
+ * page and in the reply sheet. Bob is neither the reader nor the author of the topic.
+ */
+const BOB = '88888888-8888-4888-8888-888888888888'
+const BOB_NAME = 'Bob Blocked'
+const BOB_SAID = 'What the blocked person wrote'
+const byBob = (rows: Reply[], ...numbers: number[]) => rows.map(row => (numbers.includes(numbered(row.id))
+  ? { ...row, user_id: BOB, content: `${BOB_SAID} ${numbered(row.id)}`, profile: profile(BOB, BOB_NAME) } : row))
+
+// The same replies on the topic page or in the reply sheet, and the parts of its reply box.
+async function openReplies(page: Page, inSheet: boolean, rowsOf: (postId: string) => Reply[],
+  alsoServe: () => Promise<void>, options: Parameters<typeof installTopicFixture>[1] = {}) {
+  if (inSheet) {
+    const { server, sheet } = await openSheet(page, rowsOf(UPDATE.id), options, alsoServe)
+    return {
+      server, list: sheet.locator('.cmt-scroll'), title: sheet.locator('#plaza-comments-title'), bar: sheet.locator('.ci-reply-bar'),
+      box: sheet.locator('textarea'), send: sheet.locator('.ci-send'), line: sheet.locator('.reply-failed'),
+    }
+  }
+  const rows = rowsOf(TOPIC.id)
+  const fixture = await installTopicFixture(page, options)
+  fixture.topic.comment_count = rows.length
+  const server = await serveReplyPages(page, rows)
+  await alsoServe()
+  await page.goto(topicUrl(), { waitUntil: 'networkidle' })
+  return {
+    server, list: page.locator('.comments-section'), title: page.locator('.comments-section .cs-title'), bar: page.locator('.reply-bar'),
+    box: page.locator('.input-wrapper textarea'), send: page.locator('.send-btn'), line: page.locator('.reply-failed'),
+  }
+}
+
+for (const inSheet of [false, true]) {
+  const where = inSheet ? 'in the reply sheet' : 'on the topic page'
+
+  for (const [width, theme, lang] of [[320, 'light', 'zh'], [1280, 'dark', 'en']] as const) {
+    test(`replies of a blocked person are one line each ${where} at ${width} in ${theme} and ${lang}`, async ({ page }, testInfo) => {
+      await page.setViewportSize({ width, height: 844 })
+      // Bob wrote reply 1, which reply 2 answers, and reply 4, the first of four answers to reply 3.
+      const { list, title } = await openReplies(page, inSheet, postId => byBob(replies(postId, 8, { 2: 1, 4: 3, 5: 3, 6: 3, 7: 3 }), 1, 4),
+        () => serveBlockedAuthor(page, BOB), { theme, lang })
+      const folded = saying[lang]('plaza.blockedUser')
+      const rows = list.locator('.cs-item')
+      const said = async () => (await rows.allTextContents()).map(row => (row.trim() === folded ? folded : /Reply number \d+/.exec(row)?.[0] ?? row))
+      // Every reply keeps its place, and a folded one counts among the three a thread shows at first.
+      await expect.poll(said).toEqual([folded, 'Reply number 2', 'Reply number 3', folded, 'Reply number 5', 'Reply number 6', 'Reply number 8'])
+      await expect(title).toHaveText(inSheet ? saying[lang]('plaza.commentCount').replace('{count}', '8') : /\(8\)$/)
+
+      for (const line of [rows.nth(0), rows.nth(3)]) {
+        // The line is no control and holds none, and no part of it is named for a screen reader.
+        await expect(line.locator('[role], [tabindex], [aria-label], [data-id]')).toHaveCount(0)
+        expect(await line.evaluate(el => ['role', 'tabindex', 'aria-label', 'data-id'].filter(name => el.hasAttribute(name)))).toEqual([])
+        await expect(line.locator('.cs-folded')).toHaveCSS('font-size', '13px')
+        await expect(line.locator('.cs-folded')).toHaveCSS('color', await rows.nth(1).locator('.cs-time').evaluate(el => getComputedStyle(el).color))
+      }
+      await expect(rows.nth(3)).toHaveClass(/cs-item-child/)
+      const markup = await list.evaluate(el => el.outerHTML)
+      expect(markup).not.toContain(BOB_NAME)
+      expect(markup).not.toContain(BOB_SAID)
+      // What somebody else answered stays as it was, with everything that can be done with it.
+      await expect(rows.nth(1)).toHaveClass(/cs-item-child/)
+      for (const action of ['.cs-reply-btn', '.cs-like-btn', ...(inSheet ? [] : ['.cs-more'])]) await expect(rows.nth(1).locator(action)).toBeVisible()
+
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+      expect(await list.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+      await page.screenshot({ path: testInfo.outputPath(`blocked-replies-${inSheet ? 'sheet' : 'topic'}-${width}-${theme}-${lang}.png`), animations: 'disabled' })
+
+      await list.locator('.cs-expand-link').click()
+      await expect.poll(said).toEqual([folded, 'Reply number 2', 'Reply number 3', folded, 'Reply number 5', 'Reply number 6', 'Reply number 7', 'Reply number 8'])
+    })
+  }
+
+  test(`somebody's answer to a blocked person keeps its words and can be answered ${where}`, async ({ page }) => {
+    const answered = `@${BOB_NAME} there is one on Green Street`
+    const { server, list, bar, box, send } = await openReplies(page, inSheet,
+      postId => byBob(replies(postId, 2, { 2: 1 }), 1).map(row => (numbered(row.id) === 2 ? { ...row, content: answered } : row)),
+      () => serveBlockedAuthor(page, BOB))
+    await expect(list.locator('.cs-item').first()).toHaveText(text('plaza.blockedUser'))
+    const answer = list.locator('.cs-item-child')
+    await expect(answer.locator('.cs-content')).toHaveText(answered)
+    await answer.locator('.cs-reply-btn').click()
+    await expect(bar).toContainText('@Topic Author')
+    await box.fill('Thank you')
+    await send.click()
+    await expect.poll(() => server.writes.length).toBe(1)
+    expect(server.writes[0]).toMatchObject({ parent_comment_id: replyId(1), reply_to_comment_id: replyId(2) })
+  })
+
+  for (const [when, user, exists] of [['nobody is blocked', READER, false], ['nobody is signed in', null, true]] as const) {
+    test(`every reply shows in full ${where} when ${when}`, async ({ page }) => {
+      const { list } = await openReplies(page, inSheet, postId => byBob(replies(postId, 2), 1), () => serveBlockedAuthor(page, BOB, exists), { user })
+      const bobs = list.locator('.cs-item').first()
+      await expect(bobs.locator('.cs-name')).toHaveText(BOB_NAME)
+      await expect(bobs.locator('.cs-content')).toHaveText(`${BOB_SAID} 1`)
+      await expect(bobs.locator('.cs-reply-btn')).toBeVisible()
+      await expect(list.locator('.cs-item')).toHaveCount(2)
+      await expect(list.locator('.cs-folded')).toHaveCount(0)
+    })
+  }
+}
+
+for (const [named, n, link] of [
+  ['its id', 5, `&comment=${replyId(5)}`],
+  ['the instant it was written', 6, `&reply_at=${encodeURIComponent(writtenAt(6))}`],
+] as const) {
+  test(`a link that names a blocked person's reply by ${named} opens on its line`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await installTopicFixture(page)
+    // Reply 5 is the fourth answer to reply 1, so its thread has to be opened. Reply 6 stands on its own.
+    await serveReplyPages(page, byBob(replies(TOPIC.id, 250, { 2: 1, 3: 1, 4: 1, 5: 1 }), 5, 6))
+    await serveBlockedAuthor(page, BOB)
+    await page.goto(topicUrl(link))
+    const target = page.locator(`[id="reply-${replyId(n)}"]`)
+    await expect(target).toHaveClass(/cs-item--anchor/)
+    await expect(target).toBeInViewport()
+    await expect(target).toHaveText(text('plaza.blockedUser'))
+    expect(await announced(page)).not.toContain(text('plaza.replyNotFound'))
+  })
+}
+
+test('signing out shows the replies of a blocked person again at once', async ({ page }) => {
+  const { server, list } = await openReplies(page, false, postId => byBob(replies(postId, 2), 1), () => serveBlockedAuthor(page, BOB))
+  const row = list.locator('.cs-item').first()
+  await expect(row).toHaveText(text('plaza.blockedUser'))
+  // The replies are not read again while this looks, so what is seen is the change of the reader itself.
+  server.hold('newest')
+  await page.evaluate(async () => {
+    const modulePath = '/src/composables/useAuth.ts'
+    const { useAuth } = await import(modulePath)
+    await useAuth().signOut({ redirect: false })
+  })
+  await expect(row.locator('.cs-content')).toHaveText(`${BOB_SAID} 1`)
+})
+
+test('replies show in full while the list of blocked people cannot be read, and fold once it has been', async ({ page }) => {
+  let down = true
+  const { list } = await openReplies(page, false, postId => byBob(replies(postId, 2), 1), async () => {
+    await serveBlockedAuthor(page, BOB)
+    await page.route(/\/rest\/v1\/blocks\?/, route => (down
+      ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ code: 'XX000', message: 'down' }) })
+      : route.fallback()))
+  })
+  const row = list.locator('.cs-item').first()
+  await expect(row.locator('.cs-content')).toHaveText(`${BOB_SAID} 1`)
+  await expect(row.locator('.cs-reply-btn')).toBeVisible()
+  down = false
+  // The page with the reader's blocked people reads the list. The topic stays open under it.
+  await page.evaluate(() => { (window as unknown as { uni: { navigateTo(to: { url: string }): void } }).uni.navigateTo({ url: '/pages/blocked/index' }) })
+  await expect(page.locator('.secondary-page--list .back-btn')).toBeVisible()
+  await expect(page.locator('.secondary-page--list .u-sk')).toHaveCount(0)
+  await page.locator('.secondary-page--list .back-btn').click()
+  await expect(row).toHaveText(text('plaza.blockedUser'))
+})
+
+/*
+ * The reply box, when the person whose reply is being answered gets blocked. What was typed is never
+ * lost and never sent twice; it goes to the topic once nothing is left to find out about an earlier send.
+ */
+const TYPED = 'What the reader has to say'
+const LATER = 'Other words, typed later'
+const replyingTo = (whom: string) => `${text('plaza.replyingTo')} ${whom}`
+// Blocks somebody while the page stays as it is, as another page of the app does.
+const block = (page: Page, person: string) => page.evaluate(async id => {
+  const modulePath = '/src/composables/useModeration.ts'
+  const { useModeration } = await import(modulePath)
+  await useModeration().blockUser(id)
+}, person)
+// Whether the toast can be read or lies under something. Taps go through a toast, so it takes them for this look.
+const toastInSight = (page: Page) => page.locator('.uni-simple-toast__text').evaluate(toast => {
+  const host = toast.closest<HTMLElement>('uni-toast')!
+  host.style.pointerEvents = 'auto'
+  const box = toast.getBoundingClientRect()
+  const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+  host.style.pointerEvents = ''
+  return toast.contains(top)
+})
+const navigateTo = (page: Page, url: string) => page.evaluate(to => {
+  (window as unknown as { uni: { navigateTo(target: { url: string }): void } }).uni.navigateTo({ url: to })
+}, url)
+// What the profile page and the list of blocked people read about somebody.
+async function serveProfiles(page: Page) {
+  const people = [profile(AUTHOR, 'Topic Author'), profile(BOB, BOB_NAME)]
+  await page.route('**/rest/v1/profiles?**', route => {
+    const named = people.filter(person => new URL(route.request().url()).searchParams.get('id')?.includes(person.id))
+    const one = route.request().headers().accept?.includes('vnd.pgrst.object')
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(one ? named[0] : named) })
+  })
+}
+// Opens somebody's profile over the page, blocks them there and goes back.
+async function blockOnProfile(page: Page, person: string) {
+  await navigateTo(page, `/pages/seller/index?id=${person}`)
+  const theirs = page.locator('.secondary-page--seller')
+  await theirs.locator('.seller-actions').getByRole('button', { name: text('a11y.more'), exact: true }).click()
+  await page.getByText(text('chat.blockUser'), { exact: true }).click()
+  await page.locator('uni-modal .uni-modal__btn_primary').click()
+  await expect(theirs.locator('.blocked-state')).toBeVisible()
+  await theirs.locator('.back-btn').click()
+}
+// Opens the list of blocked people over the page, unblocks the only one there and goes back.
+async function unblockInList(page: Page) {
+  await navigateTo(page, '/pages/blocked/index')
+  const list = page.locator('.secondary-page--list')
+  await list.locator('.row .unblock-btn').click()
+  await page.locator('uni-modal .uni-modal__btn_primary').click()
+  await expect(list.locator('.row')).toHaveCount(0)
+  await list.locator('.back-btn').click()
+}
+
+for (const inSheet of [false, true]) {
+  const where = inSheet ? 'in the reply sheet' : 'on the topic page'
+
+  test(`somebody blocked on their profile while a reply to them is being written is folded, and the text goes to the topic ${where}`, async ({ page }) => {
+    const { server, list, bar, box, send } = await openReplies(page, inSheet, postId => byBob(replies(postId, 2), 1), async () => {
+      await serveBlockedAuthor(page, BOB, false)
+      await serveProfiles(page)
+    })
+    const row = list.locator('.cs-item').first()
+    await row.locator('.cs-reply-btn').click()
+    await expect(bar).toHaveText(replyingTo(`@${BOB_NAME}`))
+    await box.fill(TYPED)
+
+    await blockOnProfile(page, BOB)
+    await expect(row).toHaveText(text('plaza.blockedUser'))
+    await expect(bar).toHaveCount(0)
+    await expect(box).toHaveValue(TYPED)
+    await expect(send).toHaveAttribute('aria-disabled', 'false')
+    await send.click()
+    await expect.poll(() => server.writes.length).toBe(1)
+    expect(server.writes[0]).toMatchObject({ content: TYPED, parent_comment_id: null, reply_to_comment_id: null })
+
+    await unblockInList(page)
+    await expect(row.locator('.cs-content')).toHaveText(`${BOB_SAID} 1`)
+    await expect(row.locator('.cs-reply-btn')).toBeVisible()
+    // The replies were read once, when they were opened: blocking and unblocking show without another read.
+    expect(server.reads).toEqual(['newest'])
+  })
+
+  // What was typed stays in this browser with the reply it answers (D-75 item 2), and may be read back long after.
+  test(`an answer kept in this browser goes to the topic when its person is blocked before it is opened again ${where}`, async ({ page }) => {
+    const { server, list, bar, box, send } = await openReplies(page, inSheet, postId => byBob(replies(postId, 2), 1),
+      () => serveBlockedAuthor(page, BOB, false))
+    const kept = () => page.evaluate(() => localStorage.getItem('kept_input_v1') || '')
+    await list.locator('.cs-item').first().locator('.cs-reply-btn').click()
+    await box.fill(TYPED)
+    await expect.poll(kept).toContain(replyId(1))
+    if (inSheet) await page.locator('.comment-mask').click({ position: { x: 10, y: 10 } })
+    else await page.getByRole('button', { name: text('a11y.back'), exact: true }).click()
+    await expect(box).toHaveCount(0)
+    await block(page, BOB)
+    if (inSheet) await page.locator('.post-card').getByRole('button', { name: text('a11y.comment'), exact: true }).click()
+    else await page.evaluate(hash => { window.location.hash = hash }, `#/pages/post/index?id=${TOPIC.id}`)
+
+    await expect(box).toHaveValue(TYPED)
+    await expect.poll(() => announced(page)).toContain(text('plaza.replyTargetBlocked'))
+    await expect(bar).toHaveCount(0)
+    // What is kept from now on is the text alone.
+    await expect.poll(kept).not.toContain(replyId(1))
+    expect(await kept()).toContain(TYPED)
+    await send.click()
+    await expect.poll(() => server.writes.length).toBe(1)
+    expect(server.writes[0]).toMatchObject({ content: TYPED, parent_comment_id: null, reply_to_comment_id: null })
+  })
+
+  // The same topic can be open twice, one page above the other, and both keep what is typed under one name.
+  test(`a text typed later on another page of the topic stays kept when the person answered here is blocked ${where}`, async ({ page }) => {
+    const { list, bar, box } = await openReplies(page, inSheet, postId => byBob(replies(postId, 2), 1),
+      () => serveBlockedAuthor(page, BOB, false))
+    const kept = () => page.evaluate(() => localStorage.getItem('kept_input_v1') || '')
+    await list.locator('.cs-item').first().locator('.cs-reply-btn').click()
+    await box.fill(TYPED)
+    await expect.poll(kept).toContain(replyId(1))
+
+    // The page above opens with the text kept below. There its reader answers the topic, in other words.
+    await navigateTo(page, `/pages/post/index?id=${(inSheet ? UPDATE : TOPIC).id}`)
+    await expect.poll(() => page.evaluate(() => (window as unknown as { getCurrentPages(): unknown[] }).getCurrentPages().length)).toBe(2)
+    const above = page.locator('.input-wrapper')
+    await expect(above.locator('textarea')).toHaveValue(TYPED)
+    await expect(above.locator('.reply-bar')).toHaveText(replyingTo(`@${BOB_NAME}`))
+    await above.locator('.reply-x').click()
+    await above.locator('textarea').fill(LATER)
+    await expect.poll(kept).toContain(LATER)
+    expect(await kept()).not.toContain(replyId(1))
+
+    await block(page, BOB)
+    await expect(page.locator('.comments-section .cs-item').first()).toHaveText(text('plaza.blockedUser'))
+    expect(await kept()).toContain(LATER)
+
+    // The page below has let go of the person and holds its own text. Answering somebody else there types nothing.
+    await page.goBack()
+    await expect(bar).toHaveCount(0)
+    await expect(box).toHaveValue(TYPED)
+    await list.locator('.cs-item').nth(1).locator('.cs-reply-btn').click()
+    await expect(bar).toHaveCount(1)
+    expect(await kept()).toContain(LATER)
+    await page.reload({ waitUntil: 'networkidle' })
+    if (inSheet) await page.locator('.post-card').getByRole('button', { name: text('a11y.comment'), exact: true }).click()
+    await expect(box).toHaveValue(LATER)
+    await expect(bar).toHaveCount(0)
+  })
+
+  for (const [what, sends, blocks] of [
+    ['another reply picked there for the same text stays', false, true],
+    ['a text sent from there is not kept again', true, true],
+    ['the text sent from there, another reply picked for what this box still holds is kept', true, false],
+  ] as const) {
+    test(`the topic open above as well, ${blocks ? 'the person answered here is blocked' : 'the reader goes on here'}: ${what} ${where}`, async ({ page }) => {
+      const { server, list, bar, box } = await openReplies(page, inSheet, postId => byBob(replies(postId, 2), 1),
+        () => serveBlockedAuthor(page, BOB, false))
+      const kept = () => page.evaluate(() => localStorage.getItem('kept_input_v1') || '')
+      await list.locator('.cs-item').first().locator('.cs-reply-btn').click()
+      await box.fill(TYPED)
+      await expect.poll(kept).toContain(replyId(1))
+      await navigateTo(page, `/pages/post/index?id=${(inSheet ? UPDATE : TOPIC).id}`)
+      await expect.poll(() => page.evaluate(() => (window as unknown as { getCurrentPages(): unknown[] }).getCurrentPages().length)).toBe(2)
+      const above = page.locator('.input-wrapper')
+      await expect(above.locator('textarea')).toHaveValue(TYPED)
+      await expect(above.locator('.reply-bar')).toHaveText(replyingTo(`@${BOB_NAME}`))
+      if (sends) {
+        await above.locator('.send-btn').click()
+        await expect(above.locator('textarea')).toHaveValue('')
+        expect(server.writes).toHaveLength(1)
+        expect(await kept()).not.toContain(TYPED)
+      } else {
+        await page.locator('.comments-section .cs-item').nth(1).locator('.cs-reply-btn').click()
+        await expect.poll(kept).toContain(replyId(2))
+      }
+
+      if (blocks) {
+        await block(page, BOB)
+        await expect(page.locator('.comments-section .cs-item').first()).toHaveText(text('plaza.blockedUser'))
+        if (sends) return expect(await kept()).not.toContain(TYPED)
+        expect(await kept()).toContain(replyId(2))
+      }
+      await page.goBack()
+      await expect(box).toHaveValue(TYPED)
+      if (!blocks) await list.locator('.cs-item').nth(1).locator('.cs-reply-btn').click()
+      await expect.poll(kept).toContain(replyId(2))
+      await page.reload({ waitUntil: 'networkidle' })
+      if (inSheet) await page.locator('.post-card').getByRole('button', { name: text('a11y.comment'), exact: true }).click()
+      await expect(box).toHaveValue(TYPED)
+      await expect(bar).toHaveText(replyingTo('@Topic Author'))
+    })
+  }
+
+  test(`the author of the topic is blocked on their profile while a reply is being written: nothing goes to them, and the text stays ${where}`, async ({ page }) => {
+    const { server, box, send } = await openReplies(page, inSheet, postId => byBob(replies(postId, 2), 1), async () => {
+      await serveBlockedAuthor(page, AUTHOR, false)
+      await serveProfiles(page)
+    })
+    await box.fill(TYPED)
+    await blockOnProfile(page, AUTHOR)
+    if (inSheet) {
+      await send.click()
+      await expect.poll(() => announced(page)).toContain(text('plaza.blockedAuthor'))
+      await expect(box).toHaveValue(TYPED)
+    } else await expect(box).toHaveCount(0)
+    expect(server.writes).toEqual([])
+    expect(await page.evaluate(() => localStorage.getItem('kept_input_v1') || '')).toContain(TYPED)
+  })
+
+  test(`a reply that is on its way when its person gets blocked is sent, and leaves the box ${where}`, async ({ page }) => {
+    const { server, list, bar, box, send, line } = await openReplies(page, inSheet, postId => byBob(replies(postId, 2), 1),
+      () => serveBlockedAuthor(page, BOB, false))
+    await list.locator('.cs-item').first().locator('.cs-reply-btn').click()
+    await box.fill(TYPED)
+    const write = server.holdNextWrite('answered')
+    await send.click()
+    await write.asked
+    await block(page, BOB)
+    await expect(list.locator('.cs-item').first()).toHaveText(text('plaza.blockedUser'))
+    write.release()
+    await expect.poll(() => announced(page)).toContain(text('plaza.commented'))
+    await expect(box).toHaveValue('')
+    for (const part of [bar, line]) await expect(part).toHaveCount(0)
+    await expect(list.locator('.cs-item', { hasText: TYPED })).toHaveCount(1)
+    expect(server.writes).toHaveLength(1)
+    expect(server.writes[0]).toMatchObject({ parent_comment_id: replyId(1), reply_to_comment_id: replyId(1) })
+  })
+
+  for (const [during, by] of [[false, 'the line'], [false, 'Send'], [false, 'Enter'], [true, 'the line']] as const) {
+    for (const outcome of ['stored, answer lost', 'not stored'] as const) {
+      const stored = outcome !== 'not stored'
+      test(`a reply that got no answer and was ${stored ? 'stored' : 'not stored'} is ${stored ? 'found' : 'not sent again'} by ${by} once its person is blocked ${during ? 'while it is sent' : 'afterwards'} ${where}`, async ({ page }) => {
+        if (by === 'Enter') await page.setViewportSize({ width: 1280, height: 800 })
+        const { server, list, bar, box, send, line } = await openReplies(page, inSheet, postId => byBob(replies(postId, 2), 1),
+          () => serveBlockedAuthor(page, BOB, false))
+        await list.locator('.cs-item').first().locator('.cs-reply-btn').click()
+        await box.fill(TYPED)
+        const write = server.holdNextWrite(outcome)
+        await send.click()
+        await write.asked
+        if (during) await block(page, BOB)
+        write.release()
+        await expect(line).toBeVisible()
+        if (!during) await block(page, BOB)
+
+        // Nothing says yet whether it was stored, so all of it stays. Only the name is gone.
+        await expect(bar).toHaveText(replyingTo(text('plaza.blockedUser')))
+        await expect(list.locator('.cs-item').first()).toHaveText(text('plaza.blockedUser'))
+        await expect(box).toHaveValue(TYPED)
+        await expect(line).toBeVisible()
+        if (by === 'the line') await line.click()
+        else if (by === 'Send') await send.click()
+        else await box.press('Enter')
+        await expect(line).toHaveCount(0)
+        await expect(bar).toHaveCount(0)
+        // The thread was read once more to find out, and nothing was sent.
+        expect(server.reads).toEqual(['newest', 'newest'])
+        expect(server.writes).toHaveLength(1)
+        const own = list.locator('.cs-item', { hasText: TYPED })
+        if (stored) {
+          await expect.poll(() => announced(page)).toEqual([text('plaza.commented')])
+          await expect(own).toHaveCount(1)
+          await expect(box).toHaveValue('')
+          expect(server.writes).toHaveLength(1)
+          return
+        }
+        await expect.poll(() => announced(page)).toEqual([text('plaza.replyTargetBlocked')])
+        expect(await toastInSight(page)).toBe(true)
+        await expect(own).toHaveCount(0)
+        await expect(box).toHaveValue(TYPED)
+        await expect(send).toHaveAttribute('aria-disabled', 'false')
+        await send.click()
+        await expect.poll(() => server.writes.length).toBe(2)
+        await expect(own).toHaveCount(1)
+        await expect(box).toHaveValue('')
+        expect(server.writes[1]).toMatchObject({ content: TYPED, parent_comment_id: null, reply_to_comment_id: null })
+      })
+    }
+  }
+}
+
+// Only the topic page shows the text while it is being sent, with the replies under it to pick from.
+test('another reply picked while a send is out, and another once it has been answered: what the box still holds is kept', async ({ page }) => {
+  const { server, bar, box, send } = await openReplies(page, false, postId => byBob(replies(postId, 3), 1),
+    () => serveBlockedAuthor(page, BOB, false))
+  const kept = () => page.evaluate(() => localStorage.getItem('kept_input_v1') || '')
+  // By its id: the reply that is sent takes its place under the first one.
+  const answer = (n: number) => page.locator(`[id="reply-${replyId(n)}"] .cs-reply-btn`).click()
+  await answer(1)
+  await box.fill(TYPED)
+  const write = server.holdNextWrite('answered')
+  await send.click()
+  await write.asked
+  await answer(2)
+  write.release()
+  await expect.poll(() => announced(page)).toContain(text('plaza.commented'))
+  await expect(box).toHaveValue(TYPED)
+  await answer(3)
+  await expect.poll(kept).toContain(replyId(3))
+  await page.reload({ waitUntil: 'networkidle' })
+  await expect(box).toHaveValue(TYPED)
+  await expect(bar).toHaveCount(1)
+})
+
+test('a reply being written to the author of the topic is there again once they are unblocked on the page', async ({ page }) => {
+  const { server, list, bar, box, send } = await openReplies(page, false, postId => replies(postId, 2), async () => {
+    await serveBlockedAuthor(page, AUTHOR, false)
+    await serveProfiles(page)
+  })
+  await list.locator('.cs-item').nth(1).locator('.cs-reply-btn').click()
+  await box.fill(TYPED)
+  await blockOnProfile(page, AUTHOR)
+  const unblock = page.getByRole('button', { name: text('plaza.unblock'), exact: true })
+  await expect(unblock).toBeVisible()
+  await expect(page.locator('.input-wrapper')).toHaveCount(0)
+  await unblock.click()
+  await expect(bar).toHaveText(replyingTo('@Topic Author'))
+  await expect(box).toHaveValue(TYPED)
+  await send.click()
+  await expect.poll(() => server.writes.length).toBe(1)
+  expect(server.writes[0]).toMatchObject({ content: `@Topic Author ${TYPED}`, parent_comment_id: replyId(2), reply_to_comment_id: replyId(2) })
+})
+
+for (const elsewhere of [false, true]) {
+  const way = elsewhere ? 'in the list of blocked people' : 'on the page'
+
+  test(`a draft that came back to the blocked author's own reply answers it once they are unblocked ${way}`, async ({ page }) => {
+    await installTopicFixture(page, { user: null })
+    // All the replies are on the newest page.
+    const server = await serveReplyPages(page, replies(TOPIC.id, 6))
+    await serveSignIn(page)
+    await serveBlockedAuthor(page)
+    await serveProfiles(page)
+    await page.goto(topicUrl(), { waitUntil: 'networkidle' })
+    const box = page.locator('.input-wrapper textarea')
+    await box.fill(TYPED)
+    await page.locator(`[id="reply-${replyId(5)}"] .cs-reply-btn`).click()
+    await expect(page).toHaveURL(/pages\/login\/index\?intent=[A-Za-z0-9_-]{12,80}$/)
+    await signInWithPassword(page)
+    // The page shows this once it has read the replies and looked for the one the draft answered.
+    const notice = page.locator('uni-modal')
+    await expect(notice.locator('.uni-modal__bd')).toHaveText(TYPED)
+    await notice.getByText(text('a11y.close'), { exact: true }).click()
+
+    const unblock = page.getByRole('button', { name: text('plaza.unblock'), exact: true })
+    await expect(unblock).toBeVisible()
+    if (elsewhere) await unblockInList(page)
+    else await unblock.click()
+    await expect(page.locator('.reply-bar')).toHaveText(replyingTo(`@${FIFTH}`))
+    await expect(box).toHaveValue(TYPED)
+    // Everything the page has said since it was opened: nothing about the reply or its author.
+    const said = await announced(page)
+    for (const key of ['plaza.replyTargetBlocked', 'plaza.blockedAuthor', 'plaza.replyTargetGone']) expect(said).not.toContain(text(key))
+    await page.locator('.send-btn').click()
+    await expect.poll(() => server.writes.length).toBe(1)
+    expect(server.writes[0]).toMatchObject({ parent_comment_id: replyId(5), reply_to_comment_id: replyId(5) })
+  })
+}
+
+test('a link to a reply opens on it after its topic author is unblocked in the list of blocked people', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await installTopicFixture(page)
+  const server = await serveReplyPages(page, replies(TOPIC.id, 60))
+  await serveBlockedAuthor(page)
+  await serveProfiles(page)
+  await page.goto(topicUrl(`&comment=${replyId(55)}`), { waitUntil: 'networkidle' })
+  await expect(page.getByRole('button', { name: text('plaza.unblock'), exact: true })).toBeVisible()
+  await unblockInList(page)
+  const target = page.locator(`[id="reply-${replyId(55)}"]`)
+  await expect(target).toHaveClass(/cs-item--anchor/)
+  await expect(target).toBeInViewport()
+  expect(server.reads).toEqual(['newest'])
+})
+
+/*
+ * In the reply sheet a long press or Shift+F10 opens the menu of a reply. The menu lies over the sheet,
+ * in a wide window and on a phone held sideways as well, and the dialog an entry leads to lies over the menu.
+ */
+const menu = (page: Page) => page.locator('.uni-actionsheet_toggle')
+const entry = (page: Page, key: string) => menu(page).getByText(text(key), { exact: true })
+// What a press in the middle of each entry meets: the words of the entry, or what lies over it.
+const pressMeets = (page: Page) => menu(page).locator('.uni-actionsheet__cell:not(:empty)').filter({ visible: true })
+  .evaluateAll(cells => cells.map(cell => {
+    const box = cell.getBoundingClientRect()
+    const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+    return cell.contains(top) ? cell.textContent : `${cell.textContent} under ${top?.tagName}.${top?.className}`
+  }))
+async function menuFromKey(page: Page, reply: Locator) {
+  await reply.focus()
+  await page.keyboard.press('Shift+F10')
+  await expect(menu(page)).toHaveCount(1)
+}
+
+for (const [width, height] of [[390, 844], [844, 390], [768, 1024], [1280, 800]] as const) {
+  // uni hides its Cancel from 500 by 500 px on.
+  const labels = (...keys: string[]) => [...keys.map(text), ...(Math.min(width, height) < 500 ? ['Cancel'] : [])]
+
+  test(`every entry of a reply's menu can be pressed over the reply sheet at ${width} by ${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    const reports: string[] = []
+    const { list } = await openReplies(page, true, postId => replies(postId, 2), async () => {
+      await page.route('**/rest/v1/reports**', route => {
+        const sent = route.request().method() === 'POST' ? route.request().postDataJSON() : null
+        if (sent) reports.push(`${sent.target_type} ${numbered(sent.target_id)}: ${sent.reason}`)
+        return route.fulfill({ status: 201, contentType: 'application/json', body: '[]' })
+      })
+    })
+    await menuFromKey(page, list.locator('.cs-item').first())
+    await expect.poll(() => pressMeets(page)).toEqual(labels('plaza.reply', 'plaza.reportComment', 'plaza.reportUser'))
+    await entry(page, 'plaza.reportComment').click()
+    await expect.poll(() => pressMeets(page)).toEqual(labels('report.reasonSpam', 'report.reasonProhibited', 'report.reasonMisleading', 'report.reasonOther'))
+    await entry(page, 'report.reasonOther').click()
+    await page.getByRole('button', { name: text('welcome.skip'), exact: true }).click()
+    await expect.poll(() => reports).toEqual([`comment 1: ${text('report.reasonOther')}`])
+  })
+
+  test(`a press beside a reply's menu closes the menu and leaves the reply sheet open at ${width} by ${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    const { list, bar } = await openReplies(page, true, postId => replies(postId, 2), async () => {})
+    const reply = list.locator('.cs-item').first()
+    await reply.dispatchEvent('touchstart')
+    await expect(menu(page)).toHaveCount(1)
+    // Here a press that gets past the menu closes the sheet.
+    await page.mouse.click(4, 4)
+    await expect(menu(page)).toHaveCount(0)
+    await menuFromKey(page, reply)
+    await entry(page, 'plaza.reply').click()
+    await expect(bar).toHaveText(replyingTo('@Topic Author'))
+  })
+}
+
+test('whether to delete a reply is asked over its menu', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const { list } = await openReplies(page, true, postId => replies(postId, 2).map(row => ({ ...row, user_id: READER })), async () => {})
+  await menuFromKey(page, list.locator('.cs-item').first())
+  // A menu that closes stays a moment longer. Here its mask stays for good.
+  await page.addStyleTag({ content: '.uni-actionsheet__mask { display: block !important; }' })
+  await entry(page, 'plaza.delete').click()
+  const question = page.locator('uni-modal')
+  await expect(question).toContainText(text('plaza.commentDeleteConfirm'))
+  await expect(page.locator('.uni-actionsheet__mask')).toBeVisible()
+  await question.locator('.uni-modal__btn_default').click()
+  await expect(question).toBeHidden()
+})

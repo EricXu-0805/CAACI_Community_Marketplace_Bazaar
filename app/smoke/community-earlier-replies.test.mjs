@@ -30,6 +30,7 @@ const PAGE = 100
 const READER = 'reader'
 const OTHER_READER = 'other-reader'
 const AUTHOR = 'author'
+const BLOCKED = 'blocked'
 const TOPIC = 'topic-1'
 const START = Date.parse('2026-12-01T00:00:00Z')
 const id = n => `reply-${String(n).padStart(4, '0')}`
@@ -148,7 +149,7 @@ function replyServer(rows, { liked = [] } = {}) {
 // Everything usePlaza.ts exports, as shipped: what usePlaza() returns and the functions beside it.
 function plaza(supabase, currentUser, account) {
   const mocks = {
-    ref: Vue.ref, useSupabase: () => ({ supabase }), useAuth: () => ({ currentUser }),
+    ref: Vue.ref, shallowRef: Vue.shallowRef, useSupabase: () => ({ supabase }), useAuth: () => ({ currentUser }),
     useI18n: () => ({ t: key => key, lang: Vue.ref('en') }),
     onAccountTransition: () => {}, sanitizePostResources: post => post, ...mutation, ...account,
     // The checks a reply goes through before it is written: each lets it pass.
@@ -299,11 +300,13 @@ function topicPage(server) {
     goneState: Vue.ref(null), ownHidden: Vue.ref(null), postLoadEpoch: 0, commentsLoadEpoch: 0, pageMounted: true,
     anchorQuery: { at: '', id: '' }, anchorId: Vue.ref(''), anchorTarget: Vue.ref(''), returnedReplyToId: Vue.ref(''),
     fetchGoneTopic: async () => ({ state: 'missing', own: null }),
-    loadAttachPending: async () => {}, loadMarks: async () => {}, loadTopicEvent() {},
+    loadAttachPending: async () => {}, loadMarks: async () => {}, loadTopicEvent() {}, reopenEditor() {}, dropEditor() {},
     translated: Vue.ref(false), originalShown: Vue.ref(false), translationEpoch: 0, translatedContent: Vue.ref(''),
     marks: Vue.ref({ watch: false, save: false }),
     unblocking: Vue.ref(false),
     unblockUser: async userId => { scope.blockedIds.value.delete(userId) },
+    // A reply kept in this browser (D-75 item 2): nothing is kept here.
+    keepToken: null, sendingText: null, keptReplyId: () => '', readKept: () => null, writeKept() {},
   }
   const page = cut.assemble(scope, ['authorBlocked', 'replyTargetPending', 'returnedDraftWaits', 'commentThreads'], [
     'loadPostForCurrentAccount', 'retryComments', 'applyReplyAnchor', 'restoreReplyTarget', 'findNamedReplies',
@@ -345,6 +348,8 @@ function replySheet(server) {
     translationEpoch: 0, originalPosts: new Map(), resetComposer() {}, myActiveItems: Vue.ref([]),
     searchText: Vue.ref(''), searchDebounce: null, refreshing: Vue.ref(false), translatingId: Vue.ref(''),
     translations: {}, clearHome() {}, pageIdx: Vue.ref(0),
+    // A reply kept in this browser (D-75 item 2): nothing is kept here.
+    keepToken: null, readKept: () => null, writeKept() {},
   }
   scope.posts.value = [server.topic()]
   const page = cut.assemble(scope, ['isPendingComment', 'returnedReplyTo', 'replyTargetPending', 'commentThreads'], [
@@ -822,6 +827,31 @@ for (const [path, open] of PAGES) {
   })
 }
 
+// The reader has blocked the person whose reply they were answering. It is on the newest page, further
+// back, or further back than the page reads on its own.
+for (const [path, open] of PAGES) {
+  for (const [count, n] of [[250, 240], [250, 5], [1300, 5]]) {
+    test(`${path}: a returned draft to reply ${n} of ${count}, by somebody blocked, goes to the topic and says so`, bounded, async () => {
+      const h = open(replyServer(thread(count, { [n]: { user_id: BLOCKED } })))
+      h.scope.blockedIds.value = new Set([BLOCKED])
+      await h.returnWith('A saved reply', n)
+      await until(() => h.toasts.value.length > 0, 'the reader was not told')
+      assert.deepEqual(h.told(), ['plaza.replyTargetBlocked'])
+      assert.deepEqual([h.answering(), h.held(), h.scope.commentText.value], [null, false, 'A saved reply'])
+      await h.send('A saved reply')
+      assert.deepEqual(h.server.writes.map(written => [written.parent_comment_id, written.reply_to_comment_id]), [[null, null]])
+    })
+  }
+
+  test(`${path}: a reader who comes back with an empty box to the reply of somebody blocked is told only that`, bounded, async () => {
+    const h = open(replyServer(thread(30, { 5: { user_id: BLOCKED } })))
+    h.scope.blockedIds.value = new Set([BLOCKED])
+    await h.returnWith('', 5)
+    await until(() => h.toasts.value.length > 0, 'the reader was not told')
+    assert.deepEqual([h.told(), h.answering(), h.held()], [['plaza.blockedAuthor'], null, false])
+  })
+}
+
 test('pages/plaza/index.vue: the sheet says there are no more replies only once the first one has been read', bounded, async () => {
   const h = replySheet(replyServer(thread(250)))
   await h.open()
@@ -921,6 +951,23 @@ test('pages/post/index.vue: unblocking resolves a removed draft target, tells th
   await h.send('A saved reply')
   assert.deepEqual(h.server.writes.map(row => [row.parent_comment_id, row.reply_to_comment_id]), [[null, null]])
 })
+
+// The page shows nothing of a topic whose author is blocked, and no reply box: until they are unblocked
+// it says nothing about the reply that was being answered, though it has read all the replies.
+for (const [n, back, told] of [[25, id(25), []], [999, null, ['plaza.replyTargetGone']]]) {
+  test(`pages/post/index.vue: a returned draft to reply ${n} of 30 waits for the author of the topic to be unblocked`, bounded, async () => {
+    const h = topicPage(replyServer(thread(30)))
+    h.block()
+    await h.returnWith('A saved reply', n)
+    await turn()
+    assert.deepEqual([h.told(), h.answering(), h.held()], [[], null, true])
+    await h.unblock()
+    await turn()
+    assert.deepEqual([h.told(), h.answering(), h.held()], [told, back, false])
+    await h.send('A saved reply')
+    assert.deepEqual(h.server.writes.map(row => [row.parent_comment_id, row.reply_to_comment_id]), [[back, back]])
+  })
+}
 
 test('pages/post/index.vue: unblocking resumes an earlier reply link without a returned draft', bounded, async () => {
   const h = topicPage(replyServer(thread(250)))

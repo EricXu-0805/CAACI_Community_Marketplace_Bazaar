@@ -252,6 +252,8 @@
               <text v-if="si.listing_type === 'wanted'" class="u-wanted-tag">{{ t('item.wanted') }}</text>
               <text :class="['mc-price', { free: si.listing_type !== 'wanted' && (!si.price || si.price === 0) }]">{{ listingPriceLabel(si, t) }}</text>
             </view>
+            <text class="mc-title">{{ localize(si.title_i18n, si.title) }}</text>
+            <ListingDetailsSummary :item="si" compact />
           </view>
         </view>
       </scroll-view>
@@ -269,6 +271,8 @@
               <text v-if="si.listing_type === 'wanted'" class="u-wanted-tag">{{ t('item.wanted') }}</text>
               <text :class="['mc-price', { free: si.listing_type !== 'wanted' && (!si.price || si.price === 0) }]">{{ listingPriceLabel(si, t) }}</text>
             </view>
+            <text class="mc-title">{{ localize(si.title_i18n, si.title) }}</text>
+            <ListingDetailsSummary :item="si" compact />
           </view>
         </view>
       </scroll-view>
@@ -323,6 +327,10 @@
       <view class="fav-btn" role="button" :aria-label="t('detail.unreserve')" @click="onUnreserve" v-if="item.status === 'reserved'">
         <UIcon name="reserved" color="accent-warn" />
         <text class="fav-label">{{ t('detail.unreserve') }}</text>
+      </view>
+      <view class="fav-btn" role="button" :aria-label="t('profile.undoSold')" @click="onUndoSold" v-if="item.status === 'sold' && undoableSale && !alreadyRated">
+        <UIcon name="refresh" color="text-secondary" />
+        <text class="fav-label">{{ t('profile.undoSold') }}</text>
       </view>
       <view v-if="item.status === 'sold' && canRate && !alreadyRated" class="chat-btn chat-btn-rate" role="button" :aria-label="t('rating.rateCounterparty')" @click="openRating">
         <text>{{ t('rating.rateCounterparty') }}</text>
@@ -415,7 +423,8 @@
 
 <script setup lang="ts">
 import ListingDetailsSummary from '../../components/ListingDetailsSummary.vue'
-import { hasCategoryDetails, listingPaymentAdvice, seesPaymentAdvice, validListingDate } from '../../utils/listingDetails'
+import { hasCategoryDetails, listingPastNote, listingPaymentAdvice, notOverConditions, seesPaymentAdvice, validListingDate } from '../../utils/listingDetails'
+import { campusDateStringNoIntl } from '../../utils/campusTime'
 // uni-app forwards the `?id=` route query as a component attribute on H5.
 // This page intentionally has multiple root nodes (sidebar, toast, and the
 // mutually exclusive content/error/loading roots), so Vue cannot inherit that
@@ -433,7 +442,7 @@ import { useItems } from '../../composables/useItems'
 import { useHistory } from '../../composables/useHistory'
 import { useSupabase } from '../../composables/useSupabase'
 import { useAuth } from '../../composables/useAuth'
-import { useMessages } from '../../composables/useMessages'
+import { useMessages, openConversationPage } from '../../composables/useMessages'
 import { useFavorites } from '../../composables/useFavorites'
 import { useI18n } from '../../composables/useI18n'
 import { stopIfRestricted } from '../../composables/useRestriction'
@@ -466,6 +475,7 @@ import {
   onAccountTransition,
   type AccountRequestToken,
 } from '../../composables/accountScope'
+import { readKept, writeKept } from '../../composables/keptInput'
 
 const { t, tc, lang, localize } = useI18n()
 const { isDark } = useTheme()
@@ -478,6 +488,8 @@ const {
   fetchItemSaleCandidates,
   markItemSold,
   markItemSoldWithoutBuyer,
+  undoableItemSale,
+  undoItemSale,
 } = useItems()
 const { addToHistory } = useHistory()
 const { supabase } = useSupabase()
@@ -704,10 +716,23 @@ const alreadyRated = ref(false)
 const ratingTargetId = ref('')
 const ratingTargetName = ref('')
 let ratingReturnFocus: HTMLElement | null = null
+// D-75 item 27: a rating half written stays in this browser for the account, by listing, until it
+// is stored. Closing the sheet keeps it as it is. It names whom it was written for, because a sale
+// can be taken back and the listing sold to somebody else.
+let ratingKeepToken: AccountRequestToken | null = null
+watch([ratingStars, ratingComment], ([stars, text]) => {
+  if (!showRating.value || !item.value) return
+  writeKept(ratingKeepToken, `rating:${item.value.id}`, stars || text ? { text, stars, rateeId: ratingTargetId.value } : null)
+})
 // The server returns a counterparty only to the two parties in the exact deal
 // selected by the item owner. Merely having another conversation is not enough.
 const canRate = ref(false)
 const reported = ref(false)
+// The sale of this listing its owner can still take back, as the server named it, or ''.
+const undoableSale = ref('')
+// Which sale the page's questions to the server are about. The status cannot tell them apart: sold,
+// taken back and sold again is sold before and after.
+let saleEpoch = 0
 
 /* Who may rate whom is read from the server and only ever painted here. */
 function applyRatingEligibility(ratingEligibility: TransactionRatingEligibility) {
@@ -715,6 +740,21 @@ function applyRatingEligibility(ratingEligibility: TransactionRatingEligibility)
   canRate.value = ratingEligibility.eligible && !!ratingEligibility.ratee_id
   ratingTargetId.value = ratingEligibility.ratee_id || ''
   ratingTargetName.value = ratingEligibility.ratee_nickname || ''
+}
+
+// The listing is read anew, sold, taken back, or was sold again elsewhere: what the page knew about
+// its sale is over, and an answer asked for before now no longer counts. A rating sheet still open is
+// about that sale's buyer: it closes, and nothing written in it stays for the next one.
+function forgetSale() {
+  saleEpoch += 1
+  undoableSale.value = ''
+  if (showRating.value && item.value) {
+    writeKept(ratingKeepToken, `rating:${item.value.id}`, null)
+    closeRating()
+    ratingStars.value = 0
+    ratingComment.value = ''
+  }
+  applyRatingEligibility({ eligible: false, ratee_id: null, ratee_nickname: null, already_rated: false })
 }
 
 /*
@@ -788,8 +828,11 @@ async function openRating() {
     ratingReturnFocus = document.activeElement
   }
   showRating.value = true
-  ratingStars.value = 0
-  ratingComment.value = ''
+  ratingKeepToken = captureAccountRequest(currentUser.value.id)
+  const kept = readKept(ratingKeepToken, `rating:${item.value.id}`)
+  const forThisPerson = kept?.rateeId === ratingTargetId.value
+  ratingStars.value = forThisPerson ? kept?.stars ?? 0 : 0
+  ratingComment.value = forThisPerson ? kept?.text ?? '' : ''
   nextTick(() => {
     if (typeof document === 'undefined') return
     document.querySelector<HTMLElement>('.rating-sheet .rs-close')?.focus()
@@ -861,7 +904,10 @@ async function onSubmitRating() {
       comment: ratingComment.value,
       accountToken,
     })
-    if (actionEpoch !== detailLoadEpoch || !isAccountRequestCurrent(accountToken) || item.value?.id !== itemId) return
+    if (!isAccountRequestCurrent(accountToken)) return
+    // Stored: nothing is kept for that listing any more, also when the page shows something else by now.
+    writeKept(accountToken, `rating:${itemId}`, null)
+    if (actionEpoch !== detailLoadEpoch || item.value?.id !== itemId) return
     alreadyRated.value = true
     closeRating()
     uni.showToast({ title: t('rating.submitted'), icon: 'success' })
@@ -950,6 +996,7 @@ function resetDetailAccountState() {
   favCount.value = 0
   alreadyRated.value = false
   canRate.value = false
+  undoableSale.value = ''
   ratingTargetId.value = ''
   ratingTargetName.value = ''
   showRating.value = false
@@ -1009,6 +1056,7 @@ async function loadDetailForCurrentAccount() {
     return
   }
   const requestEpoch = ++detailLoadEpoch
+  forgetSale()
   item.value = null
   sellerReviews.value = []
   reviewsExpanded.value = false
@@ -1049,6 +1097,13 @@ async function loadDetailForCurrentAccount() {
     favCount.value = Math.max(0, itemData.favorite_count || 0)
 
     const needsRatingEligibility = itemData.status === 'sold' && !!accountToken
+    const askedAbout = saleEpoch
+    if (needsRatingEligibility && itemData.user_id === accountToken!.userId) {
+      void loadUndoEntry(itemData.id, accountToken!, () => detailRequestIsCurrent(accountToken, requestEpoch))
+    }
+    // Neither row offers a listing that is over: the table leaves out what ended before today,
+    // and listingPastNote below what is over by now.
+    const [rides, rentals] = notOverConditions(campusDateStringNoIntl(new Date()))
 
     const [ratingEligibility, otherItemsRes, simItemsRes, reviewsRes, soldCountRes, respRes] = await Promise.all([
       needsRatingEligibility
@@ -1062,11 +1117,13 @@ async function loadDetailForCurrentAccount() {
       supabase
         .from('items').select('id, title, title_i18n, price, category, listing_details, images, image_dimensions, listing_type')
         .eq('user_id', itemData.user_id).eq('status', 'active')
-        .neq('id', itemData.id).limit(6),
+        .neq('id', itemData.id).or(rides).or(rentals)
+        .order('created_at', { ascending: false }).limit(12),
       supabase
         .from('items').select('id, title, title_i18n, price, category, listing_details, images, image_dimensions, user_id, listing_type')
         .eq('category', itemData.category).eq('status', 'active')
-        .neq('id', itemData.id).neq('user_id', itemData.user_id).limit(12),
+        .neq('id', itemData.id).neq('user_id', itemData.user_id).or(rides).or(rentals)
+        .order('created_at', { ascending: false }).limit(12),
       fetchForUser(itemData.user_id, REVIEW_FETCH).catch((readError) => {
         reportSellerProofFailure('detail.seller_reviews', readError)
         return [] as Rating[]
@@ -1080,19 +1137,22 @@ async function loadDetailForCurrentAccount() {
     ])
 
     if (!detailRequestIsCurrent(accountToken, requestEpoch)) return
-    if (needsRatingEligibility || item.value?.status !== 'sold') {
-      applyRatingEligibility(ratingEligibility)
-    }
+    if (askedAbout === saleEpoch) applyRatingEligibility(ratingEligibility)
     sellerReviews.value = reviewsRes || []
     reviewsHasMore.value = sellerReviews.value.length === REVIEW_FETCH
     soldCount.value = soldCountRes?.count || 0
     if (soldCountRes?.error) reportSellerProofFailure('detail.seller_sold_count', soldCountRes.error)
     if (respRes.error) reportSellerProofFailure('detail.seller_response_rate', respRes.error)
     if (respRes.data) sellerResponse.value = { rate: respRes.data.response_rate || 0, sample: respRes.data.response_sample || 0 }
-    if (otherItemsRes.data) sellerOtherItems.value = otherItemsRes.data as Item[]
+    if (otherItemsRes.data) {
+      sellerOtherItems.value = (otherItemsRes.data as Item[])
+        .filter(i => !listingPastNote(i))
+        .slice(0, 6)
+    }
     if (simItemsRes.data) {
       similarItems.value = (simItemsRes.data as Item[])
         .filter(i => !blockedIds.value.has(i.user_id))
+        .filter(i => !listingPastNote(i))
         .slice(0, 6)
     }
   } catch (error: any) {
@@ -1268,29 +1328,18 @@ async function onMarkSold() {
     && isAccountRequestCurrent(accountToken)
     && item.value?.id === id
   )
-  // The page was read while the listing was still for sale, when there was
-  // nobody to rate. Once this page has turned it sold the server is asked
-  // again, so the seller can rate the buyer without reopening the listing.
-  // By then the sale is recorded and shown: a read that fails leaves the plain
-  // sold state for the next visit to correct. It is not a failed sale.
-  const loadRatingEntry = async () => {
-    try {
-      const ratingEligibility = await getEligibility(id, accountToken)
-      if (actionIsCurrent()) applyRatingEligibility(ratingEligibility)
-    } catch {}
-  }
+  // Pressed twice, the other press can have brought the sale to the page already. What became of it since, a rating begun
+  // or the sale taken back, is newer than this press: none of its answers counts, and it puts no sale to the seller.
+  const askedAbout = saleEpoch
+  const answerCounts = () => actionIsCurrent() && askedAbout === saleEpoch
   try {
     const candidates = await fetchItemSaleCandidates(id, { accountToken })
-    if (!actionIsCurrent()) return
+    if (!answerCounts()) return
     if (candidates.length === 0) {
       // A lost response can hide a committed sale. Re-read the authoritative
       // row before offering another sale confirmation.
-      const refreshed = await fetchItem(id, { incrementView: false })
-      if (!actionIsCurrent()) return
-      if (refreshed.status === 'sold') {
-        item.value = refreshed
+      if (await showSaleOnRecord()) {
         uni.showToast({ title: t('profile.markedSold'), icon: 'success' })
-        void loadRatingEntry()
         return
       }
       confirmSale(null)
@@ -1305,8 +1354,17 @@ async function onMarkSold() {
       })
       return
     }
+    async function showSaleOnRecord(): Promise<boolean> {
+      const refreshed = await fetchItem(id, { incrementView: false })
+      if (!answerCounts() || refreshed.status !== 'sold') return false
+      item.value = refreshed
+      forgetSale()
+      void loadRatingEntry(id, accountToken, actionIsCurrent)
+      void loadUndoEntry(id, accountToken, actionIsCurrent)
+      return true
+    }
     function confirmSale(candidate: typeof candidates[number] | null) {
-      if (!actionIsCurrent()) return
+      if (!answerCounts()) return
       uni.showModal({
         title: t('profile.markSoldTitle'),
         content: candidate
@@ -1316,16 +1374,19 @@ async function onMarkSold() {
           : t('profile.markSoldWithoutBuyerHint'),
         confirmText: t('profile.markSoldConfirm'),
         success: async (res) => {
-          if (!res.confirm || !actionIsCurrent()) return
+          if (!res.confirm || !answerCounts()) return
           try {
             if (candidate) await markItemSold(id, candidate.offer_id, { accountToken })
             else await markItemSoldWithoutBuyer(id, { accountToken })
-            if (!actionIsCurrent()) return
+            if (!answerCounts()) return
             if (item.value) item.value.status = 'sold'
+            forgetSale()
             uni.showToast({ title: t('profile.markedSold'), icon: 'success' })
-            void loadRatingEntry()
+            void loadRatingEntry(id, accountToken, actionIsCurrent)
+            void loadUndoEntry(id, accountToken, actionIsCurrent)
           } catch (error: any) {
-            if (!actionIsCurrent()) return
+            // Of an answer that no longer counts, one is still news: the sale on record is not to the buyer chosen here.
+            if (!actionIsCurrent() || (!answerCounts() && error?.message !== 'sale_already_attributed')) return
             if (!candidate && error?.code === 'PGRST202') {
               uni.showModal({ title: t('profile.saleOfferRequiredTitle'), content: t('profile.saleOfferRequired'), showCancel: false })
               return
@@ -1340,6 +1401,8 @@ async function onMarkSold() {
               icon: 'none',
               duration: 2500,
             })
+            // Sold already, which this page did not know: the answer to that sale was lost, or it was made elsewhere.
+            if (error?.message === 'sale_already_attributed') void showSaleOnRecord().catch(() => {})
           }
         },
       })
@@ -1356,7 +1419,7 @@ async function onMarkSold() {
       },
     })
   } catch (error: any) {
-    if (!actionIsCurrent()) return
+    if (!answerCounts()) return
     reportActionFailure('detail.sale_candidates', error)
     uni.showToast({
       title: friendlyErrorMessage(error, lang.value as 'en' | 'zh') || t('profile.markFail'),
@@ -1364,6 +1427,84 @@ async function onMarkSold() {
       duration: 2500,
     })
   }
+}
+
+// The page was read while the listing was still for sale, when there was
+// nobody to rate. Once this page has turned it sold the server is asked
+// again, so the seller can rate the buyer without reopening the listing.
+// By then the sale is recorded and shown: a read that fails leaves the plain
+// sold state for the next visit to correct. It is not a failed sale.
+async function loadRatingEntry(id: string, accountToken: AccountRequestToken, actionIsCurrent: () => boolean) {
+  const askedAbout = saleEpoch
+  try {
+    const ratingEligibility = await getEligibility(id, accountToken)
+    if (actionIsCurrent() && askedAbout === saleEpoch) applyRatingEligibility(ratingEligibility)
+  } catch {}
+}
+
+// Whether the sale can still be taken back is the server's to say. A read that fails leaves the button out.
+async function loadUndoEntry(id: string, accountToken: AccountRequestToken, actionIsCurrent: () => boolean) {
+  const askedAbout = saleEpoch
+  try {
+    const sale = await undoableItemSale(id, { accountToken })
+    if (actionIsCurrent() && askedAbout === saleEpoch) undoableSale.value = sale
+  } catch {}
+}
+
+// Until an undo is answered the listing still shows as sold. No other is sent meanwhile: its answer could come when the
+// listing has been sold again.
+let undoing = false
+
+async function onUndoSold() {
+  if (undoing || stopIfRestricted()) return
+  await awaitAuthReady()
+  if (!item.value || !currentUser.value || item.value.user_id !== currentUser.value.id || !undoableSale.value) return
+  const itemId = item.value.id
+  // The dialog is about this sale. If the listing is sold again before it is confirmed, that sale stands.
+  const confirmedAt = undoableSale.value
+  const accountToken = captureAccountRequest(currentUser.value.id)
+  const actionEpoch = detailLoadEpoch
+  const actionIsCurrent = () => (
+    actionEpoch === detailLoadEpoch
+    && isAccountRequestCurrent(accountToken)
+    && item.value?.id === itemId
+  )
+  // The answer is about this sale too. Once the page holds another one, or none, it changes nothing.
+  const answerCounts = () => actionIsCurrent() && undoableSale.value === confirmedAt
+  uni.showModal({
+    title: t('profile.undoSoldTitle'),
+    content: t('profile.undoSoldHint'),
+    confirmText: t('profile.undoSoldConfirm'),
+    success: async (res) => {
+      if (!res.confirm || undoing || !actionIsCurrent()) return
+      undoing = true
+      try {
+        const listing = await undoItemSale(itemId, confirmedAt, { accountToken })
+        if (!answerCounts()) return
+        // A rating half written was about the sale that is gone.
+        writeKept(accountToken, `rating:${itemId}`, null)
+        if (item.value) item.value.status = listing.status
+        forgetSale()
+        uni.showToast({ title: t('profile.soldUndone'), icon: 'success' })
+      } catch (error: any) {
+        if (!answerCounts()) return
+        reportActionFailure('detail.undo_item_sale', error)
+        uni.showToast({
+          title: friendlyErrorMessage(error, lang.value as 'en' | 'zh') || t('profile.markFail'),
+          icon: 'none',
+          duration: 2500,
+        })
+        if (error?.message === 'sale_undo_expired' || error?.message === 'sale_undo_rated') undoableSale.value = ''
+        else if (error?.message === 'sale_undo_changed') {
+          forgetSale()
+          void loadUndoEntry(itemId, accountToken, actionIsCurrent)
+          void loadRatingEntry(itemId, accountToken, actionIsCurrent)
+        }
+      } finally {
+        undoing = false
+      }
+    },
+  })
 }
 
 function previewImage(index: number) {
@@ -1420,8 +1561,7 @@ async function contactSeller() {
     const conversation = await getOrCreateConversation(itemId, buyerId, sellerId)
     if (!actionIsCurrent()) return
     const prefillKey = listingType === 'wanted' ? 'chat.prefillHave' : 'chat.prefillInterest'
-    const prefill = encodeURIComponent(t(prefillKey, { title: itemTitle }))
-    uni.navigateTo({ url: `/pages/chat/index?id=${conversation.id}&prefill=${prefill}` })
+    openConversationPage(conversation.id, t(prefillKey, { title: itemTitle }))
   } catch (error) {
     if (!actionIsCurrent()) return
     reportActionFailure('detail.contact_seller', error)
@@ -1802,11 +1942,17 @@ async function contactSeller() {
 .more-scroll { white-space: nowrap; }
 .more-list { display: inline-flex; gap: 8px; padding: 0 0 4px; }
 .more-card {
-  width: 100px; flex-shrink: 0; cursor: pointer;
+  width: 132px; flex-shrink: 0; cursor: pointer; white-space: normal;
   &:active { opacity: 0.8; }
 }
-.mc-img { width: 100px; height: 100px; border-radius: 8px; background: var(--bg-subtle); }
+.mc-img { width: 132px; height: 100px; border-radius: 8px; background: var(--bg-subtle); }
 .mc-price-row { display: flex; align-items: center; gap: 4px; margin-top: 4px; flex-wrap: wrap; }
+/* Clamped as .tr-title in plaza. */
+.mc-title {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow: hidden; overflow-wrap: anywhere;
+  margin-top: 4px; font-size: 13px; line-height: 18px; color: var(--ink);
+}
 .mc-price {
   font-family: var(--font-serif);
   font-size: 15px; font-weight: 600;

@@ -29,7 +29,7 @@ const compiled = ts.transpileModule([
 
 export const UPDATE = { id: 'update', user_id: 'author', locked_at: null }
 export const DRAFT = { kind: 'reply', postId: UPDATE.id, text: 'A saved reply', replyToId: 'answered' }
-export const ANSWERED = { id: 'answered', profile: { nickname: 'Author' } }
+export const ANSWERED = { id: 'answered', user_id: 'answerer', profile: { nickname: 'Author' } }
 export const bounded = { timeout: 4000 }
 export function held() {
   let release, requested
@@ -63,6 +63,8 @@ export function fixture() {
     awaitAuthReady: async () => {},
     captureAccountRequest: () => token,
     isAccountRequestCurrent: candidate => candidate === token && currentUser.value?.id === token.userId,
+    // A reply kept in this browser (D-75 item 2): nothing is kept here.
+    keepToken: null, readKept: () => null, writeKept() {},
     ensureBlockedLoaded: () => h.moderation(),
     fetchPost: id => { h.reads.push(id); return h.post() },
     fetchComments: () => h.replies(),

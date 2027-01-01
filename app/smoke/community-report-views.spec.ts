@@ -187,7 +187,46 @@ test.describe('visible topic actions', () => {
     await installTopicFixture(page, { user: AUTHOR })
     await page.goto(topicUrl())
     await page.locator('.header .more-btn').click()
+    await page.getByText(text('plaza.delete'), { exact: true }).click()
     await expect(page.locator('uni-modal')).toBeVisible()
+  })
+
+  for (const [what, state] of [
+    ['closed', { locked_at: '2026-12-01T00:00:00Z' }],
+    ['pinned by a moderator', { is_pinned: true }],
+    ['an untitled update', { title: null, category: null }],
+  ] as const) test(`an own topic that is ${what} can only be deleted`, async ({ page }) => {
+    const f = await installTopicFixture(page, { user: AUTHOR })
+    Object.assign(f.topic, state)
+    await page.goto(topicUrl())
+    await page.locator('.header .more-btn').click()
+    await expect(page.locator('uni-modal')).toContainText(text('plaza.deleteConfirm'))
+    await expect(page.locator('.uni-actionsheet_toggle')).toHaveCount(0)
+  })
+
+  test("the discussion of an organization's event can only be deleted", async ({ page }) => {
+    const f = await installTopicFixture(page, { user: AUTHOR })
+    f.topic.category = 'events-social'
+    await page.route('**/rest/v1/community_events?**', route => route.fulfill(answer([{
+      id: '70000000-0000-4000-8000-000000000001', source_type: 'caaci', region: 'cu', title: 'Welcome night', title_en: null,
+      starts_at: new Date(Date.now() + 86_400_000).toISOString(), ends_at: null, all_day: false, location: 'Illini Union',
+      availability: 'visible', cancelled_at: null, previous_starts_at: null, schedule_changed_at: null, revision: 1,
+      discussion_post_id: TOPIC.id, partner: null,
+    }])))
+    await page.goto(topicUrl())
+    await expect(page.locator('[data-test="topic-event"]')).toBeVisible()
+    await page.locator('.header .more-btn').click()
+    await expect(page.locator('uni-modal')).toContainText(text('plaza.deleteConfirm'))
+    await expect(page.locator('.uni-actionsheet_toggle')).toHaveCount(0)
+  })
+
+  for (const is_pinned of [false, true]) test(`an official topic that is ${is_pinned ? 'pinned' : 'not pinned'} can be edited by the account that runs the site`, async ({ page }) => {
+    const f = await installTopicFixture(page, { user: AUTHOR })
+    Object.assign(f.topic, { is_official: true, is_pinned })
+    await page.goto(topicUrl())
+    await page.locator('.header .more-btn').click()
+    await page.getByText(text('profile.edit'), { exact: true }).click()
+    await expect(page.locator('.topic-editor textarea')).toHaveValue(TOPIC.content)
   })
 
   test('control: signed out topics and replies have no more button', async ({ page }) => {
@@ -445,7 +484,7 @@ test('a topic closed to replies shows the notice in place of the reply box', asy
   fixture.topic.locked_at = '2026-11-10T00:00:00Z'
   await page.goto(topicUrl(), { waitUntil: 'networkidle' })
   await expect(page.locator('[data-test=reply-locked]')).toHaveText(text('plaza.locked'))
-  await expect(page.locator('.input-wrapper input')).toHaveCount(0)
+  await expect(page.locator('.input-wrapper textarea')).toHaveCount(0)
   // Watching and saving do not depend on replies being open.
   await expect(page.locator('[data-test=topic-watch]')).toBeVisible()
 })
@@ -481,10 +520,10 @@ test('a reply refused because the topic was just closed switches to the closed n
     ? route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ code: 'P0001', message: 'post_locked', details: null, hint: null }) })
     : route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }))
   await page.goto(topicUrl(), { waitUntil: 'networkidle' })
-  await page.locator('.input-wrapper input').fill('A reply that arrives too late')
+  await page.locator('.input-wrapper textarea').fill('A reply that arrives too late')
   await page.locator('.send-btn').click()
   await expect(page.locator('[data-test=reply-locked]')).toHaveText(text('plaza.locked'))
-  await expect(page.locator('.input-wrapper input')).toHaveCount(0)
+  await expect(page.locator('.input-wrapper textarea')).toHaveCount(0)
 })
 
 test('a notification link scrolls to its reply and marks it for a moment', async ({ page }) => {

@@ -420,7 +420,7 @@
       :style="[kbLift, viewportSheetStyle]"
     >
       <view class="cmt-header">
-        <text id="plaza-comments-title" class="cmt-htitle">{{ t('plaza.commentCount', { count: comments.length }) }}</text>
+        <text id="plaza-comments-title" class="cmt-htitle">{{ t('plaza.commentCount', { count: Math.max(commentingPost.comment_count || 0, comments.length) }) }}</text>
         <view class="as-close" role="button" tabindex="0" :aria-label="t('a11y.close')" @click.stop="closeComments"><view class="cs-x"></view></view>
       </view>
       <scroll-view class="cmt-scroll" scroll-y>
@@ -445,7 +445,11 @@
         </template>
       </view>
       <template v-for="thread in commentThreads" :key="thread.parent.id">
+        <view v-if="blockedIds.has(thread.parent.user_id)" class="cs-item">
+          <text class="cs-folded">{{ t('plaza.blockedUser') }}</text>
+        </view>
         <view
+          v-else
           class="cs-item u-rise"
           role="group"
           tabindex="0"
@@ -482,43 +486,47 @@
         </view>
 
         <template v-if="thread.children.length > 0">
-          <view
-            v-for="child in (expandedReplies.has(thread.parent.id) ? thread.children : thread.children.slice(0, 3))"
-            :key="child.id"
-            class="cs-item cs-item-child"
-            role="group"
-            tabindex="0"
-            :aria-label="localize(child.content_i18n, child.content)"
-            aria-keyshortcuts="Shift+F10"
-            ref="commentEls" :data-id="child.id"
-            @touchstart="!isPendingComment(child) && commentLongPress.onTouchstart(child)"
-            @touchend="commentLongPress.onTouchend"
-            @touchcancel="commentLongPress.onTouchcancel"
-            @touchmove="commentLongPress.onTouchmove"
-          >
-            <UAvatar
-              :src="child.profile?.avatar_url"
-              :owner="child.user_id"
-              :fallback="defaultAvatarSrc"
-              :alt="child.profile?.nickname || 'avatar'"
-              class="cs-avatar"
-              lazy
-            />
-            <view class="cs-body">
-              <view class="cs-top">
-                <text class="cs-name">{{ child.profile?.nickname || t('app.user') }}</text>
-                <text class="cs-time">{{ formatTime(child.created_at) }}</text>
-              </view>
-              <text class="cs-content">{{ localize(child.content_i18n, child.content) }}</text>
-              <view class="cs-actions">
-                <view v-if="!isPendingComment(child)" class="cs-like-btn hit-target" role="button" :aria-label="child.liked_by_me ? t('a11y.unlike') : t('a11y.like')" :aria-pressed="child.liked_by_me ? 'true' : 'false'" @click.stop="onToggleCommentLike(child)">
-                  <image :src="child.liked_by_me ? '/static/heart-filled.svg' : '/static/heart.svg'" alt="" class="cs-heart-img" />
-                  <text v-if="(child.like_count ?? 0) > 0" :class="['cs-like-num', { active: child.liked_by_me }]">{{ child.like_count }}</text>
+          <template v-for="child in (expandedReplies.has(thread.parent.id) ? thread.children : thread.children.slice(0, 3))" :key="child.id">
+            <view v-if="blockedIds.has(child.user_id)" class="cs-item cs-item-child">
+              <text class="cs-folded">{{ t('plaza.blockedUser') }}</text>
+            </view>
+            <view
+              v-else
+              class="cs-item cs-item-child"
+              role="group"
+              tabindex="0"
+              :aria-label="localize(child.content_i18n, child.content)"
+              aria-keyshortcuts="Shift+F10"
+              ref="commentEls" :data-id="child.id"
+              @touchstart="!isPendingComment(child) && commentLongPress.onTouchstart(child)"
+              @touchend="commentLongPress.onTouchend"
+              @touchcancel="commentLongPress.onTouchcancel"
+              @touchmove="commentLongPress.onTouchmove"
+            >
+              <UAvatar
+                :src="child.profile?.avatar_url"
+                :owner="child.user_id"
+                :fallback="defaultAvatarSrc"
+                :alt="child.profile?.nickname || 'avatar'"
+                class="cs-avatar"
+                lazy
+              />
+              <view class="cs-body">
+                <view class="cs-top">
+                  <text class="cs-name">{{ child.profile?.nickname || t('app.user') }}</text>
+                  <text class="cs-time">{{ formatTime(child.created_at) }}</text>
                 </view>
-                <text v-if="!commentingPost.locked_at && !isPendingComment(child)" class="cs-reply-btn hit-target" role="button" @click.stop="onCommentTap(child)">{{ t('plaza.reply') }}</text>
+                <text class="cs-content">{{ localize(child.content_i18n, child.content) }}</text>
+                <view class="cs-actions">
+                  <view v-if="!isPendingComment(child)" class="cs-like-btn hit-target" role="button" :aria-label="child.liked_by_me ? t('a11y.unlike') : t('a11y.like')" :aria-pressed="child.liked_by_me ? 'true' : 'false'" @click.stop="onToggleCommentLike(child)">
+                    <image :src="child.liked_by_me ? '/static/heart-filled.svg' : '/static/heart.svg'" alt="" class="cs-heart-img" />
+                    <text v-if="(child.like_count ?? 0) > 0" :class="['cs-like-num', { active: child.liked_by_me }]">{{ child.like_count }}</text>
+                  </view>
+                  <text v-if="!commentingPost.locked_at && !isPendingComment(child)" class="cs-reply-btn hit-target" role="button" @click.stop="onCommentTap(child)">{{ t('plaza.reply') }}</text>
+                </view>
               </view>
             </view>
-          </view>
+          </template>
 
           <view
             v-if="thread.children.length > 3"
@@ -538,7 +546,7 @@
       </scroll-view>
 
       <view v-if="replyTo && !replyRestricted && !commentingPost.locked_at" class="ci-reply-bar">
-        <text class="ci-reply-label">{{ t('plaza.replyingTo') }} @{{ replyTo.profile?.nickname || t('app.user') }}</text>
+        <text class="ci-reply-label">{{ t('plaza.replyingTo') }} {{ blockedIds.has(replyTo.user_id) ? t('plaza.blockedUser') : '@' + (replyTo.profile?.nickname || t('app.user')) }}</text>
         <view class="ci-reply-x" role="button" :aria-label="t('a11y.close')" @click.stop="replyTo = null"><view class="ci-rx"></view></view>
       </view>
 
@@ -729,29 +737,31 @@
         <view class="as-close" role="button" tabindex="0" :aria-label="t('a11y.close')" @click="showAttachSheet = false"><view class="cs-x"></view></view>
       </view>
       <scroll-view class="as-list" scroll-y>
-        <view v-if="availableActiveItems.length === 0" class="as-empty">
-          <text>{{ t('plaza.noMyItems') }}</text>
-        </view>
-        <view
-          v-for="it in availableActiveItems"
-          :key="it.id"
-          class="as-item"
-          role="button"
-          :aria-label="localize(it.title_i18n, it.title)"
-          @click="onPickAttachedItem(it)"
-        >
-          <image
-            v-if="thumbUrl(it.images?.[0], 'list')"
-            :src="thumbUrl(it.images?.[0], 'list')"
-            :alt="localize(it.title_i18n, it.title)"
-            class="as-img"
-            mode="aspectFill"
-            lazy-load
-          />
-          <view v-else class="as-img u-thumb-ph u-thumb-ph--fill"><text class="u-thumb-ph-seal sm">玉</text></view>
-          <view class="as-body">
-            <text class="as-title-text">{{ localize(it.title_i18n, it.title) }}</text>
-            <text class="as-price">{{ listingPriceLabel(it, t) }}</text>
+        <view class="as-list-body">
+          <view v-if="availableActiveItems.length === 0" class="as-empty">
+            <text>{{ t('plaza.noMyItems') }}</text>
+          </view>
+          <view
+            v-for="it in availableActiveItems"
+            :key="it.id"
+            class="as-item"
+            role="button"
+            :aria-label="localize(it.title_i18n, it.title)"
+            @click="onPickAttachedItem(it)"
+          >
+            <image
+              v-if="thumbUrl(it.images?.[0], 'list')"
+              :src="thumbUrl(it.images?.[0], 'list')"
+              :alt="localize(it.title_i18n, it.title)"
+              class="as-img"
+              mode="aspectFill"
+              lazy-load
+            />
+            <view v-else class="as-img u-thumb-ph u-thumb-ph--fill"><text class="u-thumb-ph-seal sm">玉</text></view>
+            <view class="as-body">
+              <text class="as-title-text">{{ localize(it.title_i18n, it.title) }}</text>
+              <text class="as-price">{{ listingPriceLabel(it, t) }}</text>
+            </view>
           </view>
         </view>
       </scroll-view>
@@ -778,7 +788,7 @@ import { useI18n } from '../../composables/useI18n'
 import { authoredLang } from '../../composables/i18n/format'
 import { useAuth } from '../../composables/useAuth'
 import { useTheme } from '../../composables/useTheme'
-import { usePlaza, groupCommentsByParent, findFailedReply, showNewestComments, removeShownComment, type CreatePostResult, type EarlierComments, type FailedReply, type PlazaSort } from '../../composables/usePlaza'
+import { usePlaza, editedTopic, groupCommentsByParent, findFailedReply, showNewestComments, removeShownComment, type CreatePostResult, type EarlierComments, type FailedReply, type PlazaSort } from '../../composables/usePlaza'
 import { useFollow } from '../../composables/useFollow'
 import { useModeration } from '../../composables/useModeration'
 import { askReportNote } from '../../utils/reportNote'
@@ -796,7 +806,7 @@ import { readAccountPrivateStorage, writeAccountPrivateStorage, removeAccountPri
 import type { Post, PostComment, Item } from '../../types'
 import { POST_CATEGORIES, POST_TITLE_MAX, normalizePostTopic, type PostCategory } from '../../utils/communityPost'
 import { safeItemMediaUrls } from '../../utils/publicResource'
-import { debounce, formatTime, formatPrice, compressImage, friendlyErrorMessage, quickTranslate, thumbUrl, listingPriceLabel } from '../../utils'
+import { debounce, formatTime, formatPrice, compressImage, friendlyErrorMessage, quickTranslate, thumbUrl, listingPriceLabel, shareListing } from '../../utils'
 import { DIALOG_DANGER, DIALOG_WARN } from '../../utils/dialogColors'
 import { isSuspensionActive } from '../../utils/suspension'
 import { dimsToAspectStyle, readNaturalDims } from '../../utils/imgStyle'
@@ -833,6 +843,7 @@ import {
   onAccountTransition,
   type AccountRequestToken,
 } from '../../composables/accountScope'
+import { readKept, writeKept } from '../../composables/keptInput'
 
 const { t, tc, lang, localize } = useI18n()
 const { isDark } = useTheme()
@@ -1050,6 +1061,11 @@ function refreshStaleHome() {
   homeStale = false
   void loadHome()
 }
+// The home keeps its own copies of the topics. Whether an edit was stored can also be known only once the home is back.
+watch(editedTopic, () => {
+  homeStale = true
+  refreshStaleHome()
+})
 onShow(() => {
   // A board link on another page stages its target before switchTab, which carries no query (P2.10).
   const { pendingBoard, pendingView, pendingSearch } = communityNavigation
@@ -1558,9 +1574,18 @@ const commentSubmitting = ref(false)
 // it was written after all.
 const replyFailed = ref(false)
 let failedReply: FailedReply | null = null
+// The reply that failed send was kept as answering: that send may have gone to the update itself
+// while the reply was still to be looked up, and a retry is for the box as it was then.
+let failedReplyTarget: string | null = null
 watch(commentText, typed => {
   // The line belongs to the text that failed, not to whatever is typed next.
   if (replyFailed.value && typed !== failedReply?.typed) replyFailed.value = false
+})
+// Somebody the reader blocks is not answered any more: what is typed stays, as a reply to the update.
+// Not while a send is out or its outcome is unknown, since that send named the reply.
+watch(() => !commentSubmitting.value && !replyFailed.value
+  && !!replyTo.value && blockedIds.value.has(replyTo.value.user_id), blocked => {
+  if (blocked) replyTo.value = null
 })
 let commentSheetEpoch = 0
 // After a reply is removed the list and the count are read again. This moves when such a read
@@ -2373,11 +2398,10 @@ function onSharePost(post: Post) {
   const url = `${origin}/share-post/${post.id}`
   // An update that is only photos or linked items has one space for its text, so there may be
   // nothing to quote: the line then names the community, as the topic page's does.
-  const preview = (post.title || post.content).trim().slice(0, 60).replace(/\n/g, ' ') || t('share.plaza')
-  uni.setClipboardData({
-    data: `${preview}…\n${url}`,
-    success: () => uni.showToast({ title: t('plaza.contentCopied'), icon: 'success' }),
-  })
+  const words = (post.title || post.content).trim()
+  const preview = (words.slice(0, 60).replace(/\n/g, ' ') || t('share.plaza')) + (words.length > 60 ? '\u2026' : '')
+  // As on the topic page: the share sheet, else a copy; nothing awaited before it.
+  void shareListing({ title: preview, text: preview, url }, t, 'plaza.contentCopied')
 }
 
 // D-70 V4: the reply a returning reader was answering, from the opening of their sheet until its
@@ -2392,6 +2416,26 @@ const replyTargetPending = computed(() => !!commentingPost.value
   && returnedReplyTo.value?.sheet === commentSheetEpoch
   && (loadingComments.value || !commentsError.value))
 
+// D-75 item 2: what is typed in the sheet and not sent stays in this browser for the account, by
+// update, as on its topic page. keepToken is taken when the sheet opens; signed out nothing is kept.
+// Closing the sheet empties the box only once no sheet is open, so what was typed stays kept.
+let keepToken: AccountRequestToken | null = null
+watch([commentText, () => replyTo.value?.id || returnedReplyTo.value?.id || null], ([typed, replyToId], [typedBefore, answeredBefore]) => {
+  const post = commentingPost.value
+  // Locked, or a restricted account: the lookup of the reply answered is given up, and what is kept
+  // for later stays as it is.
+  if (!post || post.locked_at || replyRestricted.value) return
+  // Only the reply answered has changed. The topic page open above may have kept something since: a text typed later
+  // stays. And when the sheet let the reply go by itself (its person was blocked, or it is gone), only what this box kept
+  // goes on without it: not a text sent from there, nor one that answers another reply by now.
+  if (typed === typedBefore) {
+    const kept = readKept(keepToken, `reply:${post.id}`)
+    const letGo = !replyToId && !comments.value.some(comment => comment.id === answeredBefore && !blockedIds.value.has(comment.user_id))
+    if (letGo ? kept?.text !== typed || kept.replyToId !== answeredBefore : !!kept && kept.text !== typed) return
+  }
+  writeKept(keepToken, `reply:${post.id}`, typed ? { text: typed, replyToId } : null)
+})
+
 // `draft` is text to open the box with: a reply that came back with a sign-in (D-70 V4). It is
 // in the box before the replies are asked for, so nothing typed while they load is replaced.
 // `replyToId` is the reply that draft answered. It is noted for this opening of the sheet before
@@ -2405,6 +2449,13 @@ async function openComments(post: Post, draft = '', replyToId: string | null = n
     return
   }
   await awaitAuthReady()
+  // D-75 item 2: without a draft handed in, the box opens with what was typed here and not sent.
+  keepToken = currentUser.value ? captureAccountRequest(currentUser.value.id) : null
+  const kept = draft || replyToId ? null : readKept(keepToken, `reply:${post.id}`)
+  if (kept) {
+    draft = kept.text
+    replyToId = kept.replyToId ?? null
+  }
   const sheet = ++commentSheetEpoch
   commentText.value = draft
   replyTo.value = null
@@ -2499,11 +2550,13 @@ async function restoreReplyTarget() {
   const returned = returnedReplyTo.value
   if (!returned || loadingComments.value || commentsError.value) return
   const post = commentingPost.value
-  // Restricted, or closed meanwhile: the notice stands where the box would be.
-  if (returned.sheet !== commentSheetEpoch || !post || replyRestricted.value || post.locked_at) {
+  if (returned.sheet !== commentSheetEpoch || !post) {
     returnedReplyTo.value = null
     return
   }
+  // Restricted, or closed meanwhile: the notice stands where the box would be. The reply stays noted,
+  // as what is kept does, so a send once that is over still goes to it.
+  if (replyRestricted.value || post.locked_at) return
   let answered: PostComment | null | undefined = comments.value.find(comment => comment.id === returned.id) ?? null
   if (!answered && earlierComments.value !== 'end') {
     // Nothing more is read for an update whose author the reader has blocked.
@@ -2513,14 +2566,24 @@ async function restoreReplyTarget() {
     if (answered === undefined || !shown() || returnedReplyTo.value !== returned) return
   }
   const loaded = comments.value.find(comment => comment.id === returned.id)
+  const blocked = !!answered && blockedIds.value.has(answered.user_id)
   // Read by its id but further back than the replies read so far. A list read back to the first
   // reply without it means it is gone.
-  if (answered && !loaded && earlierComments.value !== 'end') return
+  if (answered && !blocked && !loaded && earlierComments.value !== 'end') return
   returnedReplyTo.value = null
-  if (loaded) replyTo.value = loaded
+  if (blocked) {
+    const title = t(hasVisibleText(commentText.value) ? 'plaza.replyTargetBlocked' : 'plaza.blockedAuthor')
+    uni.showToast({ title, icon: 'none', duration: 3500 })
+  } else if (loaded) replyTo.value = loaded
   // Not there to read any more. The text stays, as a reply to the update.
   else uni.showToast({ title: t('plaza.replyTargetGone'), icon: 'none', duration: 3500 })
 }
+
+// A lookup given up while the account was restricted or the update closed runs again once that is over:
+// the reply stays noted meanwhile, and Send would stay held by it.
+watch(() => replyRestricted.value || !!commentingPost.value?.locked_at, (held, wasHeld) => {
+  if (wasHeld && !held && returnedReplyTo.value) void restoreReplyTarget()
+})
 
 /*
  * D-70 V4: a signed-out reader's reply, back with the account that signed in. The sheet it was
@@ -2636,20 +2699,33 @@ function onCommentKeydown(e: KeyboardEvent) {
   onSubmitComment()
 }
 
-async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
+async function onSubmitComment(_event?: unknown, retry?: FailedReply, pressed?: () => boolean) {
+  // Send while "Didn't send" stands under this same text settles it as the line does: the thread says
+  // whether that send was stored before anything goes out again.
+  if (!retry && replyFailed.value && failedReply && commentText.value === failedReply.typed) return retryReply(true)
   await awaitAuthReady()
+  // Send pressed while a reply waited to be retried goes on only with the box as it was at the press.
+  if (pressed && !pressed()) return
   if (retry && (failedReply !== retry || !isAccountRequestCurrent(retry.token)
-    || commentText.value !== retry.typed || (replyTo.value?.id ?? null) !== retry.replyToId)) return
+    || commentText.value !== retry.typed || (replyTo.value?.id || returnedReplyTo.value?.id || null) !== failedReplyTarget)) return
   if (!requireAuth({
     kind: 'reply', postId: commentingPost.value?.id ?? '', text: commentText.value, replyToId: replyTo.value?.id ?? null,
   }) || !currentUser.value) return
   if (replyRestricted.value) return
   if (!hasVisibleText(commentText.value) || !commentingPost.value) return
   if (commentSubmitting.value) return
+  // The sheet stays open over a profile, and the update's author can be blocked there. As on the topic page nothing goes to
+  // them any more. What is typed stays, for when they are unblocked.
+  if (blockedIds.value.has(commentingPost.value.user_id)) {
+    uni.showToast({ title: t('plaza.blockedAuthor'), icon: 'none' })
+    return
+  }
   // D-70 V4: the box holds a reply that came back with a sign-in, and the reply it answered is
   // looked up once this sheet's replies have been read. They are still on their way: sent now, the
   // text would go to the update itself. If they cannot be read, it is sent as it stands.
   if (replyTargetPending.value) return
+  // The reply the text answers, also one still to be looked up: a send that fails keeps it.
+  const keptReplyToId = replyTo.value?.id || returnedReplyTo.value?.id || null
   // A send starts here. Whatever it carries, the returned draft no longer waits for that reply: a
   // later read of the replies must not hold the next send, nor put the reply on the next text.
   returnedReplyTo.value = null
@@ -2659,6 +2735,8 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
   const me = currentUser.value
   const commentAccountToken = captureAccountRequest(me.id)
   const postId = commentingPost.value.id
+  // D-75 item 2: what is sent is no longer kept; a send that fails writes it back below.
+  writeKept(commentAccountToken, `reply:${postId}`, null)
   const sheetEpoch = commentSheetEpoch
   const reply = replyTo.value
   const knownIds = comments.value.map(comment => comment.id)
@@ -2712,6 +2790,10 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
     uni.showToast({ title: t('plaza.commented'), icon: 'success' })
   } catch (err: any) {
     if (!isAccountRequestCurrent(commentAccountToken)) return
+    // Also when the sheet was closed meanwhile, unless something newer is kept for the update by now.
+    if (!readKept(commentAccountToken, `reply:${postId}`)) {
+      writeKept(commentAccountToken, `reply:${postId}`, { text: rawText, replyToId: keptReplyToId })
+    }
     if (sheetEpoch !== commentSheetEpoch) return
     const i = comments.value.findIndex(x => x.id === tempId)
     if (i !== -1) comments.value.splice(i, 1)
@@ -2725,6 +2807,12 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
     if (restored) {
       commentText.value = rawText
       replyTo.value = reply
+      // The reply still to be looked up comes back with the text, and is searched at once in
+      // replies that can be read by now: Send would wait for it otherwise.
+      if (!reply && keptReplyToId) {
+        returnedReplyTo.value = { id: keptReplyToId, sheet: sheetEpoch }
+        void restoreReplyTarget()
+      }
     }
     if (restored && mutationCommitState(err) === 'unknown') {
       // The request went out and no answer says what became of it: a dropped
@@ -2735,6 +2823,7 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
         text: text.trim(), typed: rawText, token: commentAccountToken,
         replyToId: replyToId ?? null, parentId: parentId ?? null, knownIds,
       }
+      failedReplyTarget = keptReplyToId
       replyFailed.value = true
     } else {
       uni.showToast({
@@ -2749,33 +2838,95 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply) {
   }
 }
 
-async function retryReply() {
+async function retryReply(sendChangedBox?: unknown) {
+  // Send passes true. The account, this page, the text and the reply the box answered at that press are
+  // what goes on: they are checked after each wait, and if any of them has changed nothing is sent and the
+  // box stays as it is. The line's own tap passes its event.
+  const sendBox = sendChangedBox === true
   if (replyRestricted.value) return
   const failed = failedReply
   const target = commentingPost.value
   if (!failed || !target || commentSubmitting.value || !isAccountRequestCurrent(failed.token)) return
   const sheetEpoch = commentSheetEpoch
   const shown = () => isAccountRequestCurrent(failed.token) && sheetEpoch === commentSheetEpoch
+  const pressed = { text: commentText.value, answering: replyTo.value?.id || returnedReplyTo.value?.id || null }
+  const asPressed = () => shown()
+    && commentText.value === pressed.text && (replyTo.value?.id || returnedReplyTo.value?.id || null) === pressed.answering
   const listEpoch = commentListEpoch
   commentSubmitting.value = true
+  let stored = false
   try {
     // The failed send may have been written after all, its answer lost on the
     // way back. The thread says which: a reply that is there is shown, and only
     // one that is not is sent again.
-    const found = await findFailedReply(failed, target, { comments, earlierComments, commentsError, commentText, replyTo }, fetchComments,
+    // Pressed with Send, the box is emptied below only as it was at the press; the shared check gets a
+    // box of its own to leave alone.
+    const found = await findFailedReply(failed, target, { comments, earlierComments, commentsError, commentText: sendBox ? ref('') : commentText, replyTo }, fetchComments,
       () => shown() && listEpoch === commentListEpoch)
     if (found === null) return
     if (found) {
       failedReply = null
       replyFailed.value = false
+      // That send was the reply. The box as the send left it (its text, answering the reply it was kept
+      // for, or nothing, as that send went) is emptied, also when that reply has been found again since;
+      // a box the reader has changed stays as it is.
+      const answering = replyTo.value?.id || returnedReplyTo.value?.id || null
+      if ((!sendBox || asPressed()) && commentText.value === failed.typed && (answering === failedReplyTarget || answering === failed.replyToId)) {
+        commentText.value = ''
+        replyTo.value = null
+      }
+      // Nothing waits for the reply it answered any more.
+      returnedReplyTo.value = null
       uni.showToast({ title: t('plaza.commented'), icon: 'success' })
-      return
+      stored = true
     }
   } catch {
-    // The thread cannot be read either. The line stays, to be tapped again.
+    // The thread cannot be read either. The line stays, to be tapped again; a press of Send says so.
+    if (sendBox && shown()) uni.showToast({ title: t('error.loadFailed'), icon: 'none' })
     return
   } finally {
     if (shown()) commentSubmitting.value = false
+  }
+  if (stored) {
+    // A box the reader had changed before pressing Send goes out on its own, as it was at the press.
+    if (sendBox && commentText.value && asPressed()) await onSubmitComment(undefined, undefined, asPressed)
+    return
+  }
+  // Not written: nothing is sent again to an author who has been blocked since. The line stays, as the text does.
+  if (blockedIds.value.has(target.user_id)) {
+    uni.showToast({ title: t('plaza.blockedAuthor'), icon: 'none' })
+    return
+  }
+  // Its person has been blocked since: it is not sent to them again.
+  if (replyTo.value && blockedIds.value.has(replyTo.value.user_id)) {
+    failedReply = null
+    replyFailed.value = false
+    const title = t(hasVisibleText(commentText.value) ? 'plaza.replyTargetBlocked' : 'plaza.blockedAuthor')
+    uni.showToast({ title, icon: 'none', duration: 3500 })
+    return
+  }
+  // The reply the text answers is looked up in the replies just read, so the send goes to it.
+  await restoreReplyTarget()
+  // Changed while the thread was read or the reply looked up: nothing is sent, the box stays as it is.
+  if (sendBox && !asPressed()) return
+  // Not known yet (a read of the replies still out, or an earlier page that could not be read): the
+  // line stays, to be tapped again.
+  if (replyTargetPending.value) {
+    // Under a restriction or a closed update the notice says why; the line waits for that to end.
+    if (!replyRestricted.value && !commentingPost.value?.locked_at) uni.showToast({ title: t('error.loadFailed'), icon: 'none' })
+    return
+  }
+  // That send is known not to be there. A box that is no longer as it left it, answering another reply
+  // or one that is gone (said so above), is not that send: the line closes, and the box stays for a
+  // send of its own.
+  if (commentText.value !== failed.typed || (replyTo.value?.id || returnedReplyTo.value?.id || null) !== failedReplyTarget) {
+    if (failedReply === failed) {
+      failedReply = null
+      replyFailed.value = false
+    }
+    // Send was pressed for that box: it goes out as it was at the press.
+    if (sendBox) await onSubmitComment(undefined, undefined, asPressed)
+    return
   }
   await onSubmitComment(undefined, failed)
 }
@@ -2790,6 +2941,8 @@ async function onCommentTap(c: PostComment) {
   }) || !currentUser.value) return
   if (replyRestricted.value || commentingPost.value?.locked_at || isPendingComment(c)) return
   replyTo.value = c
+  // A reply the reader picks replaces one still to be looked up.
+  returnedReplyTo.value = null
   inputFocused.value = true
 }
 
@@ -2847,6 +3000,7 @@ async function onCommentLongPress(c: PostComment) {
   const reply = () => {
     if (replyRestricted.value) return
     replyTo.value = c
+    returnedReplyTo.value = null
     inputFocused.value = true
   }
   const confirmDelete = () => uni.showModal({
@@ -3528,7 +3682,15 @@ function promptReport(targetType: 'post' | 'user' | 'item' | 'comment', targetId
   width: 28px; height: 28px; border-radius: 50%; background: var(--ink-soft);
   display: flex; align-items: center; justify-content: center;
 }
-.as-list { flex: 1; padding: 8px 16px 16px; }
+/* uni-scroll-view is width: 100%; its side padding must stay inside that width. The sheet grows with
+   its rows; at its upper limit (the sheet's, less the 56.5px title bar and the safe area) the list
+   scrolls: uni's inner scroller inherits this max-height. The space above and below the rows is on
+   .as-list-body, so that scroller does not reach past the list. */
+.as-list {
+  flex: 1; padding: 0 16px; box-sizing: border-box;
+  max-height: calc(min(70vh, max(0px, calc(var(--sheet-visible-height, 100vh) - 16px))) - 56.5px - env(safe-area-inset-bottom));
+}
+.as-list-body { padding: 8px 0 16px; }
 .as-empty { text-align: center; color: var(--text-muted); padding: 32px 0; font-size: 13px; }
 .as-item {
   display: flex; align-items: center; gap: 12px;
@@ -3551,6 +3713,7 @@ function promptReport(targetType: 'post' | 'user' | 'item' | 'comment', targetId
 .cs-name { font-size: 13px; font-weight: 600; color: var(--text-primary); }
 .cs-time { font-size: 11px; color: var(--text-subtle); }
 .cs-content { font-size: 14px; color: var(--text-primary); line-height: 1.45; margin-top: 2px; display: block; word-break: break-word; }
+.cs-folded { font-size: 13px; color: var(--text-subtle); }
 .cs-actions {
   display: flex;
   align-items: center;

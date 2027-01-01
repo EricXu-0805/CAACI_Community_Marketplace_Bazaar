@@ -15,7 +15,7 @@
       new-publish flow's muscle memory. No top-bar Save action.
     -->
     <view v-if="editReady" class="header">
-      <view class="back-btn" role="button" :aria-label="t('a11y.back')" @click="goBack">
+      <view class="back-btn" role="button" :aria-label="t('a11y.back')" @click="onBack">
         <UIcon name="chevron-left" size="xs" color="accent-primary" />
       </view>
       <text class="header-title" role="heading" aria-level="1">{{ t(form.listingType === 'wanted' ? 'publish.editWantedTitle' : 'publish.editTitle') }}</text>
@@ -222,6 +222,7 @@ import { mutationCommitState, mutationOutcomeError, shouldCompensateMutationFail
 import { friendlyErrorMessage, navigateBackOr, PUBLISHABLE_CATEGORIES } from '../../utils'
 import { hasVisibleText } from '../../utils/communityEvents'
 import { DIALOG_WARN } from '../../utils/dialogColors'
+import { createLeaveDialog } from '../../utils/leaveDialog'
 import { captureException } from '../../utils/sentry'
 import type { Item, ItemCategory, ItemCondition } from '../../types'
 import type { ImageDim } from '../../types'
@@ -234,6 +235,7 @@ import ListingPreview from '../../components/ListingPreview.vue'
 import ListingCategoryFields from '../../components/ListingCategoryFields.vue'
 import { emptyListingDetailForm, hasCategoryDetails, listingDetailsFromForm, listingDetailsError, listingDetailFormFromValue, departureError } from '../../utils/listingDetails'
 import PickupLocationField from '../../components/PickupLocationField.vue'
+import { leaveForm, takeLeftForm } from '../../composables/keptInput'
 import {
   captureAccountRequest,
   isAccountRequestCurrent,
@@ -447,6 +449,25 @@ async function commitEditWithCompatibleRetry(
 }
 
 function goBack() { navigateBackOr(() => uni.switchTab({ url: '/pages/profile/index' })) }
+
+/*
+ * What the seller can change, as it stood when the form was shown or last saved. The back button
+ * asks before anything else is thrown away.
+ */
+let openedForm = ''
+const leaveDialog = createLeaveDialog(t)
+function formState() { return JSON.stringify({ form, imageList: imageList.value }) }
+
+function onBack() {
+  if (submitting.value) return
+  if (!editReady.value || formState() === openedForm) { goBack(); return }
+  const accountToken = editPageAccountToken
+  leaveDialog.ask(() => {
+    if (!accountToken || editPageAccountToken !== accountToken || !isAccountRequestCurrent(accountToken)) return
+    openedForm = formState()
+    goBack()
+  })
+}
 
 /*
  * Fire-and-forget bilingual filler — same pattern as publish/index.vue.
@@ -695,6 +716,17 @@ async function prepareEditPage(itemId: string) {
       const dim = item.image_dimensions?.[index]
       return dim && dim.w > 0 && dim.h > 0 ? dim : { w: 0, h: 0 }
     })
+    openedForm = formState()
+    const left = takeLeftForm<LeftEditForm>(accountToken, `edit:${itemId}`)
+    if (left?.openedForm === openedForm) {
+      Object.assign(form, left.form)
+      // After the location's watch has cleared them for the restored address.
+      streetVerification.value = left.streetVerification
+      detectedLocationLabel.value = left.detectedLocationLabel
+      imageList.value = left.imageList
+      imageDimensions.value = left.imageDimensions
+      uni.showToast({ title: t('publish.draftRestored'), icon: 'none' })
+    }
     editReady.value = true
   } catch (err) {
     if (
@@ -716,6 +748,7 @@ async function prepareEditPage(itemId: string) {
 
 const stopAccountTransitionListener = onAccountTransition(() => {
   resetEditPrivateState()
+  leaveDialog.close()
   // Anonymous settlement must resume the auth gate too, after invalidating
   // the old preparation, so an expired session reaches login instead of hanging.
   if (editPageVisible && routeEditId) {
@@ -725,10 +758,23 @@ const stopAccountTransitionListener = onAccountTransition(() => {
   }
 })
 
+/* A changed form left by browser Back, a swipe or the sidebar, which cannot be stopped. */
+type LeftEditForm = {
+  openedForm: string; form: typeof form; imageList: string[]; imageDimensions: ImageDim[]
+  streetVerification: typeof streetVerification.value; detectedLocationLabel: string
+}
+
 function destroyEditPage() {
   cancelDetection()
   if (editPageDestroyed) return
   editPageDestroyed = true
+  leaveDialog.close()
+  if (editReady.value && formState() !== openedForm) {
+    leaveForm(editPageAccountToken, `edit:${editId.value}`, {
+      ...JSON.parse(formState()), openedForm, imageDimensions: [...imageDimensions.value],
+      streetVerification: streetVerification.value, detectedLocationLabel: detectedLocationLabel.value,
+    })
+  }
   // uni-app can defer Vue unmount after the native page has already left the
   // stack. Invalidate every pending fetch/timer in onUnload itself so an old
   // edit page cannot navigateBack from whatever route is now visible.
@@ -1053,6 +1099,9 @@ async function onSubmit() {
       { ...payload },
       submitAccountToken,
     )
+    // A form left by browser Back during this Save and not yet taken by a newer page is dropped now
+    // that the Save is stored; one a newer page has taken stays there.
+    takeLeftForm(submitAccountToken, `edit:${updatedItem.id}`)
     if (!operationStillOwned()) {
       throw mutationOutcomeError(new Error('Account changed after item edit'), 'committed')
     }
@@ -1071,6 +1120,7 @@ async function onSubmit() {
     unconfirmedImageUrls.clear()
     loadedTitle.value = updatedItem.title
     loadedDescription.value = updatedItem.description
+    openedForm = formState()
     if (removedImages.length > 0) {
       try {
         await removeOwnedItemImages(removedImages, {

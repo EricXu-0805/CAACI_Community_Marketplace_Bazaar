@@ -1,6 +1,8 @@
 import { test, expect, type Page } from '@playwright/test'
 import { supabaseRefForBuild } from './supabase-ref'
 import { CURRENT_CONSENT_VERSION } from '../src/legal'
+import en from '../src/composables/i18n/messages/en'
+import zh from '../src/composables/i18n/messages/zh'
 
 // Mocked HTTP sessions must never reach the hosted Realtime service.
 test.beforeEach(async ({ page }) => {
@@ -235,6 +237,122 @@ test('a genuinely empty account still gets its designed empty state', async ({ p
   const joined = (await visibleText(page, 'pages/my-items/index')).join(' | ')
   expect(joined, 'the empty state disappeared instead of being made conditional').toMatch(CLAIMS_EMPTY)
   expect(joined, 'a healthy empty account must not be reported as a failure').not.toMatch(/Failed to load/i)
+})
+
+const EMPTY_ACTIONS = [
+  { label: 'inbox', route: 'pages/messages/index', scope: '.empty', key: 'discovery.browse', target: 'pages/index/index', endpoint: 'conversations' },
+  { label: 'listed grid', route: 'pages/my-items/index', scope: '#my-items-panel', key: 'home.publishSell', target: 'pages/publish/index', endpoint: 'items' },
+  { label: 'saved grid', route: 'pages/my-items/index?tab=saved', scope: '#my-items-panel', key: 'discovery.browse', target: 'pages/index/index', endpoint: 'favorites' },
+  { label: 'profile listings', route: 'pages/profile/index', scope: '#profile-listings-panel', key: 'home.publishSell', target: 'pages/publish/index', endpoint: 'items' },
+  { label: 'profile favorites', route: 'pages/profile/index', scope: '.empty-mini', key: 'discovery.browse', target: 'pages/index/index', endpoint: 'favorites' },
+] as const
+
+for (const lang of ['en', 'zh'] as const) {
+  const words = lang === 'en' ? en : zh
+  for (const surface of EMPTY_ACTIONS) {
+    test(`empty action: ${surface.label} opens its next page in ${lang}`, async ({ page }) => {
+      await seedSession(page)
+      await page.addInitScript(value => localStorage.setItem('lang', value), lang)
+      await serve(page, { failReads: false })
+      await page.goto(`/#/${surface.route}`)
+      const action = page.locator(surface.scope).getByRole('button', { name: words[surface.key], exact: true })
+      await expect(action).toBeVisible()
+      await action.click()
+      await expect(page).toHaveURL(surface.target === 'pages/index/index' ? /#\/$/ : new RegExp(`#/${surface.target}$`))
+      if (surface.target === 'pages/index/index') await expect(page.locator('.feed-mode')).toBeVisible()
+      if (surface.key === 'home.publishSell') {
+        await expect(page.locator('.lt-seg.on')).toContainText(words['publish.typeSell'])
+      }
+    })
+  }
+}
+
+for (const route of ['pages/my-items/index', 'pages/profile/index']) {
+  test(`empty action: selling starts fresh after a wanted form from ${route}`, async ({ page }) => {
+    await seedSession(page)
+    await serve(page, { failReads: false })
+    await page.goto('/#/pages/index/index')
+    await page.getByRole('tab', { name: en['home.tabWanted'], exact: true }).click()
+    await page.locator('.cat-bar').getByRole('button', { name: en['cat.rideshare'], exact: true }).click()
+    await page.locator('.feed-publish').click()
+    await expect(page.locator('.lt-seg.on')).toContainText(en['publish.typeWanted'])
+    await page.evaluate(url => {
+      const navigation = (window as any).uni
+      return url === '/pages/profile/index' ? navigation.switchTab({ url }) : navigation.navigateTo({ url })
+    }, `/${route}`)
+    const action = page.locator('.empty, .empty-mini').getByRole('button', { name: en['home.publishSell'], exact: true })
+    await expect(action).toBeVisible()
+    await action.click()
+    await expect(page.locator('.lt-seg.on')).toContainText(en['publish.typeSell'])
+    await expect(page.locator('.field-value').first()).not.toContainText(en['cat.rideshare'])
+  })
+
+  test(`empty action: a restricted account stays on ${route}`, async ({ page }) => {
+    await seedSession(page)
+    await serve(page, { failReads: false })
+    await page.route('**/rest/v1/rpc/get_my_profile', route => route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({ ...PROFILE, suspension_level: 2, suspended_until: '2099-01-01T00:00:00Z' }),
+    }))
+    await page.goto(`/#/${route}`)
+    const action = page.locator('.empty, .empty-mini').getByRole('button', { name: en['home.publishSell'], exact: true })
+    await expect(action).toBeVisible()
+    await action.click()
+    await expect(page.locator('.uni-simple-toast__text')).toBeVisible()
+    await expect(page).toHaveURL(new RegExp(`#/${route}$`))
+  })
+}
+
+for (const surface of EMPTY_ACTIONS) {
+  for (const state of ['loading', 'failed', 'row'] as const) {
+    test(`empty action control: ${surface.label} has no action while ${state}`, async ({ page }) => {
+      await seedSession(page)
+      await serve(page, { failReads: false })
+      let release!: () => void
+      const held = new Promise<void>(resolve => { release = resolve })
+      await page.route(`**/rest/v1/${surface.endpoint}?**`, async route => {
+        if (state === 'loading') await held
+        const row = surface.endpoint === 'favorites'
+          ? { item_id: SAVED_ITEM_ID, item: SAVED_ITEM_ROW }
+          : surface.endpoint === 'conversations'
+            ? { id: COMMENT_ID, buyer_id: UID, seller_id: SAVED_ITEM_ROW.user_id, buyer: PROFILE, seller: SAVED_ITEM_ROW.profile, item: SAVED_ITEM_ROW, latest_messages: [], created_at: OWNED_ITEM_ROW.created_at, last_message_at: OWNED_ITEM_ROW.created_at }
+            : OWNED_ITEM_ROW
+        await route.fulfill({
+          status: state === 'failed' ? 503 : 200,
+          contentType: 'application/json',
+          body: JSON.stringify(state === 'failed' ? { message: 'unavailable' }
+            : state === 'row' && !new URL(route.request().url()).searchParams.get('id')?.startsWith('gt.') ? [row] : []),
+        })
+      })
+      const requested = page.waitForRequest(request => new URL(request.url()).pathname.endsWith(`/rest/v1/${surface.endpoint}`))
+      await page.goto(`/#/${surface.route}`)
+      await requested
+      try {
+        if (state === 'loading') {
+          await expect(page.locator(surface.endpoint === 'conversations' ? '.conv-skel' : `${surface.scope}[aria-busy=true]`).first()).toBeVisible()
+        } else if (state === 'failed') {
+          await expect(page.locator(surface.scope).getByText(en['error.loadFailed'], { exact: true })).toBeVisible()
+        } else {
+          await expect(page.locator(surface.endpoint === 'conversations' ? '.conv-row' : surface.scope === '.empty-mini' ? '.fav-card' : `${surface.scope} .card, ${surface.scope} .horz-card`).first()).toBeVisible()
+        }
+        await expect(page.locator(surface.scope).getByRole('button', { name: en[surface.key], exact: true })).toHaveCount(0)
+      } finally {
+        release()
+      }
+    })
+  }
+}
+
+test('empty action control: sold tabs have no next action', async ({ page }) => {
+  await seedSession(page)
+  await serve(page, { failReads: false })
+  await page.goto('/#/pages/my-items/index?tab=sold')
+  await expect(page.locator('#my-items-panel .empty-text')).toBeVisible()
+  await expect(page.locator('#my-items-panel [role=button]')).toHaveCount(0)
+  await page.goto('/#/pages/profile/index')
+  await page.getByRole('tab', { name: en['profile.tabSold'], exact: true }).click()
+  await expect(page.locator('#profile-listings-panel .empty-mini-text')).toBeVisible()
+  await expect(page.locator('#profile-listings-panel [role=button]')).toHaveCount(0)
 })
 
 test('profile preserves saved rows when listings fail, and retry never flashes a healthy empty listing', async ({ page }) => {

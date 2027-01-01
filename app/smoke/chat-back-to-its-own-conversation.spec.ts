@@ -161,6 +161,8 @@ async function chats(page: Page) {
       if (url.searchParams.get('id')?.startsWith('gt.')) data = []
       else if (eq('id')) data = [conversation(eq('id')!)]
       else if (eq('is_direct') === 'true') data = [conversation(DIRECT)]
+      // The listing's contact button looks its conversation up by listing.
+      else if (eq('item_id')) data = eq('item_id') === ITEM ? [conversation(LISTING)] : []
       // In id order, as the keyset read of the conversation list expects.
       else data = [conversation(LISTING), conversation(DIRECT)]
     } else if (path.endsWith('/messages')) {
@@ -217,6 +219,8 @@ async function chats(page: Page) {
     markUnread(conversation: string) { markedUnread.add(conversation) },
     /** The seller sells the listing from another screen. Nothing pushes that to the page. */
     sellItem() { item.status = 'sold' },
+    /** The sale is taken back. Nothing pushes that to the page either. */
+    takeBackSale() { item.status = 'active' },
     /** The other person sends a message: stored, then pushed to every channel that subscribed to it. */
     deliver(conversation: string, content: string): Row {
       const row: Row = {
@@ -521,6 +525,25 @@ test('a listing sold while its chat lies under the listing page is shown sold ba
   await expect(shown(page, '.offer-btn')).toHaveCount(0)
 })
 
+test('a listing sold, then taken back, on the page above its chat is shown so back on the chat', async ({ page }) => {
+  const state = await chats(page)
+  await page.goto(`/#/pages/chat/index?id=${LISTING}`)
+  await expect(shown(page, '.message-list')).toContainText('Listing message 24')
+  await expect(shown(page, '.offer-btn')).toBeVisible()
+
+  await openListingPage(page)
+  state.sellItem()
+  await backFromListingPage(page)
+  await expect(shown(page, '.item-card .ic-sold')).toHaveText(en['status.sold'])
+  await expect(shown(page, '.offer-btn')).toHaveCount(0)
+
+  await openListingPage(page)
+  state.takeBackSale()
+  await backFromListingPage(page)
+  await expect(shown(page, '.offer-btn')).toBeVisible()
+  await expect(shown(page, '.item-card .ic-sold')).toHaveCount(0)
+})
+
 test('a message that arrives under the listing page is read once the chat is back in front', async ({ page }) => {
   const state = await chats(page)
   await page.goto(`/#/pages/chat/index?id=${LISTING}`)
@@ -530,14 +553,18 @@ test('a message that arrives under the listing page is read once the chat is bac
   await expect.poll(() => state.receipts(LISTING)).toBe(1)
   await openListingPage(page)
 
+  const toasts = await recordToasts(page)
   const arrived = state.deliver(LISTING, 'Arrived on the listing page')
   await expect.poll(() => inTimeline(page, arrived.id)).toBe(true)
+  await expect.poll(() => inboxPreview(page, LISTING)).toBe(arrived.content)
+  expect(await toasts(), 'a notice while the listing page is in front').toEqual([en['msg.newMessage']])
   await receiptsSettled(page, LISTING)
   expect(state.receipts(LISTING), 'a receipt while the listing page is in front').toBe(1)
 
   await backFromListingPage(page)
   await expect(shown(page, '.message-list').getByText(arrived.content, { exact: true })).toBeInViewport({ ratio: 1 })
   await expect.poll(() => state.receipts(LISTING)).toBe(2)
+  expect(await toasts()).toEqual([en['msg.newMessage']])
 })
 
 test('a chat closed by a block opens again when the block is lifted before coming back', async ({ page }) => {
@@ -552,7 +579,7 @@ test('a chat closed by a block opens again when the block is lifted before comin
   await page.getByText(en['chat.blockUser'], { exact: true }).click()
   await page.locator('.uni-modal__btn_primary').click()
   await expect(shown(page, '.blocked-state')).toBeVisible()
-  // The profile has no way to lift a block; the shared block list is what the chat follows.
+  // The block is lifted in the shared block list directly; this test covers only the chat following it.
   await page.evaluate(async (id) => {
     const modulePath = '/src/composables/useModeration.ts'
     const { useModeration } = await import(modulePath)
@@ -587,6 +614,19 @@ test('a conversation marked unread, covered before it has opened, is read once t
   await expect.poll(() => state.receipts(LISTING)).toBe(1)
   await receiptsSettled(page, LISTING)
   expect(state.receipts(LISTING)).toBe(1)
+})
+
+test('contact on a listing opened from its chat goes back to that chat, with its draft', async ({ page }) => {
+  await chats(page)
+  await page.goto(`/#/pages/chat/index?id=${LISTING}`)
+  await expect(shown(page, '.message-list')).toContainText('Listing message 24')
+  await shown(page, '.msg-input textarea').fill('A draft for the listing chat')
+  await openListingPage(page)
+
+  await page.getByRole('button', { name: en['detail.chat'], exact: true }).filter({ visible: true }).click()
+  await expect(page).toHaveURL(new RegExp(`pages/chat/index\\?id=${LISTING}`))
+  await expect.poll(() => openPages(page), 'the chat was opened a second time').toBe(1)
+  await expect(shown(page, '.msg-input textarea')).toHaveValue('A draft for the listing chat')
 })
 
 test('a history that does not load on opening is reported as not loaded', async ({ page }) => {

@@ -44,7 +44,7 @@ function pageScript(path) {
 // The real usePlaza, the way plaza-following-feed.test.mjs runs it: what it imports is handed in.
 function plaza(supabase, currentUser, account) {
   const mocks = {
-    ref: Vue.ref, useSupabase: () => ({ supabase }), useAuth: () => ({ currentUser }),
+    ref: Vue.ref, shallowRef: Vue.shallowRef, useSupabase: () => ({ supabase }), useAuth: () => ({ currentUser }),
     useI18n: () => ({ t: key => key, lang: Vue.ref('en') }),
     onAccountTransition: () => {}, sanitizePostResources: post => post, ...account,
     // The checks a reply goes through before it is written: each lets it pass.
@@ -123,7 +123,9 @@ function page(path, replies = [OWN, ...UNDER, OTHER]) {
     // meanwhile (D-70 V4). No draft came back here.
     returnedReplyTo: Vue.ref(null), returnedReplyToId: Vue.ref(''), replyTargetPending: Vue.ref(false),
     commentListEpoch: 0,
-    replyRestricted: Vue.ref(false), replyTo: Vue.ref(null), inputFocused: Vue.ref(false),
+    // A reply kept in this browser (D-75 item 2): nothing is kept here.
+    keepToken: null, sendingText: null, keptReplyId: () => '', readKept: () => null, writeKept() {},
+    replyRestricted: Vue.ref(false), authorBlocked: Vue.ref(false), blockedIds: Vue.ref(new Set()), replyTo: Vue.ref(null), inputFocused: Vue.ref(false),
     isPendingComment: () => false, promptReport() {}, promptReportUser() {},
     DIALOG_DANGER: '', DIALOG_INK: '',
     friendlyErrorMessage: error => String(error?.message),

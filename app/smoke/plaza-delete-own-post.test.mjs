@@ -63,7 +63,7 @@ function fixture() {
   })
   // The real usePlaza, the way community-reply-delete-reread.test.mjs runs it: what it imports is handed in.
   const mocks = {
-    ref: Vue.ref, useSupabase: () => ({ supabase: db.supabase }),
+    ref: Vue.ref, shallowRef: Vue.shallowRef, useSupabase: () => ({ supabase: db.supabase }),
     useAuth: () => ({ currentUser: Vue.ref({ id: MEMBER }) }),
     useI18n: () => ({ t: key => key, lang: Vue.ref('en') }),
     onAccountTransition: () => {}, useItems: () => ({ removeOwnedItemImages }),

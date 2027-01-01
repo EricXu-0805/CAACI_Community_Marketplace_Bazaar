@@ -1,4 +1,4 @@
-import { ref, type Ref } from 'vue'
+import { ref, shallowRef, type Ref } from 'vue'
 import { useSupabase } from './useSupabase'
 import { useAuth } from './useAuth'
 import { useItems } from './useItems'
@@ -140,6 +140,54 @@ export type CreatePostResult =
   | { id: string; partial: false }
   | { id: string; partial: 'items_failed'; failedItemIds: string[]; itemsErr?: any }
   | { id: string; partial: 'refetch_failed'; itemsErr?: any }
+
+/** What an author's edit stores: the topic's new text, board and language, and when it was made. */
+export type TopicEdit = Pick<Post, 'content' | 'category' | 'source_lang' | 'edited_at'> & Partial<Pick<Post, 'content_i18n'>>
+/** One save of the editor as it is sent. No board: the author left it alone. */
+export interface SentTopicEdit {
+  content: string
+  category: PostCategory | null
+}
+
+/** The topic saved last, for the pages that show it already. */
+export const editedTopic = shallowRef<(Pick<Post, 'id'> & TopicEdit) | null>(null)
+// Moves when a save of a topic is sent and when it is known to be stored: a reading asked for before that may be older.
+const topicSaves = new Map<string, number>()
+const countTopicSave = (id: string) => topicSaves.set(id, (topicSaves.get(id) ?? 0) + 1)
+// The last edit known to be stored of each topic. A reading compares it with what it was when the reading began.
+const storedEdits = new Map<string, TopicEdit>()
+
+/** Puts an edit on a row that is shown. A translation of the text before it goes with that text. */
+export function applyTopicEdit(row: Post, edit: TopicEdit) {
+  if (row.content !== edit.content) row.content_i18n = edit.content_i18n ?? null
+  row.content = edit.content
+  row.category = edit.category
+  row.source_lang = edit.source_lang
+  row.edited_at = edit.edited_at
+}
+
+/** Whether the stored topic is what a save sent. A save that named no board leaves whichever there is. */
+export function storesTopicEdit(stored: Post, sent: SentTopicEdit) {
+  return stored.content === sent.content && (!sent.category || stored.category === sent.category)
+}
+
+function showTopicEdit(id: string, { content, category, source_lang, edited_at }: TopicEdit): TopicEdit {
+  const edit = { content, category, source_lang, edited_at }
+  const listed = posts.value.find(row => row.id === id)
+  if (listed) applyTopicEdit(listed, edit)
+  editedTopic.value = { id, ...edit }
+  storedEdits.set(id, edit)
+  countTopicSave(id)
+  return edit
+}
+
+/** Topics saved while these rows were on their way may be among them as they were before. */
+function catchUpWithEdits(rows: Post[], editsBefore: typeof storedEdits) {
+  for (const row of rows) {
+    const edit = storedEdits.get(row.id)
+    if (edit && edit !== editsBefore.get(row.id)) applyTopicEdit(row, edit)
+  }
+}
 
 export type RetryAttachResult = {
   linked: string[]
@@ -526,6 +574,7 @@ export function usePlaza() {
   async function fetchPosts(options: { page?: number; reset?: boolean; search?: string; category?: PostCategory; sort?: PlazaSort; authors?: string[] } = {}) {
     const { page = 0, reset = false, search, category, sort = 'recent', authors } = options
     const requestId = ++latestRequestId
+    const editsBefore = new Map(storedEdits)
     const searching = !!(search && search.trim())
     const keysetColumn = searching || sort === 'hot' ? null : sort === 'active' ? 'last_activity_at' : 'created_at'
     const cursor = page > 0 ? feedCursor : null
@@ -681,6 +730,7 @@ export function usePlaza() {
         result.forEach(p => { p.liked_by_me = likeSet.has(p.id) })
       }
 
+      catchUpWithEdits(result, editsBefore)
       if (reset) posts.value = result
       else {
         const seen = new Set(posts.value.map(post => post.id))
@@ -708,9 +758,10 @@ export function usePlaza() {
   }
 
   async function fetchPost(id: string): Promise<Post | null> {
+    const editsBefore = new Map(storedEdits)
     const { data, error } = await supabase
       .from('posts')
-      .select(POST_SELECT)
+      .select(`${POST_SELECT}, edited_at`)
       .eq('id', id)
       .eq('status', 'active')
       .order('display_order', { foreignTable: 'post_items', ascending: true })
@@ -727,6 +778,7 @@ export function usePlaza() {
         .maybeSingle()
       post.liked_by_me = !!myLike
     }
+    catchUpWithEdits([post], editsBefore)
     return post
   }
 
@@ -974,6 +1026,93 @@ export function usePlaza() {
       }
       throw tagged
     }
+  }
+
+  /*
+   * The author changes the text or the board of a topic. The checks are those of createPost, and look at the text
+   * only when it changed. `unanswered` is what this editor has sent without an answer: a save is added to it while it
+   * is out and stays there when nothing says what became of it. A conflict with one of those is this editor's own
+   * save, so what is in the editor now is sent on top of it.
+   */
+  async function editTopic(topic: Post, change: SentTopicEdit, extras: {
+    source_lang: string
+    unanswered: SentTopicEdit[]
+    accountToken: AccountRequestToken
+    confirmSuspectedAd: () => Promise<boolean>
+  }): Promise<TopicEdit> {
+    const { accountToken, unanswered } = extras
+    const assertAccountCurrent = (committed = false) => {
+      if (accountToken.userId !== currentUser.value?.id || !isAccountRequestCurrent(accountToken)) {
+        throw mutationOutcomeError(new Error('Account changed while editing topic'), committed ? 'committed' : 'not_committed')
+      }
+    }
+    assertAccountCurrent()
+    const trimmed = change.content.trim()
+    const content = trimmed === topic.content.trim() ? topic.content : trimmed
+    assertWritesAllowed()
+    if (content !== topic.content) {
+      if (!content) throw new Error('post_topic_body_required')
+      if (content.length > 2000) throw new Error('content_too_long')
+      const safety = checkContent(content, { kind: 'post', judgeCopy: true, requireVisible: true })
+      if (!safety.ok) throw new Error(`moderation_block:${safety.category}:${safety.reason || ''}`)
+      const moderationText = `${topic.title}\n${content}`
+      const ai = await remoteModerate(moderationText, accountToken)
+      if (ai.flagged) throw new Error(`moderation_block:sensitive_word:ai(${ai.categories.join(',')})`)
+      if (ai.categories.includes('spam_ad') && !await extras.confirmSuspectedAd()) throw new Error('ad_declined')
+      await mpTextGate(moderationText, 3, accountToken)
+      assertAccountCurrent()
+    }
+
+    let editedAt = topic.edited_at ?? null
+    for (let resent = false; ; resent = true) {
+      unanswered.push({ content, category: change.category })
+      countTopicSave(topic.id)
+      let res: any
+      try {
+        res = await supabase.rpc('edit_my_topic', {
+          post_id_in: topic.id,
+          content_in: content,
+          category_in: change.category,
+          source_lang_in: extras.source_lang,
+          edited_at_in: editedAt,
+          expected_user_id_in: accountToken.userId,
+        })
+      } catch (error) {
+        res = { error }
+      }
+      if (!res.error && typeof res.data?.content === 'string') {
+        unanswered.length = 0
+        assertAccountCurrent(true)
+        return showTopicEdit(topic.id, res.data)
+      }
+      if (!isDefinitiveMutationRejection(res.error)) {
+        throw mutationOutcomeError(res.error || new Error('Topic edit result unavailable'), 'unknown')
+      }
+      unanswered.pop()
+      if (res.error.message === 'topic_edit_conflict' && !resent && unanswered.length) {
+        const stored = await fetchPost(topic.id)
+        assertAccountCurrent()
+        if (stored && unanswered.some(sent => storesTopicEdit(stored, sent))) {
+          editedAt = stored.edited_at ?? null
+          continue
+        }
+      }
+      throw mutationOutcomeError(res.error, 'not_committed')
+    }
+  }
+
+  /*
+   * The author gave up a save whose answer is missing. The topic is read once more, also when its page is gone: if
+   * one of those saves is what is stored, the lists and the open pages show it as after any save. If it cannot be
+   * read, everything stays as it was.
+   */
+  async function settleTopicEdit(topic: Post, unanswered: SentTopicEdit[], accountToken: AccountRequestToken): Promise<TopicEdit | null> {
+    const { id, edited_at } = topic
+    const saves = topicSaves.get(id)
+    const stored = await fetchPost(id).catch(() => null)
+    if (!isAccountRequestCurrent(accountToken) || saves !== topicSaves.get(id)) return null
+    if (!stored || stored.edited_at === edited_at || !unanswered.some(sent => storesTopicEdit(stored, sent))) return null
+    return showTopicEdit(id, stored)
   }
 
   /** Check an uncertain publish without sending another INSERT. */
@@ -1511,6 +1650,8 @@ export function usePlaza() {
     invalidatePosts,
     fetchPost,
     createPost,
+    editTopic,
+    settleTopicEdit,
     recoverCreatedPost,
     retryAttachPostItems,
     deletePost,

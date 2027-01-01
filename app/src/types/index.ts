@@ -149,6 +149,8 @@ export interface Post {
   is_featured?: boolean
   /** Set while replies are closed. */
   locked_at?: string | null
+  /** When the author last changed the text or the board; only a topic's own page reads it. */
+  edited_at?: string | null
   profile?: Profile
   liked_by_me?: boolean
   post_items?: Array<{

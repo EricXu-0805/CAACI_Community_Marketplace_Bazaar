@@ -51,7 +51,7 @@ test('the topic page sends the reply that was answered, inside a thread and at i
   await installTopicFixture(page)
   const { top, nested, writes } = await serveReplies(page, TOPIC.id)
   await page.goto(topicUrl(), { waitUntil: 'networkidle' })
-  const input = page.locator('.input-wrapper input')
+  const input = page.locator('.input-wrapper textarea')
 
   // An answer to the reply inside the thread: the thread stays the parent, the answered reply is named.
   await page.locator('.cs-item-child .cs-reply-btn').click()

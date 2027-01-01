@@ -61,7 +61,7 @@ async function loadPlaza(insertError) {
   const mocks = {
     '../utils/communityPost': source('src/utils/communityPost.ts'),
     '../utils/region': source('src/utils/region.ts'),
-    vue: 'export const ref = value => ({ value })',
+    vue: 'export const ref = value => ({ value }), shallowRef = ref',
     './useSupabase': 'export function useSupabase(){ return { supabase: globalThis.__likeDriftSupabase } }',
     './useAuth': `export function useAuth(){ return { currentUser: { value: { id: '${UID}' } } } }`,
     // D-69: deletePost removes a post's photos through useItems(); nothing here deletes a post.

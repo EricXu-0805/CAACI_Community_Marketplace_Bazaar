@@ -70,6 +70,35 @@ test('home intents fail closed across account identity generations', () => {
   assert.equal(intent.consumeHomeNavigationIntent(accountAOwner), null, 'stale intent is discarded')
 })
 
+// D-75 item 12: a saved search opens the market with what it was saved with, for its own account.
+const SAVED_SEARCH = {
+  kind: 'saved-search', query: ' mini fridge ', category: 'electronics', listingType: 'wanted', priceMin: 0, priceMax: 40,
+}
+
+test('a saved search reaches the market of its own account once, as it was saved', () => {
+  intent.clearHomeNavigationIntent()
+  assert.equal(intent.stageHomeNavigationIntent(SAVED_SEARCH, accountAOwner), true)
+  assert.equal(intent.consumeHomeNavigationIntent(accountBOwner), null, 'another account gets nothing')
+  assert.equal(intent.consumeHomeNavigationIntent(accountAOwner), null, 'and nothing is left for later')
+  assert.equal(intent.stageHomeNavigationIntent(SAVED_SEARCH, accountAOwner), true)
+  assert.deepEqual(intent.consumeHomeNavigationIntent(accountAOwner), { ...SAVED_SEARCH, query: 'mini fridge' })
+  assert.equal(intent.consumeHomeNavigationIntent(accountAOwner), null)
+  const open = { ...SAVED_SEARCH, category: null, listingType: 'sell', priceMin: null, priceMax: null }
+  assert.equal(intent.stageHomeNavigationIntent(open, accountAOwner), true)
+  assert.deepEqual(intent.consumeHomeNavigationIntent(accountAOwner), { ...open, query: 'mini fridge' })
+})
+
+test('a saved search with a price below zero, an unknown category or type, or unusable words is refused', () => {
+  for (const change of [
+    { priceMin: -1 }, { priceMax: -1 }, { priceMax: Number.POSITIVE_INFINITY }, { priceMin: Number.NaN }, { priceMin: '5' },
+    { category: 'unknown' }, { category: '' }, { listingType: 'both' }, { query: '   ' }, { query: 'a'.repeat(121) }, { query: 5 },
+  ]) {
+    intent.clearHomeNavigationIntent()
+    assert.equal(intent.stageHomeNavigationIntent({ ...SAVED_SEARCH, ...change }, accountAOwner), false, JSON.stringify(change))
+    assert.equal(intent.consumeHomeNavigationIntent(accountAOwner), null, JSON.stringify(change))
+  }
+})
+
 test('search handoff no longer depends on private storage writes', () => {
   const submitBlock = searchSource.slice(
     searchSource.indexOf('function onSubmit'),
@@ -87,6 +116,30 @@ test('search handoff no longer depends on private storage writes', () => {
   assert.doesNotMatch(consumeBlock, /readAccountPrivateStorage<unknown>\('pending_(?:search|category)'/)
   assert.match(consumeBlock, /searchText\.value = intent\.query[\s\S]*onSearch\(\)/)
   assert.match(consumeBlock, /selectCategory\(intent\.category/)
+})
+
+// D-75 item 17: the search page opens with the words searched for, and an emptied search clears it.
+test('an emptied search reaches the market as a search for nothing', () => {
+  intent.clearHomeNavigationIntent()
+  assert.equal(intent.stageHomeNavigationIntent({ kind: 'query', query: '   ' }, accountAOwner), true)
+  assert.deepEqual(intent.consumeHomeNavigationIntent(accountAOwner), { kind: 'query', query: '' })
+})
+
+test('the words searched for reach the search page of their own account once', () => {
+  intent.stageSearchWords('desk lamp', accountAOwner)
+  assert.equal(intent.consumeSearchWords(accountBOwner), null, 'another account gets nothing')
+  assert.equal(intent.consumeSearchWords(accountAOwner), null, 'and nothing is left for later')
+  intent.stageSearchWords('desk lamp', accountAOwner)
+  assert.equal(intent.consumeSearchWords(accountAOwner), 'desk lamp')
+  assert.equal(intent.consumeSearchWords(accountAOwner), null)
+  // No words, or more than the market searches for, leave nothing staged.
+  for (const words of ['', '   ', 'a'.repeat(121)]) {
+    intent.stageSearchWords('desk lamp', accountAOwner)
+    intent.stageSearchWords(words, accountAOwner)
+    assert.equal(intent.consumeSearchWords(accountAOwner), null, JSON.stringify(words))
+  }
+  intent.stageSearchWords('a'.repeat(120), accountAOwner)
+  assert.equal(intent.consumeSearchWords(accountAOwner), 'a'.repeat(120))
 })
 
 test('welcome launch capture restores canonical product and post deep links', () => {

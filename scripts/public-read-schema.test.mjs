@@ -43,7 +43,7 @@ test('public schema preflight checks listing, post and comment projections witho
   assert.match(seen[0].target.searchParams.get('select'), /location_checked_at/)
   assert.equal(seen[2].target.searchParams.get('select'), 'id,content_i18n')
   assert.equal(seen[3].target.searchParams.get('select'), 'id,title,category,region')
-  assert.equal(seen[4].target.searchParams.get('select'), 'id,last_activity_at,answered_at,is_featured,locked_at')
+  assert.equal(seen[4].target.searchParams.get('select'), 'id,last_activity_at,answered_at,is_featured,locked_at,edited_at')
   assert.equal(seen[5].target.pathname, '/rest/v1/community_events')
   assert.equal(seen[5].target.searchParams.get('select'), 'id,source_type,starts_at,availability')
   const [rpc] = seen.filter(({ target }) => target.pathname === '/rest/v1/rpc/search_community_posts')

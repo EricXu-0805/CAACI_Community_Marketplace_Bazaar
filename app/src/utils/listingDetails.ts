@@ -107,12 +107,21 @@ const hasLeft = (ride: RideshareDetails, now: Date) =>
 
 /**
  * A ride that left, or a rental that ended, before the campus date `today`: what a plain list
- * leaves out. useItems asks the table for the same two conditions.
+ * leaves out. notOverConditions asks the table for the same two conditions.
  */
 export function listingOverBefore(details: unknown, today: string): boolean {
   const d = details as { departure_date?: unknown; available_to?: unknown } | null | undefined
   return [d?.departure_date, d?.available_to].some(date => typeof date === 'string' && date < today)
 }
+
+/**
+ * The two conditions of listingOverBefore as filters of a table read, one `.or(...)` each. A listing
+ * without details has neither date and stays.
+ */
+export const notOverConditions = (today: string): [string, string] => [
+  `listing_details->>departure_date.is.null,listing_details->>departure_date.gte.${today}`,
+  `listing_details->>available_to.is.null,listing_details->>available_to.gte.${today}`,
+]
 
 /** The line a listing carries wherever it still shows once it is over: an i18n key, or ''. */
 export function listingPastNote(item: { category?: string; listing_details?: unknown }, now = new Date()): string {

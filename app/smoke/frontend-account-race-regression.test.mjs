@@ -79,7 +79,7 @@ test('detail and seller actions reject late results from a replaced account/page
   assert.ok(contact.indexOf('contactingSeller.value = true') < contact.indexOf('await awaitAuthReady()'))
   assert.match(contact, /const accountToken = captureAccountRequest\(buyerId\)/)
   assert.match(contact, /const entryDetailEpoch = detailLoadEpoch/)
-  assert.match(contact, /const conversation = await getOrCreateConversation[^]*?if \(!actionIsCurrent\(\)\) return[^]*?uni\.navigateTo/)
+  assert.match(contact, /const conversation = await getOrCreateConversation[^]*?if \(!actionIsCurrent\(\)\) return[^]*?openConversationPage/)
   assert.match(contact, /catch \(error\) \{\s*if \(!actionIsCurrent\(\)\) return/)
 
   const ownerStatus = functionBlock(detail, 'async function updateOwnedItemStatus', 'function onMarkReserved')
@@ -150,7 +150,7 @@ test('account-bound external side effects cannot cross the A to B handoff', () =
   assert.match(bearer, /session\.user\.id !== accountToken\.userId[^]*?!isAccountRequestCurrent\(accountToken\)/)
   for (const [path, expectedCalls] of [
     ['src/composables/useItems.ts', 4],
-    ['src/composables/usePlaza.ts', 2],
+    ['src/composables/usePlaza.ts', 3],
     ['src/composables/useMessages.ts', 1],
   ]) {
     const guardedCalls = source(path).match(/mp(?:TextGate|ImageCheck)\([^\n]*accountToken\)/g) || []
@@ -163,7 +163,7 @@ test('account-bound external side effects cannot cross the A to B handoff', () =
   assert.match(remoteModeration, /sess\.session\?\.user\.id !== accountToken\.userId[^]*?!isAccountRequestCurrent\(accountToken\)[^]*?platformFetch/)
   for (const [path, expectedCalls] of [
     ['src/composables/useItems.ts', 2],
-    ['src/composables/usePlaza.ts', 2],
+    ['src/composables/usePlaza.ts', 3],
     ['src/composables/useMessages.ts', 1],
     ['src/composables/useAuth.ts', 1],
   ]) {
@@ -321,6 +321,8 @@ test('polling, offer, moderation and view-count continuations retain their entry
   const messagesPage = source('src/pages/messages/index.vue')
   assert.match(messagesPage, /const showEpoch = messagesPageEpoch[^]*?await awaitAuthReady\(\)[^]*?!messagesPageAlive \|\| showEpoch !== messagesPageEpoch/)
   assert.match(messagesPage, /onUnload\(\(\) => \{\s*messagesPageAlive = false\s*messagesPageEpoch \+= 1/)
+  // Another account starts at the open conversations, not in the archive the last one was looking at.
+  assert.match(messagesPage, /if \(userId === previousUserId\) return\s*selectedConvId\.value = ''\s*msgFilter\.value = 'all'/)
 
   const chatThread = source('src/components/ChatThread.vue')
   assert.match(chatThread, /await fetchMessages\(options\.id\)[^]*?catch \{\s*if \(isCurrentThreadSetup\(\)\) uni\.showToast/)
@@ -343,7 +345,8 @@ test('polling, offer, moderation and view-count continuations retain their entry
   const messages = source('src/composables/useMessages.ts')
   for (const [startMarker, endMarker] of [
     ['function setReadState', 'async function archiveConversation'],
-    ['async function archiveConversation', 'async function fetchConversationDetail'],
+    ['async function archiveConversation', 'async function unarchiveConversation'],
+    ['async function unarchiveConversation', 'async function fetchConversationDetail'],
     ['async function setConversationPinned', 'async function setConversationMuted'],
     ['async function setConversationMuted', 'async function markConversationUnread'],
   ]) {

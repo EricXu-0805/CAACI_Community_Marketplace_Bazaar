@@ -39,7 +39,8 @@ const MINE = listing(7, UID, 'My ride from yesterday', 'rideshare', ride(YESTERD
 const ROWS = [LEFT_TODAY, TONIGHT, LEFT_YESTERDAY, ENDED, ENDS_TODAY, LAMP, MINE]
 type Row = typeof LAMP
 
-async function backend(page: Page) {
+// A sale and an undo are written to the row itself.
+async function backend(page: Page, rows: Row[] = ROWS) {
   const requests: { url: URL; body: any; method: string }[] = []
   await page.addInitScript(([ref, uid]) => {
     localStorage.setItem('welcomed', '1'); localStorage.setItem('lang', 'en')
@@ -60,14 +61,18 @@ async function backend(page: Page) {
       const row = { ...profile, id: url.searchParams.get('id')?.slice(3) || UID }
       return send(single ? row : [row])
     }
-    if (url.pathname === '/rest/v1/favorites') return send(ROWS.filter(row => 'saved' in row).map(item => ({ item_id: item.id, item })))
+    if (url.pathname === '/rest/v1/favorites') return send(rows.filter(row => 'saved' in row).map(item => ({ item_id: item.id, item })))
     if (url.pathname === '/rest/v1/items') {
       const id = url.searchParams.get('id')?.slice(3)
-      if (['POST', 'PATCH'].includes(request.method())) return send({ ...ROWS.find(row => row.id === id), ...body, updated_at: '2026-12-22T00:00:00+00:00' })
-      let found: Row[] = ROWS
-      for (const field of ['id', 'user_id', 'category', 'listing_type'] as const) {
+      if (['POST', 'PATCH'].includes(request.method())) return send({ ...rows.find(row => row.id === id), ...body, updated_at: '2026-12-22T00:00:00+00:00' })
+      let found = rows
+      for (const field of ['id', 'user_id', 'category', 'listing_type', 'status'] as const) {
         const value = url.searchParams.get(field)
         if (value?.startsWith('eq.')) found = found.filter(row => String(row[field]) === value.slice(3))
+      }
+      for (const field of ['id', 'user_id'] as const) {
+        const value = url.searchParams.get(field)
+        if (value?.startsWith('neq.')) found = found.filter(row => String(row[field]) !== value.slice(4))
       }
       // The table's answer to the two conditions a plain list sends.
       for (const filter of url.searchParams.getAll('or')) {
@@ -76,7 +81,11 @@ async function backend(page: Page) {
       }
       return send(single ? found[0] ?? null : found)
     }
-    if (/\/search_items_fuzzy(?:_v2)?$/.test(url.pathname)) return send(ROWS)
+    if (/\/search_items_fuzzy(?:_v2)?$/.test(url.pathname)) return send(rows)
+    const sold = rows.find(row => row.id === body?.p_item_id)
+    if (sold && /\/mark_item_sold_without_buyer$/.test(url.pathname)) return send(Object.assign(sold, { status: 'sold' }))
+    if (sold && /\/undoable_item_sale$/.test(url.pathname)) return send(sold.status === 'sold' ? NOW : null)
+    if (sold && /\/undo_item_sale$/.test(url.pathname)) return send(Object.assign(sold, { status: 'active' }))
     return send([])
   })
   return requests
@@ -125,13 +134,13 @@ test('a listing that is over carries its line on its own page, a seller\'s page,
   await page.clock.setFixedTime(new Date(NOW))
   await backend(page)
   await open(page, `/#/pages/detail/index?id=${LEFT_YESTERDAY.id}`)
-  await expect(page.locator('.listing-details-summary')).toContainText(YESTERDAY)
-  await expect(page.locator(`.listing-details-summary ${OVER}`)).toHaveCount(1)
+  await expect(page.locator('.listing-details-summary:not(.compact)')).toContainText(YESTERDAY)
+  await expect(page.locator(`.listing-details-summary:not(.compact) ${OVER}`)).toHaveCount(1)
   await open(page, `/#/pages/detail/index?id=${ENDED.id}`)
-  await expect(page.locator('.listing-details-summary')).toContainText(YESTERDAY)
-  await expect(page.locator(`.listing-details-summary ${OVER}`)).toHaveCount(1)
+  await expect(page.locator('.listing-details-summary:not(.compact)')).toContainText(YESTERDAY)
+  await expect(page.locator(`.listing-details-summary:not(.compact) ${OVER}`)).toHaveCount(1)
   await open(page, `/#/pages/detail/index?id=${TONIGHT.id}`)
-  await expect(page.locator('.listing-details-summary')).toContainText('23:30')
+  await expect(page.locator('.listing-details-summary:not(.compact)')).toContainText('23:30')
   await expect(page.locator(OVER)).toHaveCount(0)
 
   await open(page, `/#/pages/seller/index?id=${OTHER}`)
@@ -150,6 +159,57 @@ test('a listing that is over carries its line on its own page, a seller\'s page,
   await expect(titled(page, '.card', '.card-title', MINE.title).locator(OVER)).toHaveCount(1)
   await open(page, '/#/pages/my-items/index?tab=saved')
   await expect(titled(page, '.card', '.card-title', LEFT_YESTERDAY.title).locator(OVER)).toHaveCount(1)
+})
+
+test('a ride that has left and a rental that has ended are still over after a sale that was taken back', async ({ page }) => {
+  const rows = [MINE, listing(8, UID, 'My room that ended', 'housing', room(YESTERDAY)), listing(9, UID, 'My desk lamp', 'electronics', null)]
+    .map(row => ({ ...row }))
+  const [ride, rental, lamp] = rows
+  await page.clock.setFixedTime(new Date(NOW))
+  await backend(page, rows)
+  const control = (name: string) => page.getByRole('button', { name, exact: true })
+  const confirm = (question: string, name: string) => page.getByRole('dialog', { name: question, exact: true }).getByRole('button', { name, exact: true }).click()
+  for (const row of rows) {
+    await open(page, `/#/pages/detail/index?id=${row.id}`)
+    await control('Mark Sold').click()
+    await confirm('Mark as sold?', 'Sold')
+    await control('Undo sold').click()
+    expect(row.status).toBe('sold')
+    await confirm('Put back on sale?', 'Undo')
+    await expect(control('Mark Sold')).toBeVisible()
+    expect(row.status).toBe('active')
+    await expect(page.locator(OVER)).toHaveCount(row === lamp ? 0 : 1)
+  }
+
+  await open(page, '/#/pages/index/index')
+  const card = (text: string) => titled(page, '.card', '.card-title', text)
+  await expect(card(lamp.title)).toBeVisible()
+  for (const row of [ride, rental]) await expect(card(row.title)).toHaveCount(0)
+})
+
+test('the seller\'s other listings and similar ones show what they are, newest first, and none is over', async ({ page }) => {
+  await page.clock.setFixedTime(new Date(NOW))
+  const requests = await backend(page)
+  const card = (text: string) => titled(page, '.more-card', '.mc-title', text)
+  await open(page, `/#/pages/detail/index?id=${TONIGHT.id}`)
+  await expect(card(ENDS_TODAY.title).locator('.mc-title')).toBeVisible()
+  await expect(card(LAMP.title).locator('.mc-title')).toBeVisible()
+  await expect(page.locator('.more-card')).toHaveCount(2)
+  const room = card(ENDS_TODAY.title).locator('.listing-details-summary')
+  await expect(room).toContainText('2026-09-01')
+  await expect(room).toContainText(TODAY)
+  // The seller's read and the read of similar listings.
+  for (const owner of [`eq.${OTHER}`, `neq.${OTHER}`]) {
+    const reads = requests.filter(({ url }) => url.pathname === '/rest/v1/items'
+      && url.searchParams.get('id') === `neq.${TONIGHT.id}` && url.searchParams.get('user_id') === owner)
+    expect(reads.length).toBeGreaterThan(0)
+    for (const { url } of reads) expect(url.searchParams.get('order')).toBe('created_at.desc')
+  }
+
+  await open(page, `/#/pages/detail/index?id=${LAMP.id}`)
+  const ride = card(TONIGHT.title).locator('.listing-details-summary')
+  await expect(ride).toContainText('Illini Union \u2192 Chicago ORD')
+  await expect(ride).toContainText(`${TODAY} 23:30`)
 })
 
 test.describe('a device west of campus', () => {

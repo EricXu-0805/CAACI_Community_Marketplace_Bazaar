@@ -22,6 +22,7 @@ const blockedIds = ref<Set<string>>(new Set())
 let loadedForUserId: string | null = null
 let loadInFlightForUserId: string | null = null
 let loadInFlight: Promise<ModerationLoadResult> | null = null
+let finishedWrites = 0
 
 function resetModerationState() {
   blockedIds.value = new Set()
@@ -55,6 +56,7 @@ export function useModeration() {
       return { ok: false, reason: 'account_changed' }
     }
 
+    const writesBefore = finishedWrites
     let response
     try {
       response = await supabase
@@ -78,6 +80,8 @@ export function useModeration() {
       if (isAccountRequestCurrent(token)) loadedForUserId = null
       return { ok: false, reason: 'load_failed', error }
     }
+    // Somebody was blocked or unblocked meanwhile: this list may be from before that.
+    if (finishedWrites !== writesBefore) return queryBlockedIds(token.userId)
     blockedIds.value = new Set((data || []).map(r => r.blocked_id))
     loadedForUserId = token.userId
     return { ok: true, userId: token.userId, cached: false }
@@ -180,6 +184,7 @@ export function useModeration() {
     })
     if (!isAccountRequestCurrent(token)) return
     if (error && error.code !== '23505') throw error
+    finishedWrites += 1
     blockedIds.value.add(blockedId)
   }
 
@@ -197,6 +202,7 @@ export function useModeration() {
     // authoritative after removing this id. Keeping loadedForUserId intact
     // lets a newly opened thread recover immediately instead of depending on
     // another network read that could transiently fail closed.
+    finishedWrites += 1
     blockedIds.value.delete(blockedId)
   }
 

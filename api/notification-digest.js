@@ -199,6 +199,10 @@ const BODY_SENTINELS = {
     zh: '卖家已把你的交易标记为已售出',
     en: 'The seller marked your purchase as sold',
   },
+  deal_sale_undone: {
+    zh: '卖家把商品恢复在售，这笔交易暂时不能评价',
+    en: 'The seller put the item back on sale; this deal cannot be rated for now',
+  },
   new_follower: {
     zh: '有人开始关注你',
     en: 'Someone started following you',
@@ -324,6 +328,7 @@ const BILINGUAL_TITLES = {
   '收到新点赞 · New like': { zh: '收到新点赞', en: 'New like' },
   '你的评论收到点赞 · Comment liked': { zh: '你的回复收到点赞', en: 'Reply liked' },
   '卖家已标记售出 · Marked sold': { zh: '卖家已标记售出', en: 'Marked sold' },
+  '卖家撤回了已售 · Sale taken back': { zh: '卖家撤回了已售', en: 'Sale taken back' },
 }
 
 function titleText(raw, lang) {

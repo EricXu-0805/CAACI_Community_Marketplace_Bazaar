@@ -75,7 +75,7 @@ function topicPage() {
     awaitAuthReady: async () => {}, ensureBlockedLoaded: async () => ({ ok: true }),
     fetchPost: send('topic'), fetchComments: send('replies'),
     fetchGoneTopic: async () => ({ state: 'missing', own: null }),
-    addPostToHistory() {}, loadAttachPending: async () => {}, loadMarks: async () => {},
+    addPostToHistory() {}, loadAttachPending: async () => {}, loadMarks: async () => {}, reopenEditor() {},
     // The last thing the page does with a topic before it turns to the replies.
     loadTopicEvent: () => { h.topicShown.resolve() },
     // What the page does with the replies it has read: it shows them (fewer than a page here, so
@@ -84,6 +84,9 @@ function topicPage() {
     findNamedReplies: async () => {},
     // What the page does about a draft that came back with a sign-in, once it knows the topic (D-71 W6 f).
     offerReturnedDraft() {},
+    // A reply kept in this browser (D-75 item 2): nothing is kept here, and the box is empty.
+    commentText: Vue.ref(''), returnedReplyToId: Vue.ref(''), captureAccountRequest: () => null,
+    keepToken: null, keptReplyId: () => '', readKept: () => null, writeKept() {},
     friendlyErrorMessage: error => String(error?.message),
     uni: { showToast: toast => { h.toasts.push(toast) } },
   }

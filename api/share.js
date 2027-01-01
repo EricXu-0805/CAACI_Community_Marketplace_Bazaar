@@ -97,6 +97,8 @@ function safeImageUrl(value, fallback, siteOrigin) {
   }
 }
 
+// The rows of one public read, or null when the read itself failed: an answer with no rows and
+// no usable answer are different things to the caches in front of it.
 async function readPublicRows(path) {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 5000)
@@ -110,14 +112,14 @@ async function readPublicRows(path) {
     })
     if (!response.ok || response.redirected) {
       await response.body?.cancel().catch(() => {})
-      return []
+      return null
     }
     const declared = response.headers.get('content-length')
     if (declared != null && (!/^\d+$/.test(declared) || Number(declared) > MAX_PUBLIC_RESPONSE_BYTES)) {
       await response.body?.cancel().catch(() => {})
-      return []
+      return null
     }
-    if (!response.body) return []
+    if (!response.body) return null
     const reader = response.body.getReader()
     const decoder = new TextDecoder()
     let total = 0
@@ -128,16 +130,16 @@ async function readPublicRows(path) {
       total += value.byteLength
       if (total > MAX_PUBLIC_RESPONSE_BYTES) {
         await reader.cancel().catch(() => {})
-        return []
+        return null
       }
       raw += decoder.decode(value, { stream: true })
     }
     raw += decoder.decode()
     let rows
-    try { rows = JSON.parse(raw) } catch { return [] }
-    return Array.isArray(rows) ? rows : []
+    try { rows = JSON.parse(raw) } catch { return null }
+    return Array.isArray(rows) ? rows : null
   } catch {
-    return []
+    return null
   } finally {
     clearTimeout(timer)
   }
@@ -177,12 +179,14 @@ async function responseForRequest(req, boundary) {
   const site = canonicalSite(boundary.appOrigin || safeOrigin(PUBLIC_SITE_RAW, url.origin), url)
 
   let item = null
+  let readFailed = false
   if (id && SUPABASE_URL && SUPABASE_ANON_KEY) {
     const rows = await readPublicRows(
       `items_visible?id=eq.${encodeURIComponent(id)}`
       + '&select=id,title,description,price,category,images,listing_type,status,source_lang,title_i18n,description_i18n&limit=1',
     )
-    item = rows[0] || null
+    readFailed = rows === null
+    item = rows?.[0] || null
   }
 
   // The unit is in listing_details, which items_visible does not carry. The view
@@ -193,8 +197,9 @@ async function responseForRequest(req, boundary) {
   let priceUnit = ''
   const units = item && item.price > 0 && Object.hasOwn(PRICE_UNITS, item.category) ? PRICE_UNITS[item.category] : null
   if (units) {
-    const [row] = await readPublicRows(`items?id=eq.${encodeURIComponent(id)}&select=listing_details&limit=1`)
-    const details = row?.listing_details
+    const rows = await readPublicRows(`items?id=eq.${encodeURIComponent(id)}&select=listing_details&limit=1`)
+    if (rows === null) readFailed = true
+    const details = rows?.[0]?.listing_details
     if (details?.kind === item.category && typeof details.price_unit === 'string' && Object.hasOwn(units, details.price_unit)) {
       priceUnit = units[details.price_unit]
     }
@@ -266,9 +271,11 @@ async function responseForRequest(req, boundary) {
 <body><p lang="en">Loading Cornfield...</p></body>
 </html>`
 
+  // A card built on a failed read is not kept by any cache in front of this function, so the next
+  // request reads again; a read that answered, with or without a usable row, is kept as before.
   return new Response(html, {
     status: 200,
-    headers: responseHeaders(boundary),
+    headers: readFailed ? { ...responseHeaders(boundary), 'cache-control': 'no-store, max-age=0' } : responseHeaders(boundary),
   })
 }
 

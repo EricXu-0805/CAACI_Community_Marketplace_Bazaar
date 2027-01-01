@@ -194,6 +194,7 @@
         <view v-else-if="currentListings.length === 0" id="profile-listings-panel" class="empty-mini" role="tabpanel">
           <UEmptyArt name="bag" :size="104" />
           <text class="empty-mini-text">{{ myTab === 'sold' ? t('profile.noSold') : t('profile.noListings') }}</text>
+          <view v-if="myTab !== 'sold'" class="mini-retry" role="button" tabindex="0" @click="goPublish" @keydown.enter.prevent="goPublish" @keydown.space.prevent="goPublish">{{ t('home.publishSell') }}</view>
         </view>
         <scroll-view v-else id="profile-listings-panel" scroll-x class="horz-scroll" :show-scrollbar="false" role="tabpanel">
           <view class="horz-row u-stagger" :key="myTab">
@@ -292,6 +293,7 @@
         <view v-else-if="savedItems.length === 0" class="empty-mini">
           <UEmptyArt name="favorites" :size="104" />
           <text class="empty-mini-text">{{ t('profile.noSaved') }}</text>
+          <view class="mini-retry" role="button" tabindex="0" @click="goBrowse" @keydown.enter.prevent="goBrowse" @keydown.space.prevent="goBrowse">{{ t('discovery.browse') }}</view>
         </view>
         <view v-else class="fav-grid u-stagger">
           <view
@@ -384,6 +386,8 @@ import { onShow, onHide, onPullDownRefresh, onShareAppMessage, onShareTimeline, 
 import { useAuth } from '../../composables/useAuth'
 import { useI18n } from '../../composables/useI18n'
 import { stopIfRestricted } from '../../composables/useRestriction'
+import { captureAccountIdentityGeneration, getActiveAccountId } from '../../composables/accountScope'
+import { stagePublishNavigationIntent } from '../../api/navigationIntent'
 import { useTheme } from '../../composables/useTheme'
 // #ifdef H5
 import AppSidebar from '../../components/AppSidebar.vue'
@@ -398,6 +402,7 @@ import { useItems } from '../../composables/useItems'
 import { useFavorites } from '../../composables/useFavorites'
 import { useNotifications } from '../../composables/useNotifications'
 import { useLongPress } from '../../composables/useLongPress'
+import { writeKept } from '../../composables/keptInput'
 import type { Item } from '../../types'
 import { formatPrice, friendlyErrorMessage, listingPriceLabel, thumbUrl } from '../../utils'
 import { listingPastNote } from '../../utils/listingDetails'
@@ -436,6 +441,8 @@ const {
   fetchItemSaleCandidates,
   markItemSold,
   markItemSoldWithoutBuyer,
+  undoableItemSale,
+  undoItemSale,
   deleteItem,
 } = useItems()
 const { loadMyFavorites, fetchMyFavoriteItems } = useFavorites()
@@ -675,17 +682,13 @@ onUnload(() => {
 const cardLongPress = useLongPress<[Item]>((item) => onCardLongPress(item), 3000)
 
 function onCardLongPress(item: Item) {
-  if (item.status === 'sold') {
-    uni.showToast({
-      title: t('profile.soldItemProtected'),
-      icon: 'none',
-      duration: 2500,
-    })
-    return
-  }
-
+  if (undoing?.accountToken.userId === item.user_id || (item.status === 'sold' && stopIfRestricted())) return
   const actionRequest = beginOwnedItemAction(item)
   if (!actionRequest) return
+  if (item.status === 'sold') {
+    void undoSale(item.id, actionRequest)
+    return
+  }
 
   const actions: Array<{ label: string; run: () => void | Promise<void> }> = []
   if (item.status === 'active') {
@@ -739,6 +742,15 @@ function goLogin() {
 
 function goDetail(id: string) {
   uni.navigateTo({ url: `/pages/detail/index?id=${id}` })
+}
+
+function goBrowse() { uni.switchTab({ url: '/pages/index/index' }) }
+function goPublish() {
+  if (stopIfRestricted()) return
+  stagePublishNavigationIntent({ listingType: 'sell', category: '' }, {
+    userId: getActiveAccountId(), identityGeneration: captureAccountIdentityGeneration(),
+  })
+  uni.switchTab({ url: '/pages/publish/index' })
 }
 
 function goEdit(id: string) {
@@ -844,6 +856,8 @@ async function markAsSold(id: string, actionRequest: AccountPageRequest) {
               icon: 'none',
               duration: 2500,
             })
+            // Sold by an earlier press, whose answer this one put aside: the card still shows the listing for sale.
+            if (error?.message === 'sale_already_attributed') void loadMine(uid, { forceItems: true, showError: false })
           }
         },
       })
@@ -887,6 +901,67 @@ async function unreserveItem(id: string, actionRequest: AccountPageRequest) {
       icon: 'none',
       duration: 2500,
     })
+  }
+}
+
+// One undo at a time. Until it is answered its card still shows as sold, and no menu opens: another action begun on this
+// page would discard the answer. Kept is the request that is out, not only whose it is: another account signing in
+// meanwhile is not held up, and when the first one comes back and undoes again, its older answer ends nothing.
+let undoing: AccountPageRequest | null = null
+
+async function undoSale(id: string, actionRequest: AccountPageRequest) {
+  const isCurrent = () => profileActionScope.isCurrent(actionRequest)
+  const { accountToken } = actionRequest
+  const uid = accountToken.userId
+  const fail = (error: any) => {
+    reportOwnerActionFailure('profile.undo_item_sale', error)
+    uni.showToast({
+      title: friendlyErrorMessage(error, lang.value as 'en' | 'zh') || t('profile.markFail'),
+      icon: 'none',
+      duration: 2500,
+    })
+  }
+  try {
+    const confirmedAt = await undoableItemSale(id, { accountToken })
+    if (!isCurrent()) return
+    if (!confirmedAt) {
+      // The card can be older than the listing: an undo whose answer was lost, or one from another tab.
+      if (!(await loadMine(uid, { forceItems: true })).itemsOk || !isCurrent()) return
+      const listing = myItems.value.find(item => item.id === id)
+      if (listing?.status === 'sold') {
+        uni.showToast({ title: t('profile.soldItemProtected'), icon: 'none', duration: 2500 })
+        return
+      }
+      writeKept(accountToken, `rating:${id}`, null)
+      if (listing) uni.showToast({ title: t('profile.soldUndone'), icon: 'success' })
+      return
+    }
+    uni.showModal({
+      title: t('profile.undoSoldTitle'),
+      content: t('profile.undoSoldHint'),
+      confirmText: t('profile.undoSoldConfirm'),
+      success: async (res) => {
+        if (!res.confirm || !isCurrent()) return
+        undoing = actionRequest
+        try {
+          await undoItemSale(id, confirmedAt, { accountToken })
+          // Once this page was left, what the seller has written since can be about a later sale.
+          if (!isCurrent()) return
+          writeKept(accountToken, `rating:${id}`, null)
+          if (!(await loadMine(uid, { forceItems: true })).itemsOk) return
+          if (!isCurrent()) return
+          uni.showToast({ title: t('profile.soldUndone'), icon: 'success' })
+        } catch (error: any) {
+          if (!isCurrent()) return
+          fail(error)
+          if (error?.message === 'sale_undo_changed') void loadMine(uid, { forceItems: true, showError: false })
+        } finally {
+          if (undoing === actionRequest) undoing = null
+        }
+      },
+    })
+  } catch (error: any) {
+    if (isCurrent()) fail(error)
   }
 }
 
