@@ -1408,6 +1408,8 @@ function onPageShow() {
   reportOpenConversation(id)
   if (reopenIfUnblocked()) return
   if (!conversationAccessReady.value || conversationUnavailable.value) return
+  // The page on top may have been this listing's, where it was sold or its sale taken back.
+  void refreshItemSnapshot(id)
   const epoch = threadEpoch
   const stillShown = () => isThreadEpochCurrent(epoch) && conversationId.value === id
   const lastShownId = shown?.rows[shown.rows.length - 1]?.id

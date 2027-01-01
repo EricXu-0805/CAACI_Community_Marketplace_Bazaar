@@ -1382,7 +1382,8 @@ async function onMarkSold() {
             void loadRatingEntry(id, accountToken, actionIsCurrent)
             void loadUndoEntry(id, accountToken, actionIsCurrent)
           } catch (error: any) {
-            if (!actionIsCurrent()) return
+            // Of an answer that no longer counts, one is still news: the sale on record is not to the buyer chosen here.
+            if (!actionIsCurrent() || (!answerCounts() && error?.message !== 'sale_already_attributed')) return
             if (!candidate && error?.code === 'PGRST202') {
               uni.showModal({ title: t('profile.saleOfferRequiredTitle'), content: t('profile.saleOfferRequired'), showCancel: false })
               return
@@ -1413,7 +1414,7 @@ async function onMarkSold() {
       },
     })
   } catch (error: any) {
-    if (!actionIsCurrent()) return
+    if (!answerCounts()) return
     reportActionFailure('detail.sale_candidates', error)
     uni.showToast({
       title: friendlyErrorMessage(error, lang.value as 'en' | 'zh') || t('profile.markFail'),

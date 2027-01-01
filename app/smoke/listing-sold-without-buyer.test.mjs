@@ -70,6 +70,7 @@ function fixture(which, {
   const scope = {
     ...account, ...mutation, item, myItems, homeItems, currentUser,
     items: homeItems,
+    salesOut: new Map(),
     detailLoadEpoch: 1,
     saleEpoch: 1,
     undoableSale: ref(''),
@@ -100,7 +101,7 @@ function fixture(which, {
           return askError ? { data: null, error: askError }
             : { data: row.status === 'sold' && !server.refusal ? server.sale : null, error: null }
         }
-        if (response) await response()
+        if (response) await response(name)
         if (name === 'undo_item_sale') {
           const gate = server.gates.shift()
           await gate?.asked
@@ -164,7 +165,7 @@ function fixture(which, {
   const handler = which === 'detail' ? handlers.onMarkSold : handlers.markAsSold
   const token = account.captureAccountRequest('seller')
   return {
-    scope, row, server, kept, calls, modals, sheets, toasts, reports, reads, invalidations,
+    which, scope, row, server, kept, calls, modals, sheets, toasts, reports, reads, invalidations,
     start: () => handler(row.id, actionRequest),
     // What the owner does to a listing the page shows as sold: the bar's button, or a long press on the card.
     undo: async () => {
@@ -195,6 +196,17 @@ function fixture(which, {
 
 // Every continuation queued so far has run once this resolves.
 const settled = () => new Promise(resolve => setImmediate(resolve))
+
+/* Mark Sold as the page offers it: the bar's button, or the card's menu, where every press is an action of its own. */
+async function pressSold(f) {
+  if (f.which === 'detail') await f.start()
+  else {
+    f.openMenu(f.scope.myItems.value[0])
+    const menu = f.sheets.at(-1)
+    menu.success({ tapIndex: menu.itemList.indexOf('profile.markSold') })
+  }
+  await settled()
+}
 
 async function undoDialog(f) {
   await f.undo()
@@ -273,6 +285,58 @@ for (const which of ['detail', 'profile']) {
     assert.equal(f.row.status, 'sold')
     assert.deepEqual(f.reports, [])
   })
+
+  test(`${which}: pressed and confirmed twice, one sale goes out, and once it is taken back the listing stays on sale`, { timeout: 3000 }, async () => {
+    const served = [deferred(), deferred()]
+    const f = fixture(which, { response: name => (name === 'undo_item_sale' ? null : served[f.writes().length - 1].promise) })
+    await pressSold(f)
+    const first = f.modals.at(-1).success({ confirm: true })
+    await pressSold(f)
+    assert.equal(f.modals.length, 2)
+    const second = f.modals.at(-1).success({ confirm: true })
+    await settled()
+    served[0].resolve()
+    await settled()
+    assert.deepEqual([f.row.status, f.shown()], ['sold', 'sold'])
+    await (await undoDialog(f)).success({ confirm: true })
+    await settled()
+    // A second request, had there been one, reaches the server now.
+    served[1].resolve()
+    await Promise.all([first, second])
+    await settled()
+    assert.deepEqual([f.row.status, f.shown(), f.writes().length], ['active', 'active', 1])
+    assert.deepEqual(f.toasts.map(toast => toast.title), ['profile.markedSold', 'profile.soldUndone'])
+    assert.deepEqual(f.reports, [])
+    // The next sale is sent again.
+    await pressSold(f)
+    await f.modals.at(-1).success({ confirm: true })
+    await settled()
+    assert.deepEqual([f.row.status, f.shown(), f.writes().length], ['sold', 'sold', 2])
+  })
+
+  for (const fails of [false, true]) {
+    test(`${which}: another buyer chosen while the first sale is on its way hears ${fails ? 'that it failed' : 'that it is recorded'}`, { timeout: 3000 }, async () => {
+      const served = deferred(), lost = new TypeError('Load failed')
+      const f = fixture(which, {
+        candidates: [candidate, { ...candidate, offer_id: 'offer-2', counterparty_id: 'buyer-2' }],
+        response: () => served.promise.then(() => { if (fails) throw lost }),
+      })
+      const sales = []
+      for (const tapIndex of [0, 1]) {
+        await pressSold(f)
+        f.sheets.at(-1).success({ tapIndex })
+        sales.push(f.modals.at(-1).success({ confirm: true }))
+      }
+      await settled()
+      assert.deepEqual(f.toasts, [])
+      served.resolve()
+      await Promise.all(sales)
+      await settled()
+      assert.deepEqual(f.writes().map(call => call.args.p_offer_id), ['offer-1'])
+      assert.equal(f.row.status, fails ? 'active' : 'sold')
+      assert.equal(f.toasts.at(-1).title, fails ? friendlyErrorMessage(lost, 'en') : messages.en['error.sale_already_attributed'])
+    })
+  }
 
   test(`${which}: an account switch before confirmation sends no mutation`, async () => {
     const f = fixture(which)

@@ -265,6 +265,9 @@ function miniProgramUploadWithTimeout(
  */
 const MY_ITEMS_TTL = 30_000
 let myItemsCache: { userId: string; at: number; data: Item[] } | null = null
+// The sale request that is out for a listing, by owner and listing. No second one is sent meanwhile: served after the
+// first sale had been taken back, it would sell the listing again.
+const salesOut = new Map<string, { offerId: string | null; answer: Promise<Item> }>()
 function invalidateMyItems() {
   myItemsCache = null
 }
@@ -1500,6 +1503,19 @@ export function useItems() {
     if (accountToken.userId !== entryUserId || !isAccountRequestCurrent(accountToken)) {
       throw accountChangedError()
     }
+    const key = `${accountToken.userId}:${id}`
+    const out = salesOut.get(key)
+    if (out) {
+      const sold = await out.answer
+      if (out.offerId !== offerId) throw new Error('sale_already_attributed')
+      return sold
+    }
+    const answer = sendItemSale(id, offerId, accountToken).finally(() => salesOut.delete(key))
+    salesOut.set(key, { offerId, answer })
+    return answer
+  }
+
+  async function sendItemSale(id: string, offerId: string | null, accountToken: AccountRequestToken): Promise<Item> {
     const { data, error } = offerId !== null
       ? await supabase.rpc('mark_item_sold', {
         p_item_id: id,
