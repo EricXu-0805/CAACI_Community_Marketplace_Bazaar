@@ -653,6 +653,37 @@ for (const state of STATES) {
     assert.deepEqual(supabase.log, [])
   })
 
+  // An edited text is moderated first; a change of the board alone goes straight to the function.
+  test(`${state.name}: editing a topic's text or board ${verb} its first request`, async () => {
+    const rt = restrictionRuntime(state.user)
+    const supabase = fakeSupabase()
+    const moderated = []
+    const { usePlaza } = loadModule('composables/usePlaza.ts', {
+      mocks: {
+        './useSupabase': () => ({ useSupabase: () => ({ supabase }) }),
+        './useAuth': () => ({ useAuth: () => ({ currentUser: rt.currentUser }) }),
+        './useI18n': () => ({ useI18n: () => ({ t: translate('en'), lang: { value: 'en' } }) }),
+        './accountScope': accountScope,
+        './useRestriction': () => requireRestriction(rt),
+        '../utils/contentSafety': () => ({
+          checkContent: () => ({ ok: true }),
+          remoteModerate: async text => { moderated.push(text); throw new Error('test: first request reached') },
+        }),
+        '../api/mutationCommit': () => loadModule('api/mutationCommit.ts'),
+      },
+    })
+    const topic = { id: 'post-1', title: 'A topic', content: 'Its text', category: 'campus-life', edited_at: null }
+    const extras = { source_lang: 'en', unanswered: [], accountToken: TOKEN, confirmSuspectedAd: async () => true }
+    const calls = [{ content: 'Another text', category: null }, { content: 'Its text', category: 'living-rides' }]
+      .map(change => () => usePlaza().editTopic(topic, change, extras))
+    for (const call of calls) {
+      if (state.refused) await expectRefusal(call(), state)
+      else await call().catch(() => {})
+    }
+    assert.equal(moderated.length, state.refused ? 0 : 1)
+    assert.deepEqual(supabase.log, state.refused ? [] : ['rpc.edit_my_topic'])
+  })
+
   test(`${state.name}: new item conversations ${verb} the INSERT; existing ones still open`, async () => {
     const rt = restrictionRuntime(state.user)
     const load = existing => {
@@ -912,6 +943,11 @@ const entries = [
       ratingKeepToken: null, readKept: () => null,
     }),
     opened: s => s.showRating.value === true,
+  },
+  {
+    name: 'topic editor', path: 'pages/post/index.vue', fn: 'openEditor',
+    extra: () => ({ post: Vue.ref({ id: 'post-1', title: 'A topic', content: 'Its text', category: 'campus-life' }), edit: Vue.ref(null) }),
+    opened: s => s.edit.value !== null,
   },
   {
     name: 'item edit from detail', path: 'pages/detail/index.vue', fn: 'goEdit',

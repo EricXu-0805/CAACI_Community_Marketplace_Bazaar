@@ -19,7 +19,8 @@ export const TOPIC = {
   content: 'Where can I find one?', images: [] as string[], image_dimensions: [], content_i18n: null, source_lang: 'en',
   is_official: false, is_pinned: false, like_count: 0, comment_count: 0, status: 'active',
   created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z', last_activity_at: '2026-11-01T00:00:00Z',
-  answered_at: null, is_featured: false, locked_at: null as string | null, profile: AUTHOR_PROFILE, post_items: [],
+  answered_at: null, is_featured: false, locked_at: null as string | null, edited_at: null as string | null,
+  profile: AUTHOR_PROFILE, post_items: [],
 }
 
 export interface TopicFixture {
@@ -32,6 +33,34 @@ export interface TopicFixture {
   /** Answers of the two P3.6 functions. */
   state: 'active' | 'hidden' | 'missing'
   ownHidden: Record<string, unknown>[]
+  /** What the topic's author has sent to be saved. */
+  edits: Record<string, unknown>[]
+  /** How many of the next saves are stored without an answer. */
+  loseEdits: number
+  /** A moderator has chosen the topic's board. */
+  boardFixed: boolean
+}
+
+type StoredTopic = Record<string, unknown> & { edited_at?: string | null }
+let savedEdits = 0
+/** The time the database gives the next edit: another one each time. */
+export const nextEditedAt = () => `2027-01-02T03:04:05.${String(++savedEdits).padStart(6, '0')}+00:00`
+/*
+ * What edit_my_topic does with a topic, and its answer: what is stored already is given back, an edit that came first
+ * and a board a moderator chose refuse. scripts/community-topic-edit.test.mjs runs the function itself.
+ */
+export function storeTopicEdit(topic: StoredTopic, sent: Record<string, unknown>, boardFixed = false) {
+  const refused = (code: string, message: string) => ({ status: 400, body: { code, message, details: null, hint: null } })
+  const category = sent.category_in ?? topic.category
+  const moved = topic.category !== category, rewritten = topic.content !== sent.content_in
+  if (moved || rewritten) {
+    if ((topic.edited_at ?? null) !== sent.edited_at_in) return refused('P0001', 'topic_edit_conflict')
+    if (moved && boardFixed) return refused('23514', 'topic_board_fixed')
+    if (rewritten) Object.assign(topic, { content: sent.content_in, source_lang: sent.source_lang_in, content_i18n: null })
+    Object.assign(topic, { category, edited_at: nextEditedAt() })
+  }
+  const { content, source_lang, edited_at } = topic
+  return { status: 200, body: { content, category, source_lang, edited_at } }
 }
 
 /*
@@ -58,6 +87,7 @@ export async function installTopicFixture(page: Page, options: {
   const fixture: TopicFixture = {
     marks: { post_follows: new Set(), post_bookmarks: new Set() },
     writes: [], topic: { ...TOPIC, visible: true }, state: 'active', ownHidden: [],
+    edits: [], loseEdits: 0, boardFixed: false,
   }
   await page.routeWebSocket(/\.supabase\.co(?:[:/]|$)/, socket => socket.close())
   await page.addInitScript(() => {
@@ -96,6 +126,14 @@ export async function installTopicFixture(page: Page, options: {
   await page.route(/\/api\/(moderate|translate)(?:\?|$)/, route => json(route, { flagged: false, categories: [] }))
   await page.route('**/rest/v1/rpc/community_post_state', route => json(route, fixture.state))
   await page.route('**/rest/v1/rpc/list_own_hidden_posts', route => json(route, fixture.ownHidden))
+  await page.route('**/rest/v1/rpc/edit_my_topic', route => {
+    const sent = route.request().postDataJSON()
+    fixture.edits.push(sent)
+    const { status, body } = storeTopicEdit(fixture.topic, sent, fixture.boardFixed)
+    if (status !== 200 || fixture.loseEdits === 0) return json(route, body, status)
+    fixture.loseEdits -= 1
+    return route.abort('connectionreset')
+  })
   await page.route('**/rest/v1/posts?**', route => {
     const url = new URL(route.request().url())
     const { visible, ...row } = fixture.topic

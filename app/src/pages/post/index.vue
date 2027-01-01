@@ -8,9 +8,10 @@
     <AppToast />
     <!-- #endif -->
     <view class="header">
-      <view class="back-btn" role="button" :aria-label="t('a11y.back')" @click="goBack"><UIcon name="chevron-left" size="xs" color="accent-primary" /></view>
+      <view class="back-btn" role="button" :aria-label="t('a11y.back')" @click="onBack"><UIcon name="chevron-left" size="xs" color="accent-primary" /></view>
       <text class="header-title" role="heading" aria-level="1">{{ t('plaza.title') }}</text>
-      <view v-if="post && currentUser && !authorBlocked" class="more-btn" role="button" :aria-label="t('a11y.more')" @click="currentUser.id === post.user_id ? onDelete() : onPostLongPress()">
+      <view v-if="post && currentUser && !authorBlocked" ref="moreEl" class="more-btn" role="button" :aria-label="t('a11y.more')"
+        :aria-disabled="editSaving ? 'true' : 'false'" @click="onMore">
         <view class="mb-dot"></view><view class="mb-dot"></view><view class="mb-dot"></view>
       </view>
       <view v-else style="min-width: 32px;">
@@ -43,11 +44,11 @@
               <UBadge v-else-if="post.profile?.is_illini_verified" variant="illini" :label="t('profile.illiniVerified')" />
               <view v-if="post.is_pinned" class="badge-pinned"><text class="badge-pinned-label">{{ t('plaza.pinned') }}</text></view>
             </view>
-            <text class="head-time">{{ formatTime(post.created_at) }}</text>
+            <text class="head-time">{{ formatTime(post.created_at) }}{{ post.edited_at ? ` · ${t('plaza.edited')}` : '' }}</text>
           </view>
         </view>
 
-        <text v-if="post.category" class="post-board" role="button" tabindex="0"
+        <text v-if="post.category && !edit" class="post-board" role="button" tabindex="0"
           @click.stop="openCommunityBoard(post.category)"
           @keydown.enter.prevent="openCommunityBoard(post.category)"
           @keydown.space.prevent="openCommunityBoard(post.category)">{{ t(`plaza.category.${post.category}`) }}</text>
@@ -56,7 +57,43 @@
         <view v-if="topicEvent" class="post-event" data-test="topic-event">
           <EventCard :event="topicEvent" :now="topicEventNow" compact @open="openTopicEvent" />
         </view>
-        <view class="content-wrap">
+        <view v-if="edit" class="topic-editor">
+          <!-- The discussion of an event stays on its board. -->
+          <view v-if="!topicEvent" class="editor-boards" role="group" :aria-label="t('plaza.chooseBoard')">
+            <view v-for="category in POST_CATEGORIES" :key="category" class="editor-board"
+              :class="{ active: edit.category === category }" role="button" tabindex="0"
+              :aria-pressed="edit.category === category ? 'true' : 'false'" :aria-disabled="editSaving ? 'true' : 'false'"
+              @click="chooseBoard(category)" @keydown.enter="chooseBoard(category)" @keydown.space.prevent="chooseBoard(category)">
+              <text>{{ t(`plaza.category.${category}`) }}</text>
+            </view>
+          </view>
+          <!-- uni shows a text set from here up to 100ms late. A box of its own for each stored version never holds an older one. -->
+          <textarea
+            :key="post.edited_at || ''"
+            ref="editBoxEl"
+            :value="edit.text"
+            :aria-label="t('plaza.formatTopic')"
+            class="editor-text"
+            auto-height
+            :focus="editFocus"
+            :disabled="editSaving"
+            maxlength="2000"
+            @input="onEditInput"
+          />
+          <text class="editor-count">{{ 2000 - edit.text.length }} {{ tc('plaza.charsLeft', 2000 - edit.text.length) }}</text>
+          <text v-if="editError" class="editor-error" role="alert">{{ editError }}</text>
+          <view class="editor-actions">
+            <view class="editor-btn" :class="{ disabled: editSaving }" role="button" :aria-disabled="editSaving ? 'true' : 'false'"
+              @click="leaveEditor(focusMore)">
+              <text>{{ t('plaza.cancel') }}</text>
+            </view>
+            <view class="editor-btn primary" :class="{ disabled: editSaving }" role="button" :aria-disabled="editSaving ? 'true' : 'false'"
+              @click="saveEdit">
+              <text>{{ t('publish.update') }}</text>
+            </view>
+          </view>
+        </view>
+        <view v-else class="content-wrap">
           <view v-if="post.is_official" class="content">
             <template v-for="(part, index) in officialContent" :key="index">
               <!-- #ifdef H5 -->
@@ -240,7 +277,7 @@
                   <image :src="thread.parent.liked_by_me ? '/static/heart-filled.svg' : '/static/heart.svg'" alt="" class="cs-heart-img" />
                   <text v-if="(thread.parent.like_count ?? 0) > 0" :class="['cs-like-num', { active: thread.parent.liked_by_me }]">{{ thread.parent.like_count }}</text>
                 </view>
-                <text v-if="!post.locked_at" class="cs-reply-btn hit-target" role="button" @click.stop="onCommentTap(thread.parent)">{{ t('plaza.reply') }}</text>
+                <text v-if="!post.locked_at && !edit" class="cs-reply-btn hit-target" role="button" @click.stop="onCommentTap(thread.parent)">{{ t('plaza.reply') }}</text>
                 <view v-if="currentUser" class="cs-more hit-target" role="button" tabindex="0" :aria-label="t('a11y.more')" @click.stop="onCommentLongPress(thread.parent)" @touchstart.stop @touchend.stop></view>
               </view>
             </view>
@@ -285,7 +322,7 @@
                       <image :src="child.liked_by_me ? '/static/heart-filled.svg' : '/static/heart.svg'" alt="" class="cs-heart-img" />
                       <text v-if="(child.like_count ?? 0) > 0" :class="['cs-like-num', { active: child.liked_by_me }]">{{ child.like_count }}</text>
                     </view>
-                    <text v-if="!post.locked_at" class="cs-reply-btn hit-target" role="button" @click.stop="onCommentTap(child)">{{ t('plaza.reply') }}</text>
+                    <text v-if="!post.locked_at && !edit" class="cs-reply-btn hit-target" role="button" @click.stop="onCommentTap(child)">{{ t('plaza.reply') }}</text>
                     <view v-if="currentUser" class="cs-more hit-target" role="button" tabindex="0" :aria-label="t('a11y.more')" @click.stop="onCommentLongPress(child)" @touchstart.stop @touchend.stop></view>
                   </view>
                 </view>
@@ -356,7 +393,7 @@
       <view class="back-home" role="button" @click="goPlaza">{{ t('plaza.backToPlaza') }}</view>
     </view>
 
-    <view v-if="post && !authorBlocked" class="input-wrapper" :style="kbLift">
+    <view v-if="post && !authorBlocked && !edit" class="input-wrapper" :style="kbLift">
       <view v-if="replyTo && !replyRestricted && !post.locked_at" class="reply-bar">
         <text class="reply-label">{{ t('plaza.replyingTo') }} {{ blockedIds.has(replyTo.user_id) ? t('plaza.blockedUser') : '@' + (replyTo.profile?.nickname || t('app.user')) }}</text>
         <view class="reply-x" role="button" :aria-label="t('a11y.close')" @click="replyTo = null">
@@ -419,9 +456,10 @@ import AppToast from '../../components/AppToast.vue'
 import { ref, computed, nextTick, onMounted, onUnmounted, watch, type Ref } from 'vue'
 import { onLoad, onShow, onUnload, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
 import { useI18n } from '../../composables/useI18n'
+import { authoredLang } from '../../composables/i18n/format'
 import { useAuth } from '../../composables/useAuth'
 import { useTheme } from '../../composables/useTheme'
-import { usePlaza, groupCommentsByParent, findFailedReply, showNewestComments, removeShownComment, readPendingPostItems, rememberPendingPostItems, type EarlierComments, type FailedReply } from '../../composables/usePlaza'
+import { usePlaza, editedTopic, applyTopicEdit, storesTopicEdit, groupCommentsByParent, findFailedReply, showNewestComments, removeShownComment, readPendingPostItems, rememberPendingPostItems, type EarlierComments, type FailedReply, type SentTopicEdit, type TopicEdit } from '../../composables/usePlaza'
 import { useSupabase } from '../../composables/useSupabase'
 import { useModeration } from '../../composables/useModeration'
 import { askReportNote } from '../../utils/reportNote'
@@ -441,13 +479,15 @@ import {
   onAccountTransition,
   type AccountRequestToken,
 } from '../../composables/accountScope'
-import { readKept, writeKept } from '../../composables/keptInput'
+import { leaveForm, readKept, takeLeftForm, writeKept } from '../../composables/keptInput'
+import { stopIfRestricted } from '../../composables/useRestriction'
 import { mutationCommitState } from '../../api/mutationCommit'
 import { formatTime, friendlyErrorMessage, navigateBackOr, quickTranslate, thumbUrl, listingPriceLabel, shareListing } from '../../utils'
-import { DIALOG_DANGER, DIALOG_INK } from '../../utils/dialogColors'
+import { DIALOG_DANGER, DIALOG_INK, DIALOG_WARN } from '../../utils/dialogColors'
+import { createLeaveDialog } from '../../utils/leaveDialog'
 import { isSuspensionActive } from '../../utils/suspension'
 import { captureException } from '../../utils/sentry'
-import { hiddenTopicShare } from '../../utils/communityPost'
+import { hiddenTopicShare, POST_CATEGORIES, type PostCategory } from '../../utils/communityPost'
 import { splitOfficialTopicLinks } from '../../utils/eventLinks'
 import { useTopicLists, type TopicListRow, type TopicMark } from '../../composables/useTopicLists'
 import { useCommunityEvents } from '../../composables/useCommunityEvents'
@@ -462,14 +502,14 @@ import UAvatar from '../../components/UAvatar.vue'
 import UIcon from '../../components/UIcon.vue'
 import { ICONS } from '../../components/icons/registry'
 
-const { t, lang, localize } = useI18n()
+const { t, tc, lang, localize } = useI18n()
 const { isDark } = useTheme()
 const defaultAvatarSrc = computed(() =>
   isDark.value ? '/static/default-avatar-dark.svg' : '/static/default-avatar.svg'
 )
 const { currentUser, authState, requireAuth, awaitAuthReady } = useAuth()
 const replyRestricted = computed(() => isSuspensionActive(currentUser.value))
-const { posts, fetchPost, deletePost, toggleLike, toggleCommentLike, fetchComments, loadEarlierComments, findComment, rereadCommentsUnder, createComment, deleteComment, retryAttachPostItems } = usePlaza()
+const { posts, fetchPost, editTopic, settleTopicEdit, deletePost, toggleLike, toggleCommentLike, fetchComments, loadEarlierComments, findComment, rereadCommentsUnder, createComment, deleteComment, retryAttachPostItems } = usePlaza()
 const { supabase } = useSupabase()
 // P4.9: the event this topic is the discussion of. Only 找搭子 topics can be one.
 const { findTopicEvent } = useCommunityEvents()
@@ -661,7 +701,8 @@ async function onRetryAttach() {
     else if (result.capped.length) attachNotice.value = t('plaza.attachCap')
     if (result.linked.length) {
       const refreshed = await fetchPost(p.id).catch(() => null)
-      if (refreshed && post.value?.id === p.id) post.value = refreshed
+      // Only the listings: a newer text taken here would go past an open editor and a translation on screen.
+      if (refreshed && post.value?.id === p.id) post.value.post_items = refreshed.post_items
       if (!result.pending.length && !result.unavailable.length && !result.capped.length) {
         uni.showToast({ title: t('plaza.attachDone'), icon: 'success' })
       }
@@ -678,6 +719,236 @@ function onDismissAttach() {
   attachPendingIds.value = []
   attachNotice.value = ''
 }
+
+/*
+ * The author changes the text and the board of a topic where they stand. What they did not touch follows the stored
+ * topic each time it is read again; `unanswered` is what this editor sent without an answer (usePlaza, editTopic).
+ */
+interface TopicEditor {
+  text: string
+  category: PostCategory | null
+  textTouched: boolean
+  boardTouched: boolean
+  unanswered: SentTopicEdit[]
+}
+type LeftTopicEditor = TopicEditor & { base: Pick<Post, 'content' | 'category' | 'edited_at'> }
+const edit = ref<TopicEditor | null>(null)
+const editSaving = ref(false)
+const editError = ref('')
+const editFocus = ref(false)
+const editBoxEl = ref<unknown>(null)
+const moreEl = ref<unknown>(null)
+// A save made on another page of this topic while the editor was open: shown once the editor closes without one.
+let editedMeanwhile: TopicEdit | null = null
+const leaveDialog = createLeaveDialog(t)
+
+// Where the database would refuse an edit, the menu does not offer one: a pinned topic of a member stays as it was
+// pinned, and so does the discussion of an organization's event.
+const topicEditable = computed(() => !!post.value?.title && !post.value.locked_at
+  && (!post.value.is_pinned || !!post.value.is_official) && (topicEvent.value?.source_type ?? 'member') === 'member')
+
+function openEditor() {
+  if (!post.value || stopIfRestricted()) return
+  edit.value = {
+    text: post.value.content, category: post.value.category ?? null, textTouched: false, boardTouched: false, unanswered: [],
+  }
+  editFocus.value = true
+}
+
+function dropEditor() {
+  leaveDialog.close()
+  edit.value = null
+  editedMeanwhile = null
+  editSaving.value = false
+  editError.value = ''
+  editFocus.value = false
+}
+
+function closeUnsaved() {
+  const meanwhile = editedMeanwhile
+  dropEditor()
+  if (meanwhile) takeTopicEdit(meanwhile)
+}
+
+function focusMore() { void nextTick(() => resolveHtmlElement(moreEl.value)?.focus()) }
+
+// The topic as it is stored now, whoever saved it: this page, another page of it, or another device.
+function takeTopicEdit(stored: TopicEdit) {
+  const topic = post.value
+  if (!topic) return
+  const moved = topic.category !== stored.category
+  if (topic.content !== stored.content) resetTranslation()
+  applyTopicEdit(topic, stored)
+  addPostToHistory(topic)
+  if (moved) loadTopicEvent(topic)
+}
+watch(editedTopic, edited => {
+  if (!edited || edited.id !== post.value?.id) return
+  if (edit.value) editedMeanwhile = edited
+  else takeTopicEdit(edited)
+})
+
+function typeText(text: string) {
+  if (!edit.value || text === edit.value.text) return
+  edit.value.text = text
+  edit.value.textTouched = true
+  editError.value = ''
+}
+function onEditInput(event: any) { typeText(event.detail.value) }
+// The box hands its text on at most every 100ms: take what it holds now.
+function takeTypedText() {
+  const native = resolveHtmlElement(editBoxEl.value)?.querySelector<HTMLTextAreaElement>('textarea')
+  if (native) typeText(native.value)
+}
+function chooseBoard(category: PostCategory) {
+  if (!edit.value || editSaving.value || category === edit.value.category) return
+  edit.value.category = category
+  edit.value.boardTouched = true
+  editError.value = ''
+}
+function editChanged(editor: TopicEditor) {
+  return editor.text.trim() !== post.value?.content.trim()
+    || (!topicEvent.value && editor.category !== (post.value.category ?? null))
+}
+
+// As in the composer: a text that reads as an advertisement is the author's call.
+function confirmSuspectedAd(): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    uni.showModal({
+      title: t('moderation.adTitle'),
+      content: t('moderation.adBody'),
+      confirmText: t('moderation.adConfirm'),
+      cancelText: t('moderation.adCancel'),
+      confirmColor: DIALOG_WARN,
+      success: (r) => resolve(!!r.confirm),
+      fail: () => resolve(true),
+    })
+  })
+}
+
+async function saveEdit() {
+  const topic = post.value
+  const editor = edit.value
+  const accountToken = keepToken
+  if (!topic || !editor || !accountToken || editSaving.value) return
+  takeTypedText()
+  if (!hasVisibleText(editor.text)) {
+    editError.value = t('plaza.errBody')
+    return
+  }
+  // With an answer missing, the stored topic may be another one than the page shows: what is here is sent all the same.
+  if (!editChanged(editor) && !editor.unanswered.length) {
+    closeUnsaved()
+    focusMore()
+    return
+  }
+  editSaving.value = true
+  editFocus.value = false
+  editError.value = ''
+  try {
+    const saved = await editTopic(topic, {
+      content: editor.text,
+      category: editor.boardTouched && !topicEvent.value ? editor.category : null,
+    }, { source_lang: authoredLang(editor.text, lang.value), unanswered: editor.unanswered, accountToken, confirmSuspectedAd })
+    if (edit.value !== editor) return
+    dropEditor()
+    takeTopicEdit(saved)
+    focusMore()
+    uni.showToast({ title: t('publish.updated'), icon: 'success' })
+  } catch (err: any) {
+    if (edit.value === editor && err?.message !== 'ad_declined') await explainRefusedEdit(err, topic, editor)
+  } finally {
+    if (edit.value === editor) editSaving.value = false
+    // The editor was left while this was out.
+    else if (editor.unanswered.length) void settleTopicEdit(topic, editor.unanswered, accountToken)
+  }
+}
+
+// The stored topic was changed elsewhere, or its board is not the author's to choose: it is read again, and what is
+// in the editor is sent on top of it with the next press.
+async function explainRefusedEdit(err: any, topic: Post, editor: TopicEditor) {
+  const boardFixed = err?.message === 'topic_board_fixed'
+  let shown = err
+  if (boardFixed) {
+    editor.boardTouched = false
+    editor.category = topic.category ?? null
+  }
+  if (boardFixed || err?.message === 'topic_edit_conflict') {
+    try {
+      const stored = await fetchPost(topic.id)
+      if (edit.value !== editor) return
+      if (stored) {
+        editedMeanwhile = null
+        takeTopicEdit(stored)
+        if (!editor.textTouched) editor.text = stored.content
+        if (!editor.boardTouched) editor.category = stored.category ?? null
+      } else shown = { message: 'topic_not_editable' }
+    } catch (failure) {
+      if (edit.value !== editor) return
+      // Without the stored topic the next press would be refused as this one was.
+      if (!boardFixed) shown = failure
+    }
+  }
+  editError.value = friendlyErrorMessage(shown, lang.value as 'en' | 'zh')
+}
+
+// Cancel and the page's back button. A save whose answer is missing is looked up once; the card then shows it.
+function leaveEditor(then: () => void) {
+  const editor = edit.value
+  if (!editor) {
+    then()
+    return
+  }
+  if (editSaving.value) return
+  takeTypedText()
+  const leave = () => {
+    const topic = post.value
+    closeUnsaved()
+    if (topic && keepToken && editor.unanswered.length) {
+      void settleTopicEdit(topic, editor.unanswered, keepToken).then(saved => {
+        if (saved && pageMounted && !edit.value) uni.showToast({ title: t('publish.updated'), icon: 'success' })
+      })
+    }
+    then()
+  }
+  if (!editChanged(editor)) {
+    leave()
+    return
+  }
+  leaveDialog.ask(() => {
+    if (edit.value === editor) leave()
+  })
+}
+
+/* An editor left by the browser's back, a swipe or the sidebar, which cannot be stopped (keptInput). */
+function keepEditor() {
+  const topic = post.value
+  const editor = edit.value
+  if (!topic || !editor) return
+  if (!editSaving.value) takeTypedText()
+  if (editChanged(editor)) {
+    leaveForm(keepToken, `topic:${topic.id}`, {
+      ...editor, unanswered: [...editor.unanswered], base: { content: topic.content, category: topic.category, edited_at: topic.edited_at },
+    })
+  }
+  if (!editSaving.value && keepToken && editor.unanswered.length) void settleTopicEdit(topic, editor.unanswered, keepToken)
+  // A save that is still out finds the editor gone and looks its own answer up (saveEdit).
+  dropEditor()
+}
+// It comes back only over the topic it was opened on, or over what it had sent itself.
+function reopenEditor(topic: Post) {
+  const left = takeLeftForm<LeftTopicEditor>(keepToken, `topic:${topic.id}`)
+  if (!left || !topicEditable.value || replyRestricted.value) return
+  const { base, ...editor } = left
+  const asOpened = topic.content === base.content && topic.category === base.category && topic.edited_at === base.edited_at
+  if (!asOpened && !editor.unanswered.some(sent => storesTopicEdit(topic, sent))) return
+  if (!editor.textTouched) editor.text = topic.content
+  if (!editor.boardTouched) editor.category = topic.category ?? null
+  if (!editChanged(editor)) return
+  edit.value = editor
+  uni.showToast({ title: t('publish.draftRestored'), icon: 'none' })
+}
+
 const comments = ref<PostComment[]>([])
 // D-71 W1: the replies are read a page at a time, newest first. This is how far back they go.
 const earlierComments = ref<EarlierComments>('end')
@@ -777,6 +1048,7 @@ function resetPostAccountState() {
   originalShown.value = false
   translationEpoch += 1
   translatedContent.value = ''
+  dropEditor()
   if (post.value) post.value.liked_by_me = false
   marks.value = { watch: false, save: false }
   comments.value = comments.value.map(comment => ({ ...comment, liked_by_me: false }))
@@ -983,12 +1255,13 @@ async function toggleTranslate() {
   await ensureTranslation()
 }
 
-watch(lang, () => {
+function resetTranslation() {
   translationEpoch += 1
   originalShown.value = false
   translated.value = false
   translatedContent.value = ''
-})
+}
+watch(lang, resetTranslation)
 
 onLoad((options) => {
   if (options?.id) {
@@ -1031,6 +1304,7 @@ onLoad((options) => {
 
 onUnload(() => {
   expandedReplies.value = new Set()
+  keepEditor()
 })
 
 onShareAppMessage(() => {
@@ -1116,6 +1390,7 @@ async function loadPostForCurrentAccount() {
       void loadAttachPending(p)
       void loadMarks(p)
       loadTopicEvent(p)
+      reopenEditor(p)
       try {
         const rows = await repliesRead
         if (!pageMounted || requestEpoch !== postLoadEpoch || commentsRequestEpoch !== commentsLoadEpoch) return
@@ -1189,6 +1464,7 @@ async function retryComments() {
 }
 
 function goBack() { navigateBackOr(goPlaza) }
+function onBack() { leaveEditor(goBack) }
 function goPlaza() { uni.switchTab({ url: '/pages/plaza/index' }) }
 function goToAttachedItem(id: string) {
   uni.navigateTo({ url: `/pages/detail/index?id=${id}` })
@@ -1229,6 +1505,30 @@ function previewImage(urls: string[], idx: number) {
   uni.previewImage({ urls, current: urls[idx] })
 }
 
+function onMore() {
+  if (!post.value || !currentUser.value || editSaving.value) return
+  if (post.value.user_id !== currentUser.value.id) {
+    void onPostLongPress()
+    return
+  }
+  if (edit.value || !topicEditable.value) {
+    onDelete()
+    return
+  }
+  const postId = post.value.id
+  const accountToken = captureAccountRequest(currentUser.value.id)
+  const actionEpoch = postLoadEpoch
+  uni.showActionSheet({
+    itemList: [t('profile.edit'), t('plaza.delete')],
+    itemColor: DIALOG_INK,
+    success: (res) => {
+      if (actionEpoch !== postLoadEpoch || !isAccountRequestCurrent(accountToken) || post.value?.id !== postId) return
+      if (res.tapIndex === 0) openEditor()
+      else if (res.tapIndex === 1) onDelete()
+    },
+  })
+}
+
 function onDelete() {
   if (!post.value || !currentUser.value) return
   const postId = post.value.id
@@ -1247,6 +1547,7 @@ function onDelete() {
       try {
         await deletePost(postId)
         if (!actionIsCurrent()) return
+        dropEditor()
         uni.showToast({ title: t('profile.deleted'), icon: 'success' })
         setTimeout(() => { if (actionIsCurrent()) goBack() }, 800)
       } catch (err: any) {
@@ -1352,6 +1653,8 @@ function onCommentKeydown(e: KeyboardEvent) {
 
 function onPostKeyboardMenu(event: KeyboardEvent) {
   if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
+  // In the editor these keys open the menu of the text box.
+  if (edit.value && (event.target as Element).closest('.topic-editor')) return
   event.preventDefault()
   event.stopPropagation()
   void onPostLongPress()
@@ -1425,11 +1728,11 @@ async function onCommentLongPress(c: PostComment) {
       }
     },
   })
-  // A closed topic takes no replies, so its menu does not offer one.
+  // A closed topic takes no replies, and while the topic is edited there is no box for one: the menu does not offer it.
   const actions: Array<{ label: string; run: () => void }> = isMine
     ? [{ label: t('plaza.delete'), run: confirmDelete }]
     : [
-      ...(post.value?.locked_at ? [] : [{ label: t('plaza.reply'), run: () => { if (!replyRestricted.value) { replyTo.value = c; returnedReplyToId.value = '' } } }]),
+      ...(post.value?.locked_at || edit.value ? [] : [{ label: t('plaza.reply'), run: () => { if (!replyRestricted.value) { replyTo.value = c; returnedReplyToId.value = '' } } }]),
       { label: t('plaza.reportComment'), run: () => promptReport('comment', c.id) },
       { label: t('plaza.reportUser'), run: () => promptReportUser(c.user_id) },
     ]
@@ -1762,6 +2065,35 @@ async function retryReply(sendChangedBox?: unknown) {
   white-space: pre-wrap; word-break: break-word; display: block;
 }
 .official-link { color: var(--brand); text-decoration: underline; cursor: pointer; }
+
+/* The board chips and the text box as in the community's composer, in the place of the board link and the text. */
+.topic-editor { display: flex; flex-direction: column; gap: var(--space-3); }
+.editor-boards { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.editor-board {
+  display: flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 22px; box-sizing: border-box;
+  background: var(--bg-subtle); color: var(--text-muted); font-size: 13px; cursor: pointer;
+}
+.editor-board.active { color: var(--accent-action); background: var(--bg-elev-1); box-shadow: inset 0 0 0 1px var(--accent-action); }
+.editor-text {
+  width: 100%; min-height: 144px; padding: 12px; box-sizing: border-box;
+  border: 1px solid var(--line-soft); border-radius: 12px; background: transparent;
+  font-size: 16px; line-height: 1.5; color: var(--text-primary);
+  /* As .input below: uni would split English words. */
+  word-break: normal; overflow-wrap: break-word;
+}
+/* #ifdef H5 */
+/* uni's auto-height box is one line high: all of the panel takes the tap. */
+.editor-text :deep(.uni-textarea-wrapper) { min-height: 118px; }
+/* #endif */
+.editor-count { font-size: 12px; color: var(--text-muted); text-align: right; }
+.editor-error { font-size: 13px; line-height: 1.5; color: var(--danger); }
+.editor-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+.editor-btn {
+  display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 20px; box-sizing: border-box;
+  border: 1px solid var(--line-soft); border-radius: 22px; font-size: 14px; font-weight: 600; color: var(--text-primary); cursor: pointer;
+}
+.editor-btn.primary { border-color: transparent; background: var(--accent-action); color: var(--ink-inverse); }
+.editor-btn.disabled { opacity: 0.5; pointer-events: none; }
 .translate-btn {
   min-width: 80px; min-height: 44px; border-radius: 12px;
   background: var(--bg-subtle); padding: 0 12px; margin-top: 8px;

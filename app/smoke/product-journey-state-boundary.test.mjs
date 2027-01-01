@@ -220,7 +220,8 @@ test('seller post fetch failures do not masquerade as an empty profile', () => {
     sellerSource.indexOf('\nfunction switchTab'),
   )
   assert.match(loader, /postsError\.value = false/)
-  assert.match(loader, /catch \{\s+if \(sellerRequestIsCurrent\(accountToken, requestEpoch\)\) postsError\.value = true/)
+  assert.match(loader, /const isCurrent = \(\) => [^\n]*sellerRequestIsCurrent\(accountToken, requestEpoch\)/)
+  assert.match(loader, /catch \{\s+if \(isCurrent\(\)\) postsError\.value = true/)
   assert.match(loader, /function retryPosts\(\)/)
 })
 

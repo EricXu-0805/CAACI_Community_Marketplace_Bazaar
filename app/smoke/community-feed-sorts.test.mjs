@@ -22,7 +22,7 @@ function harness() {
   const ref = value => ({ value })
   const double = postgrestDouble()
   const mocks = {
-    ref, useSupabase: () => ({ supabase: double.supabase }), useAuth: () => ({ currentUser: ref(null) }),
+    ref, shallowRef: ref, useSupabase: () => ({ supabase: double.supabase }), useAuth: () => ({ currentUser: ref(null) }),
     useModeration: () => ({ blockedIds: ref(new Set()), ensureLoaded: async () => ({ ok: true }) }),
     useI18n: () => ({ t: key => key, lang: ref('en') }),
     onAccountTransition: () => {}, ACTIVE_REGION: 'champaign',

@@ -186,7 +186,14 @@ test('More on your own topic asks before it deletes', async ({ page }) => {
   })
   await page.goto(topicUrl(), { waitUntil: 'networkidle' })
   const more = page.locator('.more-btn')
+  // The menu of an own topic has "Edit" first and "Delete" under it.
+  const chooseDelete = async () => {
+    await pressToOpen(page, 'Enter', waitForFocus(page, text('profile.edit')))
+    await page.keyboard.press('ArrowDown')
+    expect(await focused(page)).toBe(text('plaza.delete'))
+  }
   await more.focus()
+  await chooseDelete()
   await pressToOpen(page, 'Enter', waitForFocus(page, 'Cancel'))
   await expectQuestion(page, text('plaza.deleteConfirm'))
   expect(writes, 'the topic was deleted by the key press that asked about it').toEqual([])
@@ -196,10 +203,27 @@ test('More on your own topic asks before it deletes', async ({ page }) => {
   await expect(more).toBeFocused()
   expect(writes).toEqual([])
 
+  await chooseDelete()
   await pressToOpen(page, 'Enter', waitForFocus(page, 'Cancel'))
   await page.keyboard.press('Tab')
   await page.keyboard.press('Enter', PRESS)
   await expect.poll(() => writes.length).toBe(1)
+})
+
+test('the key that opens the editor of a topic writes nothing in it, and the editor can be left with keys', async ({ page }) => {
+  await installTopicFixture(page, { user: AUTHOR })
+  await page.goto(topicUrl(), { waitUntil: 'networkidle' })
+  const more = page.locator('.more-btn')
+  const box = page.locator('.topic-editor textarea')
+  await more.focus()
+  await pressToOpen(page, 'Enter', waitForFocus(page, text('profile.edit')))
+  await pressToOpen(page, 'Enter', () => expect(box).toBeFocused())
+  await expect(box).toHaveValue(TOPIC.content)
+  await page.keyboard.press('Tab')
+  expect(await focused(page)).toBe(text('plaza.cancel'))
+  await page.keyboard.press('Enter', PRESS)
+  await expect(box).toHaveCount(0)
+  await expect(more).toBeFocused()
 })
 
 async function topicWithReply(page: Page, by: string, locked = false): Promise<string[]> {

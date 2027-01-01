@@ -158,7 +158,7 @@ function renderedReply(path, user, lang, extra = {}) {
     comments: [], commentThreads: [], commentText: 'A preserved reply',
     replyTo: { profile: { nickname: 'Bob' } }, loadingComments: false,
     commentsError: false, expandedReplies: new Set(),
-    authorBlocked: false, replyFailed: false, replyTargetPending: false, ...extra,
+    authorBlocked: false, replyFailed: false, replyTargetPending: false, edit: null, ...extra,
   }
   const anything = new Proxy(() => '', { get: () => anything })
   const ctx = new Proxy(state, { get: (target, key) => key in target ? target[key] : anything })

@@ -788,7 +788,7 @@ import { useI18n } from '../../composables/useI18n'
 import { authoredLang } from '../../composables/i18n/format'
 import { useAuth } from '../../composables/useAuth'
 import { useTheme } from '../../composables/useTheme'
-import { usePlaza, groupCommentsByParent, findFailedReply, showNewestComments, removeShownComment, type CreatePostResult, type EarlierComments, type FailedReply, type PlazaSort } from '../../composables/usePlaza'
+import { usePlaza, editedTopic, groupCommentsByParent, findFailedReply, showNewestComments, removeShownComment, type CreatePostResult, type EarlierComments, type FailedReply, type PlazaSort } from '../../composables/usePlaza'
 import { useFollow } from '../../composables/useFollow'
 import { useModeration } from '../../composables/useModeration'
 import { askReportNote } from '../../utils/reportNote'
@@ -1061,6 +1061,11 @@ function refreshStaleHome() {
   homeStale = false
   void loadHome()
 }
+// The home keeps its own copies of the topics. Whether an edit was stored can also be known only once the home is back.
+watch(editedTopic, () => {
+  homeStale = true
+  refreshStaleHome()
+})
 onShow(() => {
   // A board link on another page stages its target before switchTab, which carries no query (P2.10).
   const { pendingBoard, pendingView, pendingSearch } = communityNavigation

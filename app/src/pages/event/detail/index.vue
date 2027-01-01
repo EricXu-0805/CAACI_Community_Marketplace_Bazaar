@@ -115,7 +115,7 @@ const mpChrome = mpChromeVars()
 // #ifndef H5
 import AppToast from '../../../components/AppToast.vue'
 // #endif
-import { computed, ref, onUnmounted } from 'vue'
+import { computed, ref, watch, onUnmounted } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import UIcon from '../../../components/UIcon.vue'
 import UAvatar from '../../../components/UAvatar.vue'
@@ -125,6 +125,7 @@ import EventMenu from '../EventMenu.vue'
 import { useOrganizerContact } from '../useOrganizerContact'
 import { useTheme } from '../../../composables/useTheme'
 import { useCommunityEvents } from '../../../composables/useCommunityEvents'
+import { editedTopic } from '../../../composables/usePlaza'
 import { useI18n } from '../../../composables/useI18n'
 import { SUPPORT_EMAIL } from '../../../config/runtime'
 import { navigateBackOr } from '../../../utils'
@@ -148,6 +149,14 @@ const now = ref(Date.now())
 const lastSuccess = ref<string | null>(null)
 // What the organizer of a member's event wrote: the text of its discussion topic, once this reader has read it.
 const description = ref<Awaited<ReturnType<typeof memberEventDescription>>>(null)
+// Its author may edit it while this page is open: an answer asked for before that is older.
+let descriptionEdits = 0
+watch(editedTopic, edited => {
+  if (!edited || edited.id !== event.value?.discussion_post_id) return
+  descriptionEdits += 1
+  const { content } = edited
+  description.value = { content, content_i18n: description.value?.content === content ? description.value.content_i18n : null }
+})
 let epoch = 0
 
 async function load() {
@@ -165,7 +174,8 @@ async function load() {
     else if (row?.source_type === 'campus') void campusCheckedAt(row.id).then(value => { if (mine === epoch) lastSuccess.value = value })
     // D-68: the list gives a member's event no summary. Its topic is read without holding the page.
     else if (row?.source_type === 'member' && !row.summary && !row.summary_en && row.discussion_post_id) {
-      void memberEventDescription(row.discussion_post_id).then(value => { if (mine === epoch) description.value = value })
+      const edits = descriptionEdits
+      void memberEventDescription(row.discussion_post_id).then(value => { if (mine === epoch && edits === descriptionEdits) description.value = value })
     }
   } catch {
     if (mine !== epoch) return

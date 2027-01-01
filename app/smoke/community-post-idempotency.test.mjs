@@ -15,10 +15,29 @@ async function fixture({ writeError, readError, commitBeforeError = false, local
   const scopeUrl = compile(`${source('composables/accountScope.ts')}\n// ${++sequence}`)
   const scope = await import(scopeUrl)
   scope.transitionAccount('user-a')
-  const rows = new Map(), reads = [], writes = []
+  const rows = new Map(), reads = [], writes = [], edits = []
   const state = {
-    user: { value: { id: 'user-a' } }, rows, reads, writes, readError, localDuplicate,
+    user: { value: { id: 'user-a' } }, rows, reads, writes, edits, readError, localDuplicate, loseEdits: 0, holdEdit: null, holdRead: null,
     supabase: {
+      // edit_my_topic as the database answers it (scripts/community-topic-edit.test.mjs runs the function itself):
+      // what is stored already is returned, an edit that came first refuses, and a lost answer leaves what it stored.
+      async rpc(name, args) {
+        assert.equal(name, 'edit_my_topic')
+        edits.push({ content: args.content_in, category: args.category_in, edited_at: args.edited_at_in })
+        const row = rows.get(args.post_id_in)
+        const board = args.category_in ?? row.category
+        if (row.content !== args.content_in || row.category !== board) {
+          if (row.edited_at !== args.edited_at_in) return { data: null, error: { code: 'P0001', message: 'topic_edit_conflict' } }
+          rows.set(row.id, { ...row, content: args.content_in, category: board, source_lang: args.source_lang_in, edited_at: `edit-${edits.length}` })
+        }
+        if (state.loseEdits > 0) {
+          state.loseEdits -= 1
+          return { data: null, error: { code: '', message: 'TypeError: Failed to fetch' } }
+        }
+        if (state.holdEdit) await state.holdEdit
+        const { content, category, source_lang, edited_at } = rows.get(row.id)
+        return { data: { content, category, source_lang, edited_at }, error: null }
+      },
       from(table) {
         let payload
         const filters = []
@@ -39,7 +58,10 @@ async function fixture({ writeError, readError, commitBeforeError = false, local
             if (switchOnRead) scope.transitionAccount('user-b')
             const error = state.readError
             if (error) return { data: null, error }
-            return { data: [...rows.values()].find(row => filters.every(([key, value]) => row[key] === value)) || null, error: null }
+            const found = [...rows.values()].find(row => filters.every(([key, value]) => row[key] === value)) || null
+            // Read as it was when it was asked for, however late the answer comes.
+            if (state.holdRead && table === 'posts') await state.holdRead
+            return { data: found && { ...found }, error: null }
           },
           then(resolve, reject) { return Promise.resolve({ data: [], error: null }).then(resolve, reject) },
         }
@@ -49,7 +71,7 @@ async function fixture({ writeError, readError, commitBeforeError = false, local
   }
   globalThis.__postIdempotency = state
   const mocks = {
-    vue: 'export const ref=value=>({value})',
+    vue: 'export const ref=value=>({value}),shallowRef=ref',
     './useSupabase': 'export const useSupabase=()=>({supabase:globalThis.__postIdempotency.supabase})',
     './useAuth': 'export const useAuth=()=>({currentUser:globalThis.__postIdempotency.user})',
     // D-69: deletePost removes a post's photos through useItems(); nothing here deletes a post.
@@ -238,4 +260,178 @@ test('a first create whose id holds the same topic is posted, spaces aside', asy
   h.rows.set(POST, { id: POST, user_id: 'user-a', title: ' Study group ', category: 'campus-life', content: 'Body ', images: [], post_items: [] })
   assert.deepEqual(await h.plaza.createPost(' Body', [], [], topic), { id: POST, partial: false })
   assert.equal(h.reads.length, 1)
+})
+
+// What a topic's author has open: the stored topic as the page read it, and what the editor has sent without an answer.
+const STORED = { id: POST, user_id: 'user-a', title: 'Study group', category: 'campus-life', content: 'Text A', source_lang: 'en',
+  content_i18n: { zh: 'A' }, edited_at: null, status: 'active', images: [], post_items: [] }
+async function editing(options) {
+  const h = await fixture(options)
+  h.rows.set(POST, { ...STORED })
+  h.plaza.posts.value = [{ ...STORED }]
+  const unanswered = []
+  const accountToken = h.scope.captureActiveAccountRequest()
+  const save = (content, category = null) => h.plaza.editTopic({ ...STORED }, { content, category }, {
+    source_lang: 'en', unanswered, accountToken, confirmSuspectedAd: async () => true,
+  })
+  return Object.assign(h, {
+    unanswered, save, stored: () => h.rows.get(POST),
+    giveUp: () => h.plaza.settleTopicEdit({ ...STORED }, unanswered, accountToken),
+    async loseAnswer(content, category) {
+      h.state.loseEdits = 1
+      await assert.rejects(save(content, category), error => error.mutationCommitState === 'unknown')
+      assert.equal(unanswered.length, 1)
+    },
+  })
+}
+const EDITED = content => ({ content, category: 'campus-life', source_lang: 'en' })
+
+test('an edit whose answer was lost is stored once, and a second press with the same text gets it back', async () => {
+  const h = await editing()
+  await h.loseAnswer('Text B')
+  assert.equal(h.stored().content, 'Text B')
+  assert.deepEqual(await h.save('Text B'), { ...EDITED('Text B'), edited_at: 'edit-1' })
+  assert.equal(h.stored().edited_at, 'edit-1', 'the second press wrote the topic again')
+  assert.deepEqual(h.unanswered, [])
+  assert.equal(h.plaza.posts.value[0].content, 'Text B')
+})
+
+test('a second press with another text does not take its own first save for someone else\'s edit', async () => {
+  const h = await editing()
+  await h.loseAnswer('Text B', 'living-rides')
+  assert.equal((await h.save('Text C', 'living-rides')).content, 'Text C')
+  assert.deepEqual(h.edits.map(sent => [sent.content, sent.edited_at]), [['Text B', null], ['Text C', null], ['Text C', 'edit-1']])
+  assert.deepEqual([h.stored().content, h.stored().category], ['Text C', 'living-rides'])
+  assert.deepEqual(h.unanswered, [])
+})
+
+test('the first text saved again after a lost answer is stored over the second', async () => {
+  const h = await editing()
+  await h.loseAnswer('Text B')
+  assert.equal((await h.save('Text A')).content, 'Text A')
+  assert.equal(h.stored().content, 'Text A')
+})
+
+test('an edit made elsewhere is still reported after a lost answer, and so is a second one', async () => {
+  const h = await editing()
+  await h.loseAnswer('Text B')
+  h.rows.set(POST, { ...h.stored(), content: 'From another tab', edited_at: 'elsewhere' })
+  await assert.rejects(h.save('Text C'), { mutationCommitState: 'not_committed', message: 'topic_edit_conflict' })
+  assert.equal(h.stored().content, 'From another tab')
+  assert.deepEqual(h.unanswered, [{ content: 'Text B', category: null }], 'a refused save was kept as one without an answer')
+  // The second try can meet another edit too. It is reported then, and not sent a third time.
+  const again = await editing()
+  await again.loseAnswer('Text B')
+  const { rpc } = again.state.supabase
+  again.state.supabase.rpc = (name, args) => {
+    again.rows.set(POST, { ...again.stored(), edited_at: `saved again ${again.edits.length}` })
+    return rpc(name, args)
+  }
+  await assert.rejects(again.save('Text C'), { message: 'topic_edit_conflict' })
+  assert.equal(again.edits.length, 3)
+  // Without a save of its own there is nothing to compare: the topic is not read for it.
+  const other = await editing()
+  other.rows.set(POST, { ...other.stored(), content: 'From another tab', edited_at: 'elsewhere' })
+  await assert.rejects(other.save('Text C'), { message: 'topic_edit_conflict' })
+  assert.equal(other.reads.length, 0)
+})
+
+test('an account change while the stored topic is read after a conflict sends nothing more', async () => {
+  const h = await editing({ switchOnRead: true })
+  await h.loseAnswer('Text B')
+  await assert.rejects(h.save('Text C'), error => error.mutationCommitState === 'not_committed')
+  assert.equal(h.edits.length, 2)
+})
+
+test('an edit given up without an answer is read once more: what it stored reaches the list and the open pages', async () => {
+  const h = await editing()
+  await h.loseAnswer('Text B', 'living-rides')
+  assert.equal(h.plaza.posts.value[0].content, 'Text A')
+  const expected = { ...EDITED('Text B'), category: 'living-rides', edited_at: 'edit-1' }
+  assert.deepEqual(await h.giveUp(), expected)
+  assert.deepEqual(h.editedTopic.value, { id: POST, ...expected })
+  const { content, category, content_i18n, edited_at } = h.plaza.posts.value[0]
+  assert.deepEqual({ content, category, content_i18n, edited_at }, { content: 'Text B', category: 'living-rides', content_i18n: null, edited_at: 'edit-1' })
+  assert.equal(h.edits.length, 1, 'giving up sent the edit again')
+  assert.match(h.reads.find(read => read.table === 'posts').fields, /, edited_at$/)
+})
+
+test('an edit given up stays as it was when it is not what is stored, or when that cannot be read', async () => {
+  for (const change of [
+    h => h.rows.set(POST, { ...STORED }),
+    // The old text was sent again, without an answer either. That is what is stored, and what the page shows.
+    h => { h.rows.set(POST, { ...STORED }); h.unanswered.push({ content: 'Text A', category: null }) },
+    h => h.rows.set(POST, { ...h.stored(), content: 'From another tab', edited_at: 'elsewhere' }),
+    h => h.rows.set(POST, { ...h.stored(), category: 'student-orgs' }),
+    h => { h.state.readError = { code: '503', message: 'offline' } },
+    h => h.rows.delete(POST),
+  ]) {
+    const h = await editing()
+    await h.loseAnswer('Text B', 'living-rides')
+    change(h)
+    assert.equal(await h.giveUp(), null, String(change))
+    assert.equal(h.editedTopic.value, null, String(change))
+    assert.deepEqual(h.plaza.posts.value, [STORED], String(change))
+  }
+})
+
+test('the reading of an edit given up is dropped when a later save was sent, or another account came', async () => {
+  const saveC = h => h.plaza.editTopic({ ...h.stored() }, { content: 'Text C', category: null }, {
+    source_lang: 'en', unanswered: [], accountToken: h.scope.captureActiveAccountRequest(), confirmSuspectedAd: async () => true,
+  })
+  for (const [name, before, meanwhile, shown] of [
+    ['a later save', () => {}, saveC, 'Text C'],
+    // It was sent before the topic was read, and answered while that answer was on its way.
+    ['a save that was under way', async h => {
+      const stored = h.stored()
+      let answer
+      h.state.holdEdit = new Promise(resolve => { answer = resolve })
+      const saving = saveC(h)
+      while (h.edits.length < 2) await new Promise(resolve => setImmediate(resolve))
+      const saved = h.stored()
+      h.rows.set(POST, stored)
+      h.finishSave = () => { h.rows.set(POST, saved); answer(); return saving }
+    }, h => h.finishSave(), 'Text C'],
+    ['a later save that is still under way', () => {}, async h => {
+      h.state.holdEdit = new Promise(() => {})
+      void saveC(h)
+      while (h.edits.length < 2) await new Promise(resolve => setImmediate(resolve))
+    }, 'Text A'],
+    ['another account', () => {}, async h => { h.scope.transitionAccount('user-b'); h.plaza.posts.value = [{ ...STORED }] }, 'Text A'],
+  ]) {
+    const h = await editing()
+    await h.loseAnswer('Text B')
+    await before(h)
+    let answer
+    h.state.holdRead = new Promise(resolve => { answer = resolve })
+    const late = h.giveUp()
+    await meanwhile(h)
+    answer()
+    assert.equal(await late, null, name)
+    assert.equal(h.plaza.posts.value[0].content, shown, name)
+    assert.equal(h.editedTopic.value?.content ?? 'Text A', shown, name)
+  }
+})
+
+test('a topic that was asked for before an edit was stored is shown as it was saved', async () => {
+  for (const [name, since] of [
+    ['nothing else was saved', async () => {}],
+    ['another topic was saved after it', async h => {
+      const other = { ...STORED, id: '44444444-4444-4444-8444-444444444444' }
+      h.rows.set(other.id, other)
+      await h.plaza.editTopic({ ...other }, { content: 'Another text', category: null }, {
+        source_lang: 'en', unanswered: [], accountToken: h.scope.captureActiveAccountRequest(), confirmSuspectedAd: async () => true,
+      })
+    }],
+  ]) {
+    const h = await editing()
+    let answer
+    h.state.holdRead = new Promise(resolve => { answer = resolve })
+    const reading = h.plaza.fetchPost(POST)
+    await h.save('Text B', 'living-rides')
+    await since(h)
+    answer()
+    const { content, category, content_i18n, edited_at } = await reading
+    assert.deepEqual([content, category, content_i18n, edited_at], ['Text B', 'living-rides', null, 'edit-1'], name)
+  }
 })

@@ -149,7 +149,7 @@ function replyServer(rows, { liked = [] } = {}) {
 // Everything usePlaza.ts exports, as shipped: what usePlaza() returns and the functions beside it.
 function plaza(supabase, currentUser, account) {
   const mocks = {
-    ref: Vue.ref, useSupabase: () => ({ supabase }), useAuth: () => ({ currentUser }),
+    ref: Vue.ref, shallowRef: Vue.shallowRef, useSupabase: () => ({ supabase }), useAuth: () => ({ currentUser }),
     useI18n: () => ({ t: key => key, lang: Vue.ref('en') }),
     onAccountTransition: () => {}, sanitizePostResources: post => post, ...mutation, ...account,
     // The checks a reply goes through before it is written: each lets it pass.
@@ -300,7 +300,7 @@ function topicPage(server) {
     goneState: Vue.ref(null), ownHidden: Vue.ref(null), postLoadEpoch: 0, commentsLoadEpoch: 0, pageMounted: true,
     anchorQuery: { at: '', id: '' }, anchorId: Vue.ref(''), anchorTarget: Vue.ref(''), returnedReplyToId: Vue.ref(''),
     fetchGoneTopic: async () => ({ state: 'missing', own: null }),
-    loadAttachPending: async () => {}, loadMarks: async () => {}, loadTopicEvent() {},
+    loadAttachPending: async () => {}, loadMarks: async () => {}, loadTopicEvent() {}, reopenEditor() {}, dropEditor() {},
     translated: Vue.ref(false), originalShown: Vue.ref(false), translationEpoch: 0, translatedContent: Vue.ref(''),
     marks: Vue.ref({ watch: false, save: false }),
     unblocking: Vue.ref(false),
