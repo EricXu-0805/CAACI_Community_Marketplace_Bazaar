@@ -477,7 +477,8 @@ async function onSave() {
       return
     }
     openedForm = formState()
-    // A form left by browser Back during this Save is not offered again now that it is stored.
+    // A form left by browser Back during this Save and not yet taken by a newer page is dropped now
+    // that the Save is stored; one a newer page has taken stays there.
     takeLeftForm(submitAccountToken, 'profile')
 
     if (!operationStillCurrent()) return

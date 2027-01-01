@@ -1118,7 +1118,8 @@ async function onSubmit() {
       { ...payload },
       submitAccountToken,
     )
-    // A form left by browser Back during this Save is not offered again now that it is stored.
+    // A form left by browser Back during this Save and not yet taken by a newer page is dropped now
+    // that the Save is stored; one a newer page has taken stays there.
     takeLeftForm(submitAccountToken, `edit:${updatedItem.id}`)
     if (!operationStillOwned()) {
       throw mutationOutcomeError(new Error('Account changed after item edit'), 'committed')
