@@ -265,9 +265,9 @@ function miniProgramUploadWithTimeout(
  */
 const MY_ITEMS_TTL = 30_000
 let myItemsCache: { userId: string; at: number; data: Item[] } | null = null
-// The sale request that is out for a listing, by owner and listing. No second one is sent meanwhile: served after the
-// first sale had been taken back, it would sell the listing again.
-const salesOut = new Map<string, { offerId: string | null; answer: Promise<Item> }>()
+// What sells a listing and what takes its sale back goes out one at a time, in the order it was asked for: a sale request
+// served after an undo would sell the listing again. By owner and listing, the last one that is out or waits.
+const saleRequests = new Map<string, Promise<unknown>>()
 function invalidateMyItems() {
   myItemsCache = null
 }
@@ -1503,34 +1503,44 @@ export function useItems() {
     if (accountToken.userId !== entryUserId || !isAccountRequestCurrent(accountToken)) {
       throw accountChangedError()
     }
-    const key = `${accountToken.userId}:${id}`
-    const out = salesOut.get(key)
-    if (out) {
-      const sold = await out.answer
-      if (out.offerId !== offerId) throw new Error('sale_already_attributed')
-      return sold
-    }
-    const answer = sendItemSale(id, offerId, accountToken).finally(() => salesOut.delete(key))
-    salesOut.set(key, { offerId, answer })
-    return answer
+    return saleRequestInTurn(id, accountToken, async () => {
+      const { data, error } = offerId !== null
+        ? await supabase.rpc('mark_item_sold', {
+          p_item_id: id,
+          p_offer_id: offerId,
+          expected_user_id_in: accountToken.userId,
+        })
+        : await supabase.rpc('mark_item_sold_without_buyer', {
+          p_item_id: id,
+          expected_user_id_in: accountToken.userId,
+        })
+      if (!isAccountRequestCurrent(accountToken)) throw accountChangedError(!error)
+      if (error) throw error
+      items.value = items.value.filter(item => item.id !== id)
+      invalidateMyItems()
+      return data as Item
+    })
   }
 
-  async function sendItemSale(id: string, offerId: string | null, accountToken: AccountRequestToken): Promise<Item> {
-    const { data, error } = offerId !== null
-      ? await supabase.rpc('mark_item_sold', {
-        p_item_id: id,
-        p_offer_id: offerId,
-        expected_user_id_in: accountToken.userId,
+  async function saleRequestInTurn(
+    id: string,
+    accountToken: AccountRequestToken,
+    send: () => Promise<Item>,
+  ): Promise<Item> {
+    const key = `${accountToken.userId}:${id}`
+    const before = saleRequests.get(key)
+    const answer = before
+      ? before.catch(() => {}).then(() => {
+        if (!isAccountRequestCurrent(accountToken)) throw accountChangedError()
+        return send()
       })
-      : await supabase.rpc('mark_item_sold_without_buyer', {
-        p_item_id: id,
-        expected_user_id_in: accountToken.userId,
-      })
-    if (!isAccountRequestCurrent(accountToken)) throw accountChangedError(!error)
-    if (error) throw error
-    items.value = items.value.filter(item => item.id !== id)
-    invalidateMyItems()
-    return data as Item
+      : send()
+    saleRequests.set(key, answer)
+    try {
+      return await answer
+    } finally {
+      if (saleRequests.get(key) === answer) saleRequests.delete(key)
+    }
   }
 
   function markItemSold(
@@ -1581,15 +1591,17 @@ export function useItems() {
     if (accountToken.userId !== entryUserId || !isAccountRequestCurrent(accountToken)) {
       throw accountChangedError()
     }
-    const { data, error } = await supabase.rpc('undo_item_sale', {
-      p_item_id: id,
-      confirmed_at_in: confirmedAt,
-      expected_user_id_in: accountToken.userId,
+    return saleRequestInTurn(id, accountToken, async () => {
+      const { data, error } = await supabase.rpc('undo_item_sale', {
+        p_item_id: id,
+        confirmed_at_in: confirmedAt,
+        expected_user_id_in: accountToken.userId,
+      })
+      if (!isAccountRequestCurrent(accountToken)) throw accountChangedError(!error)
+      if (error) throw error
+      invalidateMyItems()
+      return data as Item
     })
-    if (!isAccountRequestCurrent(accountToken)) throw accountChangedError(!error)
-    if (error) throw error
-    invalidateMyItems()
-    return data as Item
   }
 
   async function removeOwnedItemImages(

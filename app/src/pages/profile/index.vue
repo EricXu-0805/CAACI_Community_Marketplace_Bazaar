@@ -856,6 +856,8 @@ async function markAsSold(id: string, actionRequest: AccountPageRequest) {
               icon: 'none',
               duration: 2500,
             })
+            // Sold by an earlier press, whose answer this one put aside: the card still shows the listing for sale.
+            if (error?.message === 'sale_already_attributed') void loadMine(uid, { forceItems: true, showError: false })
           }
         },
       })

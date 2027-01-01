@@ -1256,12 +1256,15 @@ async function initializeConversationAfterGate() {
  * that already knew. The template has the right closed state; it just never
  * learned. Refreshed on foreground, and immediately when a mutation is refused
  * for exactly this reason, so the buttons go away instead of failing twice.
+ * Only the newest read counts, and none that was out when the listing was sold in this thread.
  */
+let itemReads = 0
 async function refreshItemSnapshot(targetId: string): Promise<void> {
   const epoch = threadEpoch
+  const read = ++itemReads
   try {
     const detail = await fetchConversationDetail(targetId)
-    if (!isThreadEpochCurrent(epoch) || conversationId.value !== targetId) return
+    if (!isThreadEpochCurrent(epoch) || conversationId.value !== targetId || read !== itemReads) return
     // No answer at all is not news; keep the card we already had.
     if (!detail) return
     // An answer carrying no item means the listing is gone. Since
@@ -2085,6 +2088,7 @@ function confirmAcceptedOfferSale(offer: Offer) {
       try {
         await markItemSold(itemId, offer.id, { accountToken })
         if (!isCurrent()) return
+        itemReads += 1
         if (itemInfo.value) itemInfo.value.status = 'sold'
         await fetchOffers(conversationId.value)
         if (isCurrent()) uni.showToast({ title: t('profile.markedSold'), icon: 'success' })
