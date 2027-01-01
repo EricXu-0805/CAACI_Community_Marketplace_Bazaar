@@ -739,12 +739,15 @@ watch(() => !submitting.value && !replyFailed.value && !authorBlocked.value
 let keepToken: AccountRequestToken | null = null
 let sendingText: string | null = null
 const keptReplyId = () => `reply:${postId.value}`
-watch([commentText, () => replyTo.value?.id || returnedReplyToId.value], ([typed, replyToId]) => {
+watch([commentText, () => replyTo.value?.id || returnedReplyToId.value], ([typed, replyToId], [typedBefore]) => {
   // The text of a send that is out is not kept again: the topic opened meanwhile has an empty box.
   if (submitting.value && typed === sendingText) return
   // Locked, or a restricted account: the lookup of the reply answered is given up, and what is kept
   // for later stays as it is.
   if (replyRestricted.value || post.value?.locked_at) return
+  // Only the reply answered has changed: another one was picked, or its person was blocked, here or on a page
+  // above. The same topic open there may have kept a text typed later, and that one stays.
+  if (typed === typedBefore && readKept(keepToken, keptReplyId())?.text !== typed) return
   writeKept(keepToken, keptReplyId(), typed ? { text: typed, replyToId: replyToId || null } : null)
 })
 let postLoadEpoch = 0
@@ -1502,7 +1505,7 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply, pressed?: 
   if (!requireAuth(undefined, 'navigateTo', {
     kind: 'reply', postId: post.value?.id ?? '', text: commentText.value, replyToId: replyTo.value?.id ?? null,
   }) || !currentUser.value) return
-  if (replyRestricted.value) return
+  if (replyRestricted.value || authorBlocked.value) return
   if (!hasVisibleText(commentText.value) || !post.value) return
   if (submitting.value) return
   // D-70 V4: the box holds a reply that came back with a sign-in, and the reply it answered is
@@ -1641,11 +1644,15 @@ async function retryReply(sendChangedBox?: unknown) {
     if (sendBox && commentText.value && asPressed()) await onSubmitComment(undefined, undefined, asPressed)
     return
   }
+  // The topic's own author was blocked meanwhile: there is no box to send from, and unblocking brings it
+  // back as it was, with its line.
+  if (authorBlocked.value) return
   // Not written, and its person has been blocked since: it is not sent to them again.
   if (replyTo.value && blockedIds.value.has(replyTo.value.user_id)) {
     failedReply = null
     replyFailed.value = false
-    uni.showToast({ title: t('plaza.replyTargetBlocked'), icon: 'none', duration: 3500 })
+    const title = t(hasVisibleText(commentText.value) ? 'plaza.replyTargetBlocked' : 'plaza.blockedAuthor')
+    uni.showToast({ title, icon: 'none', duration: 3500 })
     return
   }
   // The reply the text answers is looked up in the replies just read, so the send goes to it.

@@ -700,6 +700,7 @@ test('replies show in full while the list of blocked people cannot be read, and 
  * lost and never sent twice; it goes to the topic once nothing is left to find out about an earlier send.
  */
 const TYPED = 'What the reader has to say'
+const LATER = 'Other words, typed later'
 const replyingTo = (whom: string) => `${text('plaza.replyingTo')} ${whom}`
 // Blocks somebody while the page stays as it is, as another page of the app does.
 const block = (page: Page, person: string) => page.evaluate(async id => {
@@ -801,6 +802,43 @@ for (const inSheet of [false, true]) {
     await send.click()
     await expect.poll(() => server.writes.length).toBe(1)
     expect(server.writes[0]).toMatchObject({ content: TYPED, parent_comment_id: null, reply_to_comment_id: null })
+  })
+
+  // The same topic can be open twice, one page above the other, and both keep what is typed under one name.
+  test(`a text typed later on another page of the topic stays kept when the person answered here is blocked ${where}`, async ({ page }) => {
+    const { list, bar, box } = await openReplies(page, inSheet, postId => byBob(replies(postId, 2), 1),
+      () => serveBlockedAuthor(page, BOB, false))
+    const kept = () => page.evaluate(() => localStorage.getItem('kept_input_v1') || '')
+    await list.locator('.cs-item').first().locator('.cs-reply-btn').click()
+    await box.fill(TYPED)
+    await expect.poll(kept).toContain(replyId(1))
+
+    // The page above opens with the text kept below. There its reader answers the topic, in other words.
+    await navigateTo(page, `/pages/post/index?id=${(inSheet ? UPDATE : TOPIC).id}`)
+    await expect.poll(() => page.evaluate(() => (window as unknown as { getCurrentPages(): unknown[] }).getCurrentPages().length)).toBe(2)
+    const above = page.locator('.input-wrapper')
+    await expect(above.locator('textarea')).toHaveValue(TYPED)
+    await expect(above.locator('.reply-bar')).toHaveText(replyingTo(`@${BOB_NAME}`))
+    await above.locator('.reply-x').click()
+    await above.locator('textarea').fill(LATER)
+    await expect.poll(kept).toContain(LATER)
+    expect(await kept()).not.toContain(replyId(1))
+
+    await block(page, BOB)
+    await expect(page.locator('.comments-section .cs-item').first()).toHaveText(text('plaza.blockedUser'))
+    expect(await kept()).toContain(LATER)
+
+    // The page below has let go of the person and holds its own text. Answering somebody else there types nothing.
+    await page.goBack()
+    await expect(bar).toHaveCount(0)
+    await expect(box).toHaveValue(TYPED)
+    await list.locator('.cs-item').nth(1).locator('.cs-reply-btn').click()
+    await expect(bar).toHaveCount(1)
+    expect(await kept()).toContain(LATER)
+    await page.reload({ waitUntil: 'networkidle' })
+    if (inSheet) await page.locator('.post-card').getByRole('button', { name: text('a11y.comment'), exact: true }).click()
+    await expect(box).toHaveValue(LATER)
+    await expect(bar).toHaveCount(0)
   })
 
   test(`a reply that is on its way when its person gets blocked is sent, and leaves the box ${where}`, async ({ page }) => {

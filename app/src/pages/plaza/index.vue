@@ -2415,11 +2415,15 @@ const replyTargetPending = computed(() => !!commentingPost.value
 // update, as on its topic page. keepToken is taken when the sheet opens; signed out nothing is kept.
 // Closing the sheet empties the box only once no sheet is open, so what was typed stays kept.
 let keepToken: AccountRequestToken | null = null
-watch([commentText, () => replyTo.value?.id || returnedReplyTo.value?.id || null], ([typed, replyToId]) => {
+watch([commentText, () => replyTo.value?.id || returnedReplyTo.value?.id || null], ([typed, replyToId], [typedBefore]) => {
   const post = commentingPost.value
   // Locked, or a restricted account: the lookup of the reply answered is given up, and what is kept
   // for later stays as it is.
-  if (post && !post.locked_at && !replyRestricted.value) writeKept(keepToken, `reply:${post.id}`, typed ? { text: typed, replyToId } : null)
+  if (!post || post.locked_at || replyRestricted.value) return
+  // Only the reply answered has changed: another one was picked, or its person was blocked, here or on a page
+  // above. The topic page open there may have kept a text typed later, and that one stays.
+  if (typed === typedBefore && readKept(keepToken, `reply:${post.id}`)?.text !== typed) return
+  writeKept(keepToken, `reply:${post.id}`, typed ? { text: typed, replyToId } : null)
 })
 
 // `draft` is text to open the box with: a reply that came back with a sign-in (D-70 V4). It is
@@ -2876,7 +2880,8 @@ async function retryReply(sendChangedBox?: unknown) {
   if (replyTo.value && blockedIds.value.has(replyTo.value.user_id)) {
     failedReply = null
     replyFailed.value = false
-    uni.showToast({ title: t('plaza.replyTargetBlocked'), icon: 'none', duration: 3500 })
+    const title = t(hasVisibleText(commentText.value) ? 'plaza.replyTargetBlocked' : 'plaza.blockedAuthor')
+    uni.showToast({ title, icon: 'none', duration: 3500 })
     return
   }
   // The reply the text answers is looked up in the replies just read, so the send goes to it.
