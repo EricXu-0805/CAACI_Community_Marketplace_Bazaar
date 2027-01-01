@@ -1408,6 +1408,8 @@ const zh: Record<string, string> = {
   'suspended.submitting':      '提交中…',
   'suspended.appealSent':      '申诉已收到',
   'suspended.appealSentBody':  '感谢你的反馈，人工审核员会复核。我们争取但不保证在 5 个工作日内回复。等待期间你仍可浏览应用。需要补充信息可发邮件至 help@illinimarket.com。',
+  'suspended.appealDenied':      '申诉已复核',
+  'suspended.appealDeniedBody':  '人工审核员看过你的申诉，这次限制维持不变。每次处置只能申诉一次；需要补充信息可发邮件至 help@illinimarket.com。',
   'suspended.appealFail':      '提交失败，请重试',
   'suspended.tooShort':        '申诉内容太短',
   'suspended.viewTerms':       '查看用户协议',

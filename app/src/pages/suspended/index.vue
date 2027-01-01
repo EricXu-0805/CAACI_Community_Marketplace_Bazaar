@@ -1,5 +1,6 @@
 <template>
   <view class="page" :class="mpThemeClass" :style="mpChrome">
+    <LanguageToggle class="suspended-language" />
     <view class="hero">
       <view :class="['hero-icon', levelClass]"><UIcon name="shield" size="xl" color="currentColor" /></view>
       <text class="hero-badge">{{ t('suspended.badge') }} · L{{ level }}</text>
@@ -31,7 +32,7 @@
       <text class="card-body">{{ t('suspended.whatHappensBody') }}</text>
     </view>
 
-    <view class="card" v-if="activeSuspension && !appealSubmitted">
+    <view class="card" v-if="activeSuspension && !appealSubmitted && !appealChecking">
       <text class="card-title">{{ t('suspended.appealTitle') }}</text>
       <text class="card-body">{{ t('suspended.appealHint') }}</text>
       <textarea
@@ -52,9 +53,9 @@
         <text>{{ submittingAppeal ? t('suspended.submitting') : t('suspended.submitAppeal') }}</text>
       </view>
     </view>
-    <view class="card notice" v-else-if="activeSuspension && appealSubmitted">
-      <text class="card-title">{{ t('suspended.appealSent') }}</text>
-      <text class="card-body">{{ t('suspended.appealSentBody') }}</text>
+    <view :class="['card', { notice: !appealDenied }]" v-else-if="activeSuspension && appealSubmitted && !appealChecking">
+      <text class="card-title">{{ t(appealDenied ? 'suspended.appealDenied' : 'suspended.appealSent') }}</text>
+      <text class="card-body">{{ t(appealDenied ? 'suspended.appealDeniedBody' : 'suspended.appealSentBody') }}</text>
     </view>
 
     <view class="footer">
@@ -98,6 +99,7 @@ import {
 } from '../../utils/suspension'
 import { setRestrictionDetailsVisible } from '../../composables/useRestriction'
 import UIcon from '../../components/UIcon.vue'
+import LanguageToggle from '../../components/LanguageToggle.vue'
 
 const { t, lang } = useI18n()
 const {
@@ -123,6 +125,11 @@ const activeSuspension = ref<SuspensionRow | null>(null)
 const appealText = ref('')
 const submittingAppeal = ref(false)
 const appealSubmitted = ref(false)
+// While the outcome of an appeal is read for the first time, neither the box nor a text stands.
+const appealChecking = ref(false)
+const appealDenied = ref(false)
+// Sanctions whose appeal is known to be refused, kept while the page is open.
+const deniedAppealIds = new Set<string>()
 let pageMounted = false
 let pageVisible = false
 let suspensionLoadEpoch = 0
@@ -215,6 +222,9 @@ watch(() => currentUser.value?.id || null, (nextUserId, previousUserId) => {
   clearRecoveryTimers()
   activeSuspension.value = null
   appealSubmitted.value = false
+  appealChecking.value = false
+  appealDenied.value = false
+  deniedAppealIds.clear()
   appealText.value = ''
   submittingAppeal.value = false
   if (nextUserId && pageVisible) void reconcileSuspensionGate('account-change')
@@ -361,6 +371,7 @@ async function loadActiveSuspension(): Promise<boolean> {
     uni.showToast({ title: t('error.loadFailed'), icon: 'none', duration: 2500 })
     return false
   }
+  const shownId = appealSubmitted.value ? activeSuspension.value?.id : undefined
   activeSuspension.value = data ? data as SuspensionRow : null
   appealSubmitted.value = !!data?.appeal_note
   // A row can expire between the PostgREST snapshot and this callback. Do not
@@ -371,7 +382,44 @@ async function loadActiveSuspension(): Promise<boolean> {
     activeSuspension.value = null
     appealSubmitted.value = false
   }
+  const sanction = activeSuspension.value
+  if (!sanction || !appealSubmitted.value || deniedAppealIds.has(sanction.id)) {
+    appealDenied.value = !!sanction && deniedAppealIds.has(sanction.id)
+    appealChecking.value = false
+    return true
+  }
+  // The card stands now; a text that already stands for this sanction stays while the outcome is read.
+  if (shownId !== sanction.id) appealChecking.value = true
+  const denied = await readAppealDenied(userId, sanction.id)
+  if (!isSuspensionRequestCurrent(accountToken, requestEpoch)) return false
+  if (denied) deniedAppealIds.add(sanction.id)
+  appealDenied.value = denied
+  appealChecking.value = false
   return true
+}
+
+/*
+ * A refused appeal leaves the member a notice that does not name its sanction.
+ * Nothing clears an appeal note, so when no other sanction of this member
+ * carries one, the notice is about this sanction. Any failed read keeps the
+ * received text.
+ */
+async function readAppealDenied(userId: string, suspensionId: string): Promise<boolean> {
+  const notice = await supabase
+    .from('notifications')
+    .select('id')
+    .eq('user_id', userId)
+    .eq('title', 'appeal_denied')
+    .limit(1)
+  if (notice.error || !notice.data?.length) return false
+  const others = await supabase
+    .from('suspensions')
+    .select('id')
+    .eq('profile_id', userId)
+    .neq('id', suspensionId)
+    .not('appeal_note', 'is', null)
+    .limit(1)
+  return !others.error && Array.isArray(others.data) && others.data.length === 0
 }
 
 async function reconcileAppealAfterUnknownOutcome(
@@ -522,6 +570,7 @@ function onSignOut() {
   overflow-y: auto;
 }
 
+.suspended-language { padding: 0; }
 .hero { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 8px 0 20px; }
 .hero-icon {
   width: 72px; height: 72px; border-radius: 50%;

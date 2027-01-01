@@ -1416,6 +1416,8 @@ const en: Record<string, string> = {
   'suspended.submitting':      'Submitting…',
   'suspended.appealSent':      'Appeal received',
   'suspended.appealSentBody':  "Thanks — a human reviewer will review it. We aim, but cannot guarantee, to respond within 5 business days. You can continue to read the app while you wait. If you need to add more context, email help@illinimarket.com.",
+  'suspended.appealDenied':      'Appeal reviewed',
+  'suspended.appealDeniedBody':  'A human reviewer read your appeal, and this restriction stands. Each action can be appealed once; to add more context, email help@illinimarket.com',
   'suspended.appealFail':      "Couldn't submit — try again",
   'suspended.tooShort':        'Appeal is too short',
   'suspended.viewTerms':       'Read the Terms',
