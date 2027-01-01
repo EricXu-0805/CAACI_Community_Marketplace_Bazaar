@@ -2395,9 +2395,10 @@ by a fresh ledger read holding its full filename stem.
 
 X adds the column `ordinary_pattern` to `public.moderation_keywords` and one condition to
 `public.content_moderation_check(text)`, gives listed words the pattern of their ordinary
-surroundings, switches everyday words off, and adds rows: the wording of advertisements in
-their place, and longer refused phrases that share their beginning or end with an ordinary
-surrounding. It deletes no row.
+surroundings, switches off the few that stand beside anything in everyday text, and adds rows:
+longer refused phrases that share their beginning or end with an ordinary surrounding. Every
+added row holds a word the list refused before, so no text accepted before X is refused after
+it. X deletes no row.
 
 ALTER TABLE needs the keyword table to itself. Posting, messages and comments wait while X
 waits for the lock, at most five seconds, and from the lock to the commit. Apply X when no
@@ -2421,14 +2422,14 @@ and wait for the owner.
 
 | Migration file | File SHA-256 | BEGIN line | COMMIT line | Sent SQL SHA-256 |
 |---|---|---:|---:|---|
-| `20261231120000_everyday_phrases.sql` | `81089a7b416ad0cfe8a232c750eaa4ceb4be4bfad1368310486bcf9aa623405a` | 8 | 761 | `51d36c9a8839675592cc43c8754bdb88b0bcad98d28a24088780d8e496be43bc` |
+| `20261231120000_everyday_phrases.sql` | `5aee5ff7d715383b9af18fd4c1b4a97a7260f3fcf6f030a7ce9cf23450fac69c` | 7 | 537 | `2a0356322c6ab6ab457269cdf662e3a70e4c273bdf5e492e717b9ce697c5e83a` |
 
 #### SQL client directives
 
 | PRECHECK or VERIFY file | Remove line | File SHA-256 | Sent SQL SHA-256 |
 |---|---:|---|---|
-| `PRECHECK_20261231120000_everyday_phrases.sql` | 2 | `6390125686275b23032e851c747fef7e376ce057943bc26f34413c2fbfeeeeca` | `7913e341faa48b88f0009bcc0a85a4d67d4df922a30756466a70d89e382f1c1c` |
-| `VERIFY_20261231120000_everyday_phrases.sql` | 2 | `94ba90ffbca74432b10867cfbc44e903f2ef3f73f211266aae132c1671e61fa2` | `a5f9db541a67e694f7d3651c43bca699878140ea5383c5d7f89886ae9cfa2455` |
+| `PRECHECK_20261231120000_everyday_phrases.sql` | 2 | `38aa68a012d89464086fa9e88871bc66f9840860d2f31446e879a1ed453c0017` | `f9d6c6bbf6d024886b491062ae1bfb16aac50550cd6f1215e6564f841289fbb9` |
+| `VERIFY_20261231120000_everyday_phrases.sql` | 2 | `c0f0f2b9e1720d2fce65bf6875d65170df33fe035ecd9da08a52ea9403c84d7c` | `37fb84673faac84173c599d79b48055c293da368c7c051fc4f6a129e94d7fa20` |
 | `VERIFY_20261230202314_everyday_words.sql` | 2 | `97eb517def712196eb2e906de2bef8a24f168e6dac6a2fd4e4906b12f0c860e6` | `04ca73c1e99c6a0f5b9814cdcda6ba6a1d1ff5b632c3ac08abc34da13b7cf8f5` |
 | `VERIFY_20261229171725_saved_search_ride_route.sql` | 6 | `4745bf8b8cc8511e86f1fb17a2aa76843acdafee3bd1e68b9b2a4ff637fc7fa7` | `79b963d6b286c2697998d99d4bfcf37eaf0cb04c2b02ec9ad6f3c7b61fd3d33f` |
 | `VERIFY_20261224165903_email_reminder_switch.sql` | 2 | `3532b9828c75a57486d25b28206ee64c00878f38ebbfd68a41827c11baea90c0` | `eb2cb2f7746572b896c21e8cf65bc6075a1747c31b83716a583abe5f23748ac4` |
