@@ -168,7 +168,7 @@ BEGIN
            ORDER BY pg_catalog.concat_ws('|', kw.active::text, kw.category, kw.keyword, kw.severity, kw.ordinary_pattern) COLLATE "C")) INTO listed
     FROM public.moderation_keywords AS kw
    WHERE kw.ordinary_pattern IS NOT NULL;
-  IF listed IS DISTINCT FROM '697a6021e94e4258a33aa2be69a32d5e' THEN
+  IF listed IS DISTINCT FROM '76f02e6da7867f7504d9a7190900cb5f' THEN
     RAISE EXCEPTION 'everyday_phrases_verify_rows_excused:%', coalesce(listed, 'none');
   END IF;
   -- The sign that stands for a surrounding is in no row.
@@ -823,6 +823,8 @@ BEGIN
     E'\u97e9\u5f0f\u6851\u62ff',
     E'\u6851\u62ff\u591a\u5c11\u94b1',
     E'\u6851\u62ff\u8fd8\u5f00\u5417',
+    E'\u9ad4\u80b2\u9928\u6709\u6851\u62ff\u55ce',
+    E'\u6851\u62ff\u5c0d\u8eab\u9ad4\u597d\u55ce',
     E'\u60f3\u53bb\u770b\u4e94\u6708\u5929',
     E'\u6709\u4eba\u62a2\u5230\u4e94\u6708\u5929\u7684\u7968\u5417',
     E'\u4ece\u5c0f\u542c\u4e94\u6708\u5929\u957f\u5927',
@@ -886,6 +888,8 @@ BEGIN
     E'\u518d\u95f9\u5c31\u6253\u5c41\u80a1',
     E'\u75ab\u82d7\u6253\u5c41\u80a1\u8fd8\u662f\u80f3\u818a',
     E'\u5c0f\u5b69\u5c41\u80a1\u957f\u75b9\u5b50',
+    E'\u88ab\u72d7\u54ac\u8457\u5c41\u80a1',
+    E'\u5c41\u80a1\u8457\u706b\u4e86',
     E'\u5b66\u6821\u4ec0\u4e48\u65f6\u5019\u53d1\u6bd5\u4e1a\u8bc1',
     E'\u4e70\u6bd5\u4e1a\u8bc1\u4e66\u76f8\u6846\u53bb\u54ea\u5bb6\u5e97',
     E'\u6bd5\u4e1a\u8bc1\u660e\u5728\u54ea\u91cc\u5f00',
@@ -2407,6 +2411,9 @@ BEGIN
     E'\u65b0\u65f6\u4ee3\u5199\u4ee3\u7801\u7684\u540c\u5b66',
     E'\u9ad8\u4e2d\u65f6\u4ee3\u5199\u4f5c\u6587\u6700\u5934\u75bc',
     E'\u65b0\u5a92\u4f53\u65f6\u4ee3\u5199\u4f5c',
+    E'\u65b0\u5a92\u9ad4\u6642\u4ee3\u5beb\u4f5c',
+    E'\u81ea\u5a92\u9ad4\u6642\u4ee3\u5beb\u4f5c',
+    E'\u5927\u6578\u64da\u6642\u4ee3\u5beb\u4f5c',
     E'\u7ecf\u5386\u65f6\u4ee3\u8003\u9a8c\u7684\u8bfe\u672c',
     E'\u53e4\u4ee3\u8003\u8bd5\u5236\u5ea6\u7814\u7a76',
     E'\u5386\u53f2\u8bfe\u8bb2\u5386\u4ee3\u8003\u8bd5',
