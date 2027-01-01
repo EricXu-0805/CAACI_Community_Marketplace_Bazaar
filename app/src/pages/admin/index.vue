@@ -3094,6 +3094,15 @@ function closeDetail(restoreFocus = true) {
   })
 }
 
+// Which panel is open, '' when none: an answer that arrives with nothing in front of the page closes only the
+// panel that was open when its action was confirmed.
+function shownPanel(): string {
+  return detailOpen.value ? `${detailKind.value}:${detailTargetId.value}` : ''
+}
+function closeDetailIfStill(panel: string) {
+  if (shownPanel() === panel) closeDetail()
+}
+
 function onDetailDialogKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     event.preventDefault()
@@ -4641,6 +4650,8 @@ function resolveTargetReports(g: Pick<ReportGroup, 'target_type' | 'target_id' |
     confirmText: status === 'resolved' ? t('admin.resolve') : t('admin.dismiss'),
     success: async (r) => {
       if (!r.confirm || !isAdminSessionOwnerCurrent(owner) || !beginModerationMutation(mutationKey)) return
+      // The dialog is gone while the request runs: another report may be opened before the answer.
+      const panel = shownPanel()
       try {
         await apiPost({
           action: 'resolve_target_reports',
@@ -4649,7 +4660,7 @@ function resolveTargetReports(g: Pick<ReportGroup, 'target_type' | 'target_id' |
           status,
         }, owner, async () => {
           if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
-          closeDetail()
+          closeDetailIfStill(panel)
           await Promise.all([loadTab('reports', owner, true), loadStats(owner, true)])
           if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
         })
@@ -4657,7 +4668,7 @@ function resolveTargetReports(g: Pick<ReportGroup, 'target_type' | 'target_id' |
           uni.showToast({ title: t('admin.toastUpdated'), icon: 'success' })
         }
       } catch (err: any) {
-        if (await goneMeanwhile(err, owner)) return
+        if (await goneMeanwhile(err, owner, undefined, undefined, panel)) return
         showAdminRequestError(err, t('admin.toastUpdateFailed'))
       } finally {
         if (isAdminSessionOwnerCurrent(owner)) endModerationMutation(mutationKey)
@@ -5141,16 +5152,18 @@ function detailReportFor(target: { target_type?: string; target_id?: string }) {
     ? detailRow.value : null
 }
 // Somebody else was faster: the target is already handled or gone. Say so and read again. A report about the
-// target stays open where it is read, as after a removal.
+// target stays open where it is read, as after a removal; so does a panel opened after the action was confirmed
+// (panel: the one open then, by default the one open now).
 async function goneMeanwhile(
   err: unknown,
   owner: AdminSessionOwner,
   title = t('admin.goneMeanwhile'),
   target?: { target_type?: string; target_id?: string },
+  panel = shownPanel(),
 ): Promise<boolean> {
   if (!(err instanceof Error) || err.message !== 'admin_mutation_not_found' || !isAdminSessionOwnerCurrent(owner)) return false
   const report = target ? detailReportFor(target) : null
-  if (!report) closeDetail()
+  if (!report) closeDetailIfStill(panel)
   uni.showToast({ title, icon: 'none' })
   await Promise.all([loadTab(activeTab.value, owner), loadStats(owner), report && showRemovedInDetail(report)])
   return true

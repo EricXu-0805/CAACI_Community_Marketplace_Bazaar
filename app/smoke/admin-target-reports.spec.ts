@@ -610,3 +610,51 @@ test.describe('buttons that leave the console', () => {
     for (const name of leaving) await expect(row.getByRole('button', { name, exact: true })).toBeInViewport()
   })
 })
+
+test.describe('a late answer closes only the panel it was given from', () => {
+  const cards = (page: Page) => page.locator('.card:has(.pill-count)')
+  const statsReads = (reads: string[]) => reads.filter(resource => resource === 'stats').length
+  // Resolve all on the first card, its answer held; meanwhile the second card's report is opened.
+  async function resolveFirstThenOpenSecond(page: Page) {
+    let release!: () => void
+    const released = new Promise<void>(resolve => { release = resolve })
+    let arrived!: () => void
+    const held = new Promise<void>(resolve => { arrived = resolve })
+    await page.route(url => url.pathname.startsWith('/api/'), async route => {
+      const request = route.request()
+      if (request.method() === 'POST' && (request.postDataJSON() as Write).action === 'resolve_target_reports') {
+        arrived()
+        await released
+      }
+      await route.fallback()
+    })
+    await cards(page).first().getByRole('button', { name: text('admin.resolveAll'), exact: true }).click()
+    await page.locator('.uni-modal__btn_primary').click()
+    await held
+    await open(page, 1)
+    await expect(page.locator('.detail-body .d-preview')).toContainText('Second target')
+    return release
+  }
+
+  test('a resolve answered after another report was opened leaves that report open', async ({ page }) => {
+    const { writes } = await fixture(page)
+    const release = await resolveFirstThenOpenSecond(page)
+    release()
+    await expect(cards(page)).toHaveCount(1)
+    await expect(page.locator('.detail-sheet')).toBeVisible()
+    await expect(page.locator('.detail-body .d-preview')).toContainText('Second target')
+    expect(writes).toEqual([{ action: 'resolve_target_reports', target_type: 'item', target_id: TARGET, status: 'resolved' }])
+  })
+
+  test('a resolve somebody else was faster with, answered after another report was opened, leaves that report open', async ({ page }) => {
+    const { reads } = await fixture(page, undefined, { write: () => ({ status: 404, json: { error: 'admin_mutation_not_found' } }) })
+    const release = await resolveFirstThenOpenSecond(page)
+    const before = statsReads(reads)
+    release()
+    await expect(page.locator('.uni-simple-toast__text').filter({ hasText: text('admin.goneMeanwhile') })).toBeVisible()
+    await expect(cards(page)).toHaveCount(1)
+    await expect.poll(() => statsReads(reads)).toBeGreaterThan(before)
+    await expect(page.locator('.detail-sheet')).toBeVisible()
+    await expect(page.locator('.detail-body .d-preview')).toContainText('Second target')
+  })
+})

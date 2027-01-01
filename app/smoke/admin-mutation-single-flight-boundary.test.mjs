@@ -131,7 +131,10 @@ test('a removal somebody else was faster with reads the open tab again; another 
     return source.slice(at, source.indexOf('\n}\n', at) + 2)
   }
   // The real goneMeanwhile of item 4 c and the check it asks whether the panel shows this target.
-  const javascript = ts.transpileModule([functionBlock('onTakedownContent', 'openUser'), whole('detailReportFor'), whole('goneMeanwhile')].join('\n'), {
+  const javascript = ts.transpileModule([
+    functionBlock('onTakedownContent', 'openUser'), whole('detailReportFor'), whole('goneMeanwhile'),
+    whole('shownPanel'), whole('closeDetailIfStill'),
+  ].join('\n'), {
     compilerOptions: { module: ts.ModuleKind.None, target: ts.ScriptTarget.ES2022 },
   }).outputText
   const remove = async (refusal, sessionEnds = false, shown = null) => {
@@ -139,6 +142,7 @@ test('a removal somebody else was faster with reads the open tab again; another 
     let ask, current = true
     const deps = {
       detailOpen: { value: !!shown }, detailKind: { value: 'report' }, detailRow: { value: shown },
+      detailTargetId: { value: shown ? shown.id : '' },
       showRemovedInDetail: async row => {
         assert.equal(row, shown)
         seen.push('panel read again')
