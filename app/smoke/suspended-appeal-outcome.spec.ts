@@ -119,8 +119,9 @@ test.describe('the outcome of an appeal on the restricted page', () => {
         const state = await signIn(page, { lang, level })
         await open(page)
         await expectDenied(page, lang)
-        expect(state.noticeReads).toBe(1)
-        expect(state.othersReads).toBe(1)
+        // The reads at opening may overlap, and each asks (1) and then (2).
+        expect(state.noticeReads).toBeGreaterThanOrEqual(1)
+        expect(state.othersReads).toBeGreaterThanOrEqual(1)
       })
 
       test(`while the outcome is read the card stands without an appeal box or text (L${level}, ${lang})`, async ({ page }) => {
@@ -180,6 +181,8 @@ test.describe('the outcome of an appeal on the restricted page', () => {
     page.on('request', request => { if (isSanctionRead(request.url())) reads += 1 })
     await open(page)
     await expectDenied(page, 'en')
+    // Once refused is known, later reads ask neither (1) nor (2); the reads at opening may overlap.
+    const asked = { notices: state.noticeReads, others: state.othersReads }
     state.notice = 'fail'
     const before = reads
     // The page reads again every minute; the second read starts only after the first has ended.
@@ -188,7 +191,8 @@ test.describe('the outcome of an appeal on the restricted page', () => {
       return reads
     }).toBeGreaterThanOrEqual(before + 2)
     await expectDenied(page, 'en')
-    expect(state.noticeReads).toBe(1)
+    expect(state.noticeReads).toBe(asked.notices)
+    expect(state.othersReads).toBe(asked.others)
   })
 })
 
