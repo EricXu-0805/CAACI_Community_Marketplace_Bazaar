@@ -64,6 +64,8 @@ function harness({ blocked = [], followed = ['friend'], loaded = false } = {}) {
     ...plaza, currentUser, following, followingLoaded,
     activeTab: ref('recent'), searchText: ref(''), pageIdx: ref(0),
     selectedCategory: ref(null), feedSort: ref('recent'), plazaAccountEpoch: 0,
+    // The look for a first page that does not fill the window, and its count of pages read without a scroll.
+    loadAtEnd: () => {}, pagesWithoutScroll: 0,
     t: key => key,
     async loadMyFollowing() {
       const ids = await follows.promise

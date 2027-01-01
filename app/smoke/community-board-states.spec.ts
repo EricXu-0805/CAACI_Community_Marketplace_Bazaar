@@ -60,6 +60,8 @@ interface Feed {
   follows: string[] | null
   /** The user_id filter of each posts read, '' when it had none. */
   authors: string[]
+  /** Whom the signed-in reader has blocked. */
+  blocked?: string[]
 }
 const feed = (rows: Row[]): Feed => ({ rows, failFrom: Infinity, hold: null, requests: [], searches: [], follows: [], authors: [] })
 
@@ -96,6 +98,7 @@ async function serve(page: Page, state: Feed, profile?: Record<string, unknown>)
       if (!state.follows) return route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"boom"}' })
       return json(state.follows.map(followee_id => ({ followee_id })))
     }
+    if (url.pathname.endsWith('/rest/v1/blocks')) return json((state.blocked || []).map(blocked_id => ({ blocked_id })))
     return json(url.pathname.endsWith('/rest/v1/rpc/get_my_profile') && profile ? profile : [])
   })
 }
@@ -413,3 +416,52 @@ for (const size of [PHONE, DESKTOP]) {
     }
   })
 }
+
+// Whether the rows reach past the bottom of the list's window, measured as the page does before it asks for more.
+const feedFilled = (page: Page) => page.locator('#plaza-feed-panel').evaluate(root =>
+  root.querySelector('.posts')!.getBoundingClientRect().bottom > root.getBoundingClientRect().bottom + 50)
+
+test.describe('a first page that does not fill a tall window', () => {
+  test.use({
+    viewport: { width: 1280, height: 2400 }, screen: { width: 1280, height: 2400 },
+    deviceScaleFactor: 1, isMobile: false, hasTouch: false,
+  })
+
+  test('the list reads on until the window is full, and a scroll reads the rest', async ({ page }) => {
+    const state = feed(MANY)
+    await open(page, '?view=all', state)
+    await expect(page.locator('.topic-row')).toHaveCount(40)
+    expect(await feedFilled(page)).toBe(true)
+    expect(state.requests).toEqual([0, 20])
+    await expect.poll(async () => {
+      await scrollFeedToEnd(page)
+      return page.locator('.topic-row').count()
+    }, { timeout: 15_000 }).toBe(45)
+    expect(state.requests).toEqual([0, 20, 40])
+  })
+
+  test('a first page only by someone the reader blocked goes on to the topics of the next', async ({ page }) => {
+    const hidden = Array.from({ length: 20 }, (_, i) => topic(200 + i, 'campus-life', `Topic ${i + 1}`, { user_id: STRANGER.id, profile: STRANGER }))
+    const state = feed([...hidden, ...SETTLING])
+    state.blocked = [STRANGER.id]
+    await open(page, '?view=all', state, { signedIn: true })
+    await expect(page.locator('.topic-row')).toHaveCount(5)
+    await expect(page.locator('.topic-row .tr-author')).toHaveText(Array(5).fill(AUTHOR.nickname))
+    expect(state.requests).toEqual([0, 20])
+  })
+})
+
+test.describe('a first page that fills the phone window', () => {
+  test.use({
+    viewport: { width: PHONE.width, height: PHONE.height }, screen: { width: PHONE.width, height: PHONE.height },
+    deviceScaleFactor: PHONE.scale, isMobile: PHONE.mobile, hasTouch: PHONE.mobile,
+  })
+
+  test('control: the list reads one page', async ({ page }) => {
+    const state = feed(MANY)
+    await open(page, '?view=all', state)
+    await expect(page.locator('.topic-row')).toHaveCount(20)
+    expect(await feedFilled(page)).toBe(true)
+    expect(state.requests).toEqual([0])
+  })
+})

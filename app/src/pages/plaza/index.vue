@@ -105,7 +105,7 @@
       :refresher-triggered="refreshing"
       @refresherrefresh="onRefresh"
       @scrolltolower="loadMore"
-      @scroll="loadAtEnd"
+      @scroll="onFeedScroll"
     >
       <view class="feed-cols">
       <view class="feed-main">
@@ -923,8 +923,13 @@ const visiblePosts = computed(() => selectedCategory.value
 // 关注的人 without an account: there is nobody to follow, so the tab asks to sign in.
 const followingSignedOut = computed(() => activeTab.value === 'following' && !isLoggedIn.value)
 
+// Pages read without a scroll in between (loadAtEnd). Ten in a row is where it stops: a list that never
+// grows, all of it by people the reader has blocked, must not read on for ever.
+let pagesWithoutScroll = 0
 // Every read of the list goes through here, so the tab, the board filter and the search stay in step.
 async function loadFeed(page = 0) {
+  // A new list (refresh, another board, tab or search) may read on by itself again.
+  if (page === 0) pagesWithoutScroll = 0
   let authors: string[] | undefined
   if (activeTab.value === 'following') {
     if (!currentUser.value) {
@@ -943,10 +948,13 @@ async function loadFeed(page = 0) {
     }
     authors = [...following.value]
   }
-  return fetchPosts({
+  const loaded = await fetchPosts({
     page, reset: page === 0, sort: feedSort.value, search: searchText.value,
     category: selectedCategory.value ?? undefined, authors,
   })
+  // A first page that does not fill the window gets no scroll, so nothing else would ask for the next one.
+  if (page === 0 && loaded) loadAtEnd()
+  return loaded
 }
 function selectCategory(category: PostCategory | null) {
   selectedCategory.value = category
@@ -1822,14 +1830,21 @@ async function loadMore(retry = false) {
 // measures zero.
 const instance = getCurrentInstance()
 const loadAtEnd = debounce(() => {
-  if (!visiblePosts.value.length || loading.value || !hasMore.value || fetchError.value) return
+  if (loading.value || !hasMore.value || fetchError.value || pagesWithoutScroll >= 10) return
   const query = uni.createSelectorQuery().in(instance?.proxy)
   query.select('.feed').boundingClientRect()
   query.select('.feed .posts').boundingClientRect()
   query.exec(([viewport, content]: Array<UniApp.NodeInfo | null>) => {
-    if (viewport?.height && content && content.bottom! <= viewport.bottom! + 50) void loadMore()
+    if (viewport?.height && content && content.bottom! <= viewport.bottom! + 50) {
+      pagesWithoutScroll += 1
+      void loadMore()
+    }
   })
 }, 250)
+function onFeedScroll() {
+  pagesWithoutScroll = 0
+  loadAtEnd()
+}
 
 async function onToggleLike(post: Post) {
   await awaitAuthReady()
