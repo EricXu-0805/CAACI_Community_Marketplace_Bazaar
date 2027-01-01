@@ -42,6 +42,7 @@ const BODY_SENTINEL_KEYS: Record<string, string> = {
   new_listing_from_followee: 'notif.followeeListing',
   transaction_rating_received: 'notif.ratingReceived',
   deal_marked_sold: 'notif.dealMarkedSold',
+  deal_sale_undone: 'notif.saleUndone',
   new_follower: 'notif.newFollower',
   post_comment: 'notif.postComment',
   post_like: 'notif.postLike',

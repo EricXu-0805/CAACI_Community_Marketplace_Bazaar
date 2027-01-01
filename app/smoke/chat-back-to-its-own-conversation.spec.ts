@@ -219,6 +219,8 @@ async function chats(page: Page) {
     markUnread(conversation: string) { markedUnread.add(conversation) },
     /** The seller sells the listing from another screen. Nothing pushes that to the page. */
     sellItem() { item.status = 'sold' },
+    /** The sale is taken back. Nothing pushes that to the page either. */
+    takeBackSale() { item.status = 'active' },
     /** The other person sends a message: stored, then pushed to every channel that subscribed to it. */
     deliver(conversation: string, content: string): Row {
       const row: Row = {
@@ -521,6 +523,25 @@ test('a listing sold while its chat lies under the listing page is shown sold ba
   await backFromListingPage(page)
   await expect(shown(page, '.item-card .ic-sold')).toHaveText(en['status.sold'])
   await expect(shown(page, '.offer-btn')).toHaveCount(0)
+})
+
+test('a listing sold, then taken back, on the page above its chat is shown so back on the chat', async ({ page }) => {
+  const state = await chats(page)
+  await page.goto(`/#/pages/chat/index?id=${LISTING}`)
+  await expect(shown(page, '.message-list')).toContainText('Listing message 24')
+  await expect(shown(page, '.offer-btn')).toBeVisible()
+
+  await openListingPage(page)
+  state.sellItem()
+  await backFromListingPage(page)
+  await expect(shown(page, '.item-card .ic-sold')).toHaveText(en['status.sold'])
+  await expect(shown(page, '.offer-btn')).toHaveCount(0)
+
+  await openListingPage(page)
+  state.takeBackSale()
+  await backFromListingPage(page)
+  await expect(shown(page, '.offer-btn')).toBeVisible()
+  await expect(shown(page, '.item-card .ic-sold')).toHaveCount(0)
 })
 
 test('a message that arrives under the listing page is read once the chat is back in front', async ({ page }) => {

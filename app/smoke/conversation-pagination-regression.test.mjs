@@ -434,3 +434,226 @@ test('a newer conversation request cancels the older keyset scan before partial 
   assert.equal(await older, false)
   assert.deepEqual(messages.conversations.value.map(row => row.id), ['new-row'])
 })
+
+/*
+ * A member's archive is a second list beside the open one. The two never share
+ * a row, and what the member just did is not undone by a list that was read
+ * before it.
+ */
+function archiveFixture(rows, { archived = [], blocked = [], blocksReadable = true } = {}) {
+  const server = { rows, archived: new Set(archived), blocked: new Set(blocked), blocksReadable, fail: false }
+  const reads = { started: 0, applied: 0 }
+  const calls = []
+  let hold = null, transition = () => {}
+  const supabase = {
+    from(table) {
+      if (table === 'messages') {
+        return {
+          insert: row => ({ select: () => ({ async single() {
+            server.archived.delete(row.conversation_id)
+            return { data: row, error: null }
+          } }) }),
+        }
+      }
+      assert.equal(table, 'conversations')
+      if (server.fail) throw new Error('network down')
+      return makeAscendingQuery(structuredClone(server.rows))
+    },
+    async rpc(name, args) {
+      calls.push([name, args])
+      if (server.fail) return { data: null, error: new Error('network down') }
+      if (name === 'archive_conversation') server.archived.add(args.conversation_id_in)
+      else if (name === 'unarchive_conversation') server.archived.delete(args.conversation_id_in)
+      else assert.fail(`unexpected ${name}`)
+      return { data: null, error: null }
+    },
+  }
+  const blockedIds = { value: server.blocked }
+  return {
+    server, reads, calls, blockedIds,
+    /** The next list read has its archive ids and stops there until the returned gate opens. */
+    holdNextRead() {
+      hold = { reached: deferred(), gate: deferred() }
+      return hold
+    },
+    changeAccount: () => transition(),
+    async load() {
+      const pagination = await loadTsModule('src/api/paginatedRead.ts')
+      const module = await loadTsModule('src/composables/useMessages.ts', messageRuntime(supabase, pagination, {
+        useModeration: () => ({ blockedIds, ensureLoaded: async () => ({ ok: server.blocksReadable }) }),
+        onAccountTransition: handler => { transition = handler; return () => {} },
+        assertWritesAllowed: () => {},
+        fetchArchivedConversationIds: async () => {
+          reads.started += 1
+          const known = new Set(server.archived)
+          if (hold) {
+            const held = hold
+            hold = null
+            held.reached.resolve()
+            await held.gate.promise
+          }
+          reads.applied += 1
+          return known
+        },
+        uni: undefined,
+      }))
+      return module.useMessages()
+    },
+  }
+}
+
+const listed = list => list.value.map(row => row.id)
+/** Every answer here is a microtask, so all that is due has happened by the next turn. */
+const settledReads = () => new Promise(done => { setImmediate(done) })
+
+test('archived conversations are kept in a list of their own, without the people who are blocked', async () => {
+  const fixture = archiveFixture([
+    conversationRow('a-open', '2026-07-01T00:00:00.000Z'),
+    conversationRow('b-archived', '2026-07-02T00:00:00.000Z'),
+    conversationRow('c-archived-newer', '2026-07-04T00:00:00.000Z'),
+    conversationRow('d-open-newer', '2026-07-03T00:00:00.000Z'),
+    { ...conversationRow('e-archived-blocked', '2026-07-05T00:00:00.000Z'), seller_id: 'blocked' },
+    { ...conversationRow('f-archived-pinned', '2026-06-01T00:00:00.000Z'), is_pinned_buyer: true },
+  ], { archived: ['b-archived', 'c-archived-newer', 'e-archived-blocked', 'f-archived-pinned'], blocked: ['blocked'] })
+  const messages = await fixture.load()
+  assert.equal(await messages.fetchConversations('user-a'), true)
+  assert.deepEqual(listed(messages.conversations), ['d-open-newer', 'a-open'])
+  assert.deepEqual(listed(messages.archivedConversations), ['f-archived-pinned', 'c-archived-newer', 'b-archived'])
+  assert.equal(messages.archivedConversations.value[1].last_message_preview, 'preview-c-archived-newer')
+
+  // Blocked a moment later: the list that is still fresh is not read again, and drops that person too.
+  fixture.blockedIds.value = new Set(['blocked', 'seller-c'])
+  messages.archivedConversations.value.find(row => row.id === 'c-archived-newer').seller_id = 'seller-c'
+  const before = fixture.reads.started
+  assert.equal(await messages.fetchConversations('user-a'), true)
+  assert.equal(fixture.reads.started, before)
+  assert.deepEqual(listed(messages.archivedConversations), ['f-archived-pinned', 'b-archived'])
+})
+
+test('neither list outlives its account or a block list that cannot be read', async () => {
+  const rows = [conversationRow('a-open'), conversationRow('b-archived')]
+  const fixture = archiveFixture(rows, { archived: ['b-archived'] })
+  const messages = await fixture.load()
+  await messages.fetchConversations('user-a', { silent: true })
+  assert.deepEqual([listed(messages.conversations), listed(messages.archivedConversations)], [['a-open'], ['b-archived']])
+  fixture.changeAccount()
+  assert.deepEqual([listed(messages.conversations), listed(messages.archivedConversations)], [[], []])
+
+  await messages.fetchConversations('user-a', { silent: true })
+  assert.deepEqual(listed(messages.archivedConversations), ['b-archived'])
+  fixture.server.blocksReadable = false
+  assert.equal(await messages.fetchConversations('user-a', { silent: true }), false)
+  assert.deepEqual([listed(messages.conversations), listed(messages.archivedConversations)], [[], []])
+  assert.equal(messages.conversationsError.value, true)
+})
+
+test('a failed read is an error page only when neither list has anything to show', async () => {
+  for (const [archived, error] of [[['only'], false], [[], true]]) {
+    const fixture = archiveFixture(archived.map(id => conversationRow(id)), { archived })
+    const messages = await fixture.load()
+    await messages.fetchConversations('user-a', { silent: true })
+    fixture.server.fail = true
+    const { error: log } = console
+    console.error = () => {}
+    try {
+      assert.equal(await messages.fetchConversations('user-a', { force: true, silent: true }), false)
+    } finally { console.error = log }
+    assert.equal(messages.conversationsError.value, error)
+    assert.deepEqual(listed(messages.archivedConversations), archived)
+  }
+})
+
+test('archiving and bringing back move the row at once, and only when the server took it', async () => {
+  const fixture = archiveFixture([
+    conversationRow('a', '2026-07-03T00:00:00.000Z'),
+    conversationRow('b', '2026-07-02T00:00:00.000Z'),
+    conversationRow('c', '2026-07-01T00:00:00.000Z'),
+  ], { archived: ['c'] })
+  const messages = await fixture.load()
+  await messages.fetchConversations('user-a')
+
+  const held = fixture.holdNextRead()
+  await messages.archiveConversation('b')
+  // The read that follows is still out: this is the row moved by hand, in its place by time.
+  await held.reached.promise
+  assert.deepEqual([listed(messages.conversations), listed(messages.archivedConversations)], [['a'], ['b', 'c']])
+  held.gate.resolve()
+  await settledReads()
+  assert.deepEqual([listed(messages.conversations), listed(messages.archivedConversations)], [['a'], ['b', 'c']])
+
+  const back = fixture.holdNextRead()
+  await messages.unarchiveConversation('c')
+  await back.reached.promise
+  assert.deepEqual([listed(messages.conversations), listed(messages.archivedConversations)], [['a', 'c'], ['b']])
+  back.gate.resolve()
+  await settledReads()
+  assert.deepEqual([listed(messages.conversations), listed(messages.archivedConversations)], [['a', 'c'], ['b']])
+  assert.deepEqual(fixture.calls, [
+    ['archive_conversation', { conversation_id_in: 'b', expected_user_id_in: 'user-a' }],
+    ['unarchive_conversation', { conversation_id_in: 'c', expected_user_id_in: 'user-a' }],
+  ])
+
+  fixture.server.fail = true
+  const reads = fixture.reads.started
+  await assert.rejects(messages.unarchiveConversation('b'), /network down/)
+  await settledReads()
+  assert.equal(fixture.reads.started, reads)
+  assert.deepEqual([listed(messages.conversations), listed(messages.archivedConversations)], [['a', 'c'], ['b']])
+})
+
+test('a list read before archiving or bringing back does not undo it', async () => {
+  for (const [action, archived, expected] of [
+    ['archiveConversation', [], [['a'], ['b']]],
+    ['unarchiveConversation', ['b'], [['a', 'b'], []]],
+  ]) {
+    const fixture = archiveFixture([
+      conversationRow('a', '2026-07-03T00:00:00.000Z'),
+      conversationRow('b', '2026-07-02T00:00:00.000Z'),
+    ], { archived })
+    const messages = await fixture.load()
+    await messages.fetchConversations('user-a')
+    const older = fixture.holdNextRead()
+    const olderRead = messages.fetchConversations('user-a', { force: true })
+    await older.reached.promise
+    await messages[action]('b')
+    // The newer read answers first, so nothing comes after the older one to put it right.
+    await settledReads()
+    assert.equal(fixture.reads.applied, fixture.reads.started - 1, `${action}: no newer read was started`)
+    older.gate.resolve()
+    assert.equal(await olderRead, false)
+    await settledReads()
+    assert.deepEqual([listed(messages.conversations), listed(messages.archivedConversations)], expected, action)
+  }
+})
+
+test('activity of the member reads the list again only for a conversation that was archived', async () => {
+  const fixture = archiveFixture([conversationRow('a'), conversationRow('b')], { archived: ['b'] })
+  const messages = await fixture.load()
+  await messages.fetchConversations('user-a')
+  const reads = fixture.reads.started
+  messages.rereadIfArchived('a')
+  messages.rereadIfArchived('unknown')
+  await settledReads()
+  assert.equal(fixture.reads.started, reads)
+
+  // The server took it out of the archive when the message was stored.
+  fixture.server.archived.delete('b')
+  messages.rereadIfArchived('b')
+  await settledReads()
+  assert.equal(fixture.reads.started, reads + 1)
+  assert.deepEqual([listed(messages.conversations), listed(messages.archivedConversations)], [['a', 'b'], []])
+})
+
+test('an own message has the list read again if the conversation was archived', async () => {
+  const fixture = archiveFixture([conversationRow('a'), conversationRow('b')], { archived: ['b'] })
+  const messages = await fixture.load()
+  await messages.fetchConversations('user-a')
+  const reads = fixture.reads.started
+  await messages.sendMessage('a', 'user-a', 'On my way')
+  await settledReads()
+  assert.equal(fixture.reads.started, reads)
+  await messages.sendMessage('b', 'user-a', 'On my way')
+  await settledReads()
+  assert.equal(fixture.reads.started, reads + 1)
+  assert.deepEqual([listed(messages.conversations), listed(messages.archivedConversations)], [['a', 'b'], []])
+})
