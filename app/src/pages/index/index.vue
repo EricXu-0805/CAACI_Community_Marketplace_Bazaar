@@ -1273,8 +1273,12 @@ function consumePendingSearch() {
       // takes, the most a listing can cost, opens as that.
       filterPriceMin.value = intent.priceMin === null ? '' : String(Math.min(intent.priceMin, MAX_FILTER_PRICE))
       filterPriceMax.value = intent.priceMax === null ? '' : String(Math.min(intent.priceMax, MAX_FILTER_PRICE))
-      if (firstReadAhead) saveSearch(intent.query)
-      else onSearch()
+      saveSearch(intent.query)
+      if (firstReadAhead) return
+      // Read at once, not after the pause of typed words: the type may have changed, and the rows
+      // of the other type must not stand as an empty list meanwhile. Still one read per hand-off.
+      currentPage.value = 0
+      void fetchItems({ ...getFilterParams(), reset: true })
       return
     }
     if (intent?.kind === 'category') {

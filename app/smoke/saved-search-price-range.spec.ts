@@ -192,6 +192,48 @@ test('a saved price above the market limit opens a filter that applies as it is'
   expect(first.postDataJSON()).toMatchObject({ price_min_in: null, price_max_in: 1_000_000 })
 })
 
+const listing = (n: number, title: string, listing_type: 'sell' | 'wanted') => ({
+  id: `40000000-0000-4000-8000-${String(n).padStart(12, '0')}`, user_id: ME, title, title_i18n: null, description_i18n: null, price: 20 + n,
+  category: 'other', condition: 'good', listing_type, images: [], image_dimensions: [], location: 'ISR', location_verified: false,
+  listing_details: null, status: 'active', created_at: '2026-12-01T00:00:00Z', profile: { id: ME, nickname: 'Demo reader', avatar_url: null },
+})
+
+// A saved search of the other type opens on its own results: the list of the type before never shows as empty.
+test('a saved search of the other type never shows an empty list before its results', async ({ page }) => {
+  await fixture(page, [{ ...search('s-wanted', 'desk lamp', null, null), listing_type: 'wanted' }])
+  const rows = [listing(1, 'desk lamp wanted', 'wanted'), listing(2, 'mini fridge for sale', 'sell')]
+  await page.route('**/rest/v1/rpc/search_items_fuzzy*', route => {
+    const asked = route.request().postDataJSON()
+    return route.fulfill({ json: rows.filter(row => row.listing_type === asked.listing_type_in) })
+  })
+  await page.goto('/#/pages/saved-searches/index')
+  await savedCard(page, 'desk lamp').click()
+  await expect(page).toHaveURL(home)
+  const cards = page.locator('.feed .card:not(.skeleton-card)')
+  await expect(cards).toHaveCount(1)
+  await expect(cards).toContainText('desk lamp wanted')
+  await page.evaluate(() => {
+    const api = (window as unknown as { uni: { navigateTo: (value: { url: string }) => void } }).uni
+    api.navigateTo({ url: '/pages/saved-searches/index' })
+  })
+  await expect(savedCard(page, 'mini fridge')).toBeVisible()
+  // From here on, note every empty list and every count of 0 that the market page shows.
+  await page.evaluate(() => {
+    const seen: string[] = []
+    ;(window as unknown as { emptySeen: string[] }).emptySeen = seen
+    const market = () => document.querySelector('uni-page[data-page="pages/index/index"]')
+    new MutationObserver(() => {
+      if (market()?.querySelector('.empty')) seen.push('empty')
+      if (/^\s*0\s/.test(market()?.querySelector('.result-count')?.textContent || '')) seen.push('count 0')
+    }).observe(document.body, { childList: true, subtree: true, characterData: true })
+  })
+  await savedCard(page, 'mini fridge').click()
+  await expect(page).toHaveURL(home)
+  await expect(cards).toHaveCount(1)
+  await expect(cards).toContainText('mini fridge for sale')
+  expect(await page.evaluate(() => (window as unknown as { emptySeen: string[] }).emptySeen)).toEqual([])
+})
+
 test('control: the bin of a saved search opens nothing', async ({ page }) => {
   await fixture(page)
   await page.goto('/#/pages/saved-searches/index')
