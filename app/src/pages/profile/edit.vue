@@ -89,7 +89,7 @@ import { useTheme } from '../../composables/useTheme'
 import { useItems, type UploadAccountToken } from '../../composables/useItems'
 import { useCampusSpots, type CampusSpot } from '../../composables/useCampusSpots'
 import { friendlyErrorMessage, navigateBackOr } from '../../utils'
-import { DIALOG_DANGER } from '../../utils/dialogColors'
+import { createLeaveDialog } from '../../utils/leaveDialog'
 import { captureException } from '../../utils/sentry'
 import {
   mutationCommitState,
@@ -225,7 +225,7 @@ async function prepareProfileEditPage() {
 
 const stopAccountTransitionListener = onAccountTransition(() => {
   resetProfilePrivateState()
-  closeLeaveDialog()
+  leaveDialog.close()
   // Resume the auth gate for anonymous settlement as well: resetting the
   // epoch already invalidated any preparation waiting on the expired session.
   if (!profileEditVisible) return
@@ -240,7 +240,7 @@ type LeftProfileForm = { openedForm: string; fields: string[] }
 function destroyProfileEditPage() {
   if (profileEditDestroyed) return
   profileEditDestroyed = true
-  closeLeaveDialog()
+  leaveDialog.close()
   if (profileEditReady.value && formState() !== openedForm) {
     leaveForm(pageAccountToken, 'profile', { openedForm, fields: JSON.parse(formState()) })
   }
@@ -274,6 +274,7 @@ function goBack() { navigateBackOr(() => uni.switchTab({ url: '/pages/profile/in
  * asks before anything else is thrown away.
  */
 let openedForm = ''
+const leaveDialog = createLeaveDialog(t)
 function formState() {
   return JSON.stringify([nickname.value, bio.value, location.value, avatarUrl.value, statusText.value, statusEmoji.value])
 }
@@ -282,32 +283,11 @@ function onBack() {
   if (saving.value) return
   if (!profileEditReady.value || formState() === openedForm) { goBack(); return }
   const accountToken = pageAccountToken
-  leaveDialogOpen = true
-  uni.showModal({
-    title: t('edit.leaveTitle'),
-    confirmText: t('edit.leave'),
-    cancelText: t('filter.cancel'),
-    confirmColor: DIALOG_DANGER,
-    success: (r) => {
-      leaveDialogOpen = false
-      if (!r.confirm || !accountToken || pageAccountToken !== accountToken || !isAccountRequestCurrent(accountToken)) return
-      openedForm = formState()
-      goBack()
-    },
-    fail: () => { leaveDialogOpen = false },
+  leaveDialog.ask(() => {
+    if (!accountToken || pageAccountToken !== accountToken || !isAccountRequestCurrent(accountToken)) return
+    openedForm = formState()
+    goBack()
   })
-}
-
-// uni-h5 shows the dialog outside the page, so a page left by browser Back or a swipe would leave
-// it standing over the next one. The page closes its own dialog, never another page's.
-let leaveDialogOpen = false
-function closeLeaveDialog() {
-  if (!leaveDialogOpen) return
-  leaveDialogOpen = false
-  // #ifdef H5
-  const hideModal = (uni as unknown as { hideModal?: () => void }).hideModal
-  hideModal?.()
-  // #endif
 }
 
 function onChangeAvatar() {

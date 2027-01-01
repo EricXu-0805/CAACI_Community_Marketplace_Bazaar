@@ -198,6 +198,17 @@ const CONTENT_MESSAGES: Record<string, { en: string; zh: string }> = {
   post_topic_required: { en: 'Add a title and choose a board for your topic.', zh: '话题请填写标题并选择板块' },
   post_topic_body_required: { en: 'A topic needs body text as well as a title.', zh: '话题除了标题，还要写正文' },
   post_locked: { en: 'Replies are closed on this topic.', zh: '这条话题已关闭回复' },
+  topic_not_editable: { en: "This topic can't be edited now.", zh: '这条话题现在不能编辑' },
+  topic_edit_conflict: {
+    en: 'This topic was just changed elsewhere. Save again to replace it with this version.',
+    zh: '这条话题刚在别处改过。再点一次保存，会换成这里的内容',
+  },
+  topic_board_fixed: { en: "This topic's board can't be changed. You can still edit the text.", zh: '这条话题的板块不能改，正文可以改' },
+  // The same words as events.err.noLinks, which answers the form that makes the event.
+  member_event_link_not_allowed: {
+    en: "Member events can't include links. Use the discussion or messages instead.",
+    zh: '网友发起的活动不能放链接，报名请用讨论区或私信',
+  },
   content_required: { en: 'Please write something first.',    zh: '请先输入内容' },
   content_too_long: { en: 'Content is too long (max 2000).',  zh: '内容太长（最多 2000 字）' },
   message_too_long: { en: 'Message is too long (max 2000).',  zh: '消息太长（最多 2000 字）' },

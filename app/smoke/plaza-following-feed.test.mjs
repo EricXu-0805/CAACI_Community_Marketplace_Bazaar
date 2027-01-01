@@ -49,7 +49,7 @@ function harness({ blocked = [], followed = ['friend'], loaded = false } = {}) {
     },
   }
   const mocks = {
-    ref, useSupabase: () => ({ supabase }), useAuth: () => ({ currentUser }),
+    ref, shallowRef: ref, useSupabase: () => ({ supabase }), useAuth: () => ({ currentUser }),
     useModeration: () => ({ blockedIds, ensureLoaded: async () => ({ ok: true }) }),
     useI18n: () => ({ t: key => key, lang: ref('en') }),
     onAccountTransition: () => {}, ACTIVE_REGION: 'champaign',

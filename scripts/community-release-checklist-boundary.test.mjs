@@ -33,10 +33,6 @@ const CAP = 'VERIFY_20261125004742_community_event_sync_cap.sql'
 const VERIFY_D = 'VERIFY_20261207155104_community_campus_manual.sql'
 // What the campus checks release sends, pinned when it was reviewed: [file SHA-256, sent SQL SHA-256].
 const FROZEN = {
-  '20270101010000_undo_sale_and_unarchive.sql': ['642e79d87b1b10551827f7ad11c3579831b69bed5fd916382cc8905d2a5b1a64', '2871c3258f5da6bb60fb9ccbbf93c5c3f0b3aff22ca17a20dc49b18d280a9b67'],
-  'PRECHECK_20270101010000_undo_sale_and_unarchive.sql': ['88bcf3dac79b1cfd22f84299eda2b6d49e86693a43934ce8a29cca00642e787c', '57afe53f7365f29e0fdc969d72b58a30b54ce42c6a5d4713e905746b562bdba6'],
-  'VERIFY_20270101010000_undo_sale_and_unarchive.sql': ['1c79469c6bb5aab6a605c0c981f577c31a0bba57a847b67b2555f52cf838ad27', '5cb1606d480196b707d7fadb374a9949d7770235c706e275e9cf4d88210c7f96'],
-  'REGRESSION_20270101010000_undo_sale_and_unarchive.sql': ['e678f1d70cbf7973fe8d975c3706c91881b3efc1503e113c64a5a775ed544349', '176d08d4634530476e05a2abf1cd434897f4c45c41e4a04c2936aced7542d81e'],
   '20261230202314_everyday_words.sql': ['1decacd6a2d18e208e80dc890c3f8141e0b1a7ae7895399be9537dc508edb5aa', '026fa29d9a36346eeb67a4ddd2191d7a44b3fdfd9a9dd73ae0b14fb5cccf4afb'],
   'PRECHECK_20261230202314_everyday_words.sql': ['7c58d0eb6adeb10da1d535b95d9fd41496012a9800b8e2837c7627bed91eba47', '7aa743b9c74d002793ec50aef9024b72a0d20e692637208a1de81f0e5decaca3'],
   'VERIFY_20261230202314_everyday_words.sql': ['97eb517def712196eb2e906de2bef8a24f168e6dac6a2fd4e4906b12f0c860e6', '04ca73c1e99c6a0f5b9814cdcda6ba6a1d1ff5b632c3ac08abc34da13b7cf8f5'],
@@ -83,6 +79,14 @@ const FROZEN = {
   'PRECHECK_20261229171725_saved_search_ride_route.sql': ['5d65fc257d0b923ce332669e13f4097224a1fec2f894f9ba1bce4b99d10150ca', 'd05629580487b1d847beea85cb6f760fcbc4d1df954729680d2f576b7f59a4d5'],
   'VERIFY_20261229171725_saved_search_ride_route.sql': ['4745bf8b8cc8511e86f1fb17a2aa76843acdafee3bd1e68b9b2a4ff637fc7fa7', '79b963d6b286c2697998d99d4bfcf37eaf0cb04c2b02ec9ad6f3c7b61fd3d33f'],
   'REGRESSION_20261229171725_saved_search_ride_route.sql': ['b3e1326e3f28acea3cb0747401df9b87ff5dafdccbd7bf025526a8864bbbce0f', 'f04497c9160da5e04faf6fcd0d5cd5997b21f2a1bde9d4ff78dd9622716517ed'],
+  '20270101010000_undo_sale_and_unarchive.sql': ['642e79d87b1b10551827f7ad11c3579831b69bed5fd916382cc8905d2a5b1a64', '2871c3258f5da6bb60fb9ccbbf93c5c3f0b3aff22ca17a20dc49b18d280a9b67'],
+  'PRECHECK_20270101010000_undo_sale_and_unarchive.sql': ['88bcf3dac79b1cfd22f84299eda2b6d49e86693a43934ce8a29cca00642e787c', '57afe53f7365f29e0fdc969d72b58a30b54ce42c6a5d4713e905746b562bdba6'],
+  'VERIFY_20270101010000_undo_sale_and_unarchive.sql': ['1c79469c6bb5aab6a605c0c981f577c31a0bba57a847b67b2555f52cf838ad27', '5cb1606d480196b707d7fadb374a9949d7770235c706e275e9cf4d88210c7f96'],
+  'REGRESSION_20270101010000_undo_sale_and_unarchive.sql': ['e678f1d70cbf7973fe8d975c3706c91881b3efc1503e113c64a5a775ed544349', '176d08d4634530476e05a2abf1cd434897f4c45c41e4a04c2936aced7542d81e'],
+  '20270101020000_edit_my_topic.sql': ['a107be0ae35ffafa3265ee63400700e9ef42b7a70645adc6efa59523d2914e15', '230baba39cf4c918e868a70f3026feca587b7f3e85189a5ca5bcc7ea2ae6ec4d'],
+  'PRECHECK_20270101020000_edit_my_topic.sql': ['77f2584b6643d01e531070b48428a265c60c0b6e3f3d63b51af55669a0b00306', '846393915c6d87739707fb69fbc38008c0346123bb8f98edd861f76f69578898'],
+  'VERIFY_20270101020000_edit_my_topic.sql': ['a8ed71b6a6d9dc9b1067c68b0a490f3a9b8be94248c8805628959550075a3f26', 'b0441d77f53fd0665f405aba13f47e1c1630022e53cfc282d80e8755b0e89acb'],
+  'REGRESSION_20270101020000_edit_my_topic.sql': ['c0bf7477ce8d2ec711190375900b068991362b1991696dc1c451d3d3dca986db', '35379cfe3c665b783a275c62f65a1114e305a5530e50dbc8066d3a028c42565d'],
   [CAP]: ['9100124c52d6c9524b4a28ce24a9bf7b67f0dfc460f8e5f458fc2c4729b36f5d', 'f73ce24d57fc8fa638e82ef66de6efe21e163883afa0e51bbfcc95032851d1e7'],
   [MEMBER]: ['ad6068460143fac194a4e7438e6882a76d4562c3281b8d3e8e088867cef9b223', '3b0a2f6ce4d6ec7314f8edd81d0b4429cf2be58a1e2b145b5e36acc9057e2566'],
   [REPLY]: ['5b07b7308f7c825273af387ad15749eac8fc98947730a4bbeb0d67e5e88caa82', '201b50abd79e145736d32e2ff3682da2d61578f1fca129ef4c80208b5d8c6ebe'],
@@ -891,6 +895,72 @@ test('undoing a sale and taking a conversation out of the archive have their own
   }
 })
 
+test('T is in the topic editing release', async () => {
+  const migration = '20270101020000_edit_my_topic.sql'
+  const verifyT = 'VERIFY_' + migration
+  const verifyQ = 'VERIFY_20261229171725_saved_search_ride_route.sql'
+  const regressionName = 'REGRESSION_' + migration
+  const regression = await readFile(new URL('supabase/_ops/' + regressionName, root), 'utf8')
+  assert.deepEqual([sha256(regression), sha256(regression.split('\n').filter(line => line !== '\\set ON_ERROR_STOP on').join('\n'))],
+    FROZEN[regressionName], 'T: regression bytes')
+  const source = await readFile(new URL('RUNBOOK.md', root), 'utf8')
+  // T adds a column of posts that visitors and members read, and VERIFY of Q pins those lists. So that file is not a
+  // recheck here: VERIFY of T carries its checks on and raises its member switch notice.
+  const { section, tables, steps } = await checkRelease(source, {
+    heading: '### Topic editing release', files: [migration],
+    rechecks: ['VERIFY_20270101010000_undo_sale_and_unarchive.sql', 'VERIFY_20261230202314_everyday_words.sql', 'VERIFY_20261224165903_email_reminder_switch.sql',
+      'VERIFY_20261223014707_block_boundary_allows_closing.sql',
+      'VERIFY_20261222182610_listing_sold_without_buyer.sql',
+      'VERIFY_20261222180810_community_reply_survives_parent.sql', VERIFY_D, CAP, REPLY],
+    suffix: ' (T).', hashed: true, firstErrors: [],
+    switches: { [verifyT]: 't', [REPLY]: 't' },
+  })
+  const verifySql = await readFile(new URL('supabase/_ops/' + verifyT, root), 'utf8')
+  const verifyQSql = await readFile(new URL('supabase/_ops/' + verifyQ, root), 'utf8')
+  const readable = sql => [...sql.matchAll(/\('public\.posts', '(anon|authenticated)', 'SELECT', '([^']+)'\)/g)].map(match => [match[1], match[2]])
+  const [visitor, member] = readable(verifySql)
+  assert.deepEqual([visitor[0], member[0]], ['anon', 'authenticated'])
+  assert.deepEqual(readable(verifyQSql), [visitor, member].map(([role, columns]) => [role, columns.replace(',edited_at,', ',')]),
+    'the lists of T are those of Q and the new column')
+  const own = verifySql.indexOf("-- The column and the function of an author's edit.\n")
+  const carried = verifySql.indexOf('-- N. The issued bodies')
+  assert.ok(own > 0 && own < carried)
+  const checks = sql => sql.slice(sql.indexOf('\\set ON_ERROR_STOP on\n'))
+  assert.equal(checks(verifySql.slice(0, own) + verifySql.slice(carried)),
+    checks(verifyQSql).replaceAll(',created_at,id,image_dimensions,', ',created_at,edited_at,id,image_dimensions,'),
+    'T carries every check from Q')
+  const migrationSql = await readFile(new URL('supabase/migrations/' + migration, root), 'utf8')
+  const body = /AS \$function\$([\s\S]*?)\$function\$;/.exec(migrationSql)[1]
+  assert.ok(verifySql.includes(`'${createHash('md5').update(body).digest('hex')}'`), 'VERIFY of T pins the body T issues')
+  assert.deepEqual([...section.matchAll(/^- After `20270101020000`, (VERIFY_\w+\.sql):\n {2}`([^`]+)`\.$/gm)].map(match => [match[1], match[2]]), [
+    [verifyQ, 'community_member_events_column_privileges:public.posts:anon:SELECT:' + visitor[1]],
+    ['VERIFY_20260718_reconcile_app_table_acl_boundaries.sql', 'verify_failed: column ACL mismatch count 39'],
+    ['VERIFY_20260719151729_reconcile_plaza_base_table_acl.sql', 'verify_failed: Plaza column ACL mismatch count 20'],
+  ], 'the hand-overs give what each earlier file prints first')
+  for (const heading of ['## Reply notice switch', '## Member events switch']) {
+    assert.ok(sectionOf(source, heading)?.includes('supabase/_ops/' + verifyT), heading + ' names VERIFY of T')
+  }
+  const failures = tables[3].split('\n')
+  assert.deepEqual(cells(failures[0]), ['Failure', 'State of the database', 'Next'])
+  assert.deepEqual(failures.slice(2).map(line => cells(line)[0]), [
+    'No answer to a PRECHECK, VERIFY or switch read', 'PRECHECK fails', 'APPLY: committed',
+    'APPLY: absent', 'APPLY: unknown', 'VERIFY of T fails',
+    'Steps 4-' + steps.length + ' or a switch read fail',
+  ])
+  const precheck = await readFile(new URL('supabase/_ops/PRECHECK_' + migration, root), 'utf8')
+  for (const refusal of ['edit_my_topic_precheck_already_applied', 'edit_my_topic_precheck_function_body']) {
+    assert.ok(cells(failures.find(line => line.startsWith('| PRECHECK fails ')))[1].includes('`' + refusal + '`'))
+    assert.ok(precheck.includes("RAISE EXCEPTION '" + refusal))
+  }
+  // The migration compares the same bodies once more in its own transaction.
+  const bodies = sql => [...sql.matchAll(/\('([\w.]+\(\))', '([0-9a-f]{32})'\)/g)].map(match => [match[1], match[2]])
+  assert.equal(bodies(precheck).length, 7)
+  assert.deepEqual(bodies(migrationSql), bodies(precheck))
+  for (const [signature] of bodies(precheck)) assert.ok(section.includes('`' + signature + '`'), 'the section names ' + signature)
+  const stem = migration.replace(/\.sql$/, '')
+  assert.deepEqual(tables[4].split('\n').slice(2).map(cells), [['`' + stem + '` absent', '1'], [stem, '3']])
+})
+
 test('neither switch turns on before the campus checks release has passed step 9 on both databases', async () => {
   const source = await readFile(new URL('RUNBOOK.md', root), 'utf8')
   for (const heading of ['## Reply notice switch', '## Member events switch']) {
@@ -908,7 +978,7 @@ test('neither switch turns on before the campus checks release has passed step 9
 })
 
 test('no migration after the released sections is waiting without a release section', async () => {
-  assert.deepEqual((await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH), ['20261222180810_community_reply_survives_parent.sql', '20261222182610_listing_sold_without_buyer.sql', '20261223014705_moderation_latin_word_start.sql', '20261223014707_block_boundary_allows_closing.sql', '20261223073549_write_retries_and_meetup_followups.sql', '20261223172050_post_translation_server_owned.sql', '20261223172052_write_limits_and_moderation.sql', '20261224165903_email_reminder_switch.sql', '20261229171725_saved_search_ride_route.sql', '20261230202314_everyday_words.sql', '20270101010000_undo_sale_and_unarchive.sql'],
+  assert.deepEqual((await migrationFiles()).filter(file => file.slice(0, 14) > RELEASED_THROUGH), ['20261222180810_community_reply_survives_parent.sql', '20261222182610_listing_sold_without_buyer.sql', '20261223014705_moderation_latin_word_start.sql', '20261223014707_block_boundary_allows_closing.sql', '20261223073549_write_retries_and_meetup_followups.sql', '20261223172050_post_translation_server_owned.sql', '20261223172052_write_limits_and_moderation.sql', '20261224165903_email_reminder_switch.sql', '20261229171725_saved_search_ride_route.sql', '20261230202314_everyday_words.sql', '20270101010000_undo_sale_and_unarchive.sql', '20270101020000_edit_my_topic.sql'],
     'a migration after F needs its own release section in RUNBOOK.md and in this test')
 })
 

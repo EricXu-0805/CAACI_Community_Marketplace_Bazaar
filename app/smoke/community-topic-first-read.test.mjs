@@ -75,7 +75,7 @@ function topicPage() {
     awaitAuthReady: async () => {}, ensureBlockedLoaded: async () => ({ ok: true }),
     fetchPost: send('topic'), fetchComments: send('replies'),
     fetchGoneTopic: async () => ({ state: 'missing', own: null }),
-    addPostToHistory() {}, loadAttachPending: async () => {}, loadMarks: async () => {},
+    addPostToHistory() {}, loadAttachPending: async () => {}, loadMarks: async () => {}, reopenEditor() {},
     // The last thing the page does with a topic before it turns to the replies.
     loadTopicEvent: () => { h.topicShown.resolve() },
     // What the page does with the replies it has read: it shows them (fewer than a page here, so

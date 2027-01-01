@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { supabaseRefForBuild } from './supabase-ref'
+import { nextEditedAt, storeTopicEdit } from './community-topic-fixture'
 import { CURRENT_CONSENT_VERSION } from '../src/legal'
 
 // Mocked HTTP sessions must never reach the hosted Realtime service.
@@ -26,6 +27,7 @@ const UPDATES = {
 const BLANK = {
   title: null, category: null, images: [], image_dimensions: null, content_i18n: null, like_count: 0, comment_count: 0,
   is_official: false, is_pinned: false, status: 'active', created_at: '2026-12-23T00:00:00Z', profile: PROFILE,
+  edited_at: null as string | null,
 }
 
 // A signed-in member in front of a stub of the API: the topics it holds, every topic sent to it, every later write
@@ -34,6 +36,7 @@ async function community(page: Page, lang: Lang) {
   const rows: Array<Record<string, unknown>> = [], posted: Array<Record<string, unknown>> = []
   const rewrites: string[] = [], asked: Array<{ text: string; target: string }> = []
   const renderings = new Map<string, string>()
+  const translator = { held: null as Promise<void> | null }
   await page.addInitScript(([ref, uid, gen, lang]) => {
     // The language is seeded once, so a test can change it and load the page again.
     if (!sessionStorage.getItem('seeded')) {
@@ -61,10 +64,16 @@ async function community(page: Page, lang: Lang) {
   await page.route(/\/api\/moderate(?:\?|$)/, route => route.fulfill({
     contentType: 'application/json', body: JSON.stringify({ flagged: false, categories: [] }),
   }))
-  await page.route(/\/api\/translate(?:\?|$)/, route => {
+  await page.route(/\/api\/translate(?:\?|$)/, async route => {
     const { text, target } = route.request().postDataJSON()
     asked.push({ text, target })
+    await translator.held
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ translated: renderings.get(`${target}:${text}`) ?? '' }) })
+  })
+  await page.route('**/rest/v1/rpc/edit_my_topic', route => {
+    const sent = route.request().postDataJSON()
+    const { status, body } = storeTopicEdit(rows.find(row => row.id === sent.post_id_in)!, sent)
+    return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
   })
   await page.route('**/rest/v1/posts?**', route => {
     const request = route.request(), url = new URL(request.url())
@@ -86,7 +95,7 @@ async function community(page: Page, lang: Lang) {
     const body = request.headers().accept?.includes('vnd.pgrst.object') ? found[0] ?? null : found
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
   })
-  return { rows, posted, rewrites, asked, renderings }
+  return { rows, posted, rewrites, asked, renderings, translator }
 }
 
 async function publishUpdate(page: Page, lang: Lang, body: string) {
@@ -130,5 +139,93 @@ for (const [width, lang] of [[390, 'zh'], [390, 'en'], [1280, 'zh'], [1280, 'en'
     await expect(shown).toHaveText(rendering)
     await page.screenshot({ path: `test-results/visual/D71.1/${lang}-update-in-${other}${suffix}.png` })
     expect(h.rewrites).toEqual([])
+  })
+}
+
+/*
+ * The author of a topic reads the site in the other language, so the page shows a translation of it: the stored one,
+ * or one asked for with the Translation button. An edit leaves neither over the new text.
+ */
+const TOPIC_ID = '66666666-6666-4666-8666-666666666666'
+const NEW_TEXT = '\u81EA\u884C\u8F66\u5DF2\u7ECF\u5356\u6389\u4E86\uFF0C\u8C22\u8C22\u5927\u5BB6'
+const shownText = (page: Page) => page.locator('.content-wrap .content')
+
+async function translatedTopic(page: Page, kind: 'stored' | 'asked for' | 'not here yet') {
+  const h = await community(page, 'en')
+  const { body, other } = UPDATES.zh
+  const topic = {
+    ...BLANK, id: TOPIC_ID, user_id: UID, title: 'Used bike', category: 'campus-life', content: body, source_lang: 'zh',
+    content_i18n: kind === 'stored' ? { zh: body, en: other } : null,
+  }
+  h.rows.push(topic)
+  h.renderings.set(`en:${body}`, other)
+  let arrive = () => {}
+  if (kind !== 'stored') h.translator.held = new Promise<void>(resolve => { arrive = resolve })
+  await page.goto(`/#/pages/post/index?id=${TOPIC_ID}`)
+  await expect(shownText(page)).toHaveText(kind === 'stored' ? other : body)
+  if (kind !== 'stored') {
+    await page.locator('.translate-btn').click()
+    await expect(page.locator('.translate-btn')).toHaveClass(/loading/)
+  }
+  if (kind === 'asked for') {
+    arrive()
+    await expect(shownText(page)).toHaveText(other)
+  }
+  await page.locator('.header .more-btn').click()
+  await page.locator('.uni-actionsheet__cell').getByText('Edit', { exact: true }).click()
+  const editor = page.locator('.topic-editor')
+  // The text to change is the original.
+  await expect(editor.locator('textarea')).toHaveValue(body)
+  // Every text the topic shows from here on.
+  await page.evaluate(() => {
+    const texts: string[] = []
+    Object.assign(window, { topicTexts: texts })
+    new MutationObserver(() => document.querySelectorAll('.content-wrap .content').forEach(node => texts.push(node.textContent || '')))
+      .observe(document.body, { subtree: true, childList: true, characterData: true })
+  })
+  const shownSince = () => page.evaluate(() => [...new Set((window as unknown as { topicTexts: string[] }).topicTexts)])
+  const press = (name: string) => editor.getByRole('button', { name, exact: true }).click()
+  return { ...h, topic, body, other, editor, shownSince, press, arrive }
+}
+
+for (const kind of ['stored', 'asked for', 'not here yet'] as const) {
+  test(`an edit never leaves the old translation over the new text (translation ${kind})`, async ({ page }) => {
+    const h = await translatedTopic(page, kind)
+    await h.editor.locator('textarea').fill(NEW_TEXT)
+    await h.press('Save Changes')
+    await expect(shownText(page)).toHaveText(NEW_TEXT)
+    if (kind === 'not here yet') {
+      const answered = page.waitForResponse(/\/api\/translate/)
+      h.arrive()
+      await (await answered).finished()
+      await expect(page.locator('.translate-btn')).toHaveText('Translation')
+    }
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(null)))))
+    expect(await h.shownSince()).toEqual([NEW_TEXT])
+  })
+}
+
+test('a translation asked for by hand never stands over a newer text the editor has read', async ({ page }) => {
+  const h = await translatedTopic(page, 'asked for')
+  await h.editor.locator('textarea').fill(NEW_TEXT)
+  const elsewhere = '\u81EA\u884C\u8F66\u6539\u5230\u5468\u516D\u53D6'
+  Object.assign(h.topic, { content: elsewhere, edited_at: nextEditedAt() })
+  await h.press('Save Changes')
+  await expect(h.editor.getByRole('alert')).toBeVisible()
+  await h.press('Cancel')
+  await page.locator('uni-modal').getByText('Leave', { exact: true }).click()
+  await expect(shownText(page)).toHaveText(elsewhere)
+  expect(await h.shownSince()).toEqual([elsewhere])
+})
+
+for (const kind of ['stored', 'asked for'] as const) {
+  test(`a change of board alone keeps the translation (${kind})`, async ({ page }) => {
+    const h = await translatedTopic(page, kind)
+    await h.editor.locator('.editor-board').nth(1).click()
+    await h.press('Save Changes')
+    await expect(page.locator('.post-board')).toBeVisible()
+    expect(h.topic.category).not.toBe('campus-life')
+    await expect(shownText(page)).toHaveText(h.other)
+    expect(await h.shownSince()).toEqual([h.other])
   })
 }

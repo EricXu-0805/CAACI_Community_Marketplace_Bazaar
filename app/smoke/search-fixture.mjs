@@ -82,7 +82,7 @@ export function community({ rows = [], found, answer, blocked = [], user = null,
   const search = loadSearchModule(sentry)
   const currentUser = ref(user && { id: user })
   const load = loader({
-    vue: { ref }, 'utils/sentry': sentry,
+    vue: { ref, shallowRef: ref }, 'utils/sentry': sentry,
     'search/load': { loadSearch: file ?? (async () => search('search')) },
     'composables/useSupabase': { useSupabase: () => ({ supabase }) },
     'composables/useAuth': { useAuth: () => ({ currentUser }) },

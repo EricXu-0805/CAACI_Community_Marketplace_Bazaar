@@ -991,6 +991,7 @@ const en: Record<string, string> = {
   'plaza.tab.unanswered': 'Unanswered',
   // P3 lists keys: add new ones directly below this line.
   'plaza.pinned': 'Pinned',
+  'plaza.edited': 'Edited',
   'plaza.empty': 'No topics yet. Try a specific question, like: where can I find a cheap desk in Urbana?',
   'plaza.postHint': "What's on your mind?",
   'plaza.posted': 'Posted',

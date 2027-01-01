@@ -52,7 +52,7 @@ function topicPage({ topic = TOPIC, draft = { kind: 'reply', postId: TOPIC.id, t
     fetchPost: async () => { if (h.topic instanceof Error) throw h.topic; return h.topic },
     fetchComments: async () => [], fetchGoneTopic: async () => ({ state: 'missing', own: null }),
     showNewestComments: (list, rows) => { list.comments.value = rows }, findNamedReplies: async () => {},
-    addPostToHistory() {}, loadAttachPending: async () => {}, loadMarks: async () => {}, loadTopicEvent() {},
+    addPostToHistory() {}, loadAttachPending: async () => {}, loadMarks: async () => {}, loadTopicEvent() {}, reopenEditor() {},
     friendlyErrorMessage: error => String(error?.message),
     // The draft that came back with the sign-in, handed over once, as the page's own call collects it.
     consumeLoginReturnAction: () => { const returned = draft; draft = null; return returned },
