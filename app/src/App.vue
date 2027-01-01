@@ -3505,6 +3505,28 @@ uni-actionsheet { position: relative; z-index: 1150; }
   line-height: 22px;
   overscroll-behavior: contain;
 }
+/* A dialog is drawn in the app's theme, and its words wrap whole: uni's own file paints it white with grey lines
+ * and breaks words anywhere. The host element in front wins over that file. */
+uni-modal .uni-modal { background-color: var(--bg-elev-1); }
+uni-modal .uni-modal__title { color: var(--ink); word-break: normal; overflow-wrap: anywhere; }
+uni-modal .uni-modal__bd { color: var(--text-muted); word-break: normal; overflow-wrap: anywhere; }
+uni-modal .uni-modal__ft:after,
+uni-modal .uni-modal__btn:after { color: var(--line-hair); border-color: var(--line-hair); }
+uni-modal .uni-modal__textarea { background-color: var(--bg-subtle); color: var(--ink); }
+/* uni writes the button colours into their style attribute, in the dark colours the pages pass. */
+uni-modal .uni-modal__btn_default { color: var(--text-muted) !important; }
+[data-theme="dark"] uni-modal .uni-modal__btn_primary { color: var(--ink) !important; }
+[data-theme="dark"] uni-modal .uni-modal__btn_primary[style*="181, 51, 51"],
+[data-theme="dark"] uni-modal .uni-modal__btn_primary[style*="192, 57, 43"] { color: var(--danger) !important; }
+[data-theme="dark"] uni-modal .uni-modal__btn_primary[style*="212, 146, 60"] { color: var(--warning) !important; }
+[data-theme="dark"] uni-modal .uni-modal__btn_primary[style*="82, 122, 69"] { color: var(--success) !important; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) uni-modal .uni-modal__btn_primary { color: var(--ink) !important; }
+  :root:not([data-theme="light"]) uni-modal .uni-modal__btn_primary[style*="181, 51, 51"],
+  :root:not([data-theme="light"]) uni-modal .uni-modal__btn_primary[style*="192, 57, 43"] { color: var(--danger) !important; }
+  :root:not([data-theme="light"]) uni-modal .uni-modal__btn_primary[style*="212, 146, 60"] { color: var(--warning) !important; }
+  :root:not([data-theme="light"]) uni-modal .uni-modal__btn_primary[style*="82, 122, 69"] { color: var(--success) !important; }
+}
 /*
  * uni-app's H5 picker popup ships at z-index 999, which puts it UNDER any
  * in-app bottom sheet (ChatThread's offer/meetup sheets sit at 1000/1001).

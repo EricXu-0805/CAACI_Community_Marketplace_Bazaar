@@ -1,4 +1,6 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Locator, type Page } from '@playwright/test'
+import en from '../src/composables/i18n/messages/en'
+import { DIALOG_DANGER, DIALOG_INK, DIALOG_WARN } from '../src/utils/dialogColors'
 
 /**
  * Contrast as the browser actually paints it.
@@ -99,3 +101,96 @@ for (const theme of ['light','dark']) {
     expect([...new Set(report)], `contrast failures in ${theme}:\n${[...new Set(report)].join('\n')}`).toEqual([])
   })
 }
+
+// D-78 item 27: uni's dialogs keep words whole and follow the theme. Each is opened with the arguments its page gives
+// uni.showModal; the console's colours are its own literals.
+test.describe('dialogs keep words whole and follow the theme', () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+  type Dialog = { title: string; content?: string; confirmText?: string; cancelText?: string; confirmColor: string }
+  const ARCHIVE: Dialog = { title: en['msg.archiveTitle'], content: en['msg.archiveHint'], confirmColor: DIALOG_INK }
+
+  async function openDialog(page: Page, theme: 'light' | 'dark', dialog: Dialog) {
+    await page.addInitScript((t) => {
+      localStorage.setItem('welcomed', '1'); localStorage.setItem('lang', 'en'); localStorage.setItem('theme_pref', t)
+    }, theme)
+    await page.goto('/#/pages/index/index', { waitUntil: 'networkidle' })
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+    // Not returned: showModal settles only when the dialog is answered.
+    await page.evaluate((options) => { (window as any).uni.showModal(options) }, dialog)
+    const box = page.locator('uni-modal .uni-modal')
+    await expect(box).toBeVisible()
+    return box
+  }
+  // The parts of the dialog that PROBE finds below 4.5 (3 for large text): all of them, or those of one class.
+  const dialogFailures = async (page: Page, part = 'uni-modal') => ((await page.evaluate(PROBE)) as { cls: string }[])
+    .filter(found => found.cls.split('.').some(name => name.startsWith(part)))
+  // The words of title and body that are drawn on more than one line.
+  const brokenWords = (box: Locator) => box.evaluate((dialog) => {
+    const broken: string[] = []
+    for (const part of dialog.querySelectorAll('.uni-modal__title, .uni-modal__bd')) {
+      const walker = document.createTreeWalker(part, NodeFilter.SHOW_TEXT)
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        for (const word of (node.textContent || '').matchAll(/\S+/g)) {
+          const range = document.createRange()
+          range.setStart(node, word.index!)
+          range.setEnd(node, word.index! + word[0].length)
+          if (new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size > 1) broken.push(word[0])
+        }
+      }
+    }
+    return broken
+  })
+  // The hue of a computed colour, in degrees.
+  const hueOf = (color: string) => {
+    const [r, g, b] = (color.match(/\d+(\.\d+)?/g) || []).slice(0, 3).map(v => Number(v) / 255)
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min
+    if (!d) return NaN
+    const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4
+    return (h * 60 + 360) % 360
+  }
+  const confirmOf = (box: Locator) => box.locator('.uni-modal__btn_primary')
+  const colorOf = (button: Locator) => button.evaluate(el => getComputedStyle(el).color)
+
+  test('the dialog that archives a conversation breaks no word, in English at 390px', async ({ page }) => {
+    const box = await openDialog(page, 'light', ARCHIVE)
+    await expect(box.locator('.uni-modal__bd')).toHaveText(ARCHIVE.content!)
+    expect(await brokenWords(box)).toEqual([])
+  })
+
+  test('in dark the dialog that archives a conversation is dark, and its texts and buttons reach 4.5', async ({ page }) => {
+    const box = await openDialog(page, 'dark', ARCHIVE)
+    expect(await box.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe('rgb(255, 255, 255)')
+    expect(await dialogFailures(page)).toEqual([])
+  })
+
+  // Controls: each confirming button keeps the colour of what it does.
+  test('in light the button that deletes a topic stays red', async ({ page }) => {
+    const box = await openDialog(page, 'light', { title: en['plaza.deleteConfirm'], confirmColor: DIALOG_DANGER })
+    await expect(confirmOf(box)).toHaveAttribute('style', /181, 51, 51/)
+    expect(await colorOf(confirmOf(box))).toBe('rgb(181, 51, 51)')
+    expect(await dialogFailures(page, 'uni-modal__btn_primary')).toEqual([])
+  })
+
+  for (const [name, dialog, style, hue] of [
+    ['deleting a banner in the console is red', {
+      title: en['admin.bannerDelete'], content: en['admin.bannerDeleteBody'].replace('{target}', 'Welcome week'),
+      confirmText: en['admin.bannerDelete'], confirmColor: '#c0392b',
+    }, /192, 57, 43/, [0, 20]],
+    ['the question about a suspected ad has the warning colour', {
+      title: en['moderation.adTitle'], content: en['moderation.adBody'], confirmText: en['moderation.adConfirm'],
+      cancelText: en['moderation.adCancel'], confirmColor: DIALOG_WARN,
+    }, /212, 146, 60/, [25, 50]],
+    ['pinning a topic in the console is green', {
+      title: en['admin.pinPostConfirmTitle'], confirmText: en['admin.pinPost'], confirmColor: '#527A45',
+    }, /82, 122, 69/, [75, 140]],
+  ] as const) {
+    test(`in dark ${name}, at 4.5 at least`, async ({ page }) => {
+      const box = await openDialog(page, 'dark', dialog)
+      await expect(confirmOf(box)).toHaveAttribute('style', style)
+      const h = hueOf(await colorOf(confirmOf(box)))
+      expect(h, `hue ${h}`).toBeGreaterThanOrEqual(hue[0])
+      expect(h, `hue ${h}`).toBeLessThanOrEqual(hue[1])
+      expect(await dialogFailures(page, 'uni-modal__btn_primary')).toEqual([])
+    })
+  }
+})
