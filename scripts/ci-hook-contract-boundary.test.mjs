@@ -72,7 +72,11 @@ test('each sweep runs all of its parts, and the release checks know every job by
     const parts = jobs[sweep].match(/\n        part: \[(.+)\]\n/)[1].split(', ')
     assert.deepEqual(parts, parts.map((_, i) => String(i + 1)))
     assert.ok(jobs[sweep].includes(`part \${{ matrix.part }} of ${parts.length}\n`))
-    assert.ok(jobs[sweep].includes(`\n        run: npm run smoke -- --shard=\${{ matrix.part }}/${parts.length}\n`))
+    // The whole step, so that no other condition can leave a part green without its specs.
+    const step = jobs[sweep].split('\n      - name: ').find(text => text.includes('npm run smoke -- '))
+    assert.ok(step.includes(`\n        working-directory: app\n        run: npm run smoke -- --shard=\${{ matrix.part }}/${parts.length}\n`))
+    assert.deepEqual(step.match(/\n        if: .+/g), sweep === 'public-smoke-part' ? ["\n        if: steps.smoke-config.outputs.can_run == 'true'"] : null)
+    assert.doesNotMatch(jobs[sweep].slice(0, jobs[sweep].indexOf('\n    steps:')), sweep === 'public-smoke-part' ? /\n    if:/ : /pull_request/)
     assert.match(jobs[sweep], /\n      fail-fast: false\n/)
     assert.doesNotMatch(jobs[sweep], /SMOKE_(EMAIL|PASSWORD|ACCOUNT|DATASET|EXPECTED)/)
   }

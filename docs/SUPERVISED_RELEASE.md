@@ -19,7 +19,8 @@ for performing them.
 
 1. Obtain authorization for the exact PR/head and ordinary production actions.
    Serialize this project's release activity. Re-read the current main and all
-   seven successful jobs of its exact latest CI run/attempt after merging; keep
+   successful jobs (`REQUIRED_RELEASE_CHECKS`) of its exact latest CI run/attempt
+   after merging; keep
    automatic Git deployment disabled. PR CI is not the main release gate.
 2. Inspect a complete current deployment inventory and formal aliases. Treat
    known historical READY/STAGED records as reviewed history, not active work
@@ -86,7 +87,7 @@ or authorize creation. The default `watch` is read-only. Only `execute: true`
 permits reserving and entering the previously authorized promotion callback.
 
 Preparation binds the exact project/team/repository, full main SHA, CI run and
-attempt, and previous production deployment. All seven main jobs and disabled
+attempt, and previous production deployment. All main jobs (`REQUIRED_RELEASE_CHECKS`) and disabled
 automatic Git deployment are checked against the unmodified snapshot. Known
 historical candidate rows are retained as an immutable baseline. The host must
 classify those rows from current evidence, rather than blindly approve a list.
