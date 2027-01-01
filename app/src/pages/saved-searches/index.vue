@@ -505,7 +505,7 @@ function goBack() { navigateBackOr(() => uni.switchTab({ url: '/pages/profile/in
   display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; row-gap: 6px; align-items: center;
 }
 .ss-go { grid-column: 2; grid-row: 1 / span 2; }
-.ss-kw { font-size: 15px; font-weight: 600; color: var(--text-primary); }
+.ss-kw { font-size: 15px; font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
 .ss-meta { display: flex; gap: 6px; flex-wrap: wrap; }
 .ss-chip {
   font-size: 11px; padding: 3px 8px;

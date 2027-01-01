@@ -108,6 +108,22 @@ test('a saved search with its words alone is a full-size button across its card'
   expect(box.bottom).toBeLessThanOrEqual(1)
 })
 
+// Words without a space (an address, a model number) wrap before the chevron.
+test('long saved words without a space stay inside their row', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const words = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJ'
+  await fixture(page, [search('s-long', words, null, null)])
+  await page.goto('/#/pages/saved-searches/index')
+  const row = page.locator('.ss-card').filter({ hasText: words }).locator('.ss-main')
+  await expect(row).toBeVisible()
+  const edges = await row.evaluate(element => {
+    const range = document.createRange()
+    range.selectNodeContents(element.querySelector('.ss-kw')!)
+    return { text: range.getBoundingClientRect().right, chevron: element.querySelector('.ss-go')!.getBoundingClientRect().left }
+  })
+  expect(edges.text).toBeLessThanOrEqual(edges.chevron)
+})
+
 /*
  * A saved search opens the market as it is now: its words, its category, its type and its prices,
  * and nothing that was chosen on the market before.
