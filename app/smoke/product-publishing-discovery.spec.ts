@@ -1034,3 +1034,73 @@ test('draft decision: sign-out rejects an old Save and cannot restore the previo
  expect(await page.evaluate(() => (window as any).__draftDecisions.navigations)).toEqual([])
  expect(await page.evaluate(() => (window as any).uni.getStorageSync('publish_draft_v1'))).toBeFalsy()
 })
+test.describe('a listing description that is cut',()=>{
+ const zhText='\u53f0\u706f\u53ef\u8c03\u4eae\u5ea6'.repeat(15)
+ const enLong='Adjustable desk lamp with three brightness levels, a warm white bulb and a steady base that fits a small desk. '.repeat(3).trim()
+ const fits='Adjustable desk lamp with a warm white bulb, a steady base and a long cable. Pickup after class at the Illini Union, 5pm'
+ const description=(page:Page)=>page.locator('.desc-text')
+ // Whether the last character of the description lies inside what is painted.
+ const endShown=(page:Page)=>description(page).evaluate(el=>{
+  const box=el.getBoundingClientRect(),walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT)
+  let last:Text|null=null
+  while(walker.nextNode())if((walker.currentNode as Text).length)last=walker.currentNode as Text
+  if(!last)return false
+  const range=document.createRange();range.setStart(last,last.length-1);range.setEnd(last,last.length)
+  const end=range.getBoundingClientRect()
+  return end.height>0&&end.bottom<=box.bottom+1
+ })
+ async function openListing(page:Page,lang:'en'|'zh',overrides:Record<string,unknown>){
+  await fixture(page,overrides);if(lang==='zh')await page.addInitScript(()=>localStorage.setItem('lang','zh'))
+  await page.goto(listingRoute);await expect(description(page)).toBeVisible()
+ }
+ test('90 Chinese characters on a phone can be read to their end',async({page})=>{
+  await openListing(page,'zh',{description:zhText,description_i18n:null,source_lang:'zh'})
+  expect(zhText).toHaveLength(90)
+  const more=page.locator('.expand-btn');await expect(more).toHaveText(say('zh','detail.showMore'))
+  expect(await endShown(page)).toBe(false)
+  await more.click();await expect(more).toHaveText(say('zh','detail.showLess'))
+  expect(await endShown(page)).toBe(true)
+ })
+ test('a short original with a long English version can be read to its end in English',async({page})=>{
+  const short='\u53f0\u706f\u53ef\u8c03\u4eae\u5ea6'
+  await openListing(page,'en',{description:short,description_i18n:{zh:short,en:enLong},source_lang:'zh'})
+  await expect(description(page)).toHaveText(enLong)
+  const more=page.locator('.expand-btn');await expect(more).toHaveText(say('en','detail.showMore'))
+  await more.click();await expect(more).toHaveText(say('en','detail.showLess'))
+  expect(await endShown(page)).toBe(true)
+ })
+ test('120 characters that fit on a wide screen have no button',async({page})=>{
+  await page.setViewportSize({width:1280,height:800})
+  await openListing(page,'en',{description:fits})
+  expect(fits).toHaveLength(120)
+  expect(await endShown(page)).toBe(true)
+  await expect(page.locator('.expand-btn')).toHaveCount(0)
+ })
+ test('two lines have no button',async({page})=>{
+  await openListing(page,'en',{description:'Adjustable desk lamp.\nPickup after class.'})
+  expect(await endShown(page)).toBe(true)
+  await expect(page.locator('.expand-btn')).toHaveCount(0)
+ })
+ test('Show more and then Show less by keyboard keep the focus on the same button',async({page})=>{
+  await openListing(page,'en',{description:enLong})
+  const more=page.locator('.expand-btn');await expect(more).toHaveText(say('en','detail.showMore'))
+  await more.evaluate(el=>{el.setAttribute('data-probe','1');(el as HTMLElement).focus()})
+  await page.keyboard.press('Enter');await expect(more).toHaveText(say('en','detail.showLess'))
+  expect(await endShown(page)).toBe(true)
+  expect(await page.evaluate(()=>document.activeElement?.getAttribute('data-probe'))).toBe('1')
+  await page.keyboard.press('Enter');await expect(more).toHaveText(say('en','detail.showMore'))
+  expect(await page.evaluate(()=>document.activeElement?.getAttribute('data-probe'))).toBe('1')
+ })
+ test('a description made long by a saved edit can be read to its end',async({page})=>{
+  await openListing(page,'en',{})
+  await expect(page.locator('.expand-btn')).toHaveCount(0)
+  await openEditor(page,'en');await expect(editTitle(page)).toHaveValue(base.title)
+  await page.locator('.form-textarea textarea').fill(enLong)
+  // The save bar stays hidden while a field has the focus on a phone.
+  await page.locator('.image-tip').click();await page.getByRole('button',{name:'Save Changes',exact:true}).click()
+  await expect(page).toHaveURL(onListing);await expect(description(page)).toHaveText(enLong)
+  const more=page.locator('.expand-btn');await expect(more).toHaveText(say('en','detail.showMore'))
+  await more.click();await expect(more).toHaveText(say('en','detail.showLess'))
+  expect(await endShown(page)).toBe(true)
+ })
+})

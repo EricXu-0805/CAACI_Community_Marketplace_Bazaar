@@ -149,9 +149,9 @@
     <view class="section" v-if="item.description">
       <text class="section-label">{{ t('detail.description') }}</text>
       <view class="desc-wrap">
-        <text :class="['desc-text', { clamped: !descExpanded }]">{{ displayDescription }}</text>
+        <text ref="descEl" :class="['desc-text', { clamped: !descExpanded }]">{{ displayDescription }}</text>
         <text
-          v-if="item.description.length > 100"
+          v-if="descExpanded || descClipped"
           class="expand-btn"
           role="button"
           :aria-label="descExpanded ? t('detail.showLess') : t('detail.showMore')"
@@ -437,7 +437,7 @@ const mpChrome = mpChromeVars()
 import AppToast from '../../components/AppToast.vue'
 // #endif
 import { ref } from 'vue'
-import { onLoad, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
+import { onLoad, onShareAppMessage, onShareTimeline, onShow } from '@dcloudio/uni-app'
 import { useItems, savedListing } from '../../composables/useItems'
 import { useHistory } from '../../composables/useHistory'
 import { useSupabase } from '../../composables/useSupabase'
@@ -476,6 +476,7 @@ import {
   type AccountRequestToken,
 } from '../../composables/accountScope'
 import { readKept, writeKept } from '../../composables/keptInput'
+import { resolveHtmlElement } from '../../utils/domElement'
 
 const { t, tc, lang, localize } = useI18n()
 const { isDark } = useTheme()
@@ -606,6 +607,26 @@ const displayDescription = computed(() => {
   if (translated.value && translatedDesc.value) return translatedDesc.value
   return localize(item.value.description_i18n, item.value.description)
 })
+
+// Whether the clamp cuts the description as it is shown: in the page's width, in its language.
+const descEl = ref<unknown>(null)
+const descClipped = ref(false)
+function measureDescription() {
+  // Read to its end, the description keeps its button, and the button its focus.
+  if (descExpanded.value) return
+  // #ifdef H5
+  const element = resolveHtmlElement(descEl.value)
+  descClipped.value = !!element && element.scrollHeight > element.clientHeight + 1
+  // #endif
+  // #ifndef H5
+  const text = displayDescription.value || ''
+  descClipped.value = text.length > 45 || text.split('\n').length > 3
+  // #endif
+}
+watch([displayDescription, descExpanded], () => { void nextTick(measureDescription) })
+// Under another page, as under the editor whose edit it shows, the description has no size to measure.
+onShow(() => { void nextTick(measureDescription) })
+watch(lang, () => { descExpanded.value = false })
 
 const displayLocation = computed(() =>
   localizeLocation(item.value?.location, lang.value as 'en' | 'zh')
@@ -986,6 +1007,7 @@ watch(savedListing, (saved) => {
   item.value = { ...shown, ...saved, profile: shown.profile }
   resetDetailTranslation()
   currentImg.value = Math.min(currentImg.value, Math.max(0, imgs.value.length - 1))
+  if (photosChanged || saved.description !== shown.description) descExpanded.value = false
   if (!photosChanged) return
   measuredDims.value = []
   void nextTick(() => measureHero())
@@ -1039,7 +1061,10 @@ onUnmounted(() => {
 
 // #ifdef H5
 /* Desktop window resize / rotation changes the hero column width. */
-const onHeroResize = () => measureHero()
+const onHeroResize = () => {
+  measureHero()
+  void nextTick(measureDescription)
+}
 if (typeof window !== 'undefined') window.addEventListener('resize', onHeroResize)
 onUnmounted(() => { if (typeof window !== 'undefined') window.removeEventListener('resize', onHeroResize) })
 // #endif
