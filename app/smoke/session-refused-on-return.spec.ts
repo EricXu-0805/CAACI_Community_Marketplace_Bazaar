@@ -20,8 +20,6 @@ const PROFILE = {
 
 test.beforeEach(async ({ page }) => {
   await page.routeWebSocket(/\.supabase\.co(?:[:/]|$)/, socket => socket.close())
-  // The session's age is read from the page's clock, so an hour can pass while the tab is hidden.
-  await page.clock.install()
   await page.addInitScript(([ref, uid, gen]) => {
     localStorage.setItem('welcomed', '1')
     localStorage.setItem('lang', 'en')
@@ -35,6 +33,16 @@ test.beforeEach(async ({ page }) => {
       }),
     }))
     localStorage.setItem(`sb-${ref}-auth-token-auth-boundary-v2`, JSON.stringify({ v: 2, mode: 'allowed', generation: gen }))
+    // The auth client hands out the session under a lock. Counted here: who holds it and who waits for it. On the
+    // prototype, because WebKit drops the object `navigator.locks` with all that was set on it when nobody holds it.
+    const locks = window as unknown as AskingForSession
+    locks.__asking = 0
+    const shared = Object.getPrototypeOf(navigator.locks) as { request: (...args: unknown[]) => Promise<unknown> }
+    const request = shared.request
+    shared.request = function (...args) {
+      locks.__asking += 1
+      return request.apply(this, args).finally(() => { locks.__asking -= 1 })
+    }
   }, [REF, UID, GEN] as const)
 })
 
@@ -65,22 +73,28 @@ async function serve(page: Page) {
   })
 }
 
-async function tabVisibility(page: Page, value: 'hidden' | 'visible') {
-  await page.evaluate(value => {
-    Object.defineProperty(document, 'visibilityState', { configurable: true, value })
-    Object.defineProperty(document, 'hidden', { configurable: true, value: value === 'hidden' })
-    // The auth client listens on window, so the event has to bubble there.
-    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))
-  }, value)
-}
-
-/** Hidden for an hour, then back: the session has expired and its renewal is refused. */
+type AskingForSession = Window & { __asking: number }
+/**
+ * Hidden for an hour, then back: the session has expired and its renewal is refused. It all happens in one go, and
+ * while nobody asks for the session. A read of the page's that asked before the return would find it expired and renew
+ * it itself, and the auth client would then say "signed out" only once.
+ */
 async function refuseSessionOnReturn(page: Page) {
   const refused = page.waitForResponse(response => response.url().includes('/auth/v1/token') && response.status() === 400)
-  await tabVisibility(page, 'hidden')
-  // Only the date moves: no timer of the page runs meanwhile, so nothing renews the session before the return.
-  await page.clock.setSystemTime(Date.now() + HOUR)
-  await tabVisibility(page, 'visible')
+  await page.evaluate(async hour => {
+    while ((window as unknown as AskingForSession).__asking) await new Promise(resolve => setTimeout(resolve, 10))
+    const tab = (value: 'hidden' | 'visible') => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value })
+      Object.defineProperty(document, 'hidden', { configurable: true, value: value === 'hidden' })
+      // The auth client listens on window, so the event has to bubble there.
+      document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))
+    }
+    tab('hidden')
+    // The clock the session's age is read from.
+    const now = Date.now
+    Date.now = () => now() + hour
+    tab('visible')
+  }, HOUR)
   await refused
 }
 
