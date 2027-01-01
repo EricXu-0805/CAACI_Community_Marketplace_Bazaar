@@ -1597,7 +1597,8 @@ async function retryReply(sendChangedBox?: unknown) {
       stored = true
     }
   } catch {
-    // The thread cannot be read either. The line stays, to be tapped again.
+    // The thread cannot be read either. The line stays, to be tapped again; a press of Send says so.
+    if (sendBox && isAccountRequestCurrent(failed.token) && post.value?.id === target.id) uni.showToast({ title: t('error.loadFailed'), icon: 'none' })
     return
   } finally {
     if (isAccountRequestCurrent(failed.token)) submitting.value = false

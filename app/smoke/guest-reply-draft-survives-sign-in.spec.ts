@@ -872,6 +872,7 @@ test.describe('a reply a signed-in reader did not send', () => {
       return (window as unknown as { __sendsStarted: string[] }).__sendsStarted.length
     })
   }
+  const loadFailedSaid = async (page: Page) => (await announced(page)).filter(said => said === text('error.loadFailed')).length
   const TYPED_ON = `${KEPT} and a few more words`
 
   for (const written of [false, true]) for (const change of ['typed on', 'picked another reply'] as const) {
@@ -918,6 +919,28 @@ test.describe('a reply a signed-in reader did not send', () => {
       expect(replies.writes).toEqual([])
     })
   }
+
+  test('Send for a kept answer to a reply whose replies still cannot be read says so and keeps the text', async ({ page }) => {
+    const replies = await openTopicSignedIn(page)
+    await page.locator('.cs-item-child .cs-reply-btn').click()
+    await box(page).fill(KEPT)
+    await expect.poll(() => keptInStorage(page)).toContain(replies.nested.id)
+    await leaveTopic(page)
+    const unread = await holdReplies(page)
+    unread.answer('failure')
+    const sends = await loseSends(page, replies)
+    await openTopicAgain(page)
+    await expect(page.locator('.cs-error')).toBeVisible()
+    await page.locator('.send-btn').click()
+    await expect(page.locator('.reply-failed')).toBeVisible()
+    sends.set('answer')
+    const before = await loadFailedSaid(page)
+    await page.locator('.send-btn').click()
+    await expect.poll(() => loadFailedSaid(page)).toBe(before + 1)
+    await expect(page.locator('.reply-failed')).toBeVisible()
+    await expect(box(page)).toHaveValue(KEPT)
+    expect(replies.writes).toEqual([])
+  })
 
   test.describe('in the reply sheet of an update', () => {
     async function openSheetSignedIn(page: Page) {
@@ -1186,6 +1209,28 @@ test.describe('a reply a signed-in reader did not send', () => {
         expect(replies.writes).toEqual([])
       })
     }
+
+    test('Send for a kept answer to a reply in the sheet whose replies still cannot be read says so and keeps the text', async ({ page }) => {
+      const { replies, sheet, open, close } = await openSheetSignedIn(page)
+      await sheet.locator('.cs-item-child .cs-reply-btn').click()
+      await sheet.locator('textarea').fill(KEPT)
+      await expect.poll(() => keptInStorage(page)).toContain(replies.nested.id)
+      await close()
+      const unread = await holdReplies(page)
+      unread.answer('failure')
+      const sends = await loseSends(page, replies)
+      await open()
+      await expect(sheet.locator('.ci-error')).toBeVisible()
+      await sheet.locator('.ci-send').click()
+      await expect(sheet.locator('.reply-failed')).toBeVisible()
+      sends.set('answer')
+      const before = await loadFailedSaid(page)
+      await sheet.locator('.ci-send').click()
+      await expect.poll(() => loadFailedSaid(page)).toBe(before + 1)
+      await expect(sheet.locator('.reply-failed')).toBeVisible()
+      await expect(sheet.locator('textarea')).toHaveValue(KEPT)
+      expect(replies.writes).toEqual([])
+    })
 
     test('Send for a kept answer to a reply sends nothing from another update opened while it looks that reply up', async ({ page }) => {
       const started = await spySends(page)

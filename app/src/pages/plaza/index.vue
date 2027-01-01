@@ -2841,7 +2841,8 @@ async function retryReply(sendChangedBox?: unknown) {
       stored = true
     }
   } catch {
-    // The thread cannot be read either. The line stays, to be tapped again.
+    // The thread cannot be read either. The line stays, to be tapped again; a press of Send says so.
+    if (sendBox && shown()) uni.showToast({ title: t('error.loadFailed'), icon: 'none' })
     return
   } finally {
     if (shown()) commentSubmitting.value = false
