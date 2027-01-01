@@ -2522,11 +2522,13 @@ async function restoreReplyTarget() {
   const returned = returnedReplyTo.value
   if (!returned || loadingComments.value || commentsError.value) return
   const post = commentingPost.value
-  // Restricted, or closed meanwhile: the notice stands where the box would be.
-  if (returned.sheet !== commentSheetEpoch || !post || replyRestricted.value || post.locked_at) {
+  if (returned.sheet !== commentSheetEpoch || !post) {
     returnedReplyTo.value = null
     return
   }
+  // Restricted, or closed meanwhile: the notice stands where the box would be. The reply stays noted,
+  // as what is kept does, so a send once that is over still goes to it.
+  if (replyRestricted.value || post.locked_at) return
   let answered: PostComment | null | undefined = comments.value.find(comment => comment.id === returned.id) ?? null
   if (!answered && earlierComments.value !== 'end') {
     // Nothing more is read for an update whose author the reader has blocked.
@@ -2830,6 +2832,12 @@ async function retryReply() {
   }
   // The reply the text answers is looked up in the replies just read, so the send goes to it.
   await restoreReplyTarget()
+  // Not known yet (a read of the replies still out, or an earlier page that could not be read): the
+  // line stays, to be tapped again.
+  if (replyTargetPending.value) {
+    uni.showToast({ title: t('error.loadFailed'), icon: 'none' })
+    return
+  }
   // That send is known not to be there. A box that is no longer as it left it, answering another reply
   // or one that is gone (said so above), is not that send: the line closes, and the box stays for a
   // send of its own.

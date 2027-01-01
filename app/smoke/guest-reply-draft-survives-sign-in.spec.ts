@@ -959,5 +959,48 @@ test.describe('a reply a signed-in reader did not send', () => {
       })
     }
 
+    test('a kept answer to a reply whose retry row is tapped again while the sheet still reads its replies says so and keeps the row', async ({ page }) => {
+      const { replies, sheet, open, close } = await openSheetSignedIn(page)
+      await sheet.locator('.cs-item-child .cs-reply-btn').click()
+      await sheet.locator('textarea').fill(KEPT)
+      await expect.poll(() => keptInStorage(page)).toContain(replies.nested.id)
+      await close()
+      const unread = await holdReplies(page)
+      unread.answer('failure')
+      const sends = await loseSends(page, replies)
+      await open()
+      await expect(sheet.locator('.ci-error')).toBeVisible()
+      await sheet.locator('.ci-send').click()
+      await expect(sheet.locator('.reply-failed')).toBeVisible()
+      unread.holdAgain()
+      unread.answer('rows')
+      sends.set('answer')
+      // The read the reader starts in the reply area waits; later reads are answered.
+      let openRead!: () => void
+      let readArrived!: () => void
+      const readOut = new Promise<void>(resolve => { readArrived = resolve })
+      const readGate = new Promise<void>(resolve => { openRead = resolve })
+      let holdNext = true
+      await page.route('**/rest/v1/post_comments?**', async route => {
+        if (route.request().method() !== 'GET' || !holdNext) return route.fallback()
+        holdNext = false
+        readArrived()
+        await readGate
+        return route.fallback()
+      })
+      const loadFailed = async () => (await announced(page)).filter(said => said === text('error.loadFailed')).length
+      const before = await loadFailed()
+      await sheet.locator('.ci-retry').click()
+      await readOut
+      await sheet.locator('.reply-failed').click()
+      await expect.poll(loadFailed).toBe(before + 1)
+      await expect(sheet.locator('.reply-failed')).toBeVisible()
+      expect(replies.writes).toEqual([])
+      openRead()
+      await expect(sheet.locator('.ci-reply-bar')).toContainText('Nested Author')
+      await sheet.locator('.reply-failed').click()
+      await expect.poll(() => replies.writes.length).toBe(1)
+      expect(replies.writes[0]).toMatchObject({ parent_comment_id: replies.top.id })
+    })
   })
 })
