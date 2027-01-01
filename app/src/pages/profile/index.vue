@@ -1226,11 +1226,11 @@ function onDeleteItem(id: string, actionRequest: AccountPageRequest) {
   border: 0.5px solid rgba(245, 240, 230, 0.18);
   &:active { background: rgba(245, 240, 230, 0.22); }
 }
-/* On a narrow phone Edit goes to a line of its own, so it covers neither the name nor the campus mark. 86px: the
-   avatar's 72px width and the 14px gap. */
+/* On a narrow phone Edit goes to a line of its own, so it covers neither the name nor the campus mark. 90px: the
+   avatar's 76px (72px and its border) and the 14px gap, so the name stays beside the avatar. */
 @media (max-width: 374px) {
   .user-row { flex-wrap: wrap; }
-  .user-info { flex: 1 1 calc(100% - 86px); }
+  .user-info { flex: 1 1 calc(100% - 90px); }
   .edit-btn { margin-left: auto; }
 }
 .edit-label {

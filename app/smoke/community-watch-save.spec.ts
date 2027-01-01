@@ -258,5 +258,10 @@ for (const lang of ['en', 'zh'] as const) {
     expect(meet, `campus mark ${JSON.stringify(a)} and Edit ${JSON.stringify(b)}`).toBe(false)
     // Both stay inside the window.
     for (const box of [a, b]) expect(box.x + box.width).toBeLessThanOrEqual(320)
+    // The name stays beside the avatar, not on a line below it.
+    const [avatar, name] = [await page.locator('.user-row .avatar-big').boundingBox(), await page.locator('.user-row .nickname').boundingBox()]
+    if (!avatar || !name) throw new Error('avatar and name are drawn')
+    expect(name.x, 'the name starts right of the avatar').toBeGreaterThanOrEqual(avatar.x + avatar.width)
+    expect(name.y, 'the name starts above the bottom of the avatar').toBeLessThan(avatar.y + avatar.height)
   })
 }
