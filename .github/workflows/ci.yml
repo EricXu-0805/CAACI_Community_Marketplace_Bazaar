@@ -336,7 +336,7 @@ jobs:
 
       - name: Install browsers for compiled admin acceptance
         working-directory: app
-        run: npx playwright install --with-deps chromium webkit
+        run: bash ../scripts/install-ci-browsers.sh chromium webkit
 
       - name: Verify compiled auth recovery, moderator recovery and persistent drafts
         working-directory: app
@@ -436,7 +436,7 @@ jobs:
       - name: Install Playwright (webkit + chromium)
         if: steps.smoke-config.outputs.can_run == 'true'
         working-directory: app
-        run: npx playwright install --with-deps webkit chromium
+        run: bash ../scripts/install-ci-browsers.sh webkit chromium
 
       # The page-sweep needs REAL public Supabase values: with the build jobs'
       # stub URL the logged-out calls fail with network errors that are NOT in
@@ -553,7 +553,7 @@ jobs:
       # CDP-based keyboard-journey sweep too.
       - name: Install Playwright (webkit + chromium)
         working-directory: app
-        run: npx playwright install --with-deps webkit chromium
+        run: bash ../scripts/install-ci-browsers.sh webkit chromium
 
       - name: Smoke (synthetic authenticated flow)
         working-directory: app
