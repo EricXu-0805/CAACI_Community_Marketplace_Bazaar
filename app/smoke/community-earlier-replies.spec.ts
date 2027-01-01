@@ -777,6 +777,32 @@ for (const inSheet of [false, true]) {
     expect(server.reads).toEqual(['newest'])
   })
 
+  // What was typed stays in this browser with the reply it answers (D-75 item 2), and may be read back long after.
+  test(`an answer kept in this browser goes to the topic when its person is blocked before it is opened again ${where}`, async ({ page }) => {
+    const { server, list, bar, box, send } = await openReplies(page, inSheet, postId => byBob(replies(postId, 2), 1),
+      () => serveBlockedAuthor(page, BOB, false))
+    const kept = () => page.evaluate(() => localStorage.getItem('kept_input_v1') || '')
+    await list.locator('.cs-item').first().locator('.cs-reply-btn').click()
+    await box.fill(TYPED)
+    await expect.poll(kept).toContain(replyId(1))
+    if (inSheet) await page.locator('.comment-mask').click({ position: { x: 10, y: 10 } })
+    else await page.getByRole('button', { name: text('a11y.back'), exact: true }).click()
+    await expect(box).toHaveCount(0)
+    await block(page, BOB)
+    if (inSheet) await page.locator('.post-card').getByRole('button', { name: text('a11y.comment'), exact: true }).click()
+    else await page.evaluate(hash => { window.location.hash = hash }, `#/pages/post/index?id=${TOPIC.id}`)
+
+    await expect(box).toHaveValue(TYPED)
+    await expect.poll(() => announced(page)).toContain(text('plaza.replyTargetBlocked'))
+    await expect(bar).toHaveCount(0)
+    // What is kept from now on is the text alone.
+    await expect.poll(kept).not.toContain(replyId(1))
+    expect(await kept()).toContain(TYPED)
+    await send.click()
+    await expect.poll(() => server.writes.length).toBe(1)
+    expect(server.writes[0]).toMatchObject({ content: TYPED, parent_comment_id: null, reply_to_comment_id: null })
+  })
+
   test(`a reply that is on its way when its person gets blocked is sent, and leaves the box ${where}`, async ({ page }) => {
     const { server, list, bar, box, send, line } = await openReplies(page, inSheet, postId => byBob(replies(postId, 2), 1),
       () => serveBlockedAuthor(page, BOB, false))
