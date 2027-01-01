@@ -521,7 +521,7 @@ const props = defineProps<{ conversationId: string; prefill?: string; embedded?:
 const { t, tc, lang, localize } = useI18n()
 
 const { currentUser, requireAuth, awaitAuthReady } = useAuth()
-const { messages, hasEarlierMessages, fetchMessages, fetchEarlierMessages, sendMessage, addPendingMessage, discardPendingMessage, resumeMessagesConversation, subscribeToMessages, markAsRead, fetchConversationDetail, setConversationPinned, setConversationMuted } = useMessages()
+const { messages, hasEarlierMessages, fetchMessages, fetchEarlierMessages, sendMessage, addPendingMessage, discardPendingMessage, resumeMessagesConversation, subscribeToMessages, markAsRead, fetchConversationDetail, setConversationPinned, setConversationMuted, rereadIfArchived } = useMessages()
 const { offers, fetchOffers, resetOffers, makeOffer, respondToOffer, subscribeToOffers } = useOffers()
 const { meetups, fetchMeetups, resetMeetups, proposeMeetup, respondToMeetup, rescheduleAccepted, subscribeToMeetups } = useMeetups()
 const { subscribeConversationPresence } = usePresence()
@@ -1256,14 +1256,19 @@ async function initializeConversationAfterGate() {
  * that already knew. The template has the right closed state; it just never
  * learned. Refreshed on foreground, and immediately when a mutation is refused
  * for exactly this reason, so the buttons go away instead of failing twice.
+ * An answer counts unless one asked for later is shown by now.
  */
+let itemReads = 0
+let itemReadShown = 0
 async function refreshItemSnapshot(targetId: string): Promise<void> {
   const epoch = threadEpoch
+  const read = ++itemReads
   try {
     const detail = await fetchConversationDetail(targetId)
-    if (!isThreadEpochCurrent(epoch) || conversationId.value !== targetId) return
+    if (!isThreadEpochCurrent(epoch) || conversationId.value !== targetId || read < itemReadShown) return
     // No answer at all is not news; keep the card we already had.
     if (!detail) return
+    itemReadShown = read
     // An answer carrying no item means the listing is gone. Since
     // 20260903013000 a seller can delete a listing that has conversations, and
     // conversations.item_id cascades to NULL — so this is the common shape now,
@@ -1408,6 +1413,8 @@ function onPageShow() {
   reportOpenConversation(id)
   if (reopenIfUnblocked()) return
   if (!conversationAccessReady.value || conversationUnavailable.value) return
+  // The page on top may have been this listing's, where it was sold or its sale taken back.
+  void refreshItemSnapshot(id)
   const epoch = threadEpoch
   const stillShown = () => isThreadEpochCurrent(epoch) && conversationId.value === id
   const lastShownId = shown?.rows[shown.rows.length - 1]?.id
@@ -2083,7 +2090,10 @@ function confirmAcceptedOfferSale(offer: Offer) {
       try {
         await markItemSold(itemId, offer.id, { accountToken })
         if (!isCurrent()) return
+        // A read that is out may not know of this sale; a new one knows that, and what became of the listing since.
+        itemReadShown = ++itemReads
         if (itemInfo.value) itemInfo.value.status = 'sold'
+        void refreshItemSnapshot(conversationId.value)
         await fetchOffers(conversationId.value)
         if (isCurrent()) uni.showToast({ title: t('profile.markedSold'), icon: 'success' })
       } catch (error: any) {
@@ -2197,6 +2207,7 @@ async function submitOfferSheet() {
     } else {
       await makeOffer(conversationId.value, price, offerNoteInput.value)
     }
+    rereadIfArchived(actionConversationId)
     if (!isThreadEpochCurrent(actionEpoch)) return
     // A closed/reopened composer owns a new draft, even in the same thread.
     if (offerSheet.value === actionSheet && actionSheet.open) {
@@ -2240,6 +2251,7 @@ async function respondOffer(o: Offer, action: 'accept' | 'decline') {
   const actionConversationId = conversationId.value
   try {
     await respondToOffer(o.id, action)
+    rereadIfArchived(actionConversationId)
     if (!isThreadEpochCurrent(actionEpoch)) return
     await fetchOffers(actionConversationId)
     if (!isThreadEpochCurrent(actionEpoch)) return
@@ -2410,6 +2422,7 @@ async function submitMeetupSheet() {
     } else {
       await proposeMeetup(conversationId.value, meetupSpotInput.value, iso, meetupNoteInput.value)
     }
+    rereadIfArchived(actionConversationId)
     if (!isThreadEpochCurrent(actionEpoch)) return
     if (meetupSheet.value === actionSheet && actionSheet.open) {
       closeMeetupSheet()
@@ -2439,6 +2452,7 @@ async function respondMeetup(m: Meetup, action: 'accept' | 'decline') {
   const actionConversationId = conversationId.value
   try {
     await respondToMeetup(m.id, action)
+    rereadIfArchived(actionConversationId)
     if (!isThreadEpochCurrent(actionEpoch)) return
     await fetchMeetups(actionConversationId)
     if (!isThreadEpochCurrent(actionEpoch)) return
