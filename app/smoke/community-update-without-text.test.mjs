@@ -106,6 +106,7 @@ function copiedLink(path, name, post) {
   const scope = {
     post: Vue.ref(post), BASE_URL: 'https://app.example.test', t: translate('en'),
     uni: { setClipboardData: clip => { copied.push(clip.data) }, showToast() {} },
+    shareListing: data => { copied.push(`${data.text}\n${data.url}`) },
   }
   new Function(...Object.keys(scope), `${compile(fn.getText(ast))}\nreturn ${name}`)(...Object.values(scope))(post)
   assert.equal(copied.length, 1)

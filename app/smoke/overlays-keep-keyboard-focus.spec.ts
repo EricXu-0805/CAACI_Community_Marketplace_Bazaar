@@ -158,3 +158,88 @@ for (const panel of PANELS) {
     expect(await errors(), 'errors while the panel was used from the keyboard').toEqual([])
   })
 }
+
+/*
+ * D-75 item 27: a rating half written is still there when its sheet opens again, after a tap beside
+ * it and after a reload, for that listing only, until it is stored.
+ */
+test.describe('a rating that was not sent yet', () => {
+  const SENTENCE = 'Kind and on time'
+  const OTHER_LISTING = '88888888-8888-4888-8888-888888888889'
+  const keptInStorage = (page: Page) => page.evaluate(() => localStorage.getItem('kept_input_v1') || '')
+  const sheetOf = (page: Page) => page.locator('.rating-sheet')
+  async function open(page: Page, opener: Locator) {
+    await opener.click()
+    await expect(sheetOf(page)).toBeVisible()
+    return sheetOf(page)
+  }
+  async function writeHalf(page: Page, opener: Locator) {
+    const sheet = await open(page, opener)
+    await sheet.locator('[role="radio"]').nth(3).click()
+    await sheet.locator('textarea').fill(SENTENCE)
+    return sheet
+  }
+  // A tap beside the sheet, on the dimmed page above it.
+  async function closeBeside(page: Page) {
+    await page.locator('.sheet-mask').click({ position: { x: 10, y: 10 } })
+    await expect(sheetOf(page)).toHaveCount(0)
+  }
+  async function expectWritten(sheet: Locator, stars: number, sentence: string) {
+    await expect(sheet.locator('[role="radio"][aria-checked="true"]')).toHaveCount(stars ? 1 : 0)
+    if (stars) await expect(sheet.locator('[role="radio"]').nth(stars - 1)).toHaveAttribute('aria-checked', 'true')
+    await expect(sheet.locator('textarea')).toHaveValue(sentence)
+  }
+  const answerRating = (page: Page, status: number) => page.route('**/rest/v1/rpc/submit_transaction_rating', route => route.fulfill({
+    status, contentType: 'application/json',
+    body: JSON.stringify(status === 200 ? { id: 'rating-1' } : { code: 'P0001', message: 'rating_not_allowed' }),
+  }))
+
+  test('four stars and a sentence are there again after a tap beside the sheet', async ({ page }) => {
+    const opener = await rateButton(page)
+    await writeHalf(page, opener)
+    await closeBeside(page)
+    await expectWritten(await open(page, opener), 4, SENTENCE)
+  })
+
+  test('four stars and a sentence are there again after a reload', async ({ page }) => {
+    const opener = await rateButton(page)
+    await writeHalf(page, opener)
+    await expect.poll(() => keptInStorage(page)).toContain(SENTENCE)
+    await page.reload({ waitUntil: 'networkidle' })
+    await expectWritten(await open(page, opener), 4, SENTENCE)
+  })
+
+  test('the rating of another listing opens empty', async ({ page }) => {
+    const opener = await rateButton(page)
+    await page.route('**/rest/v1/items?**', route => {
+      const id = new URL(route.request().url()).searchParams.get('id')?.replace(/^eq\./, '') || LISTING
+      return answer(route, wantsOneRow(route) ? { ...listing('sold'), id } : [])
+    })
+    await writeHalf(page, opener)
+    await closeBeside(page)
+    await page.goto('about:blank')
+    await page.goto(`/#/pages/detail/index?id=${OTHER_LISTING}`, { waitUntil: 'networkidle' })
+    await expectWritten(await open(page, opener), 0, '')
+  })
+
+  test('a stored rating is not kept', async ({ page }) => {
+    const opener = await rateButton(page)
+    await answerRating(page, 200)
+    await writeHalf(page, opener)
+    await sheetOf(page).locator('.rs-submit').click()
+    await expect(sheetOf(page)).toHaveCount(0)
+    await page.reload({ waitUntil: 'networkidle' })
+    await expectWritten(await open(page, opener), 0, '')
+  })
+
+  test('control: a refused rating keeps its stars and sentence', async ({ page }) => {
+    const opener = await rateButton(page)
+    await answerRating(page, 400)
+    const sheet = await writeHalf(page, opener)
+    const refused = page.waitForResponse(response => response.url().includes('/rpc/submit_transaction_rating'))
+    await sheet.locator('.rs-submit').click()
+    await refused
+    await expect(sheet.locator('.rs-submit')).toHaveAttribute('aria-disabled', 'false')
+    await expectWritten(sheet, 4, SENTENCE)
+  })
+})

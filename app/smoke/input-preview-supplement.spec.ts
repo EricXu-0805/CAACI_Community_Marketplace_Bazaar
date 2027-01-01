@@ -154,7 +154,7 @@ test('supplement: IME candidate Enter stays in search until the next deliberate 
 
 test('supplement: IME candidate Enter never submits a comment', async ({ page }) => {
   const comments = await fixture(page); await page.goto(`/#/pages/post/index?id=${ID}`)
-  const input = page.locator('.input-bar input')
+  const input = page.locator('.input-bar textarea')
   await input.fill('桌子今天可以取吗')
   await acceptComposition(input)
   await expect(input).toBeFocused()
@@ -173,7 +173,7 @@ test('supplement: finishing an earlier comment preserves the next draft', async 
     started = true; await gate; await route.fallback()
   })
   await page.goto(`/#/pages/post/index?id=${ID}`)
-  const input = page.locator('.input-bar input')
+  const input = page.locator('.input-bar textarea')
   await input.fill('My first comment')
   await page.locator('.input-bar .send-btn').click()
   await expect.poll(() => started).toBe(true)

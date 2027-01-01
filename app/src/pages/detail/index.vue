@@ -252,6 +252,8 @@
               <text v-if="si.listing_type === 'wanted'" class="u-wanted-tag">{{ t('item.wanted') }}</text>
               <text :class="['mc-price', { free: si.listing_type !== 'wanted' && (!si.price || si.price === 0) }]">{{ listingPriceLabel(si, t) }}</text>
             </view>
+            <text class="mc-title">{{ localize(si.title_i18n, si.title) }}</text>
+            <ListingDetailsSummary :item="si" compact />
           </view>
         </view>
       </scroll-view>
@@ -269,6 +271,8 @@
               <text v-if="si.listing_type === 'wanted'" class="u-wanted-tag">{{ t('item.wanted') }}</text>
               <text :class="['mc-price', { free: si.listing_type !== 'wanted' && (!si.price || si.price === 0) }]">{{ listingPriceLabel(si, t) }}</text>
             </view>
+            <text class="mc-title">{{ localize(si.title_i18n, si.title) }}</text>
+            <ListingDetailsSummary :item="si" compact />
           </view>
         </view>
       </scroll-view>
@@ -415,7 +419,8 @@
 
 <script setup lang="ts">
 import ListingDetailsSummary from '../../components/ListingDetailsSummary.vue'
-import { hasCategoryDetails, listingPaymentAdvice, seesPaymentAdvice, validListingDate } from '../../utils/listingDetails'
+import { hasCategoryDetails, listingPastNote, listingPaymentAdvice, notOverConditions, seesPaymentAdvice, validListingDate } from '../../utils/listingDetails'
+import { campusDateStringNoIntl } from '../../utils/campusTime'
 // uni-app forwards the `?id=` route query as a component attribute on H5.
 // This page intentionally has multiple root nodes (sidebar, toast, and the
 // mutually exclusive content/error/loading roots), so Vue cannot inherit that
@@ -433,7 +438,7 @@ import { useItems } from '../../composables/useItems'
 import { useHistory } from '../../composables/useHistory'
 import { useSupabase } from '../../composables/useSupabase'
 import { useAuth } from '../../composables/useAuth'
-import { useMessages } from '../../composables/useMessages'
+import { useMessages, openConversationPage } from '../../composables/useMessages'
 import { useFavorites } from '../../composables/useFavorites'
 import { useI18n } from '../../composables/useI18n'
 import { stopIfRestricted } from '../../composables/useRestriction'
@@ -466,6 +471,7 @@ import {
   onAccountTransition,
   type AccountRequestToken,
 } from '../../composables/accountScope'
+import { readKept, writeKept } from '../../composables/keptInput'
 
 const { t, tc, lang, localize } = useI18n()
 const { isDark } = useTheme()
@@ -704,6 +710,13 @@ const alreadyRated = ref(false)
 const ratingTargetId = ref('')
 const ratingTargetName = ref('')
 let ratingReturnFocus: HTMLElement | null = null
+// D-75 item 27: a rating half written stays in this browser for the account, by listing, until it
+// is stored. Closing the sheet keeps it as it is.
+let ratingKeepToken: AccountRequestToken | null = null
+watch([ratingStars, ratingComment], ([stars, text]) => {
+  if (!showRating.value || !item.value) return
+  writeKept(ratingKeepToken, `rating:${item.value.id}`, stars || text ? { text, stars } : null)
+})
 // The server returns a counterparty only to the two parties in the exact deal
 // selected by the item owner. Merely having another conversation is not enough.
 const canRate = ref(false)
@@ -788,8 +801,10 @@ async function openRating() {
     ratingReturnFocus = document.activeElement
   }
   showRating.value = true
-  ratingStars.value = 0
-  ratingComment.value = ''
+  ratingKeepToken = captureAccountRequest(currentUser.value.id)
+  const kept = readKept(ratingKeepToken, `rating:${item.value.id}`)
+  ratingStars.value = kept?.stars ?? 0
+  ratingComment.value = kept?.text ?? ''
   nextTick(() => {
     if (typeof document === 'undefined') return
     document.querySelector<HTMLElement>('.rating-sheet .rs-close')?.focus()
@@ -861,7 +876,10 @@ async function onSubmitRating() {
       comment: ratingComment.value,
       accountToken,
     })
-    if (actionEpoch !== detailLoadEpoch || !isAccountRequestCurrent(accountToken) || item.value?.id !== itemId) return
+    if (!isAccountRequestCurrent(accountToken)) return
+    // Stored: nothing is kept for that listing any more, also when the page shows something else by now.
+    writeKept(accountToken, `rating:${itemId}`, null)
+    if (actionEpoch !== detailLoadEpoch || item.value?.id !== itemId) return
     alreadyRated.value = true
     closeRating()
     uni.showToast({ title: t('rating.submitted'), icon: 'success' })
@@ -1049,6 +1067,9 @@ async function loadDetailForCurrentAccount() {
     favCount.value = Math.max(0, itemData.favorite_count || 0)
 
     const needsRatingEligibility = itemData.status === 'sold' && !!accountToken
+    // Neither row offers a listing that is over: the table leaves out what ended before today,
+    // and listingPastNote below what is over by now.
+    const [rides, rentals] = notOverConditions(campusDateStringNoIntl(new Date()))
 
     const [ratingEligibility, otherItemsRes, simItemsRes, reviewsRes, soldCountRes, respRes] = await Promise.all([
       needsRatingEligibility
@@ -1062,11 +1083,13 @@ async function loadDetailForCurrentAccount() {
       supabase
         .from('items').select('id, title, title_i18n, price, category, listing_details, images, image_dimensions, listing_type')
         .eq('user_id', itemData.user_id).eq('status', 'active')
-        .neq('id', itemData.id).limit(6),
+        .neq('id', itemData.id).or(rides).or(rentals)
+        .order('created_at', { ascending: false }).limit(12),
       supabase
         .from('items').select('id, title, title_i18n, price, category, listing_details, images, image_dimensions, user_id, listing_type')
         .eq('category', itemData.category).eq('status', 'active')
-        .neq('id', itemData.id).neq('user_id', itemData.user_id).limit(12),
+        .neq('id', itemData.id).neq('user_id', itemData.user_id).or(rides).or(rentals)
+        .order('created_at', { ascending: false }).limit(12),
       fetchForUser(itemData.user_id, REVIEW_FETCH).catch((readError) => {
         reportSellerProofFailure('detail.seller_reviews', readError)
         return [] as Rating[]
@@ -1089,10 +1112,15 @@ async function loadDetailForCurrentAccount() {
     if (soldCountRes?.error) reportSellerProofFailure('detail.seller_sold_count', soldCountRes.error)
     if (respRes.error) reportSellerProofFailure('detail.seller_response_rate', respRes.error)
     if (respRes.data) sellerResponse.value = { rate: respRes.data.response_rate || 0, sample: respRes.data.response_sample || 0 }
-    if (otherItemsRes.data) sellerOtherItems.value = otherItemsRes.data as Item[]
+    if (otherItemsRes.data) {
+      sellerOtherItems.value = (otherItemsRes.data as Item[])
+        .filter(i => !listingPastNote(i))
+        .slice(0, 6)
+    }
     if (simItemsRes.data) {
       similarItems.value = (simItemsRes.data as Item[])
         .filter(i => !blockedIds.value.has(i.user_id))
+        .filter(i => !listingPastNote(i))
         .slice(0, 6)
     }
   } catch (error: any) {
@@ -1420,8 +1448,7 @@ async function contactSeller() {
     const conversation = await getOrCreateConversation(itemId, buyerId, sellerId)
     if (!actionIsCurrent()) return
     const prefillKey = listingType === 'wanted' ? 'chat.prefillHave' : 'chat.prefillInterest'
-    const prefill = encodeURIComponent(t(prefillKey, { title: itemTitle }))
-    uni.navigateTo({ url: `/pages/chat/index?id=${conversation.id}&prefill=${prefill}` })
+    openConversationPage(conversation.id, t(prefillKey, { title: itemTitle }))
   } catch (error) {
     if (!actionIsCurrent()) return
     reportActionFailure('detail.contact_seller', error)
@@ -1802,11 +1829,17 @@ async function contactSeller() {
 .more-scroll { white-space: nowrap; }
 .more-list { display: inline-flex; gap: 8px; padding: 0 0 4px; }
 .more-card {
-  width: 100px; flex-shrink: 0; cursor: pointer;
+  width: 132px; flex-shrink: 0; cursor: pointer; white-space: normal;
   &:active { opacity: 0.8; }
 }
-.mc-img { width: 100px; height: 100px; border-radius: 8px; background: var(--bg-subtle); }
+.mc-img { width: 132px; height: 100px; border-radius: 8px; background: var(--bg-subtle); }
 .mc-price-row { display: flex; align-items: center; gap: 4px; margin-top: 4px; flex-wrap: wrap; }
+/* Clamped as .tr-title in plaza. */
+.mc-title {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow: hidden; overflow-wrap: anywhere;
+  margin-top: 4px; font-size: 13px; line-height: 18px; color: var(--ink);
+}
 .mc-price {
   font-family: var(--font-serif);
   font-size: 15px; font-weight: 600;

@@ -445,7 +445,7 @@ test('a topic closed to replies shows the notice in place of the reply box', asy
   fixture.topic.locked_at = '2026-11-10T00:00:00Z'
   await page.goto(topicUrl(), { waitUntil: 'networkidle' })
   await expect(page.locator('[data-test=reply-locked]')).toHaveText(text('plaza.locked'))
-  await expect(page.locator('.input-wrapper input')).toHaveCount(0)
+  await expect(page.locator('.input-wrapper textarea')).toHaveCount(0)
   // Watching and saving do not depend on replies being open.
   await expect(page.locator('[data-test=topic-watch]')).toBeVisible()
 })
@@ -481,10 +481,10 @@ test('a reply refused because the topic was just closed switches to the closed n
     ? route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ code: 'P0001', message: 'post_locked', details: null, hint: null }) })
     : route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }))
   await page.goto(topicUrl(), { waitUntil: 'networkidle' })
-  await page.locator('.input-wrapper input').fill('A reply that arrives too late')
+  await page.locator('.input-wrapper textarea').fill('A reply that arrives too late')
   await page.locator('.send-btn').click()
   await expect(page.locator('[data-test=reply-locked]')).toHaveText(text('plaza.locked'))
-  await expect(page.locator('.input-wrapper input')).toHaveCount(0)
+  await expect(page.locator('.input-wrapper textarea')).toHaveCount(0)
 })
 
 test('a notification link scrolls to its reply and marks it for a moment', async ({ page }) => {

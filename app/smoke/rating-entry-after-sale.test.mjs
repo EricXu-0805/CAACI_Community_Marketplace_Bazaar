@@ -302,6 +302,8 @@ test('late seller details do not remove the rating entry after a sale', { timeou
     select() { return this },
     eq() { return this },
     neq() { return this },
+    or() { return this },
+    order() { return this },
     limit() { return this },
     single() { return this },
     then(resolve, reject) {
@@ -326,6 +328,9 @@ test('late seller details do not remove the rating entry after a sale', { timeou
     sellerOtherItems: ref([]),
     similarItems: ref([]),
     REVIEW_FETCH: 50,
+    notOverConditions: () => ['', ''],
+    campusDateStringNoIntl: () => '',
+    listingPastNote: () => '',
     awaitAuthReady: async () => {},
     loadMyFavorites: async () => {},
     ensureBlockedLoaded: async () => ({ ok: true }),

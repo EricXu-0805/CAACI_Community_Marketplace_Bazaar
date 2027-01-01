@@ -1,4 +1,4 @@
-import { listingDetailsError, listingDetailsText, listingOverBefore, type ListingDetails } from '../utils/listingDetails'
+import { listingDetailsError, listingDetailsText, listingOverBefore, notOverConditions, type ListingDetails } from '../utils/listingDetails'
 import { campusDateStringNoIntl } from '../utils/campusTime'
 import { listingLocationTerms } from '../utils/listingLocation'
 import { ref } from 'vue'
@@ -633,9 +633,9 @@ export function useItems() {
           // The two conditions of listingOverBefore, asked of the table so the pages
           // are counted over what is left. A listing without details has neither
           // date and stays listed.
-          const today = latestFeedToday
-          q = q.or(`listing_details->>departure_date.is.null,listing_details->>departure_date.gte.${today}`)
-            .or(`listing_details->>available_to.is.null,listing_details->>available_to.gte.${today}`)
+          const [rides, rentals] = notOverConditions(latestFeedToday)
+          q = q.or(rides)
+            .or(rentals)
         }
 
         const res = await q

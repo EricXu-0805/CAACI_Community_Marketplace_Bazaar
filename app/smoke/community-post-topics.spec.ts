@@ -450,7 +450,7 @@ for (const [lang, width] of [['en', 390], ['en', 1280], ['zh', 390]] as const) {
       await page.getByRole('heading', { name: TOPIC.title, exact: true }).click()
       await expect(page).toHaveURL(new RegExp(`pages/post/index.*id=${TOPIC.id}`))
       const input = page.locator('.input-wrapper')
-      await expect(input.locator('input')).toBeVisible()
+      await expect(input.locator('textarea')).toBeVisible()
       expect(writes).toBe(0)
     })
   }

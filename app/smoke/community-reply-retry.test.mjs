@@ -138,6 +138,8 @@ function page(path) {
     // The reply a draft that came back with a sign-in still waits for, and the mark that holds Send
     // meanwhile (D-70 V4). No draft came back here.
     returnedReplyTo: Vue.ref(null), returnedReplyToId: Vue.ref(''), replyTargetPending: Vue.ref(false),
+    // The topic page looks that reply up before a retry; with none noted there is nothing to look up.
+    ...(sheet ? {} : { restoreReplyTarget: async () => true }),
     // A page shows what friendlyErrorMessage makes of an error. Here that is the error's own message.
     friendlyErrorMessage: error => String(error?.message),
     uni: {
@@ -151,6 +153,10 @@ function page(path) {
     translationEpoch: 0, originalPosts: new Map(), resetComposer() {}, myActiveItems: Vue.ref([]),
     searchText: Vue.ref(''), searchDebounce: null, refreshing: Vue.ref(false), translatingId: Vue.ref(''),
     translations: {}, reportLoading: { cancel() {} }, clearHome() {}, pageIdx: Vue.ref(0),
+    // Send during a retry hands the shared check a box of its own.
+    ref: Vue.ref,
+    // A reply kept in this browser (D-75 item 2): nothing is kept here.
+    keepToken: null, sendingText: null, keptReplyId: () => '', readKept: () => null, writeKept() {},
   }
   // The page's own handlers, in one scope, so that they share what the page keeps between them.
   const names = ['onSubmitComment', 'onCommentLongPress', ...(cut.retryLine ? [cut.retryLine.tap] : []),
@@ -374,3 +380,20 @@ for (const path of ['pages/post/index.vue', 'pages/plaza/index.vue']) {
     assert.equal(h.writes().length, 1)
   })
 }
+
+test('pages/plaza/index.vue: Send for a reply whose answer was lost sends nothing once the account changes while it reads the thread', bounded, async () => {
+  const h = page('pages/plaza/index.vue')
+  const read = held()
+  h.db.reset({ post_comments: [lost(), read.answer] })
+  await h.send('On my way')
+  assert.equal(h.box().offersRetry, true)
+  // Send again for the same text: the thread is read first, and the account changes meanwhile.
+  const again = h.send('On my way')
+  await read.asked
+  h.changeAccount()
+  h.edit('Written by the next account')
+  read.give(ok([]))
+  await again
+  assert.equal(h.writes().length, 1)
+  assert.equal(h.box().typed, 'Written by the next account')
+})

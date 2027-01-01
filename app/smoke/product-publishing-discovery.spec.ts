@@ -4,6 +4,7 @@ import { CURRENT_CONSENT_VERSION } from '../src/legal'
 import { supabaseRefForBuild } from './supabase-ref'
 import { CAMPUS_LOCATION_TERMS, matchesListingLocation } from '../src/utils/listingLocation'
 import en from '../src/composables/i18n/messages/en'
+import zh from '../src/composables/i18n/messages/zh'
 const auditTheme = process.env.PRODUCT_AUDIT_THEME === 'dark' ? 'dark' : 'light'
 test.use({ browserName: process.env.PRODUCT_AUDIT_BROWSER === 'chromium' ? 'chromium' : 'webkit', colorScheme: auditTheme })
 const UID='11111111-1111-4111-8111-111111111111', REF=supabaseRefForBuild()
@@ -214,6 +215,106 @@ test('edit cover keeps dimensions aligned and makes no upload',async({page})=>{
  const edit=requests.find(r=>r.method==='PATCH'&&r.url.pathname==='/rest/v1/items')!.body
  expect(edit.images).toEqual([photos[1],photos[0]]);expect(edit.image_dimensions).toEqual([dims[1],dims[0]])
  expect(requests.filter(r=>r.method==='POST'&&r.url.pathname.startsWith('/storage/'))).toHaveLength(0)
+})
+const say=(lang:'en'|'zh',key:string)=>((lang==='zh'?zh:en) as Record<string,string>)[key]
+const listingRoute=`/#/pages/detail/index?id=${base.id}`,onListing=/pages\/detail\/index/,editTitle=(page:Page)=>page.locator('.title-input input')
+// The editor opened the way a seller opens it, from the listing, so that Back leaves it.
+const openEditor=(page:Page,lang:'en'|'zh')=>page.locator(`.fav-btn[aria-label="${say(lang,'profile.edit')}"]:visible`).click()
+async function openEditorFromListing(page:Page,lang:'en'|'zh'){
+ await fixture(page);if(lang==='zh')await page.addInitScript(()=>localStorage.setItem('lang','zh'))
+ await page.goto(listingRoute);await openEditor(page,lang)
+ await expect(editTitle(page)).toHaveValue(base.title)
+ return editTitle(page)
+}
+for(const lang of ['en','zh'] as const){
+ test(`leaving the listing editor asks before changes are dropped (${lang})`,async({page})=>{
+  const title=await openEditorFromListing(page,lang),modal=page.locator('uni-modal')
+  await title.fill('Desk lamp with a new bulb')
+  await page.locator('.back-btn').click()
+  await expect(modal.locator('.uni-modal__title')).toHaveText(say(lang,'edit.leaveTitle'))
+  await modal.locator('.uni-modal__btn').filter({hasText:say(lang,'filter.cancel')}).click()
+  await expect(modal).toBeHidden()
+  await expect(page).toHaveURL(/pages\/publish\/edit/);await expect(title).toHaveValue('Desk lamp with a new bulb')
+  await page.locator('.back-btn').click()
+  await modal.locator('.uni-modal__btn').filter({hasText:say(lang,'edit.leave')}).click()
+  await expect(page).toHaveURL(onListing)
+  await openEditor(page,lang)
+  await expect(editTitle(page)).toHaveValue(base.title)
+ })
+ test(`leaving the listing editor by browser Back opens it again with its changes (${lang})`,async({page})=>{
+  const title=await openEditorFromListing(page,lang)
+  await title.fill('Desk lamp with a new bulb')
+  await page.goBack();await expect(page).toHaveURL(onListing)
+  await openEditor(page,lang)
+  await expect(editTitle(page)).toHaveValue('Desk lamp with a new bulb')
+  await expect(page.locator('uni-toast')).toContainText(say(lang,'publish.draftRestored'))
+ })
+}
+test('leaving the listing editor by browser Back keeps a checked address and its receipt',async({page})=>{
+ const requests=await fixture(page),token='33333333-3333-4333-8333-333333333333',now=Date.now()
+ await page.route(url=>url.pathname==='/api/geocode',route=>route.fulfill({contentType:'application/json',body:JSON.stringify({verification:{token,location:'Green Street, Champaign',checked_at:new Date(now).toISOString(),expires_at:new Date(now+600_000).toISOString()}})}))
+ await page.goto(listingRoute);await openEditor(page,'en');await expect(editTitle(page)).toHaveValue(base.title)
+ await page.evaluate(()=>{
+  Object.defineProperty(navigator,'permissions',{configurable:true,value:{query:async()=>({state:'granted'})}})
+  Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition:(success:any)=>success({coords:{latitude:40.1106,longitude:-88.2272,accuracy:20},timestamp:Date.now()})}})
+ })
+ await page.getByRole('button',{name:'Detect current location',exact:true}).click()
+ await expect(page.locator('.pickup-badge.checked')).toBeVisible()
+ await page.goBack();await expect(page).toHaveURL(onListing)
+ await openEditor(page,'en')
+ await expect(page.getByRole('textbox',{name:'Location',exact:true})).toHaveValue('Green Street, Champaign')
+ await expect(page.locator('.pickup-badge.checked')).toBeVisible()
+ await page.getByRole('button',{name:'Save Changes',exact:true}).click()
+ await expect.poll(()=>requests.filter(r=>r.method==='PATCH'&&r.url.pathname==='/rest/v1/items').length).toBe(1)
+ expect(requests.find(r=>r.method==='PATCH'&&r.url.pathname==='/rest/v1/items')!.body.location_check_token).toBe(token)
+})
+test('the leave dialog closes with the listing editor left by browser Back, and the form is kept',async({page})=>{
+ const title=await openEditorFromListing(page,'en')
+ await title.fill('Desk lamp with a new bulb')
+ await page.locator('.back-btn').click()
+ await expect(page.locator('uni-modal .uni-modal__title')).toHaveText(say('en','edit.leaveTitle'))
+ await page.goBack();await expect(page).toHaveURL(onListing)
+ await expect(page.locator('.uni-modal')).toBeHidden()
+ await openEditor(page,'en')
+ await expect(editTitle(page)).toHaveValue('Desk lamp with a new bulb')
+})
+test('a listing saved after its editor was left by browser Back is not offered again as a kept form',async({page})=>{
+ await fixture(page)
+ let saveOut=false,holdReads=false,releaseSave!:()=>void,releaseReads!:()=>void
+ const saveHeld=new Promise<void>(resolve=>{releaseSave=resolve}),readsHeld=new Promise<void>(resolve=>{releaseReads=resolve})
+ // Registered after fixture(), so it runs first: the Save waits, and so do reads once asked to,
+ // which then answer with the listing as it was before that Save.
+ await page.route('**/rest/v1/items?**',async route=>{
+  const request=route.request()
+  if(request.method()==='PATCH'){saveOut=true;await saveHeld;return route.fallback()}
+  if(request.method()==='GET'&&holdReads){await readsHeld;return route.fulfill({contentType:'application/json',body:JSON.stringify(request.headers().accept?.includes('vnd.pgrst.object')?base:[base])})}
+  return route.fallback()
+ })
+ await page.goto(listingRoute);await openEditor(page,'en');await expect(editTitle(page)).toHaveValue(base.title)
+ await editTitle(page).fill('Desk lamp with a new bulb')
+ // The save bar stays hidden while a field has the focus on a phone.
+ await page.locator('.image-tip').click();await page.getByRole('button',{name:'Save Changes',exact:true}).click()
+ await expect.poll(()=>saveOut).toBe(true)
+ await page.goBack();await expect(page).toHaveURL(onListing)
+ holdReads=true
+ await openEditor(page,'en')
+ const saved=page.waitForResponse(response=>response.request().method()==='PATCH'&&response.url().includes('/rest/v1/items'))
+ releaseSave()
+ await (await saved).finished()
+ releaseReads()
+ await expect(editTitle(page)).toHaveValue(base.title)
+})
+for(const change of ['nothing','a change undone','a save'] as const)test(`leaving the listing editor after ${change} does not ask`,async({page})=>{
+ // uni hands a field's value to the page at most once every 100 ms.
+ if(change==='a change undone')await page.clock.install()
+ const title=await openEditorFromListing(page,'en')
+ if(change!=='nothing')await title.fill('Desk lamp with a new bulb')
+ if(change==='a change undone'){await title.fill(base.title);await page.clock.runFor(100)}
+ // The save bar stays hidden while a field has the focus on a phone.
+ if(change==='a save'){await page.locator('.image-tip').click();await page.getByRole('button',{name:'Save Changes',exact:true}).click()}
+ else await page.locator('.back-btn').click()
+ await expect(page).toHaveURL(onListing)
+ await expect(page.locator('uni-modal')).toBeHidden()
 })
 test('new listing can choose a cover without deleting other photos',async({page})=>{
  await fixture(page);await page.goto('/#/pages/publish/index');const chooser=page.waitForEvent('filechooser');await page.getByRole('button',{name:'Add Photo',exact:true}).click()

@@ -256,6 +256,92 @@ test('community reply keeps modified Enter in the draft and sends plain Enter', 
   expect(writes).toHaveLength(1)
 })
 
+test('topic reply keeps modified Enter in the draft and sends plain Enter', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await topic(page)
+  const input = page.locator('.input-wrapper textarea')
+  await expect(input).toBeVisible()
+  await expect(input).toHaveAttribute('enterkeyhint', 'send')
+  const writes: unknown[] = []
+  await input.evaluate(element => {
+    document.addEventListener('keydown', event => {
+      if (event.target === element && event.key === 'Enter') {
+        element.setAttribute('data-enter-prevented', String(event.defaultPrevented))
+      }
+    })
+  })
+  await page.route('**/rest/v1/post_comments?**', route => {
+    if (route.request().method() !== 'POST') return answer(route, [])
+    const body = route.request().postDataJSON()
+    writes.push(body)
+    return answer(route, { ...body, id: '44444444-4444-4444-8444-444444444446', created_at: TOPIC.created_at, profile: TOPIC.profile })
+  })
+  await input.fill('First line')
+  await input.press('Shift+Enter')
+  await expect(input).toHaveAttribute('data-enter-prevented', 'false')
+  await expect(input).toHaveValue('First line\n')
+  await input.press('Control+Enter')
+  await expect(input).toHaveAttribute('data-enter-prevented', 'false')
+  await input.press('Meta+Enter')
+  await expect(input).toHaveAttribute('data-enter-prevented', 'false')
+  expect(writes).toEqual([])
+  // Five lines: the box grows past one line and stops at its limit, and Send stays in the window.
+  await input.fill(['One', 'Two', 'Three', 'Four', 'Five'].join('\n'))
+  const box = page.locator('.input-wrapper .input')
+  await expect.poll(() => box.evaluate(element => element.getBoundingClientRect().height)).toBeGreaterThan(40)
+  expect(await box.evaluate(element => element.getBoundingClientRect().height)).toBeLessThanOrEqual(100)
+  const send = await page.locator('.input-wrapper .send-btn').evaluate(element => {
+    const rect = element.getBoundingClientRect()
+    return { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right }
+  })
+  expect(send.top).toBeGreaterThanOrEqual(0)
+  expect(send.bottom).toBeLessThanOrEqual(844)
+  expect(send.left).toBeGreaterThanOrEqual(0)
+  expect(send.right).toBeLessThanOrEqual(390)
+  const sent = page.waitForRequest(request => request.method() === 'POST' && request.url().includes('/rest/v1/post_comments'))
+  await input.press('Enter')
+  await sent
+  await expect(page.locator('[data-id="44444444-4444-4444-8444-444444444446"]')).toHaveCount(1)
+  await expect(input).toHaveValue('')
+  expect(writes).toHaveLength(1)
+})
+
+/*
+ * uni's textarea hands what is typed to the page at most every 100 ms. With the page's clock paused,
+ * the hand-over of the last keys before Enter waits until the test moves the clock, after the send.
+ */
+for (const where of ['topic', 'community'] as const) {
+  test(`${where} reply sent by an Enter right after the last key leaves the box empty`, async ({ page }) => {
+    await page.clock.install()
+    if (where === 'topic') {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await topic(page)
+    } else await plaza(page, true)
+    const scope = where === 'topic' ? '.input-wrapper' : '.comment-sheet'
+    const input = page.locator(`${scope} textarea`)
+    await expect(input).toBeVisible()
+    const writes: { content?: string }[] = []
+    await page.route('**/rest/v1/post_comments?**', route => {
+      if (route.request().method() !== 'POST') return answer(route, [])
+      const body = route.request().postDataJSON()
+      writes.push(body)
+      return answer(route, { ...body, id: '44444444-4444-4444-8444-444444444446', created_at: TOPIC.created_at, profile: TOPIC.profile })
+    })
+    await input.fill('First line')
+    await page.clock.pauseAt(new Date(Date.now() + 5_000))
+    await input.pressSequentially(' and more')
+    await input.press('Enter')
+    await expect(page.locator(`${where === 'topic' ? '' : '.comment-sheet '}[data-id="44444444-4444-4444-8444-444444444446"]`)).toHaveCount(1)
+    expect(writes.map(write => write.content)).toEqual(['First line and more'])
+    await page.clock.runFor(300)
+    await expect(input).toHaveValue('')
+    // What is typed after the send stays.
+    await input.pressSequentially('Next')
+    await page.clock.runFor(300)
+    await expect(input).toHaveValue('Next')
+  })
+}
+
 for (const index of [0, 1]) {
   test(`admin banner date ${index + 1} opens with Enter`, async ({ page }) => {
     await admin(page)
