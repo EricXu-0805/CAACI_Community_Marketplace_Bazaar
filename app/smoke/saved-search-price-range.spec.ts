@@ -90,6 +90,24 @@ test('the list of saved searches ends inside the window', async ({ page }) => {
   expect(Math.abs(edges.before - edges.after)).toBeLessThanOrEqual(1)
 })
 
+// The row opens from anywhere on its card but the bin, at least 44px high, also with its words alone.
+test('a saved search with its words alone is a full-size button across its card', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await fixture(page, [{ ...search('s-words', 'desk lamp', null, null), listing_type: 'both' }])
+  await page.goto('/#/pages/saved-searches/index')
+  const card = page.locator('.ss-card').filter({ hasText: 'desk lamp' })
+  await expect(card).toBeVisible()
+  const box = await card.evaluate(element => {
+    const own = element.getBoundingClientRect()
+    const main = element.querySelector('.ss-main')!.getBoundingClientRect()
+    return { height: main.height, left: main.left - own.left, top: main.top - own.top, bottom: own.bottom - main.bottom }
+  })
+  expect(box.height).toBeGreaterThanOrEqual(44)
+  expect(box.left).toBeLessThanOrEqual(1)
+  expect(box.top).toBeLessThanOrEqual(1)
+  expect(box.bottom).toBeLessThanOrEqual(1)
+})
+
 /*
  * A saved search opens the market as it is now: its words, its category, its type and its prices,
  * and nothing that was chosen on the market before.

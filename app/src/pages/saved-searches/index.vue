@@ -485,7 +485,8 @@ function goBack() { navigateBackOr(() => uni.switchTab({ url: '/pages/profile/in
 .ss-card {
   display: flex; align-items: center; gap: 12px;
   background: var(--bg-elev-1); border-radius: 10px;
-  padding: 12px 14px; margin-bottom: 8px;
+  /* The card's padding on the left, top and bottom belongs to its button; the bin keeps its right side. */
+  padding: 0 14px 0 0; margin-bottom: 8px;
 }
 .ss-skel {
   display: flex; align-items: center; gap: 12px;
@@ -499,7 +500,8 @@ function goBack() { navigateBackOr(() => uni.switchTab({ url: '/pages/profile/in
 .ss-skel-del { width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0; }
 /* The words and their chips on the left; the chevron at the right end, beside both. */
 .ss-main {
-  flex: 1; min-width: 0; cursor: pointer;
+  flex: 1; min-width: 0; cursor: pointer; align-self: stretch;
+  box-sizing: border-box; min-height: 44px; padding: 12px 0 12px 14px;
   display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; row-gap: 6px; align-items: center;
 }
 .ss-go { grid-column: 2; grid-row: 1 / span 2; }
