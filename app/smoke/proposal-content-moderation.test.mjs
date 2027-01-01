@@ -135,6 +135,7 @@ test('moderation refusals retain meetup drafts for every entry', async () => {
       meetupSubmitting: Vue.ref(false),
       meetupPendingSheet: Vue.shallowRef(null),
       meetupSheet: Vue.ref({ open: true, mode, targetId: 'meetup' }),
+      sentProposal: () => null, forgetSentProposal() {}, showsSentProposal: () => false,
       threadEpoch: 1,
       isThreadEpochCurrent: epoch => epoch === 1,
       captureException() {},

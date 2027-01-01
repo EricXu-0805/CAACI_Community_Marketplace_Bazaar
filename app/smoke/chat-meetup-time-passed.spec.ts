@@ -1,8 +1,9 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Locator, type Page } from '@playwright/test'
 import { supabaseRefForBuild } from './supabase-ref'
 import { CURRENT_CONSENT_VERSION } from '../src/legal'
 import en from '../src/composables/i18n/messages/en'
 import zh from '../src/composables/i18n/messages/zh'
+import { CAMPUS_SPOTS } from '../src/composables/useCampusSpots'
 
 // Mocked HTTP sessions must never reach the hosted Realtime service.
 test.beforeEach(async ({ page }) => {
@@ -222,5 +223,81 @@ test.describe('a meeting answer stored before the next read fails', () => {
     // Two frames: a notice caused by the read has been drawn by then.
     await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
     await expect(page.getByText(en['chat.doneRefreshPending'])).toHaveCount(0)
+  })
+})
+
+/* Another time for a meeting that was not sent is still in its sheet. */
+test.describe('another time that was not sent', () => {
+  const grainger = CAMPUS_SPOTS.find(spot => spot.id === 'grainger')!
+  const union = CAMPUS_SPOTS.find(spot => spot.id === 'illini_union')!
+  const sheet = (page: Page) => page.locator('.offer-sheet.open')
+  const tapBeside = (page: Page) => page.locator('.offer-mask').click({ position: { x: 20, y: 20 } })
+  async function openSheet(page: Page) {
+    await page.locator('.meetup-card .oc-counter').click()
+    await expect(sheet(page)).toBeVisible()
+  }
+  async function confirmPicker(page: Page, control: Locator) {
+    await control.click()
+    const wheel = page.locator('.uni-picker-toggle')
+    await expect(wheel).toBeVisible()
+    await wheel.locator('.uni-picker-action-confirm').click()
+    await expect(wheel).toHaveCount(0)
+  }
+
+  for (const lang of ['en', 'zh'] as const) {
+    test(`spot, date, time and note left beside the sheet are there again (${lang})`, async ({ page }) => {
+      await openThread(page, 1, lang)
+      await openSheet(page)
+      const label = grainger[lang]
+      await sheet(page).locator('.os-quick-chip', { hasText: label }).click()
+      await sheet(page).locator('input').nth(1).fill('by the north door')
+      await confirmPicker(page, sheet(page).locator('.mt-picker').nth(0))
+      await confirmPicker(page, sheet(page).locator('.mt-picker').nth(1))
+      const pickers = sheet(page).locator('.mt-picker-label')
+      const date = await pickers.nth(0).innerText()
+      const time = await pickers.nth(1).innerText()
+      expect(date).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+      expect(time).toMatch(/^\d{2}:\d{2}$/)
+
+      const expectKept = async () => {
+        await expect(sheet(page).locator('input').nth(0)).toHaveValue(label)
+        await expect(sheet(page).locator('input').nth(1)).toHaveValue('by the north door')
+        await expect(pickers.nth(0)).toHaveText(date)
+        await expect(pickers.nth(1)).toHaveText(time)
+      }
+      await tapBeside(page)
+      await expect(sheet(page)).toHaveCount(0)
+      await openSheet(page)
+      await expectKept()
+
+      await tapBeside(page)
+      // The inbox reads the conversations page by page; the page after this one is empty.
+      await page.route('**/rest/v1/conversations?**', route => (
+        (route.request().headers().accept || '').includes('vnd.pgrst.object')
+          ? route.fallback()
+          : route.fulfill({ json: new URL(route.request().url()).searchParams.get('id')?.startsWith('gt.') ? [] : [CONVERSATION] })
+      ))
+      await page.goto('/#/pages/messages/index')
+      await page.locator('.conv-item').click()
+      await expect(page.locator('.meetup-card')).toBeVisible()
+      await openSheet(page)
+      await expectKept()
+    })
+  }
+
+  test('a known spot kept in Chinese comes back in English after the language changed', async ({ page }) => {
+    await openThread(page, 1, 'zh')
+    await openSheet(page)
+    await sheet(page).locator('.os-quick-chip', { hasText: union.zh }).click()
+    await expect(sheet(page).locator('input').nth(0)).toHaveValue(union.zh)
+    await tapBeside(page)
+    await page.goto('/#/pages/index/index')
+    await page.locator('.mh-lang').first().click()
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+    await page.goto(`/#/pages/chat/index?id=${CONV}`)
+    await expect(page.locator('.meetup-card')).toBeVisible()
+    await openSheet(page)
+    await expect(sheet(page).locator('input').nth(0)).toHaveValue(union.en)
+    await expect(sheet(page).locator('.os-quick-chip', { hasText: union.en })).toHaveAttribute('aria-pressed', 'true')
   })
 })

@@ -103,6 +103,7 @@ test('a lost offer response can be retried without adding another card', async t
       const scope = {
         ...offers,
         rereadIfArchived: id => reread.push(id),
+        sentProposal: () => null, forgetSentProposal() {}, showsSentProposal: () => false,
         conversationId: Vue.ref('conversation'),
         offerPriceInput: Vue.ref('25'),
         offerNoteInput: Vue.ref(''),
@@ -193,6 +194,7 @@ test('an own offer or meetup that is stored has the list read again if the conve
           makeOffer: write, respondToOffer: write, proposeMeetup: write, respondToMeetup: write, rescheduleAccepted: write,
           fetchOffers: async () => {}, fetchMeetups: async () => {}, refreshSentProposal: async () => {},
           offers: Vue.ref([]), meetups: Vue.ref([]),
+          sentProposal: () => null, forgetSentProposal() {}, showsSentProposal: () => false,
           conversationId: Vue.ref('conversation'),
           offerPriceInput: Vue.ref('25'), offerNoteInput: Vue.ref(''),
           offerSubmitting: Vue.ref(false), offerPendingSheet: Vue.shallowRef(null),
