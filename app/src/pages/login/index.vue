@@ -736,6 +736,7 @@ async function onForgotPassword() {
     if (error) throw error
     if (mounted) {
       password.value = ''
+      showPw.value = false
       clearFormErrors()
       uni.navigateTo({ url: `/pages/reset-password/index?email=${encodeURIComponent(trimmedEmail)}` })
     }

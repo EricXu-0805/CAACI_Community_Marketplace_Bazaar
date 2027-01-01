@@ -675,6 +675,9 @@ const { ensureLoaded: ensureBlockedLoaded, reportTarget } = useModeration()
 
 const initialLoading = ref(true)
 let homeAccountEpoch = 0
+// The first list of a fresh page, or of a changed account, is still to be asked for. It takes the
+// words of a search with it, so a search that arrives before it starts no read of its own.
+let firstReadAhead = true
 const reportLoading = createOwnedLoading()
 
 /*
@@ -1115,6 +1118,7 @@ function resetHomeAccountState() {
   lastHiddenId.value = ''
   nearbyPermissionVisible.value = false
   homeAccountEpoch += 1
+  firstReadAhead = true
   clearItems()
   initialLoading.value = true
   measuredDims.value = {}
@@ -1156,6 +1160,7 @@ async function reloadHomeForCurrentAccount() {
     const favReady = loadMyFavorites(accountToken.userId)
     const moderationGate = await ensureBlockedLoaded()
     if (requestEpoch !== homeAccountEpoch || !isAccountRequestCurrent(accountToken)) return
+    firstReadAhead = false
     if (!moderationGate.ok) {
       clearItems()
       fetchError.value = friendlyErrorMessage(
@@ -1172,6 +1177,7 @@ async function reloadHomeForCurrentAccount() {
     ])
     if (requestEpoch !== homeAccountEpoch || !isAccountRequestCurrent(accountToken)) return
   } else {
+    firstReadAhead = false
     await fetchItems({ ...getFilterParams(), reset: true })
     if (requestEpoch !== homeAccountEpoch) return
   }
@@ -1247,7 +1253,8 @@ function consumePendingSearch() {
       // Searching refines the visible feed. Preserve its category just as we
       // preserve price/location, so date and rent-unit chips remain effective.
       searchText.value = intent.query
-      onSearch()
+      if (firstReadAhead) saveSearch(intent.query)
+      else onSearch()
       return
     }
     if (intent?.kind === 'category') {
