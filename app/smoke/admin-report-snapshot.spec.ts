@@ -351,3 +351,33 @@ test.describe('after a reply is shown again its report keeps the focus', () => {
     await expect(page.locator('.detail-sheet')).toHaveCount(0)
   })
 })
+
+test.describe('the report panel keeps focus after a refresh error', () => {
+  for (const [action, key, status] of [
+    ['restore_content', 'admin.restoreContent', 'hidden'],
+    ['takedown_content', 'admin.takedownContent', 'active'],
+  ] as const) {
+    test(`${action} keeps keyboard access to the panel`, async ({ page }) => {
+      const writes = await fixture(page, { content: 'A reported reply' }, 'comment', 'en', {
+        target_reply: { post_id: '71510000-0000-4000-8000-000000000003', created_at: TIME, status },
+      })
+      await page.route(url => url.pathname.startsWith('/api/'), route => {
+        const request = route.request()
+        if (request.method() === 'GET' && new URL(request.url()).searchParams.get('resource') === 'report') {
+          return route.fulfill({ status: 503, json: { error: 'unavailable' } })
+        }
+        return route.fallback()
+      })
+      await page.locator('.detail-body').getByRole('button', { name: en[key], exact: true }).click()
+      await page.locator('#admin-reason-input textarea').fill('Reviewed evidence')
+      await page.locator('.reason-confirm').click()
+      await expect(page.locator('.reason-mask')).toHaveCount(0)
+      await expect(page.locator('.detail-error')).toBeVisible()
+      expect(writes).toEqual([{ action, target_type: 'comment', target_id: ID, reason: 'Reviewed evidence' }])
+      await expect.poll(() => page.evaluate(() =>
+        !!document.activeElement?.closest('.detail-sheet'))).toBe(true)
+      await page.keyboard.press('Escape')
+      await expect(page.locator('.detail-sheet')).toHaveCount(0)
+    })
+  }
+})

@@ -5117,7 +5117,8 @@ function closeReasonPrompt(restoreFocus = true) {
   nextTick(() => {
     if (!restoreFocus || epoch !== reasonFocusEpoch || typeof document === 'undefined') return
     if (opener && document.contains(opener)) opener.focus()
-    else handOff?.()
+    else if (handOff) handOff()
+    else if (detailOpen.value) focusDetailDialog()
   })
 }
 // A tap beside the dialog closes it only while nothing is typed. uni-h5 hands the handler copies of target and
