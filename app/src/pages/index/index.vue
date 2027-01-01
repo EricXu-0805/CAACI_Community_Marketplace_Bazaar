@@ -362,7 +362,7 @@
         <!-- The only feedback that a search or a category tap changed the
              feed. Without a live region the list silently reshuffles. -->
         <view v-if="!loading && !fetchError && (searchText || selectedCategory)" class="result-count" role="status" aria-live="polite" aria-atomic="true">
-          <text>{{ filteredItems.length }} {{ tc('home.results', filteredItems.length) }}</text>
+          <text>{{ hasMore && filteredItems.length ? t('home.resultsMore', { n: filteredItems.length }) : filteredItems.length + ' ' + tc('home.results', filteredItems.length) }}</text>
         </view>
         <view class="waterfall" :key="listingType">
           <view v-for="(col, ci) in columns" :key="ci" class="wf-col u-stagger">
@@ -595,7 +595,7 @@ import {
   removeAccountPrivateStorage,
   writeAccountPrivateStorage,
 } from '../../api/accountLocalPrivacy'
-import { consumeHomeNavigationIntent, stagePublishNavigationIntent, stageSavedSearchNavigationIntent } from '../../api/navigationIntent'
+import { consumeHomeNavigationIntent, stagePublishNavigationIntent, stageSavedSearchNavigationIntent, stageSearchWords } from '../../api/navigationIntent'
 import { openCommunity } from '../../api/communityNavigation'
 
 const { bottomInset: filterBottomInset, visibleHeight: filterVisibleHeight } = useVisualViewportBounds()
@@ -676,7 +676,8 @@ const { ensureLoaded: ensureBlockedLoaded, reportTarget } = useModeration()
 const initialLoading = ref(true)
 let homeAccountEpoch = 0
 // The first list of a fresh page, or of a changed account, is still to be asked for. It takes the
-// words of a search with it, so a search that arrives before it starts no read of its own.
+// words of a search (and the filters of a saved one) with it, so a search that arrives before it
+// starts no read of its own.
 let firstReadAhead = true
 const reportLoading = createOwnedLoading()
 
@@ -749,6 +750,8 @@ type FilterSnapshot = {
   location: string
   nearbySource: string
   sort: string
+  // A reset that is not applied also leaves the prices of a saved search taken as saved.
+  savedPrices: { min: string; max: string } | null
 }
 let filterSnapshot: FilterSnapshot | null = null
 let filterReturnFocus: HTMLElement | null = null
@@ -772,6 +775,7 @@ function openFilterSheet() {
       location: filterLocation.value,
       nearbySource: nearbySource.value,
       sort: sortBy.value,
+      savedPrices: savedSearchPrices.value,
     }
   }
   showFilter.value = true
@@ -797,6 +801,7 @@ function cancelFilterEdit() {
     filterLocation.value = filterSnapshot.location
     nearbySource.value = filterSnapshot.nearbySource
     sortBy.value = filterSnapshot.sort
+    savedSearchPrices.value = filterSnapshot.savedPrices
   }
   filterSnapshot = null
   showFilter.value = false
@@ -837,10 +842,17 @@ function validFilterPrice(raw: string): boolean {
   return Number.isFinite(value) && value >= 0 && value <= MAX_FILTER_PRICE
 }
 
+// The prices a saved search opened the market with. A price that is still exactly that is taken as
+// saved, also above the limit of a typed price; once it is edited, it is checked as typed.
+const savedSearchPrices = ref<{ min: string; max: string } | null>(null)
+
 const priceFilterError = computed(() => {
   const minRaw = filterPriceMin.value.trim()
   const maxRaw = filterPriceMax.value.trim()
-  if (!validFilterPrice(minRaw) || !validFilterPrice(maxRaw)) return 'filter.priceInvalid'
+  const saved = savedSearchPrices.value
+  const minValid = (!!saved && minRaw === saved.min) || validFilterPrice(minRaw)
+  const maxValid = (!!saved && maxRaw === saved.max) || validFilterPrice(maxRaw)
+  if (!minValid || !maxValid) return 'filter.priceInvalid'
   if (minRaw && maxRaw && Number(minRaw) > Number(maxRaw)) return 'filter.priceRangeInvalid'
   return ''
 })
@@ -1099,6 +1111,7 @@ function applyFilters() {
 
 function resetFilters() {
   nearbySource.value = ''
+  savedSearchPrices.value = null
   filterPriceMin.value = ''
   filterPriceMax.value = ''
   filterDetailDate.value = ''
@@ -1237,6 +1250,11 @@ function selectCategory(category: ItemCategory | null) {
  * one-shot navigation intent does not.
  */
 function goToSearch() {
+  // The search page opens with the words searched for, beside the address and never in it.
+  // Without a search this clears whatever was staged.
+  stageSearchWords(searchText.value, {
+    userId: getActiveAccountId(), identityGeneration: captureAccountIdentityGeneration(),
+  })
   uni.navigateTo({ url: '/pages/search/index' })
 }
 
@@ -1255,6 +1273,27 @@ function consumePendingSearch() {
       searchText.value = intent.query
       if (firstReadAhead) saveSearch(intent.query)
       else onSearch()
+      return
+    }
+    if (intent?.kind === 'saved-search') {
+      // A saved search opens on its own filters alone: what was chosen here before goes, with a
+      // filter sheet left open and the values it would put back.
+      filterSnapshot = null
+      showFilter.value = false
+      resetFilters()
+      selectedCategory.value = intent.category as ItemCategory | null
+      listingType.value = intent.listingType
+      searchText.value = intent.query
+      // Prices as saved: an end left empty is no limit; a price of 0 is one.
+      filterPriceMin.value = intent.priceMin === null ? '' : String(intent.priceMin)
+      filterPriceMax.value = intent.priceMax === null ? '' : String(intent.priceMax)
+      savedSearchPrices.value = { min: filterPriceMin.value, max: filterPriceMax.value }
+      saveSearch(intent.query)
+      if (firstReadAhead) return
+      // Read at once, not after the pause of typed words: the type may have changed, and the rows
+      // of the other type must not stand as an empty list meanwhile. Still one read per hand-off.
+      currentPage.value = 0
+      void fetchItems({ ...getFilterParams(), reset: true })
       return
     }
     if (intent?.kind === 'category') {
@@ -2232,7 +2271,7 @@ async function goPublish(type: 'sell' | 'wanted' = listingType.value) {
   min-height: 44px; box-sizing: border-box;
   display: flex; align-items: center; justify-content: center;
 }
-.empty-btn-quiet { margin-top: 0; background: var(--paper-2); color: var(--ink); }
+.empty-btn-quiet { margin-top: 0; background: var(--paper-2); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-bold); }
 .empty-link {
   display: flex; align-items: center; justify-content: center; gap: 2px;
   max-width: calc(100% - 64px); min-height: 44px; box-sizing: border-box;

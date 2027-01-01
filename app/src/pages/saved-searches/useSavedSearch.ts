@@ -67,7 +67,7 @@ export function useSavedSearch() {
     priceMax?: number | null
   }): Promise<SavedSearch> {
     if (!currentUser.value) throw new Error('Not authenticated')
-    const keyword = input.keyword.trim()
+    const keyword = input.keyword.trim().replace(/\s+/g, ' ')
     const priceMin = input.priceMin ?? null
     const priceMax = input.priceMax ?? null
     if (!keyword || keyword.length > 60) throw new Error('invalid_saved_search_keyword')

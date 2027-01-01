@@ -19,7 +19,11 @@
     <view v-if="blocked" class="blocked-state">
       <view class="blocked-icon"></view>
       <text class="blocked-title">{{ t('seller.blockedTitle') }}</text>
-      <text class="blocked-sub">{{ t('seller.blockedSub') }}</text>
+      <text class="blocked-sub">{{ t('seller.blockedHere') }}</text>
+      <view class="blocked-unblock" :class="{ disabled: unblocking }" role="button" tabindex="0" :aria-disabled="unblocking ? 'true' : 'false'"
+        @click="onUnblock" @keydown.enter.prevent="onUnblock" @keydown.space.prevent="onUnblock">
+        <text class="le-retry-label">{{ t('plaza.unblock') }}</text>
+      </view>
     </view>
 
     <view v-else-if="loading" class="seller-section">
@@ -92,6 +96,10 @@
     <view v-else-if="notFound" class="load-error seller-unavailable" role="status">
       <view class="le-icon"></view>
       <text class="le-title">{{ t('seller.notFound') }}</text>
+      <view class="seller-browse" role="button" tabindex="0"
+        @click="goBrowse" @keydown.enter.prevent="goBrowse" @keydown.space.prevent="goBrowse">
+        <text class="le-retry-label">{{ t('detail.backHome') }}</text>
+      </view>
     </view>
 
     <view v-else-if="loadError" class="load-error" role="alert" aria-live="assertive" aria-atomic="true">
@@ -264,7 +272,7 @@ const defaultAvatarSrc = computed(() =>
   isDark.value ? '/static/default-avatar-dark.svg' : '/static/default-avatar.svg'
 )
 const { supabase } = useSupabase()
-const { ensureLoaded, isBlocked, blockedIds, reportTarget, blockUser } = useModeration()
+const { ensureLoaded, isBlocked, blockedIds, reportTarget, blockUser, unblockUser } = useModeration()
 const { currentUser, authState, requireAuth, awaitAuthReady } = useAuth()
 const { getOrCreateDirectConversation } = useMessages()
 const { isFollowing, toggleFollow, loadMyFollowing } = useFollow()
@@ -305,6 +313,8 @@ const sellerTabs = computed<{ key: SellerTabKey; label: string }[]>(() => [
 const sellerId = ref('')
 watch(() => blockedIds.value.has(sellerId.value), nowBlocked => {
   if (nowBlocked) blocked.value = true
+  // Lifted elsewhere, e.g. on another copy of this profile: show it again.
+  else if (blocked.value && !unblocking.value) void loadSellerWithModerationGate()
 })
 const userPosts = ref<Post[]>([])
 const postsLoading = ref(false)
@@ -524,6 +534,24 @@ function sellerRequestIsCurrent(accountToken: AccountRequestToken | null, reques
     && (!accountToken || isAccountRequestCurrent(accountToken))
 }
 
+const unblocking = ref(false)
+async function onUnblock() {
+  if (unblocking.value || !currentUser.value || !blocked.value) return
+  const accountToken = captureAccountRequest(currentUser.value.id)
+  const requestEpoch = sellerLoadEpoch
+  const targetSellerId = sellerId.value
+  const actionIsCurrent = () => sellerRequestIsCurrent(accountToken, requestEpoch) && sellerId.value === targetSellerId
+  unblocking.value = true
+  try {
+    await unblockUser(targetSellerId)
+    if (actionIsCurrent()) await loadSellerWithModerationGate()
+  } catch {
+    if (actionIsCurrent()) uni.showToast({ title: t('blocked.unblockFailed'), icon: 'none' })
+  } finally {
+    unblocking.value = false
+  }
+}
+
 async function loadSellerData(accountToken: AccountRequestToken | null, requestEpoch: number) {
   const uid = sellerId.value
   if (!uid) {
@@ -679,6 +707,7 @@ onLoad(async (options) => {
 })
 
 function goBack() { navigateBackOr(() => uni.switchTab({ url: '/pages/index/index' })) }
+function goBrowse() { uni.switchTab({ url: '/pages/index/index' }) }
 function goDetail(id: string) { uni.navigateTo({ url: `/pages/detail/index?id=${id}` }) }
 </script>
 
@@ -876,12 +905,13 @@ function goDetail(id: string) { uni.navigateTo({ url: `/pages/detail/index?id=${
   &::after { top: auto; bottom: 18%; height: 2.5px; width: 2.5px; border-radius: 50%; }
 }
 .le-title { font-size: 14px; color: var(--text-muted); }
-.le-retry {
+.le-retry, .blocked-unblock, .seller-browse {
   padding: 8px 24px; border-radius: 20px;
   background: var(--accent-action); cursor: pointer;
   transition: transform 0.12s;
   &:active { transform: scale(0.96); }
 }
+.blocked-unblock.disabled { opacity: .5; pointer-events: none; }
 /* --ink-inverse flips with the theme; a hardcoded #fff was 2.88:1 on the
    dark-mode coral. Same pairing as plaza's .cta-btn, which passes both. */
 .le-retry-label { font-size: 13px; font-weight: 600; color: var(--ink-inverse); }
