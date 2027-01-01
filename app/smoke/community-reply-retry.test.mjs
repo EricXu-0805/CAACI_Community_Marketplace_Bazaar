@@ -124,7 +124,7 @@ function page(path) {
   const sheet = path.includes('/plaza/')
   api.posts.value = [post()]
   const scope = {
-    ...api, ...account, ...mutation, currentUser, lang: Vue.ref('en'), t: key => key,
+    ...api, ...account, ...mutation, currentUser, lang: Vue.ref('en'), t: key => key, blockedIds: Vue.ref(new Set()),
     awaitAuthReady: async () => {}, requireAuth: () => true,
     post: Vue.ref(post()), commentingPost: Vue.ref(api.posts.value[0]),
     plazaAccountEpoch: 0, commentSheetEpoch: 0, commentListEpoch: 0, postLoadEpoch: 0,
@@ -133,6 +133,7 @@ function page(path) {
     earlierComments: Vue.ref('end'),
     expandedReplies: Vue.ref(new Set()), commentText: Vue.ref(''), replyTo: Vue.ref(null),
     hasVisibleText: text => text.trim() !== '', replyRestricted: Vue.ref(false), inputFocused: Vue.ref(false),
+    authorBlocked: Vue.computed(() => scope.blockedIds.value.has(scope.post.value.user_id)),
     // Each page's own flag for a reply being sent, and what it keeps of one whose send got no answer.
     commentSubmitting: Vue.ref(false), submitting: Vue.ref(false), replyFailed: Vue.ref(false), failedReply: null,
     // The reply a draft that came back with a sign-in still waits for, and the mark that holds Send
@@ -172,15 +173,20 @@ function page(path) {
   }
   // Try again the way the page offers it: its line under the box while it shows one, else its send button.
   h.retry = () => (scope.replyFailed.value ? handlers[cut.retryLine.tap]() : handlers.onSubmitComment())
+  // The send button, whether the line shows or not. Enter does the same.
+  h.press = () => handlers.onSubmitComment()
   h.close = handlers.closeComments
   h.open = handlers.openComments
   // The account is restricted from now on: the notice replaces the reply box.
   h.restrict = () => { scope.replyRestricted.value = true }
+  h.block = userId => { scope.blockedIds.value.add(userId) }
   // The account changes: the token the page holds is no longer current, and the page is told.
   h.changeAccount = () => { h.current = false; handlers.resetPlazaAccountState() }
   h.shown = () => scope.comments.value.map(comment => comment.id)
   h.writes = () => db.calls.filter(call => call.table === 'post_comments' && call.steps.some(step => step[0] === 'insert'))
     .map(call => call.steps.find(step => step[0] === 'insert')[1])
+  // How often the thread was read.
+  h.reads = () => db.calls.filter(call => call.table === 'post_comments' && !call.steps.some(step => step[0] === 'insert')).length
   h.count = () => (sheet ? api.posts.value[0]?.comment_count : scope.post.value.comment_count)
   // The reply box as it is drawn, and what the page still holds of the reply that failed.
   h.box = () => ({
@@ -250,6 +256,59 @@ for (const path of ['pages/post/index.vue', 'pages/plaza/index.vue']) {
     assert.deepEqual(h.box(), EMPTY_BOX)
   })
 
+  // Bob is blocked after the answer was lost. Only the thread can say whether the reply was written, so
+  // the send button asks it as well. It must not send the text again, to him or to the topic.
+  for (const [what, read, toasts, box] of [
+    ['is shown once when it was written', bob => ok([bob, row('saved', '@Bob Me too', { parent_comment_id: 'answered' })]), ['plaza.commented'], EMPTY_BOX],
+    ['is not sent again when it was not written', bob => ok([bob]), ['plaza.replyTargetBlocked'],
+      { typed: 'Me too', replyTo: 'answered', offersRetry: false, busy: false }],
+    ['stays to be tried again when the thread cannot be read', () => down, [], { typed: 'Me too', replyTo: 'answered', offersRetry: true, busy: false }],
+  ]) {
+    for (const by of ['retry', 'press']) {
+      test(`${path}: a reply to somebody blocked since ${what}, by the ${by === 'retry' ? 'line' : 'send button'}`, async () => {
+        const h = page(path)
+        const bob = row('answered', 'First', { user_id: 'bob', profile: { id: 'bob', nickname: 'Bob' } })
+        const answer = read(bob)
+        h.db.reset({ post_comments: [lost(), answer] })
+        await h.send('Me too', bob)
+        h.block('bob')
+        await h[by]()
+        // A press of Send says that the thread could not be read; the line just stays.
+        assert.deepEqual(h.toasts, by === 'press' && answer === down ? ['error.loadFailed'] : toasts)
+        assert.equal(h.writes().length, 1)
+        assert.equal(h.reads(), 1)
+        // The page's watch then takes a blocked person's reply out of a box that no longer waits for an answer.
+        assert.deepEqual(h.box(), box)
+      })
+    }
+  }
+
+  test(`${path}: a box emptied while the thread is read is not told that its text was kept`, bounded, async () => {
+    const h = page(path)
+    const bob = row('answered', 'First', { user_id: 'bob', profile: { id: 'bob', nickname: 'Bob' } })
+    const read = held()
+    h.db.reset({ post_comments: [lost(), read.answer] })
+    await h.send('Me too', bob)
+    h.block('bob')
+    const again = h.retry()
+    await read.asked
+    h.edit('', bob)
+    read.give(ok([bob]))
+    await again
+    assert.deepEqual([h.toasts, h.writes().length, h.box().typed], [['plaza.blockedAuthor'], 1, ''])
+  })
+
+  test(`${path}: while nobody is blocked the send button beside the line asks the thread too, and sends what is not there to the same person`, async () => {
+    const h = page(path)
+    const bob = row('answered', 'First', { user_id: 'bob', profile: { id: 'bob', nickname: 'Bob' } })
+    h.db.reset({ post_comments: [lost(), ok([bob]), ok(row('saved', '@Bob Me too', { parent_comment_id: 'answered' }))] })
+    await h.send('Me too', bob)
+    await h.press()
+    assert.deepEqual([h.toasts, h.reads(), h.writes().length], [['plaza.commented'], 1, 2])
+    assert.deepEqual(h.writes().map(write => write.reply_to_comment_id), ['answered', 'answered'])
+    assert.deepEqual(h.box(), EMPTY_BOX)
+  })
+
   test(`${path}: a reply the server refuses still shows why, and can be sent again`, async () => {
     const h = page(path)
     h.db.reset({ post_comments: [refused, ok(row('saved', 'On my way'))] })
@@ -273,6 +332,53 @@ for (const path of ['pages/post/index.vue', 'pages/plaza/index.vue']) {
     assert.deepEqual([h.db.calls, h.box().busy], [[], false])
   })
 }
+
+// The topic page has no box while its author is blocked, and says so itself; the sheet still has one, and says why nothing
+// went out. The reply waits as it is for them to be unblocked.
+for (const path of ['pages/post/index.vue', 'pages/plaza/index.vue']) {
+  const said = path.includes('/plaza/') ? ['plaza.blockedAuthor'] : []
+  for (const whose of ['the author', 'somebody else']) {
+    for (const by of ['retry', 'press']) {
+      test(`${path}: a reply to ${whose} is not sent again once the topic's author is blocked while the thread is read, by the ${by === 'retry' ? 'line' : 'send button'}`, bounded, async () => {
+        const h = page(path)
+        const answered = row('answered', 'First', { user_id: whose === 'the author' ? 'author' : 'bob' })
+        const read = held()
+        h.db.reset({ post_comments: [lost(), read.answer] })
+        await h.send('Me too', answered)
+        const again = h[by]()
+        await read.asked
+        h.block('author')
+        read.give(ok([answered]))
+        await again
+        assert.deepEqual([h.writes().length, h.toasts], [1, said])
+        assert.deepEqual(h.box(), { typed: 'Me too', replyTo: 'answered', offersRetry: true, busy: false })
+      })
+    }
+  }
+
+  test(`${path}: nothing is sent to a topic whose author has been blocked since it was opened, and what was typed stays`, bounded, async () => {
+    const h = page(path)
+    h.block('author')
+    await h.send('Hello')
+    assert.deepEqual([h.db.calls, h.toasts, h.box().typed, h.box().busy], [[], said, 'Hello', false])
+  })
+}
+
+test('pages/post/index.vue: a changed box does not follow a reply found in the thread once the topic\'s author is blocked', bounded, async () => {
+  const h = page('pages/post/index.vue')
+  const carol = row('carols', 'Another reply', { user_id: 'carol' })
+  const read = held()
+  h.db.reset({ post_comments: [lost(), read.answer, ok(row('unexpected', 'Me too'))] })
+  await h.send('Me too')
+  h.edit('Me too', carol)
+  const again = h.press()
+  await read.asked
+  h.block('author')
+  read.give(ok([row('saved', 'Me too')]))
+  await again
+  assert.deepEqual([h.writes().length, h.toasts], [1, ['plaza.commented']])
+  assert.deepEqual([h.box().typed, h.box().replyTo], ['Me too', 'carols'])
+})
 
 // The sheet can be closed, opened on another update, and outlive a change of account.
 test('pages/plaza/index.vue: closing the sheet leaves nothing of a reply that did not go out', async () => {
