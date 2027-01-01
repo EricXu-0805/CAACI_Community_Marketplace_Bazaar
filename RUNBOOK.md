@@ -2676,14 +2676,14 @@ and wait for the owner.
 
 | Migration file | File SHA-256 | BEGIN line | COMMIT line | Sent SQL SHA-256 |
 |---|---|---:|---:|---|
-| `20270101030000_everyday_phrases.sql` | `9014702a3206fd2b2c92c552f1bcce98aabe6470ed298e12e54729356ddd4870` | 7 | 749 | `60ead2375a94e676370165ef2f4be08c05fe50ed17fb1502b1b653b114edac97` |
+| `20270101030000_everyday_phrases.sql` | `ddec218975b7273949dbe75c309918957e9a6293199d38d585d1255ce6063c48` | 8 | 808 | `a1b594402873f97911baa3b45222f6e703fe594492bce047b1212d38c78f2f37` |
 
 #### SQL client directives
 
 | PRECHECK or VERIFY file | Remove line | File SHA-256 | Sent SQL SHA-256 |
 |---|---:|---|---|
-| `PRECHECK_20270101030000_everyday_phrases.sql` | 2 | `14d3d4a333e5b097fbe96e57037c3b235b2e60e6f238ff4cc5c6e91b8ac912ea` | `fdc9410becf757d52efd9b4df4d324dc2387ee791b37bca347660a3e2d60c0ba` |
-| `VERIFY_20270101030000_everyday_phrases.sql` | 2 | `9af2d8b247e659ad82a4070a530e81d426c99f8bdba5652281cf1d4019266536` | `63dd268496bc5890318079e20b46b02419bf25c4d457edc92d111d7cd1149a1f` |
+| `PRECHECK_20270101030000_everyday_phrases.sql` | 2 | `60efe235633623c5a242822de5a42eaad42696b08250a5a68e6efb1ff315d208` | `a5d8e66555054d429f952afe4db0ba279afbeb14e6f389c369c58b6ab622cfc2` |
+| `VERIFY_20270101030000_everyday_phrases.sql` | 2 | `280b5081e1a1e7534c421bb74050cfe6e98f41075782fb0debfb534b353cf54b` | `22b34ccedfb71c6b37fd59c9ad3b2a313a638e0912232470b729d299366cec58` |
 | `VERIFY_20270101020000_edit_my_topic.sql` | 5 | `a8ed71b6a6d9dc9b1067c68b0a490f3a9b8be94248c8805628959550075a3f26` | `b0441d77f53fd0665f405aba13f47e1c1630022e53cfc282d80e8755b0e89acb` |
 | `VERIFY_20270101010000_undo_sale_and_unarchive.sql` | 2 | `1c79469c6bb5aab6a605c0c981f577c31a0bba57a847b67b2555f52cf838ad27` | `5cb1606d480196b707d7fadb374a9949d7770235c706e275e9cf4d88210c7f96` |
 | `VERIFY_20261230202314_everyday_words.sql` | 2 | `97eb517def712196eb2e906de2bef8a24f168e6dac6a2fd4e4906b12f0c860e6` | `04ca73c1e99c6a0f5b9814cdcda6ba6a1d1ff5b632c3ac08abc34da13b7cf8f5` |
