@@ -309,6 +309,8 @@ function topicPage(server) {
     unblockUser: async userId => { scope.blockedIds.value.delete(userId) },
     // A reply kept in this browser (D-75 item 2): nothing is kept here.
     keepToken: null, sendingText: null, keptReplyId: () => '', readKept: () => null, writeKept() {}, boxChangedBy: null,
+    // The mark a read of the replies takes for the likes given meanwhile (D-78 item 20); no like is given here.
+    commentLikesMark: () => 0,
   }
   const page = cut.assemble(scope, ['authorBlocked', 'replyTargetPending', 'returnedDraftWaits', 'commentThreads', 'replyPrefix', 'replyOver'], [
     'loadPostForCurrentAccount', 'retryComments', 'applyReplyAnchor', 'restoreReplyTarget', 'findNamedReplies',

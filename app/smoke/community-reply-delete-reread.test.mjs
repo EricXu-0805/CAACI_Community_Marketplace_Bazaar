@@ -125,6 +125,8 @@ function page(path, replies = [OWN, ...UNDER, OTHER]) {
     commentListEpoch: 0,
     // A reply kept in this browser (D-75 item 2): nothing is kept here.
     keepToken: null, sendingText: null, keptReplyId: () => '', readKept: () => null, writeKept() {}, boxChangedBy: null,
+    // The mark a read of the replies takes for the likes given meanwhile (D-78 item 20); no like is given here.
+    commentLikesMark: () => 0,
     replyRestricted: Vue.ref(false), authorBlocked: Vue.ref(false), blockedIds: Vue.ref(new Set()), replyTo: Vue.ref(null), inputFocused: Vue.ref(false),
     isPendingComment: () => false, promptReport() {}, promptReportUser() {},
     DIALOG_DANGER: '', DIALOG_INK: '',

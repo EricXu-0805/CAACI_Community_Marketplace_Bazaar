@@ -1539,3 +1539,92 @@ async function countAnswersRead(page: Page, table: string, status: number) {
   }, [table, status] as const)
   return page.locator('html')
 }
+
+/*
+ * D-78 item 20: a like or an unlike given to a reply while the read on the return is out is what the reply shows once that
+ * read is in, whichever of the two is answered first. A reply nobody touched shows what the server read.
+ */
+test.describe('a like given while the replies are read again on the return', () => {
+  const row = (page: Page, n: number) => page.locator(`[id="reply-${replyId(n)}"]`)
+  // The reader's likes as the server keeps them, with the counts of the replies. `frozen` answers the read of the likes as
+  // they were when the read of the replies was asked; holdNext() makes the next like or unlike wait for its release.
+  async function serveLikes(page: Page, server: ReplyServer, liked: number[]) {
+    let next: { noteAsked: () => void; released: Promise<void> } | null = null
+    const likes = {
+      liked: new Set(liked.map(replyId)), frozen: null as Set<string> | null, writes: 0,
+      holdNext(): Held {
+        let noteAsked!: () => void
+        let release!: () => void
+        const asked = new Promise<void>(resolve => { noteAsked = resolve })
+        next = { noteAsked, released: new Promise<void>(resolve => { release = resolve }) }
+        return { asked, release }
+      },
+    }
+    await page.route(/\/rest\/v1\/post_comment_likes(?:\?|$)/, async route => {
+      const request = route.request()
+      if (request.method() === 'GET') {
+        const ids = [...(likes.frozen ?? likes.liked)].map(comment_id => ({ comment_id }))
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(ids) })
+      }
+      likes.writes += 1
+      const adds = request.method() === 'POST'
+      const id = adds ? request.postDataJSON().comment_id : new URL(request.url()).searchParams.get('comment_id')!.replace(/^eq\./, '')
+      const waiting = next
+      next = null
+      if (waiting) {
+        waiting.noteAsked()
+        await waiting.released
+      }
+      if (adds) likes.liked.add(id)
+      else likes.liked.delete(id)
+      // New rows: a read of the replies already asked answers the counts it was asked for.
+      server.rows = server.rows.map(reply => reply.id === id ? { ...reply, like_count: reply.like_count + (adds ? 1 : -1) } : reply)
+      return route.fulfill({ status: adds ? 201 : 204, body: '' })
+    })
+    return likes
+  }
+
+  for (const undo of [false, true]) for (const likeFirst of [true, false]) {
+    const what = undo ? 'an unlike' : 'a like'
+    test(`${what} answered ${likeFirst ? 'before' : 'after'} the read on the return stays, counted once`, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 })
+      const fixture = await installTopicFixture(page)
+      fixture.topic.comment_count = 2
+      // Reply 1 has likes of others; reply 2 is the one the reader likes, or liked before.
+      const rows = replies(TOPIC.id, 2).map(reply => ({ ...reply, like_count: numbered(reply.id) === 1 ? 3 : undo ? 1 : 0 }))
+      const server = await serveReplyPages(page, rows)
+      await serveProfiles(page)
+      const likes = await serveLikes(page, server, undo ? [2] : [])
+      await page.goto(topicUrl(), { waitUntil: 'networkidle' })
+      const heart = row(page, 2).locator('.cs-like-btn')
+      await expect(heart).toHaveAttribute('aria-pressed', undo ? 'true' : 'false')
+
+      await navigateTo(page, `/pages/seller/index?id=${AUTHOR}`)
+      const theirs = page.locator('.secondary-page--seller')
+      await expect(theirs.locator('.back-btn')).toBeVisible()
+      // Meanwhile somebody else likes reply 1.
+      server.rows = server.rows.map(reply => numbered(reply.id) === 1 ? { ...reply, like_count: 4 } : reply)
+      const reread = holdReturnRead(page, server)
+      await theirs.locator('.back-btn').click()
+      await reread.asked
+      likes.frozen = new Set(likes.liked)
+      if (likeFirst) {
+        await heart.click()
+        await expect(heart).toHaveAttribute('aria-pressed', undo ? 'false' : 'true')
+        await reread.answer()
+      } else {
+        const write = likes.holdNext()
+        await heart.click()
+        await write.asked
+        await reread.answer()
+        write.release()
+      }
+      await expect(heart).toHaveAttribute('aria-pressed', undo ? 'false' : 'true')
+      if (undo) await expect(row(page, 2).locator('.cs-like-num')).toHaveCount(0)
+      else await expect(row(page, 2).locator('.cs-like-num')).toHaveText('1')
+      // Control: the reply nobody touched here shows the count read.
+      await expect(row(page, 1).locator('.cs-like-num')).toHaveText('4')
+      expect(likes.writes).toBe(1)
+    })
+  }
+})

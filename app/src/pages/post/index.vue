@@ -467,7 +467,7 @@ import { useI18n } from '../../composables/useI18n'
 import { authoredLang } from '../../composables/i18n/format'
 import { useAuth } from '../../composables/useAuth'
 import { useTheme } from '../../composables/useTheme'
-import { usePlaza, editedTopic, applyTopicEdit, storesTopicEdit, groupCommentsByParent, findFailedReply, showNewestComments, removeShownComment, readPendingPostItems, rememberPendingPostItems, type EarlierComments, type FailedReply, type SentTopicEdit, type TopicEdit } from '../../composables/usePlaza'
+import { usePlaza, editedTopic, applyTopicEdit, storesTopicEdit, groupCommentsByParent, findFailedReply, showNewestComments, commentLikesMark, removeShownComment, readPendingPostItems, rememberPendingPostItems, type EarlierComments, type FailedReply, type SentTopicEdit, type TopicEdit } from '../../composables/usePlaza'
 import { useSupabase } from '../../composables/useSupabase'
 import { useModeration } from '../../composables/useModeration'
 import { askReportNote } from '../../utils/reportNote'
@@ -1510,6 +1510,8 @@ async function rereadReplies(current: () => boolean): Promise<number | 'gone' | 
   const topicId = post.value?.id
   if (!topicId) return null
   const reread = ++commentListEpoch
+  // A like given meanwhile stays as the reader left it.
+  const likes = commentLikesMark()
   let rows: PostComment[]
   let fresh: Post | null
   try {
@@ -1524,7 +1526,7 @@ async function rereadReplies(current: () => boolean): Promise<number | 'gone' | 
   // The two reads are as old as their requests. A reply sent since then, or another one removed, is not in them: the list
   // is newer than they are, and stays as shown.
   if (reread !== commentListEpoch) return null
-  showNewestComments({ comments, earlierComments }, rows, true)
+  showNewestComments({ comments, earlierComments }, rows, true, likes)
   commentsError.value = false
   // The community list keeps its own copy of this topic.
   for (const topic of [post.value, posts.value.find(p => p.id === topicId)]) {
