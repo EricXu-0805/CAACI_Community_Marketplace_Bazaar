@@ -739,14 +739,30 @@ async function blockOnProfile(page: Page, person: string) {
   await expect(theirs.locator('.blocked-state')).toBeVisible()
   await theirs.locator('.back-btn').click()
 }
-// Opens the list of blocked people over the page, unblocks the only one there and goes back.
-async function unblockInList(page: Page) {
+// Opens the list of blocked people over the page, unblocks the only one there and goes back, after `beforeBack` if given.
+async function unblockInList(page: Page, beforeBack?: () => Promise<void>) {
   await navigateTo(page, '/pages/blocked/index')
   const list = page.locator('.secondary-page--list')
   await list.locator('.row .unblock-btn').click()
   await page.locator('uni-modal .uni-modal__btn_primary').click()
   await expect(list.locator('.row')).toHaveCount(0)
+  await beforeBack?.()
   await list.locator('.back-btn').click()
+}
+// Back on the topic page its replies are read again (D-78 item 20). That read waits here until answer(), and carries a
+// reply written meanwhile: answer() returns once the page shows that reply, so what was checked while the read was out can
+// be checked again with the read taken in.
+function holdReturnRead(page: Page, server: ReplyServer) {
+  const held = server.hold('newest')
+  const n = Math.max(...server.rows.map(row => numbered(row.id))) + server.writes.length + 1
+  server.rows = [...server.rows, { ...replies(server.rows[0].post_id, n)[n - 1], content: 'Written while the reader was away' }]
+  return {
+    asked: held.asked,
+    async answer() {
+      held.release()
+      await expect(page.locator(`[id="reply-${replyId(n)}"]`)).toHaveCount(1)
+    },
+  }
 }
 
 for (const inSheet of [false, true]) {
@@ -762,20 +778,35 @@ for (const inSheet of [false, true]) {
     await expect(bar).toHaveText(replyingTo(`@${BOB_NAME}`))
     await box.fill(TYPED)
 
+    // The topic page reads its replies again on each return; the reply sheet does not. Blocking and unblocking show while
+    // that read is out, and stay as they are once it is in.
+    let reread = inSheet ? null : holdReturnRead(page, server)
     await blockOnProfile(page, BOB)
+    await reread?.asked
     await expect(row).toHaveText(text('plaza.blockedUser'))
     await expect(bar).toHaveCount(0)
     await expect(box).toHaveValue(TYPED)
+    const place = Math.round((await row.boundingBox())!.y)
+    await reread?.answer()
+    await expect(row).toHaveText(text('plaza.blockedUser'))
+    await expect(bar).toHaveCount(0)
+    await expect(box).toHaveValue(TYPED)
+    expect(Math.round((await row.boundingBox())!.y)).toBe(place)
     await expect(send).toHaveAttribute('aria-disabled', 'false')
     await send.click()
     await expect.poll(() => server.writes.length).toBe(1)
     expect(server.writes[0]).toMatchObject({ content: TYPED, parent_comment_id: null, reply_to_comment_id: null })
 
+    reread = inSheet ? null : holdReturnRead(page, server)
     await unblockInList(page)
+    await reread?.asked
     await expect(row.locator('.cs-content')).toHaveText(`${BOB_SAID} 1`)
     await expect(row.locator('.cs-reply-btn')).toBeVisible()
-    // The replies were read once, when they were opened: blocking and unblocking show without another read.
-    expect(server.reads).toEqual(['newest'])
+    await reread?.answer()
+    await expect(row.locator('.cs-content')).toHaveText(`${BOB_SAID} 1`)
+    await expect(row.locator('.cs-reply-btn')).toBeVisible()
+    // The replies were read when they were opened, and on the topic page again on each return.
+    expect(server.reads).toEqual(inSheet ? ['newest'] : ['newest', 'newest', 'newest'])
   })
 
   // What was typed stays in this browser with the reply it answers (D-75 item 2), and may be read back long after.
@@ -1053,17 +1084,30 @@ for (const elsewhere of [false, true]) {
 
 test('a link to a reply opens on it after its topic author is unblocked in the list of blocked people', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
+  await page.clock.install({ time: new Date('2026-12-24T12:00:00Z') })
   await installTopicFixture(page)
   const server = await serveReplyPages(page, replies(TOPIC.id, 60))
   await serveBlockedAuthor(page)
   await serveProfiles(page)
   await page.goto(topicUrl(`&comment=${replyId(55)}`), { waitUntil: 'networkidle' })
   await expect(page.getByRole('button', { name: text('plaza.unblock'), exact: true })).toBeVisible()
-  await unblockInList(page)
+  // The page opens on the reply while the read on the return is out, and stays on it once that read is in. The reply is
+  // marked for two seconds from the return: the clock stands still from then on, so the mark lasts to the end.
+  const reread = holdReturnRead(page, server)
+  await unblockInList(page, async () => {
+    await expect(page.getByRole('dialog')).toBeHidden()
+    await page.clock.pauseAt(new Date('2026-12-24T12:10:00Z'))
+  })
+  await reread.asked
   const target = page.locator(`[id="reply-${replyId(55)}"]`)
   await expect(target).toHaveClass(/cs-item--anchor/)
   await expect(target).toBeInViewport()
-  expect(server.reads).toEqual(['newest'])
+  const place = Math.round((await target.boundingBox())!.y)
+  await reread.answer()
+  await expect(target).toHaveClass(/cs-item--anchor/)
+  await expect(target).toBeInViewport()
+  expect(Math.round((await target.boundingBox())!.y)).toBe(place)
+  expect(server.reads).toEqual(['newest', 'newest'])
 })
 
 /*
