@@ -472,7 +472,7 @@ let reportingThread: object | null = null
 <script setup lang="ts">
 import { ref, shallowRef, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useAuth } from '../composables/useAuth'
-import { readChatDraft, readProposal, writeChatDraft, writeProposal, type ProposalFields } from '../composables/chatDrafts'
+import { onProposalSent, proposalSent, readChatDraft, readProposal, writeChatDraft, writeProposal, type ProposalFields } from '../composables/chatDrafts'
 import { useTheme } from '../composables/useTheme'
 import { createClientMessageId, compareMessagesChronologically, comparePostgresTimestamps, useMessages } from '../composables/useMessages'
 import { useOffers } from '../composables/useOffers'
@@ -1490,6 +1490,7 @@ onUnmounted(() => {
     setOpenConversation(null)
   }
   stopAccountTransitionListener()
+  stopProposalSentListener()
   teardownThreadSubscriptions()
   resetOffers()
   resetMeetups()
@@ -2252,8 +2253,8 @@ async function submitOfferSheet() {
     forgetSentProposal(sent)
     if (!isThreadEpochCurrent(actionEpoch)) return
     // A closed/reopened composer owns a new draft, even in the same thread,
-    // unless it still holds what was just sent.
-    if ((offerSheet.value === actionSheet && actionSheet.open) || showsSentProposal(sent)) {
+    // unless it still holds what was just sent (closed by forgetSentProposal).
+    if (offerSheet.value === actionSheet && actionSheet.open) {
       closeOfferSheet()
     }
     await refreshSentProposal(() => fetchOffers(actionConversationId), actionEpoch, 'offer', 'chat.sentRefreshPending')
@@ -2438,16 +2439,22 @@ function takeSheetFields(kind: ProposalKind) {
   }
   // #endif
 }
-// Stored: what was sent is no longer kept, unless the sheet, opened again meanwhile, holds other fields.
+// Stored: what was sent is no longer kept, unless a sheet, opened again meanwhile, holds other fields.
 function forgetSentProposal(sent: SentProposal) {
-  takeSheetFields(sent.kind)
-  const kept = readProposal(sent.token, sent.id)
-  if (!kept || sameProposal(kept, sent.fields)) writeProposal(sent.token, sent.id, null)
+  proposalSent(sent.token, sent.id, sent.fields)
 }
-function showsSentProposal(sent: SentProposal): boolean {
-  const sheet = sent.kind === 'offer' ? offerSheet.value : meetupSheet.value
-  return sheet.open && proposalId(sent.kind, sheet) === sent.id && sameProposal(proposalFields(sent.kind), sent.fields)
-}
+// A sheet of that id open here closes while it still holds what was sent, also when this thread was mounted after the
+// send; with other fields it stays and they are kept.
+const stopProposalSentListener = onProposalSent((id, fields) => {
+  for (const kind of ['offer', 'meetup'] as const) {
+    const sheet = kind === 'offer' ? offerSheet.value : meetupSheet.value
+    if (!sheet.open || proposalId(kind, sheet) !== id) continue
+    takeSheetFields(kind)
+    if (!sameProposal(proposalFields(kind), fields)) continue
+    if (kind === 'offer') closeOfferSheet()
+    else closeMeetupSheet()
+  }
+})
 /* Opening a meeting sheet: the fields kept for it, else its blank ones. A kept
    day before today comes back empty; a kept campus spot in the label of the
    current language, as a new proposal prefills it. */
@@ -2545,7 +2552,7 @@ async function submitMeetupSheet() {
     rereadIfArchived(actionConversationId)
     forgetSentProposal(sent)
     if (!isThreadEpochCurrent(actionEpoch)) return
-    if ((meetupSheet.value === actionSheet && actionSheet.open) || showsSentProposal(sent)) {
+    if (meetupSheet.value === actionSheet && actionSheet.open) {
       closeMeetupSheet()
     }
     await refreshSentProposal(() => fetchMeetups(actionConversationId), actionEpoch, 'meetup', 'chat.sentRefreshPending')

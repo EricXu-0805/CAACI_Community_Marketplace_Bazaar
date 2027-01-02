@@ -389,5 +389,38 @@ test.describe('another time that was not sent', () => {
       await openSheet(page)
       await expect.poll(() => shown(page)).toEqual(blank)
     })
+
+    test('a meeting sheet opened again after Back to the inbox while it was out closes when it is stored', async ({ page }) => {
+      const thread = await rescheduleThread(page)
+      // The inbox reads the conversations page by page; the page after this one is empty.
+      await page.route('**/rest/v1/conversations?**', route => (
+        (route.request().headers().accept || '').includes('vnd.pgrst.object')
+          ? route.fallback()
+          : route.fulfill({ json: new URL(route.request().url()).searchParams.get('id')?.startsWith('gt.') ? [] : [CONVERSATION] })
+      ))
+      await openSheet(page)
+      const blank = await shown(page)
+      await fill(page)
+      const filled = await shown(page)
+      const release = thread.hold()
+      const sent = page.waitForRequest(request => request.url().includes('/rpc/respond_to_meetup'))
+      await sheet(page).locator('.os-submit').click()
+      await sent
+      await tapBeside(page)
+      await expect(sheet(page)).toHaveCount(0)
+      await page.locator('.ch-back').click()
+      await page.locator('.conv-item').click()
+      await expect(page.locator('.meetup-card')).toBeVisible()
+      await openSheet(page)
+      await expect.poll(() => shown(page)).toEqual(filled)
+
+      const stored = answered(page)
+      release()
+      await stored
+      await expect(sheet(page)).toHaveCount(0)
+      await openSheet(page)
+      await expect.poll(() => shown(page)).toEqual(blank)
+    })
+
   })
 })

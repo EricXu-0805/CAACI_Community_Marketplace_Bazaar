@@ -47,3 +47,21 @@ export function writeProposal(token: AccountRequestToken | null, id: string, fie
   if (fields) proposals.set(id, { ...fields })
   else proposals.delete(id)
 }
+
+// A sheet open anywhere, also in a thread mounted after the send (Back to the inbox and in again), hears what was stored.
+type ProposalSentListener = (id: string, fields: ProposalFields) => void
+const sentListeners = new Set<ProposalSentListener>()
+
+export function onProposalSent(listener: ProposalSentListener): () => void {
+  sentListeners.add(listener)
+  return () => { sentListeners.delete(listener) }
+}
+
+// Stored: each open sheet of that id is told first (it closes while it still holds what was sent), then what was sent is
+// no longer kept, unless a sheet opened again meanwhile holds other fields.
+export function proposalSent(token: AccountRequestToken | null, id: string, fields: ProposalFields): void {
+  if (!id || !isAccountRequestCurrent(token)) return
+  for (const listener of [...sentListeners]) listener(id, fields)
+  const kept = proposals.get(id)
+  if (kept && Object.keys(fields).every(key => fields[key] === kept[key])) proposals.delete(id)
+}
