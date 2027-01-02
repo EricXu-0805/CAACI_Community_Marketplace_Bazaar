@@ -174,18 +174,29 @@ test('a takedown and its undo each send their own action with the reason, and th
 test('a refused discussion is told by name, and the same button works once the cause is gone', async ({ page }) => {
   const api = await unlock(page, 'owner')
   const toast = page.locator('.uni-simple-toast__text')
+  const dialog = page.getByRole('dialog', { name: copy['admin.openDiscussion'] })
+  const box = page.locator('#admin-reason-input textarea')
+  // A refused request keeps the dialog and its reason; the confirm button names the action again once the answer is in.
+  const refusedAndKept = async () => {
+    await expect(dialog).toBeVisible()
+    await expect(box).toHaveValue('Synthetic discussion')
+    await expect(dialog.locator('.reason-confirm')).toHaveText(copy['admin.openDiscussion'])
+  }
   // The official account is not configured (E6): nothing was written, and the message is the one for that refusal.
   api.refuse = 'official_profile_not_configured'
   await act(page, CAACI, 'create_event_discussion', 'Synthetic discussion')
   await expect(toast).toHaveText(copy['admin.errOfficialNotConfigured'])
+  await refusedAndKept()
   // The event stopped qualifying between the list and the click.
   api.refuse = 'event_discussion_closed'
-  await act(page, CAACI, 'create_event_discussion', 'Synthetic discussion')
+  await dialog.locator('.reason-confirm').click()
   await expect(toast).toHaveText(copy['events.err.discussionClosed'])
+  await refusedAndKept()
   expect(await offered(page, CAACI)).toEqual(['create_event_discussion', 'hide_event'])
-  // Neither refusal left a request pending: the next try goes through, and the row then has its discussion.
+  // Neither refusal left a request pending: the next press goes through, the dialog closes, and the row then has its discussion.
   api.refuse = null
-  await act(page, CAACI, 'create_event_discussion', 'Synthetic discussion')
+  await dialog.locator('.reason-confirm').click()
+  await expect(dialog).toHaveCount(0)
   await expect.poll(() => offered(page, CAACI)).toEqual(['hide_event'])
   expect(api.writes.map(write => write.action)).toEqual(['create_event_discussion', 'create_event_discussion', 'create_event_discussion'])
   expect(api.writes.at(-1)).toEqual({ action: 'create_event_discussion', event_id: CAACI.id, reason: 'Synthetic discussion' })

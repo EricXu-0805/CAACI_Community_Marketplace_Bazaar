@@ -1,5 +1,6 @@
 import {test,expect,type Page} from '@playwright/test'
 import {supabaseRefForBuild} from './supabase-ref'
+import {text} from './community-topic-fixture'
 test.use({browserName:'webkit'})
 const owner='11111111-1111-4111-8111-111111111111',person='22222222-2222-4222-8222-222222222222',postId='33333333-3333-4333-8333-333333333333',reportId='44444444-4444-4444-8444-444444444444'
 const time='2026-09-16T12:00:00Z'
@@ -51,7 +52,7 @@ test('moderation confirms exact synthetic user, level and reason before applying
  const writes=await setup(page);await page.getByRole('tab',{name:'Users',exact:true}).click()
  await page.getByRole('searchbox',{name:'Search by nickname, email, or user ID'}).fill('Synthetic')
  await page.getByRole('button',{name:'Search',exact:true}).click()
- await page.getByRole('button',{name:'Apply ban',exact:true}).click()
+ await page.getByRole('button',{name:text('admin.banUser'),exact:true}).click()
  await page.locator('.uni-actionsheet__cell').filter({hasText:'L2: 72 hour suspension'}).click()
  await expect(page.getByRole('dialog',{name:'Ban this user?'})).toContainText(person)
  await expect(page.getByRole('dialog',{name:'Ban this user?'})).toContainText('L2: 72 hour suspension')
@@ -68,7 +69,7 @@ test('cancelled moderation preserves the account and clears the previous reason'
  const writes=await setup(page);await page.getByRole('tab',{name:'Users',exact:true}).click()
  await page.getByRole('searchbox',{name:'Search by nickname, email, or user ID'}).fill('Synthetic')
  await page.getByRole('button',{name:'Search',exact:true}).click()
- const ban=page.getByRole('button',{name:'Apply ban',exact:true})
+ const ban=page.getByRole('button',{name:text('admin.banUser'),exact:true})
  // By key: Safari does not focus a button that is clicked, and focus has to come back to it below.
  await ban.focus();await page.keyboard.press('Enter',{delay:120})
  await page.locator('.uni-actionsheet__cell').filter({hasText:'L2: 72 hour suspension'}).click()
@@ -79,9 +80,64 @@ test('cancelled moderation preserves the account and clears the previous reason'
  await page.keyboard.press('Escape');await expect(dialog).not.toBeVisible()
  await expect(ban).toBeFocused()
  expect(writes).toHaveLength(0)
- await page.getByRole('button',{name:'Apply ban',exact:true}).click()
+ await page.getByRole('button',{name:text('admin.banUser'),exact:true}).click()
  await page.locator('.uni-actionsheet__cell').filter({hasText:'L2: 72 hour suspension'}).click()
  await expect(page.locator('#admin-reason-input textarea')).toHaveValue('')
  await page.getByRole('button',{name:'Cancel',exact:true}).click()
  expect(writes).toHaveLength(0)
+})
+test.describe('a level 1 action is a warning',()=>{
+ async function choose(page:Page,level:string){
+  await page.getByRole('tab',{name:'Users',exact:true}).click()
+  await page.getByRole('searchbox',{name:'Search by nickname, email, or user ID'}).fill('Synthetic')
+  await page.getByRole('button',{name:'Search',exact:true}).click()
+  await page.getByRole('button',{name:text('admin.banUser'),exact:true}).click()
+  await page.locator('.uni-actionsheet__cell').filter({hasText:text(level)}).click()
+ }
+ test('moderation confirms a warning with its own title, hint and answer',async({page})=>{
+  const writes=await setup(page);await choose(page,'admin.banL1')
+  const dialog=page.getByRole('dialog',{name:text('admin.warnConfirmTitle')})
+  await expect(dialog).toContainText(person)
+  await expect(page.locator('#admin-reason-input textarea')).toHaveAttribute('aria-label',text('admin.warnReasonPh'))
+  await page.locator('#admin-reason-input textarea').fill('Synthetic warning acceptance test')
+  await dialog.getByRole('button',{name:text('admin.warnConfirm'),exact:true}).click()
+  await expect.poll(()=>writes.filter(w=>w.action==='apply_ban').length).toBe(1)
+  expect(writes.find(w=>w.action==='apply_ban')).toMatchObject({target_id:person,level:1,reason:'Synthetic warning acceptance test',category:'admin'})
+  await expect(page.locator('.uni-toast__content')).toHaveText(text('admin.toastWarned'))
+ })
+ test('a suspension keeps its own title and hint',async({page})=>{
+  await setup(page);await choose(page,'admin.banL2')
+  const dialog=page.getByRole('dialog',{name:text('admin.banConfirmTitle')})
+  await expect(dialog).toContainText(person)
+  await expect(page.locator('#admin-reason-input textarea')).toHaveAttribute('aria-label',text('admin.banReasonPh'))
+  await expect(dialog.getByRole('button',{name:text('admin.confirmAction'),exact:true})).toBeVisible()
+ })
+})
+test.describe('a level chosen while a notice fades out',()=>{
+ // The notice is shown once the menu is open; the level is chosen at a moment of its fade. How late in the fade the
+ // choice still catches it depends on the runner, so the moments cover more than one.
+ for(const at of [150,155,212,218,224,230])test(`leaves the dialog in reach at ${at} ms into the fade`,async({page})=>{
+  await setup(page);await page.getByRole('tab',{name:'Users',exact:true}).click()
+  await page.getByRole('searchbox',{name:'Search by nickname, email, or user ID'}).fill('Synthetic')
+  await page.getByRole('button',{name:'Search',exact:true}).click()
+  await expect(page.locator('uni-toast')).toBeHidden()
+  await page.getByRole('button',{name:text('admin.banUser'),exact:true}).click()
+  await expect(page.locator('.uni-actionsheet__cell').filter({hasText:text('admin.banL2')})).toBeVisible()
+  await page.evaluate(({at,title,level})=>new Promise<void>((resolve,reject)=>{
+   const cell=Array.from(document.querySelectorAll<HTMLElement>('.uni-actionsheet__cell')).find(c=>c.textContent?.includes(level))
+   if(!cell)return reject(new Error('no level'))
+   const fading=new MutationObserver(()=>{
+    if(!document.querySelector('uni-toast[class*=leave], uni-toast [class*=leave]'))return
+    fading.disconnect();clearTimeout(late);setTimeout(()=>{cell.click();resolve()},at)
+   })
+   const late=setTimeout(()=>{fading.disconnect();reject(new Error('the notice did not fade'))},5000)
+   fading.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class']})
+   ;(window as any).uni.showToast({title,icon:'none',duration:300})
+  }),{at,title:text('admin.toastLoadFailed'),level:text('admin.banL2')})
+  const dialog=page.getByRole('dialog',{name:text('admin.banConfirmTitle')})
+  await expect(dialog).toBeVisible()
+  await expect.poll(()=>page.locator('uni-toast').evaluate(e=>getComputedStyle(e).display)).toBe('none')
+  const box=(await dialog.getByRole('button',{name:text('admin.confirmAction'),exact:true}).boundingBox())!
+  expect(await page.evaluate(({x,y})=>!!document.elementFromPoint(x,y)?.closest('.reason-confirm'),{x:box.x+box.width/2,y:box.y+box.height/2})).toBe(true)
+ })
 })
