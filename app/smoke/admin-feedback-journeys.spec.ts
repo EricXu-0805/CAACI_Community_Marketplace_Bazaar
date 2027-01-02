@@ -113,3 +113,31 @@ test.describe('a level 1 action is a warning',()=>{
   await expect(dialog.getByRole('button',{name:text('admin.confirmAction'),exact:true})).toBeVisible()
  })
 })
+test.describe('a level chosen while a notice fades out',()=>{
+ // The notice is shown once the menu is open; the level is chosen at a moment of its fade. How late in the fade the
+ // choice still catches it depends on the runner, so the moments cover more than one.
+ for(const at of [150,155,212,218,224,230])test(`leaves the dialog in reach at ${at} ms into the fade`,async({page})=>{
+  await setup(page);await page.getByRole('tab',{name:'Users',exact:true}).click()
+  await page.getByRole('searchbox',{name:'Search by nickname, email, or user ID'}).fill('Synthetic')
+  await page.getByRole('button',{name:'Search',exact:true}).click()
+  await expect(page.locator('uni-toast')).toBeHidden()
+  await page.getByRole('button',{name:text('admin.banUser'),exact:true}).click()
+  await expect(page.locator('.uni-actionsheet__cell').filter({hasText:text('admin.banL2')})).toBeVisible()
+  await page.evaluate(({at,title,level})=>new Promise<void>((resolve,reject)=>{
+   const cell=Array.from(document.querySelectorAll<HTMLElement>('.uni-actionsheet__cell')).find(c=>c.textContent?.includes(level))
+   if(!cell)return reject(new Error('no level'))
+   const fading=new MutationObserver(()=>{
+    if(!document.querySelector('uni-toast[class*=leave], uni-toast [class*=leave]'))return
+    fading.disconnect();clearTimeout(late);setTimeout(()=>{cell.click();resolve()},at)
+   })
+   const late=setTimeout(()=>{fading.disconnect();reject(new Error('the notice did not fade'))},5000)
+   fading.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class']})
+   ;(window as any).uni.showToast({title,icon:'none',duration:300})
+  }),{at,title:text('admin.toastLoadFailed'),level:text('admin.banL2')})
+  const dialog=page.getByRole('dialog',{name:text('admin.banConfirmTitle')})
+  await expect(dialog).toBeVisible()
+  await expect.poll(()=>page.locator('uni-toast').evaluate(e=>getComputedStyle(e).display)).toBe('none')
+  const box=(await dialog.getByRole('button',{name:text('admin.confirmAction'),exact:true}).boundingBox())!
+  expect(await page.evaluate(({x,y})=>!!document.elementFromPoint(x,y)?.closest('.reason-confirm'),{x:box.x+box.width/2,y:box.y+box.height/2})).toBe(true)
+ })
+})

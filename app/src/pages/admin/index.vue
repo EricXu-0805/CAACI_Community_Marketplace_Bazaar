@@ -1000,6 +1000,7 @@ import {
 import { BASE_URL } from '../../config/runtime'
 import { useTheme } from '../../composables/useTheme'
 import { useI18n } from '../../composables/useI18n'
+import { createOwnedLoading } from '../../composables/ownedLoading'
 import UAvatar from '../../components/UAvatar.vue'
 import UIcon from '../../components/UIcon.vue'
 // #ifdef H5
@@ -3937,6 +3938,9 @@ function resetAdminPrivateState() {
   resetBannerForm()
 }
 
+// The page's own loading mask (bulk resolving, the read of earlier sanctions): a lock hides it, and only it.
+const adminLoading = createOwnedLoading()
+
 function onLogout(expectedOwner?: AdminSessionOwner): boolean {
   if (expectedOwner && !isAdminSessionOwnerCurrent(expectedOwner, false)) return false
   adminSessionEpoch += 1
@@ -3945,7 +3949,7 @@ function onLogout(expectedOwner?: AdminSessionOwner): boolean {
   keyInput.value = ''
   unlocked.value = false
   checking.value = false
-  try { uni.hideLoading() } catch {}
+  adminLoading.cancel()
   resetAdminPrivateState()
   return true
 }
@@ -4603,7 +4607,7 @@ function bulkResolve(status: 'resolved' | 'dismissed') {
     success: async (r) => {
       if (!r.confirm || !isAdminSessionOwnerCurrent(owner) || bulkResolving.value) return
       bulkResolving.value = true
-      uni.showLoading({ title: t('admin.loading'), mask: true })
+      const loadingOwner = adminLoading.show(t('admin.loading'))
       try {
         const outcomes = await apiPostBatch(groups.map(g => ({
           action: 'resolve_target_reports',
@@ -4634,7 +4638,7 @@ function bulkResolve(status: 'resolved' | 'dismissed') {
       } finally {
         if (isAdminSessionOwnerCurrent(owner)) {
           bulkResolving.value = false
-          uni.hideLoading()
+          adminLoading.hide(loadingOwner)
         }
       }
     },
@@ -5476,7 +5480,7 @@ function onBanPrompt(targetId: string, nickname?: string) {
       const request = beginAdminRequest('sanctions', owner)
       if (!request) return
       let restriction = ''
-      uni.showLoading({ title: t('admin.loading'), mask: true })
+      const loadingOwner = adminLoading.show(t('admin.loading'))
       try {
         const inForce = (await readSanctions(targetId, request))
           .find(s => s.level >= 2 && !s.lifted_at && !isExpired(s.ends_at))
@@ -5484,7 +5488,8 @@ function onBanPrompt(targetId: string, nickname?: string) {
       } catch {
         restriction = `\n${t('admin.sanctionsFailed')}`
       } finally {
-        uni.hideLoading()
+        // The dialog opens once the mask is gone; opened under it, it could not be reached.
+        await adminLoading.hide(loadingOwner)
       }
       if (!isAdminRequestCurrent(request)) return
       showModerationReason({
