@@ -472,7 +472,7 @@ let reportingThread: object | null = null
 <script setup lang="ts">
 import { ref, shallowRef, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useAuth } from '../composables/useAuth'
-import { onProposalSent, proposalSent, readChatDraft, readProposal, writeChatDraft, writeProposal, type ProposalFields } from '../composables/chatDrafts'
+import { onProposalSent, proposalSent, readChatDraft, readProposal, sameSentProposal, writeChatDraft, writeProposal, type ProposalFields } from '../composables/chatDrafts'
 import { useTheme } from '../composables/useTheme'
 import { createClientMessageId, compareMessagesChronologically, comparePostgresTimestamps, useMessages } from '../composables/useMessages'
 import { useOffers } from '../composables/useOffers'
@@ -2450,7 +2450,7 @@ const stopProposalSentListener = onProposalSent((id, fields) => {
     const sheet = kind === 'offer' ? offerSheet.value : meetupSheet.value
     if (!sheet.open || proposalId(kind, sheet) !== id) continue
     takeSheetFields(kind)
-    if (!sameProposal(proposalFields(kind), fields)) continue
+    if (!sameSentProposal(proposalFields(kind), fields)) continue
     if (kind === 'offer') closeOfferSheet()
     else closeMeetupSheet()
   }

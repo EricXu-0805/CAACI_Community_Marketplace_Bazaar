@@ -11,7 +11,8 @@ const moduleUrl = code => `data:text/javascript;base64,${Buffer.from(ts.transpil
 async function load() {
   const scopeUrl = moduleUrl(source('composables/accountScope.ts'))
   const scope = await import(scopeUrl)
-  const drafts = await import(moduleUrl(source('composables/chatDrafts.ts').replace("'./accountScope'", `'${scopeUrl}'`)))
+  const drafts = await import(moduleUrl(source('composables/chatDrafts.ts').replace("'./accountScope'", `'${scopeUrl}'`)
+    .replace("'./useCampusSpots'", `'${moduleUrl(source('composables/useCampusSpots.ts'))}'`)))
   return { scope, drafts }
 }
 

@@ -1,5 +1,6 @@
 import { isAccountRequestCurrent, onAccountTransition, type AccountRequestToken } from './accountScope'
 import type { Message } from '../types'
+import { matchSpot } from './useCampusSpots'
 
 export interface ChatDraft {
   text: string
@@ -57,11 +58,20 @@ export function onProposalSent(listener: ProposalSentListener): () => void {
   return () => { sentListeners.delete(listener) }
 }
 
+// Fields still those sent: a known campus spot is the same spot in the label of either language (an opening shows it in
+// the current one); any other spot, the date, the time and the note compare as typed.
+export function sameSentProposal(fields: ProposalFields, sent: ProposalFields): boolean {
+  return Object.keys(sent).every(key => {
+    const spot = key === 'spot' && matchSpot(fields[key])
+    return spot ? spot.id === matchSpot(sent[key])?.id : fields[key] === sent[key]
+  })
+}
+
 // Stored: each open sheet of that id is told first (it closes while it still holds what was sent), then what was sent is
 // no longer kept, unless a sheet opened again meanwhile holds other fields.
 export function proposalSent(token: AccountRequestToken | null, id: string, fields: ProposalFields): void {
   if (!id || !isAccountRequestCurrent(token)) return
   for (const listener of [...sentListeners]) listener(id, fields)
   const kept = proposals.get(id)
-  if (kept && Object.keys(fields).every(key => fields[key] === kept[key])) proposals.delete(id)
+  if (kept && sameSentProposal(kept, fields)) proposals.delete(id)
 }

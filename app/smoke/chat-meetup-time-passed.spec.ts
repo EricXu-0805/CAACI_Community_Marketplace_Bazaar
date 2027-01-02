@@ -57,12 +57,12 @@ type Thread = { answers: string[]; meetup: Record<string, unknown> }
 
 /* The seller proposed a meetup twelve hours ago for a time `hoursPast` hours
    before now; the reply window has twelve hours left. */
-async function openThread(page: Page, hoursPast: number, lang: Lang = 'en', refuseAccept = false): Promise<Thread> {
+async function openThread(page: Page, hoursPast: number, lang: Lang = 'en', refuseAccept = false, spot = 'Main Library'): Promise<Thread> {
   const now = Date.now()
   const proposed = new Date(now - 12 * HOUR).toISOString()
   const meetup = {
     id: MEETUP, conversation_id: CONV, item_id: ITEM, from_user: SELLER, to_user: ME,
-    spot: 'Main Library', meet_at: new Date(now - hoursPast * HOUR).toISOString(), status: 'pending',
+    spot, meet_at: new Date(now - hoursPast * HOUR).toISOString(), status: 'pending',
     parent_meetup_id: null, note: null, expires_at: new Date(now + 12 * HOUR).toISOString(),
     created_at: proposed, updated_at: proposed,
   }
@@ -318,8 +318,8 @@ test.describe('another time that was not sent', () => {
     test.use({ timezoneId: 'UTC' })
 
     // The other time is stored without changing the card, so the same sheet opens again. hold() keeps it unanswered until released.
-    async function rescheduleThread(page: Page) {
-      await openThread(page, 1)
+    async function rescheduleThread(page: Page, lang: Lang = 'en', spot?: string) {
+      await openThread(page, 1, lang, false, spot)
       let gate: Promise<void> | null = null
       await page.route('**/rest/v1/rpc/respond_to_meetup', async route => {
         if ((route.request().postDataJSON() as { p_action?: unknown }).p_action !== 'reschedule') return route.fallback()
@@ -451,6 +451,103 @@ test.describe('another time that was not sent', () => {
       await expect(sheet(page)).toHaveCount(0)
       await openSheet(page)
       await expect.poll(() => shown(page)).toEqual(blank)
+    })
+
+    /* A known spot shown in the label of the current language is the spot that was sent. */
+    test.describe('opened again while it was out with a known spot in the other language', () => {
+      const main = CAMPUS_SPOTS.find(spot => spot.id === 'main_library')!
+      // A sheet with nothing kept, as the English interface shows it.
+      const blankIn = (spot: string) => [spot, '', en['chat.meetupPickDate'], en['chat.meetupPickTime']]
+      // Sent and held, then the sheet is closed; the returned function lets the answer through.
+      async function sendHeld(page: Page, thread: { hold(): () => void }) {
+        const release = thread.hold()
+        const sent = page.waitForRequest(request => request.url().includes('/rpc/respond_to_meetup'))
+        await sheet(page).locator('.os-submit').click()
+        await sent
+        await tapBeside(page)
+        await expect(sheet(page)).toHaveCount(0)
+        return release
+      }
+
+      test('a spot stored in Chinese and rescheduled in English closes when it is stored', async ({ page }) => {
+        const thread = await rescheduleThread(page, 'en', main.zh)
+        await openSheet(page)
+        await expect.poll(() => shown(page)).toEqual(blankIn(main.zh))
+        await confirmPicker(page, sheet(page).locator('.mt-picker').nth(0))
+        await confirmPicker(page, sheet(page).locator('.mt-picker').nth(1))
+        const release = await sendHeld(page, thread)
+        await openSheet(page)
+        await expect(sheet(page).locator('input').nth(0)).toHaveValue(main.en)
+
+        const stored = answered(page)
+        release()
+        await stored
+        await expect(sheet(page)).toHaveCount(0)
+        await openSheet(page)
+        await expect.poll(() => shown(page)).toEqual(blankIn(main.zh))
+      })
+
+      test('a sheet sent in Chinese and opened unchanged in English closes when it is stored', async ({ page }) => {
+        const thread = await rescheduleThread(page, 'zh')
+        // The inbox reads the conversations page by page; the page after this one is empty.
+        await page.route('**/rest/v1/conversations?**', route => (
+          (route.request().headers().accept || '').includes('vnd.pgrst.object')
+            ? route.fallback()
+            : route.fulfill({ json: new URL(route.request().url()).searchParams.get('id')?.startsWith('gt.') ? [] : [CONVERSATION] })
+        ))
+        await openSheet(page)
+        await sheet(page).locator('.os-quick-chip', { hasText: union.zh }).click()
+        await sheet(page).locator('input').nth(1).fill('by the north door')
+        await confirmPicker(page, sheet(page).locator('.mt-picker').nth(0))
+        await confirmPicker(page, sheet(page).locator('.mt-picker').nth(1))
+        const [, note, date, time] = await shown(page)
+        const release = await sendHeld(page, thread)
+        await page.locator('.ch-back').click()
+        await expect(page.locator('.conv-item')).toBeVisible()
+        await page.goto('/#/pages/index/index')
+        await page.locator('.mh-lang').first().click()
+        await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+        await page.goto(`/#/pages/chat/index?id=${CONV}`)
+        await expect(page.locator('.meetup-card')).toBeVisible()
+        await openSheet(page)
+        await expect.poll(() => shown(page)).toEqual([union.en, note, date, time])
+
+        const stored = answered(page)
+        release()
+        await stored
+        await expect(sheet(page)).toHaveCount(0)
+        await openSheet(page)
+        await expect.poll(() => shown(page)).toEqual(blankIn(main.en))
+      })
+
+      test('control: a sheet given another note after it opened again stays open and keeps it', async ({ page }) => {
+        const thread = await rescheduleThread(page, 'en', main.zh)
+        await openSheet(page)
+        await sheet(page).locator('input').nth(1).fill('by the north door')
+        await confirmPicker(page, sheet(page).locator('.mt-picker').nth(0))
+        await confirmPicker(page, sheet(page).locator('.mt-picker').nth(1))
+        const release = await sendHeld(page, thread)
+        await openSheet(page)
+        await expect(sheet(page).locator('input').nth(0)).toHaveValue(main.en)
+        await sheet(page).locator('input').nth(1).fill('by the south door')
+        const changed = await shown(page)
+        expect(changed[1]).toBe('by the south door')
+
+        // The meetings are read again once the answer has been handled.
+        let released = false
+        const reread = page.waitForRequest(request => (
+          released && request.method() === 'GET' && new URL(request.url()).pathname.endsWith('/meetups')
+        ))
+        released = true
+        release()
+        await reread
+        await expect(sheet(page)).toBeVisible()
+        await expect.poll(() => shown(page)).toEqual(changed)
+        await tapBeside(page)
+        await expect(sheet(page)).toHaveCount(0)
+        await openSheet(page)
+        await expect.poll(() => shown(page)).toEqual(changed)
+      })
     })
   })
 })
