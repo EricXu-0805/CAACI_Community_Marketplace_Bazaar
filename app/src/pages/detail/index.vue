@@ -999,12 +999,32 @@ function resetDetailTranslation() {
 watch(lang, resetDetailTranslation)
 
 // An edit of this listing that was stored shows here at once, without reading the listing again.
-// The answer of the edit carries no profile of the seller.
+// Only what an edit can change is taken from it: an edit never changes the status, so the status and
+// the sale or reservation stay as this page has them, also one confirmed here while the edit's answer
+// was still out. The answer of the edit carries no profile of the seller.
 watch(savedListing, (saved) => {
   const shown = item.value
   if (!saved || !shown || saved.id !== shown.id) return
   const photosChanged = (saved.images || []).join('\n') !== (shown.images || []).join('\n')
-  item.value = { ...shown, ...saved, profile: shown.profile }
+  item.value = {
+    ...shown,
+    title: saved.title,
+    description: saved.description,
+    price: saved.price,
+    category: saved.category,
+    condition: saved.condition,
+    location: saved.location,
+    location_verified: saved.location_verified,
+    location_checked_at: saved.location_checked_at,
+    images: saved.images,
+    image_dimensions: saved.image_dimensions,
+    negotiable: saved.negotiable,
+    listing_details: saved.listing_details,
+    title_i18n: saved.title_i18n,
+    description_i18n: saved.description_i18n,
+    source_lang: saved.source_lang,
+    updated_at: saved.updated_at,
+  }
   resetDetailTranslation()
   currentImg.value = Math.min(currentImg.value, Math.max(0, imgs.value.length - 1))
   if (photosChanged || saved.description !== shown.description) descExpanded.value = false

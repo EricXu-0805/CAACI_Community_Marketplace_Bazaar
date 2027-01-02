@@ -326,6 +326,37 @@ test.describe('the listing page after its editor saved',()=>{
   await expect(page.locator('.info-card .title')).toHaveText(shown)
   await expect(page.locator('.page.text-only')).toBeVisible()
  })
+ test('a sale confirmed while a Save was out stays on the listing page beside what was saved',async({page})=>{
+  await fixture(page)
+  let saveOut=false,releaseSave!:()=>void
+  const saveHeld=new Promise<void>(resolve=>{releaseSave=resolve})
+  await page.route('**/rest/v1/items?**',async route=>{
+   if(route.request().method()==='PATCH'){saveOut=true;await saveHeld}
+   return route.fallback()
+  })
+  // One accepted offer to sell to; the sale can then still be taken back.
+  await page.route('**/rest/v1/rpc/get_item_sale_candidates',route=>route.fulfill({json:[{offer_id:'33333333-3333-4333-8333-000000000001',conversation_id:'33333333-3333-4333-8333-000000000002',counterparty_id:'33333333-3333-4333-8333-000000000003',counterparty_name:'Buyer',agreed_price:25,accepted_at:'2026-09-05T10:30:00Z'}]}))
+  await page.route('**/rest/v1/rpc/mark_item_sold',route=>route.fulfill({json:{...base,status:'sold'}}))
+  await page.route('**/rest/v1/rpc/undoable_item_sale',route=>route.fulfill({json:'2026-09-05T11:05:00.000001+00:00'}))
+  await page.goto(listingRoute);await openEditor(page,'en');await expect(editTitle(page)).toHaveValue(base.title)
+  await editTitle(page).fill(changed.title)
+  await saveEdit(page)
+  await expect.poll(()=>saveOut).toBe(true)
+  await page.goBack();await expect(page).toHaveURL(onListing)
+  const markSold=page.locator(`.chat-btn-confirm[aria-label="${say('en','profile.markSold')}"]:visible`)
+  const undo=page.locator(`.fav-btn[aria-label="${say('en','profile.undoSold')}"]:visible`)
+  await markSold.click()
+  await page.locator('uni-modal .uni-modal__btn_primary').click()
+  await expect(page.locator('.sold-overlay')).toBeVisible()
+  await expect(undo).toBeVisible()
+  const saved=page.waitForResponse(response=>response.request().method()==='PATCH'&&response.url().includes('/rest/v1/items'))
+  releaseSave()
+  await (await saved).finished()
+  await expect(page.locator('.info-card .title')).toHaveText(changed.title)
+  await expect(page.locator('.sold-overlay')).toBeVisible()
+  await expect(undo).toBeVisible()
+  await expect(markSold).toHaveCount(0)
+ })
 })
 test('leaving the listing editor by browser Back keeps a checked address and its receipt',async({page})=>{
  const requests=await fixture(page),token='33333333-3333-4333-8333-333333333333',now=Date.now()
