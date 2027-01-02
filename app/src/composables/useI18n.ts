@@ -12,6 +12,22 @@ export { SUPPORTED_LANGS, DEFAULT_LANG } from './i18n/types'
 
 const currentLang = ref<Lang>(DEFAULT_LANG)
 
+const uniLocale = (lang: Lang) => (lang === 'zh' ? 'zh-Hans' : 'en')
+
+// #ifdef H5
+/*
+ * uni takes the language of its own words (the Cancel of a menu, the buttons of a dialog) from this key when the
+ * app is created, before any setup of ours runs, and falls back to the browser's language. uni.setLocale writes
+ * the same key, but only once the app stands. So it is written here, when this module is imported, from the
+ * language ensureLangInit will choose. A browser that refuses the write keeps uni's own choice.
+ */
+try {
+  if (typeof localStorage !== 'undefined') {
+    localStorage.setItem('UNI_LOCALE', uniLocale(coerceLang(localStorage.getItem('lang')) || detectSystemLang()))
+  }
+} catch {}
+// #endif
+
 /*
  * Lang resolution is deferred until the FIRST useI18n() call, not run
  * at module-import time. On mp-weixin, modules are imported during
@@ -105,7 +121,7 @@ export function syncActiveAccountEmailLanguage(): Promise<void> {
 /* Keep uni-app's own locale in step — otherwise the built-in chrome
    (showModal 确定/取消 vs OK/Cancel buttons) ignores the app language. */
 function syncUniLocale(lang: Lang) {
-  try { uni.setLocale(lang === 'zh' ? 'zh-Hans' : 'en') } catch {}
+  try { uni.setLocale(uniLocale(lang)) } catch {}
   // #ifdef H5
   /*
    * index.html declares lang="en" statically, and says why: the CSP allows no

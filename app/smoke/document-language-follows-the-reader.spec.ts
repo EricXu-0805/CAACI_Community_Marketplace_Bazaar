@@ -149,3 +149,55 @@ test.describe('the terms and the consent page change language on a phone', () =>
     await expect(page.locator(`[aria-label="${en['a11y.langToggle']}"]`).filter({ visible: true })).toHaveCount(1)
   })
 })
+
+// D-78 item 28: uni's own words (the Cancel of a menu, the buttons of a dialog) are in the app's language.
+test.describe('uni follows the language of the app', () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+  const lastRowOfMenu = async (page: import('@playwright/test').Page, saved: string | null) => {
+    await page.addInitScript((lang) => {
+      localStorage.setItem('welcomed', '1')
+      if (lang) localStorage.setItem('lang', lang)
+    }, saved)
+    await page.goto('/#/pages/index/index', { waitUntil: 'networkidle' })
+    // Not returned: the menu's promise settles only when it is closed.
+    await page.evaluate(() => { (window as any).uni.showActionSheet({ itemList: ['Alpha', 'Beta'] }) })
+    const rows = page.locator('.uni-actionsheet__cell').filter({ visible: true })
+    await expect(rows.first()).toHaveText('Alpha')
+    return rows.last()
+  }
+
+  test.describe('a Traditional Chinese browser', () => {
+    test.use({ locale: 'zh-TW' })
+    test('with nothing saved, the app is in English and so is the Cancel of a menu', async ({ page }) => {
+      const cancel = await lastRowOfMenu(page, null)
+      await expect.poll(() => docLang(page)).toBe('en')
+      await expect(cancel).toHaveText('Cancel')
+    })
+    test('a saved language wins over the browser', async ({ page }) => {
+      const cancel = await lastRowOfMenu(page, 'zh')
+      await expect.poll(() => docLang(page)).toBe('zh')
+      await expect(cancel).toHaveText('\u53d6\u6d88')
+    })
+    test('when the browser refuses to store uni\'s language, uni keeps the browser\'s words and the app still opens', async ({ page }) => {
+      await page.addInitScript(() => {
+        const setItem = Storage.prototype.setItem
+        Storage.prototype.setItem = function (key: string, value: string) {
+          if (key === 'UNI_LOCALE') throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
+          return setItem.call(this, key, value)
+        }
+      })
+      const cancel = await lastRowOfMenu(page, null)
+      await expect.poll(() => docLang(page)).toBe('en')
+      await expect(cancel).toHaveText('\u53d6\u6d88')
+    })
+  })
+
+  test.describe('a Simplified Chinese browser', () => {
+    test.use({ locale: 'zh-CN' })
+    test('with nothing saved, the Cancel of a menu is in Chinese', async ({ page }) => {
+      const cancel = await lastRowOfMenu(page, null)
+      await expect.poll(() => docLang(page)).toBe('zh')
+      await expect(cancel).toHaveText('\u53d6\u6d88')
+    })
+  })
+})
