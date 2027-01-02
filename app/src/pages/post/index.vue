@@ -1536,15 +1536,16 @@ async function rereadReplies(current: () => boolean): Promise<number | 'gone' | 
 }
 
 // Back on the topic from another page, what was written and changed meanwhile is shown (D-78 item 20). Not the first time
-// the page shows, when it reads the topic itself, nor while it loads, after a read that failed (that has its retry), or
-// while a reply is being sent or looked for.
+// the page shows, when it reads the topic itself, nor while it loads, after a read that failed (that has its retry), for a
+// topic whose author the reader has blocked (the page shows none of it), or while a reply is being sent or looked for.
 let shownBefore = false
 onShow(() => {
   if (!shownBefore) {
     shownBefore = true
     return
   }
-  if (!post.value || loading.value || loadingComments.value || loadError.value || commentsError.value || submitting.value) return
+  if (!post.value || loading.value || loadingComments.value || loadError.value || commentsError.value || authorBlocked.value
+    || submitting.value) return
   const shown = repliesShown()
   void rereadReplies(shown).then(read => {
     // Removed or hidden meanwhile: the page says which, as on opening.

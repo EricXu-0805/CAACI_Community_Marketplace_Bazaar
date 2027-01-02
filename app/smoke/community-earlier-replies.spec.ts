@@ -1396,6 +1396,25 @@ test.describe('what the page itself does to the reply box', () => {
   }
 })
 
+/*
+ * D-78 item 20: what the return to a topic does not read again. A topic whose author the reader has blocked shows none
+ * of it.
+ */
+test.describe('back on a topic, what is not read again', () => {
+  test('back on a topic after blocking its author on their profile, its replies are not read again', async ({ page }) => {
+    const { server, box } = await openReplies(page, false, postId => replies(postId, 2), async () => {
+      await serveBlockedAuthor(page, AUTHOR, false)
+      await serveProfiles(page)
+    })
+    await blockOnProfile(page, AUTHOR)
+    const unblock = page.getByRole('button', { name: text('plaza.unblock'), exact: true })
+    await expect(unblock).toBeVisible()
+    await unblock.click()
+    await expect(box).toBeVisible()
+    expect(server.reads).toEqual(['newest'])
+  })
+})
+
 // Counts on <html> the answers of one table with one status that the page has read. What the page does with such an
 // answer follows before the next look.
 async function countAnswersRead(page: Page, table: string, status: number) {
