@@ -400,8 +400,16 @@ test.describe('profile moderation', () => {
       const answer = await removed
       return { f, pane, answer, readsBefore, reads: () => reads }
     }
-    // Two frames: what the answer started has been drawn by then.
-    const drawn = (page: Page) => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+    /* Later, a page opened over the inbox and closed again: the right column is drawn anew and asks for
+       the conversation once more. Whatever the answer before it started has been asked for by then. */
+    async function laterRead(page: Page) {
+      const read = page.waitForResponse(response => (
+        (response.request().headers().accept || '').includes('vnd.pgrst.object') && new URL(response.url()).pathname.endsWith('/conversations')
+      ))
+      await page.evaluate(id => (window as any).uni.navigateTo({ url: `/pages/seller/index?id=${id}` }), PEER)
+      await page.locator('.secondary-page--seller .back-btn').click()
+      await read
+    }
 
     test('the right column shows the message box again', async ({ page }) => {
       const { f, pane, answer } = await unblockLeftBehind(page)
@@ -414,20 +422,21 @@ test.describe('profile moderation', () => {
     test('control: a refused unblock leaves it closed', async ({ page }) => {
       const { pane, answer, readsBefore, reads } = await unblockLeftBehind(page, { refuseUnblock: true })
       expect(answer.status()).toBe(503)
-      await drawn(page)
       await expect(pane.locator('.cu-title')).toHaveText(en['chat.unavailableTitle'])
       await expect(pane.locator('.msg-input textarea')).toHaveCount(0)
-      expect(reads()).toBe(readsBefore)
+      await laterRead(page)
+      expect(reads()).toBe(readsBefore + 1)
     })
 
     test('a conversation that is gone is asked for once more and stays closed', async ({ page }) => {
       const { pane, answer, readsBefore, reads } = await unblockLeftBehind(page, { gone: true })
       expect(answer.ok()).toBe(true)
       await expect.poll(reads).toBe(readsBefore + 1)
-      await drawn(page)
+      // The closed state is drawn again once that answer has been handled.
       await expect(pane.locator('.cu-title')).toHaveText(en['chat.unavailableTitle'])
       await expect(pane.locator('.msg-input textarea')).toHaveCount(0)
-      expect(reads()).toBe(readsBefore + 1)
+      await laterRead(page)
+      expect(reads()).toBe(readsBefore + 2)
     })
   })
 

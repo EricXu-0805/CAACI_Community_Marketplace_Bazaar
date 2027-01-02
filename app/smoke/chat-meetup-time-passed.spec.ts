@@ -53,7 +53,7 @@ const CONVERSATION = {
   buyer: ME_PROFILE, seller: SELLER_PROFILE,
 }
 
-type Thread = { answers: string[] }
+type Thread = { answers: string[]; meetup: Record<string, unknown> }
 
 /* The seller proposed a meetup twelve hours ago for a time `hoursPast` hours
    before now; the reply window has twelve hours left. */
@@ -117,7 +117,7 @@ async function openThread(page: Page, hoursPast: number, lang: Lang = 'en', refu
 
   await page.goto(`/#/pages/chat/index?id=${CONV}`, { waitUntil: 'networkidle' })
   await expect(page.locator('.meetup-card')).toBeVisible({ timeout: 15_000 })
-  return { answers }
+  return { answers, meetup }
 }
 
 const answered = (page: Page) => page.waitForRequest(request => request.url().includes('/rpc/respond_to_meetup'))
@@ -184,6 +184,8 @@ for (const lang of ['en', 'zh'] as const) {
 
 /* An answer to a meeting that the server stored is shown as done, also when the read after it fails. */
 test.describe('a meeting answer stored before the next read fails', () => {
+  // Only a good read after the answer carries this note: once the card shows it, that read has been handled.
+  const READ_NOTE = 'by the north door'
   // The first read of the meetings asked for after the answer, with its status.
   async function readAfterAnswer(page: Page, thread: Thread, fails: boolean): Promise<number> {
     if (fails) {
@@ -193,6 +195,10 @@ test.describe('a meeting answer stored before the next read fails', () => {
           status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'unavailable' }),
           headers: { 'Retry-After': '0', 'Access-Control-Expose-Headers': 'Retry-After' },
         })
+        : route.fallback()))
+    } else {
+      await page.route('**/rest/v1/meetups?**', route => (thread.answers.length
+        ? route.fulfill({ json: [{ ...thread.meetup, note: READ_NOTE }] })
         : route.fallback()))
     }
     const request = await page.waitForRequest(request => (
@@ -224,8 +230,7 @@ test.describe('a meeting answer stored before the next read fails', () => {
     await card.locator('.oc-accept').click()
     expect(await read).toBe(200)
     await expect(card.locator('.oc-status')).toHaveText(en['chat.meetupStatus.accepted'])
-    // Two frames: a notice caused by the read has been drawn by then.
-    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+    await expect(card.locator('.oc-note')).toHaveText(READ_NOTE)
     await expect(page.getByText(en['chat.doneRefreshPending'])).toHaveCount(0)
   })
 })

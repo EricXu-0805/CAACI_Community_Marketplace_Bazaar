@@ -119,6 +119,8 @@ test.describe('an answer stored before the next read fails', () => {
     status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'unavailable' }),
     headers: { 'Retry-After': '0', 'Access-Control-Expose-Headers': 'Retry-After' },
   }
+  // Only a good read after the write carries this note: once the card shows it, that read has been handled.
+  const READ_NOTE = 'pickup after class'
 
   async function answered(page: Page, lang: 'zh' | 'en', options: { refuse?: string; readFails?: boolean; accepted?: boolean } = {}) {
     const f = await dealFixture(page, { lang, owner: true, accepted: options.accepted ?? false })
@@ -147,7 +149,7 @@ test.describe('an answer stored before the next read fails', () => {
       }
       await route.fulfill({ json: [{
         id: OFFER, conversation_id: CONV, item_id: ITEM, from_user: BUYER, to_user: SELLER, price: 75,
-        status: stored === 'sold' ? 'accepted' : stored, parent_offer_id: null, note: null,
+        status: stored === 'sold' ? 'accepted' : stored, parent_offer_id: null, note: READ_NOTE,
         created_at: '2027-01-12T17:00:00Z', updated_at: '2027-01-12T18:00:00Z', expires_at: '2027-01-13T17:00:00Z',
       }] })
       readAfterWrite(200)
@@ -156,9 +158,6 @@ test.describe('an answer stored before the next read fails', () => {
     await expect(page.locator('.offer-card')).toBeVisible()
     return { ...f, nextRead }
   }
-
-  // Two frames: a notice caused by the read has been drawn by then.
-  const drawn = (page: Page) => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
 
   for (const lang of ['zh', 'en'] as const) {
     const copy = messages[lang]!
@@ -199,7 +198,7 @@ test.describe('an answer stored before the next read fails', () => {
       await page.locator('.oc-accept').click()
       expect(await nextRead).toBe(200)
       await expect(page.locator('.offer-card .oc-status')).toHaveText(copy['chat.offerStatus.accepted'])
-      await drawn(page)
+      await expect(page.locator('.offer-card .oc-note')).toHaveText(READ_NOTE)
       await expect(page.getByText(copy['chat.doneRefreshPending'])).toHaveCount(0)
     })
   }
