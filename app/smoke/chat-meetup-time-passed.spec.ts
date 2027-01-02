@@ -309,4 +309,84 @@ test.describe('another time that was not sent', () => {
     await expect(sheet(page).locator('input').nth(0)).toHaveValue(union.en)
     await expect(sheet(page).locator('.os-quick-chip', { hasText: union.en })).toHaveAttribute('aria-pressed', 'true')
   })
+
+  /* What was sent is no longer kept. */
+  test.describe('and then sent', () => {
+    // A picker opens on the device's own date and time. Read as campus time, that is hours from now,
+    // so the composer sends it as it stands.
+    test.use({ timezoneId: 'UTC' })
+
+    // The other time is stored without changing the card, so the same sheet opens again. hold() keeps it unanswered until released.
+    async function rescheduleThread(page: Page) {
+      await openThread(page, 1)
+      let gate: Promise<void> | null = null
+      await page.route('**/rest/v1/rpc/respond_to_meetup', async route => {
+        if ((route.request().postDataJSON() as { p_action?: unknown }).p_action !== 'reschedule') return route.fallback()
+        if (gate) await gate
+        await route.fulfill({ json: { id: '66666666-6666-4666-8666-666666666666', status: 'pending' } })
+      })
+      return {
+        hold() {
+          let open!: () => void
+          gate = new Promise<void>(done => { open = done })
+          return () => { gate = null; open() }
+        },
+      }
+    }
+    // Spot, note, date and time as the sheet shows them.
+    const shown = (page: Page) => Promise.all([
+      sheet(page).locator('input').nth(0).inputValue(),
+      sheet(page).locator('input').nth(1).inputValue(),
+      sheet(page).locator('.mt-picker-label').nth(0).innerText(),
+      sheet(page).locator('.mt-picker-label').nth(1).innerText(),
+    ])
+    async function fill(page: Page) {
+      await sheet(page).locator('.os-quick-chip', { hasText: grainger.en }).click()
+      await sheet(page).locator('input').nth(1).fill('by the north door')
+      await confirmPicker(page, sheet(page).locator('.mt-picker').nth(0))
+      await confirmPicker(page, sheet(page).locator('.mt-picker').nth(1))
+    }
+    const answered = (page: Page) => page.waitForResponse(response => response.url().includes('/rpc/respond_to_meetup'))
+
+    test('a sent meeting sheet opens as it did before anything was kept', async ({ page }) => {
+      await rescheduleThread(page)
+      await openSheet(page)
+      const blank = await shown(page)
+      await fill(page)
+      const filled = await shown(page)
+      await tapBeside(page)
+      await openSheet(page)
+      await expect.poll(() => shown(page)).toEqual(filled)
+
+      const stored = answered(page)
+      await sheet(page).locator('.os-submit').click()
+      await stored
+      await expect(sheet(page)).toHaveCount(0)
+      await openSheet(page)
+      await expect.poll(() => shown(page)).toEqual(blank)
+    })
+
+    test('a meeting sheet opened again while it was out closes when it is stored', async ({ page }) => {
+      const thread = await rescheduleThread(page)
+      await openSheet(page)
+      const blank = await shown(page)
+      await fill(page)
+      const filled = await shown(page)
+      const release = thread.hold()
+      const sent = page.waitForRequest(request => request.url().includes('/rpc/respond_to_meetup'))
+      await sheet(page).locator('.os-submit').click()
+      await sent
+      await tapBeside(page)
+      await expect(sheet(page)).toHaveCount(0)
+      await openSheet(page)
+      await expect.poll(() => shown(page)).toEqual(filled)
+
+      const stored = answered(page)
+      release()
+      await stored
+      await expect(sheet(page)).toHaveCount(0)
+      await openSheet(page)
+      await expect.poll(() => shown(page)).toEqual(blank)
+    })
+  })
 })
