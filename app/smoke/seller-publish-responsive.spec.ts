@@ -15,6 +15,7 @@ const PEER = '22222222-2222-4222-8222-222222222222'
 const ITEM = '33333333-3333-4333-8333-333333333333'
 const CONV = '44444444-4444-4444-8444-444444444444'
 const POST = '55555555-5555-4555-8555-555555555555'
+const OTHER = '66666666-6666-4666-8666-666666666666'
 const profile = { id: ME, nickname: 'Demo buyer', avatar_url: null, bio: '', location: 'UIUC', tos_version: CURRENT_CONSENT_VERSION, suspension_level: 0, suspended_until: null, created_at: '2026-08-01T00:00:00Z' }
 const peer = { ...profile, id: PEER, nickname: 'Demo seller' }
 const item = { id: ITEM, user_id: PEER, title: 'Study desk', description: 'Desk with adjustable legs. Pickup after class.', price: 35, category: 'furniture', listing_type: 'sell', condition: 'good', status: 'active', images: [], image_dimensions: [], location: 'UIUC', created_at: '2026-09-01T00:00:00Z', profile: peer, view_count: 1, favorite_count: 0 }
@@ -84,6 +85,28 @@ async function countQuestions(page: Page) {
     }
   })
   return () => page.evaluate(() => (window as unknown as { __asked: number }).__asked)
+}
+
+/* Another member the reader blocked, who is in no conversation here. The block list is read once, at the
+   start, before anybody else is blocked; lifting this block is answered here. */
+async function blockAnother(page: Page) {
+  let blocked = true
+  await page.route('**/rest/v1/blocks?**', route => {
+    const request = route.request(), url = new URL(request.url())
+    if (request.method() === 'GET') return route.fulfill({ json: blocked ? [{ blocker_id: ME, blocked_id: OTHER }] : [] })
+    if (request.method() !== 'DELETE' || url.searchParams.get('blocked_id') !== `eq.${OTHER}`) return route.fallback()
+    blocked = false
+    return route.fulfill({ status: 204 })
+  })
+}
+
+// The reader lifts the block of that other member.
+async function unblockAnother(page: Page) {
+  await page.evaluate(async id => {
+    const modulePath = '/src/composables/useModeration.ts'
+    const { useModeration } = await import(modulePath)
+    await useModeration().unblockUser(id)
+  }, OTHER)
 }
 
 async function capture(page: Page, name: string) {
@@ -437,6 +460,61 @@ test.describe('profile moderation', () => {
       await expect(pane.locator('.msg-input textarea')).toHaveCount(0)
       await laterRead(page)
       expect(reads()).toBe(readsBefore + 2)
+    })
+  })
+
+  /* A chat the server closed because the other member blocked the reader stays closed, without a
+     second notice, when the reader lifts a block of somebody else. */
+  test.describe('a chat the other member closed', () => {
+    const unavailable = (response: { status(): number; url(): string }) => (
+      response.status() === 406 && new URL(response.url()).pathname.endsWith('/conversations')
+    )
+
+    async function closedChat(page: Page) {
+      await page.setViewportSize({ width: 1280, height: 800 })
+      const f = await fixture(page)
+      f.conversations.push({ id: CONV, buyer_id: ME, seller_id: PEER, buyer: profile, seller: peer, item: null, is_direct: true })
+      await blockAnother(page)
+      // The server answers the conversation as PostgREST does when it has no row.
+      await page.route('**/rest/v1/conversations?**', route => (
+        (route.request().headers().accept || '').includes('vnd.pgrst.object')
+          ? route.fulfill({ status: 406, contentType: 'application/json', body: JSON.stringify({
+            code: 'PGRST116', details: 'The result contains 0 rows', hint: null, message: 'JSON object requested, multiple (or no) rows returned',
+          }) })
+          : route.fallback()
+      ))
+      await page.goto('/#/pages/messages/index')
+      await expect(page.locator('.conv-item')).toBeVisible()
+      await page.evaluate(() => {
+        const host = window as unknown as { uni: { showToast: (options: { title?: string }) => unknown }; __toasts: string[] }
+        host.__toasts = []
+        const show = host.uni.showToast
+        host.uni.showToast = options => { host.__toasts.push(String(options?.title ?? '')); return show.call(host.uni, options) }
+      })
+      const answered = page.waitForResponse(unavailable)
+      await page.locator('.conv-item').click()
+      await answered
+      const pane = page.locator('.msg-thread-pane')
+      await expect(pane.locator('.cu-title')).toHaveText(en['chat.unavailableTitle'])
+      const notices = async () => (await page.evaluate(() => (window as unknown as { __toasts: string[] }).__toasts))
+        .filter(title => title === en['chat.unavailableTitle'])
+      return { pane, notices }
+    }
+
+    test('control: opening it says it is unavailable', async ({ page }) => {
+      const { notices } = await closedChat(page)
+      expect(await notices()).toHaveLength(1)
+    })
+
+    test('a block of somebody else lifted leaves it closed without a second notice', async ({ page }) => {
+      const { pane, notices } = await closedChat(page)
+      const askedAgain = page.waitForResponse(unavailable)
+      await unblockAnother(page)
+      await askedAgain
+      // The closed state is drawn again once that answer has been handled.
+      await expect(pane.locator('.cu-title')).toHaveText(en['chat.unavailableTitle'])
+      await expect(pane.locator('.msg-input textarea')).toHaveCount(0)
+      expect(await notices()).toHaveLength(1)
     })
   })
 

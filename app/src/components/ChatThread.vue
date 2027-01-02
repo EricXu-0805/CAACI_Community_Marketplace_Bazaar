@@ -651,6 +651,8 @@ let conversationSetupStarted = false
 // The server refused this conversation; a block lifted since then owes it another try.
 let closedByServer = false
 let reopenOwed = false
+// Set while that retry runs: refused again, the conversation stays closed without a second notice.
+let quietRefusal = false
 const convPinned = ref(false)
 const convMuted = ref(false)
 let unsubscribe: (() => void) | null = null
@@ -728,6 +730,7 @@ function resetThreadPrivateState() {
   conversationSetupStarted = false
   closedByServer = false
   reopenOwed = false
+  quietRefusal = false
   teardownThreadSubscriptions()
   resetOffers()
   resetMeetups()
@@ -786,12 +789,14 @@ watch(() => !!otherUserId.value && blockedIds.value.has(otherUserId.value), bloc
 
 /* The server also refuses a conversation while a block of it still stands, so
    a conversation it closed is asked for again once a block is lifted: at once
-   while this page is in front, else when it is shown (onPageShow). */
+   while this page is in front, else when it is shown (onPageShow). Refused
+   again, it stays closed and says nothing more. */
 function retryClosedByServer() {
   closedByServer = false
   reopenOwed = false
   conversationSetupStarted = false
-  void retryConversationAccess()
+  quietRefusal = true
+  void retryConversationAccess().finally(() => { quietRefusal = false })
 }
 
 watch(() => blockedIds.value.size, (size, before) => {
@@ -1140,6 +1145,7 @@ async function initializeConversationAfterGate() {
         reportBackgroundFailure('chat.fetchConversationDetail', error)
       } else {
         closedByServer = true
+        if (quietRefusal) return
       }
       uni.showToast({ title: t('chat.unavailableTitle'), icon: 'none' })
       return
