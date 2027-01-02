@@ -932,8 +932,8 @@ const visiblePosts = computed(() => selectedCategory.value
 // 关注的人 without an account: there is nobody to follow, so the tab asks to sign in.
 const followingSignedOut = computed(() => activeTab.value === 'following' && !isLoggedIn.value)
 
-// Pages read without a scroll in between (loadAtEnd). Ten in a row is where it stops: a list that never
-// grows, all of it by people the reader has blocked, must not read on for ever.
+// Pages read without a scroll in between, the first page of the list counted. Ten in a row is where it stops: a list
+// that never grows, all of it by people the reader has blocked, must not read on for ever.
 let pagesWithoutScroll = 0
 // Every read of the list goes through here, so the tab, the board filter and the search stay in step.
 async function loadFeed(page = 0) {
@@ -962,7 +962,10 @@ async function loadFeed(page = 0) {
     category: selectedCategory.value ?? undefined, authors,
   })
   // A first page that does not fill the window gets no scroll, so nothing else would ask for the next one.
-  if (page === 0 && loaded) loadAtEnd()
+  if (page === 0 && loaded) {
+    pagesWithoutScroll += 1
+    loadAtEnd()
+  }
   return loaded
 }
 function selectCategory(category: PostCategory | null) {

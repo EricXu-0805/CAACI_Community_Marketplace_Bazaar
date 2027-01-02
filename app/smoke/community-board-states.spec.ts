@@ -501,3 +501,40 @@ test.describe('a first page that fills the phone window', () => {
     expect(state.requests).toEqual([0])
   })
 })
+
+// D-78 item 26 b: without a scroll the list reads at most ten pages in a row, the first one counted.
+test.describe('a list whose pages never fill a tall window', () => {
+  test.use({
+    viewport: { width: 1280, height: 2400 }, screen: { width: 1280, height: 2400 },
+    deviceScaleFactor: 1, isMobile: false, hasTouch: false,
+  })
+
+  test('it stops after ten pages, and a scroll reads on', async ({ page }) => {
+    // Fifteen pages, each with two topics the reader sees and the rest by someone the reader blocked.
+    const rows = Array.from({ length: 300 }, (_, i) => topic(200 + i, 'campus-life', `Topic ${i + 1}`,
+      i % 20 < 2 ? {} : { user_id: STRANGER.id, profile: STRANGER }))
+    const state = feed(rows)
+    state.blocked = [STRANGER.id]
+    await watchListReads(page)
+    await open(page, '?view=all', state, { signedIn: true })
+    await expect(page.locator('.topic-row').first()).toBeVisible()
+    // Each look at the end of the list starts one more read: settle until a few looks in a row start none.
+    let reads = -1, quiet = 0
+    for (let round = 0; round < 40 && quiet < 3; round += 1) {
+      await listSettled(page)
+      quiet = state.requests.length === reads ? quiet + 1 : 0
+      reads = state.requests.length
+    }
+    expect(state.requests).toEqual(Array.from({ length: 10 }, (_, i) => i * 20))
+    await expect(page.locator('.topic-row')).toHaveCount(20)
+    expect(await feedFilled(page)).toBe(false)
+    // A shorter window the rows now overflow: a scroll to its end reads the next page.
+    await page.setViewportSize({ width: 1280, height: 700 })
+    await expect.poll(async () => {
+      await scrollFeedToEnd(page)
+      await listSettled(page)
+      return state.requests.length
+    }, { timeout: 15_000 }).toBeGreaterThan(10)
+    expect(state.requests[10]).toBe(200)
+  })
+})
