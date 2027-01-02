@@ -1673,3 +1673,36 @@ test.describe('back on a topic that is gone', () => {
     })
   }
 })
+
+// A text left in the box of a topic found gone on the return keeps the reply it answers, for when the topic is back.
+test.describe('back on a topic that is gone, the reply being written', () => {
+  for (const picked of [true, false]) {
+    test(`${picked ? 'still answers the reply it was written to once the topic is back' : 'control: written to the topic, still goes to the topic once it is back'}`, async ({ page }) => {
+      const fixture = await installTopicFixture(page)
+      fixture.topic.comment_count = 2
+      await serveReplyPages(page, replies(TOPIC.id, 2))
+      await serveProfiles(page)
+      await page.goto(topicUrl(), { waitUntil: 'networkidle' })
+      if (picked) await page.locator(`[id="reply-${replyId(2)}"] .cs-reply-btn`).click()
+      await page.locator('.input-wrapper textarea').fill(TYPED)
+      await expect(page.locator('.reply-bar')).toHaveCount(picked ? 1 : 0)
+      await navigateTo(page, `/pages/seller/index?id=${AUTHOR}`)
+      const theirs = page.locator('.secondary-page--seller')
+      await expect(theirs.locator('.back-btn')).toBeVisible()
+      fixture.topic.visible = false
+      fixture.state = 'hidden'
+      await theirs.locator('.back-btn').click()
+      await expect(page.locator('[data-test=hidden-notice]')).toBeVisible()
+      const dialog = page.locator('uni-modal').filter({ visible: true })
+      await dialog.locator('.uni-modal__btn_default').click()
+      await expect(dialog).toHaveCount(0)
+
+      fixture.topic.visible = true
+      fixture.state = 'active'
+      await page.reload({ waitUntil: 'networkidle' })
+      await expect(page.locator('.input-wrapper textarea')).toHaveValue(TYPED)
+      if (picked) await expect(page.locator('.reply-bar')).toHaveText(replyingTo('@Topic Author'))
+      else await expect(page.locator('.reply-bar')).toHaveCount(0)
+    })
+  }
+})

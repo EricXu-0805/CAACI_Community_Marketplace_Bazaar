@@ -1416,7 +1416,7 @@ async function loadPostForCurrentAccount() {
       commentText.value = kept.text
       returnedReplyToId.value = kept.replyToId ?? ''
     } else if (commentText.value) {
-      writeKept(keepToken, keptReplyId(), { text: commentText.value, replyToId: returnedReplyToId.value || null })
+      writeKept(keepToken, keptReplyId(), { text: commentText.value, replyToId: replyTo.value?.id || returnedReplyToId.value || null })
     }
     // The replies are asked for along with the topic, not after it, so opening a topic does not
     // wait on two requests in a row. Their answer is read further down, under a topic that is

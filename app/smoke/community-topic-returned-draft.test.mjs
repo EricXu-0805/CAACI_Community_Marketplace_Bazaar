@@ -46,7 +46,7 @@ function topicPage({ topic = TOPIC, draft = { kind: 'reply', postId: TOPIC.id, t
     postId: Vue.ref(''), post: Vue.ref(null), comments: Vue.ref([]), earlierComments: Vue.ref('end'),
     loading: Vue.ref(true), loadingComments: Vue.ref(false), loadError: Vue.ref(false), commentsError: Vue.ref(false),
     goneState: Vue.ref(null), ownHidden: Vue.ref(null), postLoadEpoch: 0, commentsLoadEpoch: 0, pageMounted: true,
-    commentText: Vue.ref(''), returnedReplyToId: Vue.ref(''), anchorQuery: { at: '', id: '' },
+    commentText: Vue.ref(''), replyTo: Vue.ref(null), returnedReplyToId: Vue.ref(''), anchorQuery: { at: '', id: '' },
     lang: Vue.ref('en'), t: key => key, awaitAuthReady: async () => {}, ensureBlockedLoaded: async () => ({ ok: true }),
     // What the server says about the topic: the row, nothing, or a failure.
     fetchPost: async () => { if (h.topic instanceof Error) throw h.topic; return h.topic },
