@@ -421,6 +421,30 @@ for (const size of [PHONE, DESKTOP]) {
 const feedFilled = (page: Page) => page.locator('#plaza-feed-panel').evaluate(root =>
   root.querySelector('.posts')!.getBoundingClientRect().bottom > root.getBoundingClientRect().bottom + 50)
 
+// The page looks at the end of the list 250 ms after each page has arrived (loadAtEnd). With the clock installed
+// before the page opens, listSettled runs that look at once and waits until what it asked for has been answered.
+// A read of the list waits for the auth client's lock before it is sent, so a lock held or waited for counts too.
+async function watchListReads(page: Page) {
+  await page.clock.install()
+  await page.addInitScript(() => {
+    const host = window as unknown as { __listReads: number }
+    const send = window.fetch
+    host.__listReads = 0
+    window.fetch = (input, init) => {
+      if (!String(input instanceof Request ? input.url : input).includes('/rest/v1/posts?')) return send.call(window, input, init)
+      host.__listReads += 1
+      return send.call(window, input, init).finally(() => { host.__listReads -= 1 })
+    }
+  })
+}
+async function listSettled(page: Page) {
+  await page.clock.runFor(300)
+  await expect.poll(() => page.evaluate(async () => {
+    const { held = [], pending = [] } = await navigator.locks.query()
+    return held.length + pending.length + (window as unknown as { __listReads: number }).__listReads
+  })).toBe(0)
+}
+
 test.describe('a first page that does not fill a tall window', () => {
   test.use({
     viewport: { width: 1280, height: 2400 }, screen: { width: 1280, height: 2400 },
@@ -429,10 +453,15 @@ test.describe('a first page that does not fill a tall window', () => {
 
   test('the list reads on until the window is full, and a scroll reads the rest', async ({ page }) => {
     const state = feed(MANY)
+    // A read past the second page would fail and leave the rows as they are: only the reads show it.
+    state.failFrom = 40
+    await watchListReads(page)
     await open(page, '?view=all', state)
     await expect(page.locator('.topic-row')).toHaveCount(40)
     expect(await feedFilled(page)).toBe(true)
+    await listSettled(page)
     expect(state.requests).toEqual([0, 20])
+    state.failFrom = Infinity
     await expect.poll(async () => {
       await scrollFeedToEnd(page)
       return page.locator('.topic-row').count()
@@ -441,13 +470,17 @@ test.describe('a first page that does not fill a tall window', () => {
   })
 
   test('a first page only by someone the reader blocked goes on to the topics of the next', async ({ page }) => {
-    const hidden = Array.from({ length: 20 }, (_, i) => topic(200 + i, 'campus-life', `Topic ${i + 1}`, { user_id: STRANGER.id, profile: STRANGER }))
-    const state = feed([...hidden, ...SETTLING])
+    // Newer than every topic of MANY, so they are the whole first page; MANY then fills the window with more to come.
+    const hidden = Array.from({ length: 20 }, (_, i) => topic(50 + i, 'campus-life', `Topic ${i + 1}`, { user_id: STRANGER.id, profile: STRANGER }))
+    const state = feed([...hidden, ...MANY])
     state.blocked = [STRANGER.id]
+    state.failFrom = 60
+    await watchListReads(page)
     await open(page, '?view=all', state, { signedIn: true })
-    await expect(page.locator('.topic-row')).toHaveCount(5)
-    await expect(page.locator('.topic-row .tr-author')).toHaveText(Array(5).fill(AUTHOR.nickname))
-    expect(state.requests).toEqual([0, 20])
+    await expect(page.locator('.topic-row')).toHaveCount(40)
+    await expect(page.locator('.topic-row .tr-author')).toHaveText(Array(40).fill(AUTHOR.nickname))
+    await listSettled(page)
+    expect(state.requests).toEqual([0, 20, 40])
   })
 })
 
@@ -459,9 +492,12 @@ test.describe('a first page that fills the phone window', () => {
 
   test('control: the list reads one page', async ({ page }) => {
     const state = feed(MANY)
+    state.failFrom = 20
+    await watchListReads(page)
     await open(page, '?view=all', state)
     await expect(page.locator('.topic-row')).toHaveCount(20)
     expect(await feedFilled(page)).toBe(true)
+    await listSettled(page)
     expect(state.requests).toEqual([0])
   })
 })
