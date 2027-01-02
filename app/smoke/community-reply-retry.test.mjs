@@ -134,7 +134,7 @@ function page(path) {
     ...api, ...account, ...mutation, currentUser, lang: Vue.ref('en'), t: key => key, blockedIds: Vue.ref(new Set()),
     awaitAuthReady: async () => {}, requireAuth: () => true,
     post: Vue.ref(post()), commentingPost: Vue.ref(api.posts.value[0]),
-    plazaAccountEpoch: 0, commentSheetEpoch: 0, commentListEpoch: 0, postLoadEpoch: 0,
+    plazaAccountEpoch: 0, commentSheetEpoch: 0, commentListEpoch: 0, postLoadEpoch: 0, pageMounted: true,
     comments: Vue.ref([]), commentsError: Vue.ref(false), loadingComments: Vue.ref(false),
     // How far back the list goes (D-71 W1). These lists are shorter than a page, so nothing is earlier.
     earlierComments: Vue.ref('end'),

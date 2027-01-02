@@ -1954,7 +1954,11 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply, pressed?: 
     }
   } finally {
     commentListEpoch += 1
-    if (isAccountRequestCurrent(commentAccountToken)) submitting.value = false
+    if (isAccountRequestCurrent(commentAccountToken)) {
+      submitting.value = false
+      // What is typed or picked from now on is kept again, also while a retry reads the replies (D-78 item 30).
+      sendingText = null
+    }
   }
 }
 
@@ -1968,7 +1972,8 @@ async function retryReply(sendChangedBox?: unknown) {
   const target = post.value
   if (!failed || !target || submitting.value || !isAccountRequestCurrent(failed.token)) return
   const pressed = { text: commentText.value, answering: replyTo.value?.id || returnedReplyToId.value || null }
-  const asPressed = () => isAccountRequestCurrent(failed.token) && post.value?.id === target.id
+  // Once the page is gone nothing goes on: what is kept for the topic stays as it is (D-78 item 30).
+  const asPressed = () => pageMounted && isAccountRequestCurrent(failed.token) && post.value?.id === target.id
     && commentText.value === pressed.text && (replyTo.value?.id || returnedReplyToId.value || null) === pressed.answering
   const listEpoch = commentListEpoch
   submitting.value = true
@@ -1980,7 +1985,7 @@ async function retryReply(sendChangedBox?: unknown) {
     // Pressed with Send, the box is emptied below only as it was at the press; the shared check gets a
     // box of its own to leave alone.
     const found = await findFailedReply(failed, target, { comments, earlierComments, commentsError, commentText: sendBox ? ref('') : commentText, replyTo }, fetchComments,
-      () => isAccountRequestCurrent(failed.token) && post.value?.id === target.id && listEpoch === commentListEpoch)
+      () => pageMounted && isAccountRequestCurrent(failed.token) && post.value?.id === target.id && listEpoch === commentListEpoch)
     if (found === null) return
     if (found) {
       failedReply = null
@@ -2000,7 +2005,7 @@ async function retryReply(sendChangedBox?: unknown) {
     }
   } catch {
     // The thread cannot be read either. The line stays, to be tapped again; a press of Send says so.
-    if (sendBox && isAccountRequestCurrent(failed.token) && post.value?.id === target.id) uni.showToast({ title: t('error.loadFailed'), icon: 'none' })
+    if (sendBox && pageMounted && isAccountRequestCurrent(failed.token) && post.value?.id === target.id) uni.showToast({ title: t('error.loadFailed'), icon: 'none' })
     return
   } finally {
     if (isAccountRequestCurrent(failed.token)) submitting.value = false
@@ -2023,6 +2028,7 @@ async function retryReply(sendChangedBox?: unknown) {
   }
   // The reply the text answers is looked up in the replies just read, so the send goes to it.
   await restoreReplyTarget()
+  if (!pageMounted) return
   // Changed while the thread was read or the reply looked up: nothing is sent, the box stays as it is.
   if (sendBox && !asPressed()) return
   // Not known yet (a read of the replies still out, or an earlier page that could not be read): the
@@ -2044,6 +2050,7 @@ async function retryReply(sendChangedBox?: unknown) {
     if (sendBox) await onSubmitComment(undefined, undefined, asPressed)
     return
   }
+  if (!pageMounted) return
   await onSubmitComment(undefined, failed)
 }
 </script>

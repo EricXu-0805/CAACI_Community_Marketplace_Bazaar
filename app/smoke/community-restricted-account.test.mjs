@@ -125,7 +125,7 @@ function replyFixture(path, user, lang) {
     commentingPost: Vue.ref({ id: 'post-1' }),
     comments: Vue.ref([]), commentSubmitting: Vue.ref(false), submitting: Vue.ref(false),
     replyFailed: Vue.ref(false),
-    inputFocused: Vue.ref(false), commentSheetEpoch: 1, commentListEpoch: 0, authorBlocked: Vue.ref(false), blockedIds: Vue.ref(new Set()),
+    inputFocused: Vue.ref(false), commentSheetEpoch: 1, commentListEpoch: 0, pageMounted: true, authorBlocked: Vue.ref(false), blockedIds: Vue.ref(new Set()),
     // The reply a draft that came back with a sign-in still waits for, and the mark that holds Send
     // meanwhile (D-70 V4). No draft came back here.
     returnedReplyTo: Vue.ref(null), returnedReplyToId: Vue.ref(''), replyTargetPending: Vue.ref(false),
