@@ -1229,6 +1229,7 @@ test.describe('what the reply box keeps around a send', () => {
     await useModeration().unblockUser(id)
   }, person)
 
+  // The topic page only: the sheet empties its box when the send starts, so no text waits there for another reply.
   for (const outcome of ['answered', 'not stored'] as const) {
     test(`another reply picked while a send is out is answered on the topic opened again (send ${outcome})`, async ({ page }) => {
       const { server, bar, box, send, line } = await openReplies(page, false, postId => byBob(replies(postId, 3), 2), async () => {})
