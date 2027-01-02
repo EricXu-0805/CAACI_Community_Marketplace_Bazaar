@@ -4656,6 +4656,11 @@ function resolveTargetReports(g: Pick<ReportGroup, 'target_type' | 'target_id' |
       if (!r.confirm || !isAdminSessionOwnerCurrent(owner) || !beginModerationMutation(mutationKey)) return
       // The target's report can open while this runs; a different target keeps its panel.
       const panel = shownPanel()
+      // At the answer, a report panel still being read (its target not known yet) reads again and shows the state
+      // after it; else the panel of this target closes, or the one open at the confirm.
+      const settleDetail = () => detailOpen.value && detailKind.value === 'report' && detailLoading.value && !detailRow.value
+        ? loadAdminDetail('report', detailTargetId.value, false)
+        : closeDetailIfStill(detailReportFor(g) ? shownPanel() : panel)
       try {
         await apiPost({
           action: 'resolve_target_reports',
@@ -4664,15 +4669,15 @@ function resolveTargetReports(g: Pick<ReportGroup, 'target_type' | 'target_id' |
           status,
         }, owner, async () => {
           if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
-          closeDetailIfStill(detailReportFor(g) ? shownPanel() : panel)
-          await Promise.all([loadTab('reports', owner, true), loadStats(owner, true)])
+          const detailSettled = settleDetail()
+          await Promise.all([loadTab('reports', owner, true), loadStats(owner, true), detailSettled])
           if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
         })
         if (isAdminSessionOwnerCurrent(owner)) {
           uni.showToast({ title: t('admin.toastUpdated'), icon: 'success' })
         }
       } catch (err: any) {
-        if (await goneMeanwhile(err, owner, undefined, undefined, detailReportFor(g) ? shownPanel() : panel)) return
+        if (await goneMeanwhile(err, owner, undefined, undefined, settleDetail)) return
         showAdminRequestError(err, t('admin.toastUpdateFailed'))
       } finally {
         if (isAdminSessionOwnerCurrent(owner)) endModerationMutation(mutationKey)
@@ -5167,20 +5172,20 @@ function detailReportFor(target: { target_type?: string; target_id?: string }) {
     ? detailRow.value : null
 }
 // Somebody else was faster: the target is already handled or gone. Say so and read again. A report about the
-// target stays open where it is read, as after a removal; so does a panel opened after the action was confirmed
-// (panel: the one open then, by default the one open now).
+// target stays open where it is read, as after a removal; any other panel is left to settleDetail (by default
+// the one open now closes).
 async function goneMeanwhile(
   err: unknown,
   owner: AdminSessionOwner,
   title = t('admin.goneMeanwhile'),
   target?: { target_type?: string; target_id?: string },
-  panel = shownPanel(),
+  settleDetail: () => Promise<void> | void = () => closeDetailIfStill(shownPanel()),
 ): Promise<boolean> {
   if (!(err instanceof Error) || err.message !== 'admin_mutation_not_found' || !isAdminSessionOwnerCurrent(owner)) return false
   const report = target ? detailReportFor(target) : null
-  if (!report) closeDetailIfStill(panel)
+  const detailSettled = report ? undefined : settleDetail()
   uni.showToast({ title, icon: 'none' })
-  await Promise.all([loadTab(activeTab.value, owner), loadStats(owner), report && showRemovedInDetail(report)])
+  await Promise.all([loadTab(activeTab.value, owner), loadStats(owner), report && showRemovedInDetail(report), detailSettled])
   return true
 }
 // After a removal, or a sanction given while it is shown, the panel reads its report again and keeps it open.

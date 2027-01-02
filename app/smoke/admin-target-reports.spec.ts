@@ -730,3 +730,64 @@ test.describe('a target answer closes its report panel', () => {
     })
   }
 })
+
+test.describe('a target answer reads again its report panel still being read', () => {
+  for (const outcome of ['success', 'already handled'] as const) {
+    test(`the target panel opened before the answer shows the target closed after ${outcome}`, async ({ page }) => {
+      let answered = false
+      const closedRows = reports.map(row => ({ ...row, status: row.status === 'pending' ? 'resolved' : row.status }))
+      await fixture(page, (route, target) => route.fulfill({
+        json: { data: target !== TARGET ? single : answered ? closedRows : reports },
+      }), {
+        write: () => outcome === 'already handled'
+          ? { status: 404, json: { error: 'admin_mutation_not_found' } }
+          : undefined,
+      })
+      let releaseWrite!: () => void
+      const writeReleased = new Promise<void>(resolve => { releaseWrite = resolve })
+      let releaseRead!: () => void
+      const readReleased = new Promise<void>(resolve => { releaseRead = resolve })
+      // The report takes its status when it is asked for; the first read answers only once released.
+      let reportReads = 0
+      await page.route(url => url.pathname.startsWith('/api/'), async route => {
+        const request = route.request()
+        if (request.method() === 'POST') {
+          await writeReleased
+          answered = true
+          return route.fallback()
+        }
+        if (new URL(request.url()).searchParams.get('resource') !== 'report') return route.fallback()
+        const status = answered ? 'resolved' : 'pending'
+        if (++reportReads === 1) await readReleased
+        return route.fulfill({ json: { data: {
+          ...reports[0], status, target_type: 'item', target_id: TARGET, target_user_id: OWNER,
+          target_user_nickname: 'Author', target_preview: 'First target', reporter_email: null,
+        } } })
+      })
+      const cards = page.locator('.card:has(.pill-count)')
+      const submitted = page.waitForRequest(request =>
+        request.method() === 'POST' && request.url().includes('/api/admin'))
+      await cards.first().getByRole('button', { name: text('admin.resolveAll'), exact: true }).click()
+      await page.locator('.uni-modal__btn_primary').click()
+      await submitted
+      const asked = page.waitForRequest(request => new URL(request.url()).searchParams.get('resource') === 'report')
+      await cards.first().getByRole('button', { name: text('admin.open'), exact: true }).click()
+      const firstRead = await asked
+      await expect(page.locator('.detail-sheet')).toBeVisible()
+      releaseWrite()
+      await expect(page.locator('uni-toast'))
+        .toContainText(text(outcome === 'success' ? 'admin.toastUpdated' : 'admin.goneMeanwhile'))
+      await expect(cards).toHaveCount(1)
+      releaseRead()
+      await firstRead.response()
+      const detail = page.locator('.detail-body')
+      await expect(detail.locator('.target-report')).toHaveCount(3)
+      await expect(detail.locator('.d-row:not(.target-report-status)').filter({
+        has: page.locator('.d-key', { hasText: text('admin.dStatus').trim() }),
+      })).toContainText(text('admin.state.resolved'))
+      for (const name of [text('admin.resolveAll'), text('admin.dismissAll')]) {
+        await expect(detail.getByRole('button', { name, exact: true })).toHaveCount(0)
+      }
+    })
+  }
+})
