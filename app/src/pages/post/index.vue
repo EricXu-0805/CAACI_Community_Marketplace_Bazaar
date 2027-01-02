@@ -1958,6 +1958,14 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply, pressed?: 
       submitting.value = false
       // What is typed or picked from now on is kept again, also while a retry reads the replies (D-78 item 30).
       sendingText = null
+      // A reply picked or dropped while the send was out is kept now that it has ended, over nothing kept since but this
+      // text.
+      const answering = replyTo.value?.id || returnedReplyToId.value || null
+      const kept = readKept(commentAccountToken, keptReplyId())
+      if (commentText.value && answering !== keptReplyToId && (!kept || kept.text === commentText.value)
+        && !replyRestricted.value && !post.value?.locked_at) {
+        writeKept(commentAccountToken, keptReplyId(), { text: commentText.value, replyToId: answering })
+      }
     }
   }
 }

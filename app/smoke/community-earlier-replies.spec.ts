@@ -1216,3 +1216,91 @@ test.describe('back on a topic, its replies are read again', () => {
     expect(await announced(page)).toEqual([])
   })
 })
+
+/*
+ * D-78 item 30 e: the reply box keeps what the reader picked while a send or the read of a retry was out, and a reply
+ * noted in the sheet is looked up again once the author of its update is unblocked.
+ */
+test.describe('what the reply box keeps around a send', () => {
+  const kept = (page: Page) => page.evaluate(() => localStorage.getItem('kept_input_v1') || '')
+  const unblock = (page: Page, person: string) => page.evaluate(async id => {
+    const modulePath = '/src/composables/useModeration.ts'
+    const { useModeration } = await import(modulePath)
+    await useModeration().unblockUser(id)
+  }, person)
+
+  for (const outcome of ['answered', 'not stored'] as const) {
+    test(`another reply picked while a send is out is answered on the topic opened again (send ${outcome})`, async ({ page }) => {
+      const { server, bar, box, send, line } = await openReplies(page, false, postId => byBob(replies(postId, 3), 2), async () => {})
+      const answer = (n: number) => page.locator(`[id="reply-${replyId(n)}"] .cs-reply-btn`).click()
+      await answer(1)
+      await box.fill(TYPED)
+      const write = server.holdNextWrite(outcome)
+      await send.click()
+      await write.asked
+      await answer(2)
+      await expect(bar).toHaveText(replyingTo(`@${BOB_NAME}`))
+      write.release()
+      if (outcome === 'answered') await expect.poll(() => announced(page)).toContain(text('plaza.commented'))
+      else await expect(line).toBeVisible()
+      await expect(send).not.toHaveClass(/disabled/)
+      await page.getByRole('button', { name: text('a11y.back'), exact: true }).click()
+      await expect(box).toHaveCount(0)
+      await page.evaluate(hash => { window.location.hash = hash }, `#/pages/post/index?id=${TOPIC.id}`)
+      await expect(box).toHaveValue(TYPED)
+      await expect(bar).toHaveText(replyingTo(`@${BOB_NAME}`))
+    })
+  }
+
+  test('a reply noted in the sheet is looked up once the author of its update is unblocked, and Send works', async ({ page }) => {
+    const { server, list, bar, box, send } = await openReplies(page, true, postId => replies(postId, 250), () => serveBlockedAuthor(page, AUTHOR, false))
+    await list.locator('[data-test=earlier-replies]').getByRole('button').click()
+    await list.locator(`[data-id="${replyId(120)}"] .cs-reply-btn`).click()
+    await box.fill(TYPED)
+    await expect.poll(() => kept(page)).toContain(replyId(120))
+    await page.locator('.comment-mask').click({ position: { x: 10, y: 10 } })
+    await expect(box).toHaveCount(0)
+    const first = server.hold('newest')
+    await page.locator('.post-card').getByRole('button', { name: text('a11y.comment'), exact: true }).click()
+    await first.asked
+    await block(page, AUTHOR)
+    first.release()
+    await expect(box).toHaveValue(TYPED)
+    await expect(send).toHaveAttribute('aria-disabled', 'true')
+    await unblock(page, AUTHOR)
+    await expect(bar).toHaveText(replyingTo('@Topic Author'))
+    await expect(send).toHaveAttribute('aria-disabled', 'false')
+    await send.click()
+    await expect.poll(() => server.writes.length).toBe(1)
+    expect(server.writes[0]).toMatchObject({ content: `@Topic Author ${TYPED}`, reply_to_comment_id: replyId(120) })
+  })
+
+  test('the lookup of a retry that ends after the author of the topic is blocked says nothing', async ({ page }) => {
+    const { server, list, box, send, line } = await openReplies(page, false, postId => replies(postId, 250), () => serveBlockedAuthor(page, AUTHOR, false))
+    await list.locator('[data-test=earlier-replies]').getByRole('button').click()
+    await page.locator(`[id="reply-${replyId(120)}"] .cs-reply-btn`).click()
+    await box.fill(TYPED)
+    await expect.poll(() => kept(page)).toContain(replyId(120))
+    // Opened again while the replies cannot be read: the reply answered stays noted, and Send goes to the topic.
+    server.failOnce.add('newest')
+    await page.reload({ waitUntil: 'networkidle' })
+    await expect(page.locator('.cs-error')).toBeVisible()
+    await expect(box).toHaveValue(TYPED)
+    const write = server.holdNextWrite('not stored')
+    await send.click()
+    await write.asked
+    write.release()
+    await expect(line).toBeVisible()
+    const lookup = server.hold('id 120')
+    await line.click()
+    await lookup.asked
+    await block(page, AUTHOR)
+    const said = (await announced(page)).filter(message => message === text('error.loadFailed')).length
+    const answered = page.waitForResponse(response => response.url().includes(`id=eq.${replyId(120)}`))
+    lookup.release()
+    await (await answered).finished()
+    await expect(page.getByRole('button', { name: text('plaza.unblock'), exact: true })).toBeVisible()
+    expect((await announced(page)).filter(message => message === text('error.loadFailed')).length).toBe(said)
+    expect(server.writes).toHaveLength(1)
+  })
+})

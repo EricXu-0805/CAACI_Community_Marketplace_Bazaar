@@ -2615,9 +2615,10 @@ async function restoreReplyTarget() {
   else uni.showToast({ title: t('plaza.replyTargetGone'), icon: 'none', duration: 3500 })
 }
 
-// A lookup given up while the account was restricted or the update closed runs again once that is over:
-// the reply stays noted meanwhile, and Send would stay held by it.
-watch(() => replyRestricted.value || !!commentingPost.value?.locked_at, (held, wasHeld) => {
+// A lookup given up while the account was restricted, the update closed or its author blocked runs again once that is
+// over: the reply stays noted meanwhile, and Send would stay held by it.
+watch(() => replyRestricted.value || !!commentingPost.value?.locked_at
+  || (!!commentingPost.value && blockedIds.value.has(commentingPost.value.user_id)), (held, wasHeld) => {
   if (wasHeld && !held && returnedReplyTo.value) void restoreReplyTarget()
 })
 
