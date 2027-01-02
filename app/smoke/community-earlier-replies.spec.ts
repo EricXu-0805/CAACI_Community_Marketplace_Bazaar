@@ -1204,9 +1204,10 @@ test.describe('back on a topic, its replies are read again', () => {
 
   test('a read on the return that fails leaves the replies as they were and says nothing', async ({ page }) => {
     const { server, place, count } = await openAndSettle(page)
-    const failed = page.waitForResponse(response => response.url().includes('/rest/v1/post_comments') && response.status() === 500)
+    const failedRead = await countAnswersRead(page, 'post_comments', 500)
     await awayAndBack(page, () => { server.failOnce.add('newest') })
-    await failed
+    // The page has read the failed answer, and has done with it what it does.
+    await expect(failedRead).toHaveAttribute('data-answers-read', '1')
     expect(server.reads).toEqual(['newest', 'before 151', 'newest'])
     await expect(page.locator('.comments-section .cs-item')).toHaveCount(count)
     await expect(page.locator('.cs-error')).toHaveCount(0)
@@ -1394,3 +1395,20 @@ test.describe('what the page itself does to the reply box', () => {
     })
   }
 })
+
+// Counts on <html> the answers of one table with one status that the page has read. What the page does with such an
+// answer follows before the next look.
+async function countAnswersRead(page: Page, table: string, status: number) {
+  await page.evaluate(([path, code]) => {
+    const read = Response.prototype.text
+    Response.prototype.text = async function text(this: Response) {
+      const body = await read.call(this)
+      if (this.status === code && this.url.includes(`/rest/v1/${path}?`)) {
+        const marks = document.documentElement.dataset
+        marks.answersRead = String(Number(marks.answersRead || 0) + 1)
+      }
+      return body
+    }
+  }, [table, status] as const)
+  return page.locator('html')
+}
