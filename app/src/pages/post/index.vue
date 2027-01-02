@@ -397,7 +397,7 @@
     <view v-if="post && !authorBlocked && !edit" class="input-wrapper" :style="kbLift">
       <view v-if="replyTo && !replyRestricted && !post.locked_at" class="reply-bar">
         <text class="reply-label">{{ t('plaza.replyingTo') }} {{ blockedIds.has(replyTo.user_id) ? t('plaza.blockedUser') : '@' + (replyTo.profile?.nickname || t('app.user')) }}</text>
-        <view class="reply-x" role="button" :aria-label="t('a11y.close')" @click="replyTo = null">
+        <view class="reply-x" role="button" :aria-label="t('a11y.close')" @click="dropReplyTarget">
           <view class="rx-inner"></view>
         </view>
       </view>
@@ -1022,9 +1022,13 @@ watch(() => !submitting.value && !replyFailed.value && !authorBlocked.value
 // keepToken is taken when the page reads the topic; signed out nothing is kept.
 let keepToken: AccountRequestToken | null = null
 let sendingText: string | null = null
-// The page empties the box itself once its send is answered (D-78 item 30 e 3). Set right before that change, and read
-// once by the watch below.
-let boxChangedBy: 'page' | null = null
+// The page empties the box itself once its send is answered (D-78 item 30 e 3), and the x on the bar over the box is the
+// reader letting the reply go (e 4). Set right before that change, and read once by the watch below.
+let boxChangedBy: 'page' | 'reader' | null = null
+function dropReplyTarget() {
+  boxChangedBy = 'reader'
+  replyTo.value = null
+}
 const keptReplyId = () => `reply:${postId.value}`
 watch([commentText, () => replyTo.value?.id || returnedReplyToId.value], ([typed, replyToId], [typedBefore, answeredBefore]) => {
   const changedBy = boxChangedBy
@@ -1039,9 +1043,10 @@ watch([commentText, () => replyTo.value?.id || returnedReplyToId.value], ([typed
   if (changedBy === 'page' && kept && kept.text !== typedBefore) return
   // Only the reply answered has changed. The same topic open on a page above may have kept something since: a text typed
   // later stays. And when the page let the reply go by itself (its person was blocked, or it is gone), only what this box
-  // kept goes on without it: not a text sent from there, nor one that answers another reply by now.
+  // kept goes on without it: not a text sent from there, nor one that answers another reply by now. The x on the bar is the
+  // reader's own.
   if (typed === typedBefore) {
-    const letGo = !replyToId && !comments.value.some(comment => comment.id === answeredBefore && !blockedIds.value.has(comment.user_id))
+    const letGo = changedBy !== 'reader' && !replyToId && !comments.value.some(comment => comment.id === answeredBefore && !blockedIds.value.has(comment.user_id))
     if (letGo ? kept?.text !== typed || kept.replyToId !== answeredBefore : !!kept && kept.text !== typed) return
   }
   writeKept(keepToken, keptReplyId(), typed ? { text: typed, replyToId: replyToId || null } : null)

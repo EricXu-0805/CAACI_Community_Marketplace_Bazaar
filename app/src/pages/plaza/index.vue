@@ -548,7 +548,7 @@
 
       <view v-if="replyTo && !replyRestricted && !commentingPost.locked_at" class="ci-reply-bar">
         <text class="ci-reply-label">{{ t('plaza.replyingTo') }} {{ blockedIds.has(replyTo.user_id) ? t('plaza.blockedUser') : '@' + (replyTo.profile?.nickname || t('app.user')) }}</text>
-        <view class="ci-reply-x" role="button" :aria-label="t('a11y.close')" @click.stop="replyTo = null"><view class="ci-rx"></view></view>
+        <view class="ci-reply-x" role="button" :aria-label="t('a11y.close')" @click.stop="dropReplyTarget"><view class="ci-rx"></view></view>
       </view>
 
       <view v-if="replyRestricted" class="ci-input-bar reply-restricted" role="status">
@@ -2456,9 +2456,13 @@ const replyTargetPending = computed(() => !!commentingPost.value
 // update, as on its topic page. keepToken is taken when the sheet opens; signed out nothing is kept.
 // Closing the sheet empties the box only once no sheet is open, so what was typed stays kept.
 let keepToken: AccountRequestToken | null = null
-// The sheet fills its box again itself after a send that failed (D-78 item 30 e 3). Set right before that change, and read
-// once by the watch below.
-let boxChangedBy: 'page' | null = null
+// The sheet fills its box again itself after a send that failed (D-78 item 30 e 3), and the x on the bar over the box is
+// the reader letting the reply go (e 4). Set right before that change, and read once by the watch below.
+let boxChangedBy: 'page' | 'reader' | null = null
+function dropReplyTarget() {
+  boxChangedBy = 'reader'
+  replyTo.value = null
+}
 watch([commentText, () => replyTo.value?.id || returnedReplyTo.value?.id || null], ([typed, replyToId], [typedBefore, answeredBefore]) => {
   const changedBy = boxChangedBy
   boxChangedBy = null
@@ -2471,9 +2475,10 @@ watch([commentText, () => replyTo.value?.id || returnedReplyTo.value?.id || null
   if (changedBy === 'page' && kept && kept.text !== typedBefore) return
   // Only the reply answered has changed. The topic page open above may have kept something since: a text typed later
   // stays. And when the sheet let the reply go by itself (its person was blocked, or it is gone), only what this box kept
-  // goes on without it: not a text sent from there, nor one that answers another reply by now.
+  // goes on without it: not a text sent from there, nor one that answers another reply by now. The x on the bar is the
+  // reader's own.
   if (typed === typedBefore) {
-    const letGo = !replyToId && !comments.value.some(comment => comment.id === answeredBefore && !blockedIds.value.has(comment.user_id))
+    const letGo = changedBy !== 'reader' && !replyToId && !comments.value.some(comment => comment.id === answeredBefore && !blockedIds.value.has(comment.user_id))
     if (letGo ? kept?.text !== typed || kept.replyToId !== answeredBefore : !!kept && kept.text !== typed) return
   }
   writeKept(keepToken, `reply:${post.id}`, typed ? { text: typed, replyToId } : null)

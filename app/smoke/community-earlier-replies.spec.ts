@@ -1306,8 +1306,8 @@ test.describe('what the reply box keeps around a send', () => {
 })
 
 /*
- * D-78 item 30 e 3: where the page itself empties or fills the reply box again, what the same topic open on another page
- * has kept since stays kept.
+ * D-78 item 30 e 3 and e 4: where the page itself empties or fills the reply box again, what the same topic open on
+ * another page has kept since stays kept; the x on the bar over the box lets the reply go as the reader's own choice.
  */
 test.describe('what the page itself does to the reply box', () => {
   const kept = (page: Page) => page.evaluate(() => localStorage.getItem('kept_input_v1') || '')
@@ -1348,5 +1348,48 @@ test.describe('what the page itself does to the reply box', () => {
       await expect(box).toHaveValue(LATER)
     })
 
+    test(`the x on the bar lets the reply go for the reader after the reply answered below is deleted ${where}`, async ({ page }) => {
+      let server!: ReplyServer
+      const parts = await openReplies(page, inSheet,
+        postId => replies(postId, 2).map(row => (numbered(row.id) === 1 ? { ...row, user_id: READER } : row)), async () => {
+          // A reply the reader deletes is not in what the server answers next.
+          await page.route('**/rest/v1/post_comments?**', route => {
+            if (route.request().method() !== 'DELETE') return route.fallback()
+            const gone = new URL(route.request().url()).searchParams.get('id')
+            server.rows = server.rows.filter(row => `eq.${row.id}` !== gone)
+            return route.fulfill({ status: 204, body: '' })
+          })
+        })
+      server = parts.server
+      const { list, bar, box } = parts
+      // Below, the reader answers their own reply. Above, the same text answers another one.
+      await list.locator('.cs-item').first().locator('.cs-reply-btn').click()
+      await box.fill(TYPED)
+      await expect.poll(() => kept(page)).toContain(replyId(1))
+      await navigateTo(page, `/pages/post/index?id=${(inSheet ? UPDATE : TOPIC).id}`)
+      await expect.poll(() => pagesOpen(page)).toBe(2)
+      await expect(page.locator('.input-wrapper textarea')).toHaveValue(TYPED)
+      await expect(page.locator('.reply-bar')).toHaveCount(1)
+      await page.locator('.comments-section .cs-item').nth(1).locator('.cs-reply-btn').click()
+      await expect.poll(() => kept(page)).toContain(replyId(2))
+      await page.goBack()
+      await expect(box).toHaveValue(TYPED)
+
+      const own = list.locator('.cs-item').first()
+      if (inSheet) await menuFromKey(page, own)
+      else await own.locator('.cs-more').click()
+      await entry(page, 'plaza.delete').click()
+      await page.locator('uni-modal .uni-modal__btn_primary').click()
+      await expect(list.locator('.cs-item')).toHaveCount(1)
+      await expect(bar).toHaveCount(1)
+      await bar.locator(inSheet ? '.ci-reply-x' : '.reply-x').click()
+      await expect(bar).toHaveCount(0)
+      await expect.poll(() => kept(page)).not.toContain(replyId(2))
+      expect(await kept(page)).toContain(TYPED)
+      await openAgain(page, inSheet)
+      await expect(box).toHaveValue(TYPED)
+      await expect(list.locator('.cs-item')).toHaveCount(1)
+      await expect(bar).toHaveCount(0)
+    })
   }
 })
