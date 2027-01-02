@@ -20,7 +20,7 @@ export const CAMPUS_SPOTS: CampusSpot[] = [
 const LABEL_INDEX = new Map<string, CampusSpot>()
 for (const s of CAMPUS_SPOTS) {
   LABEL_INDEX.set(s.en.toLowerCase(), s)
-  LABEL_INDEX.set(s.zh, s)
+  LABEL_INDEX.set(s.zh.toLowerCase(), s)
 }
 
 export function matchSpot(location: string | null | undefined): CampusSpot | null {

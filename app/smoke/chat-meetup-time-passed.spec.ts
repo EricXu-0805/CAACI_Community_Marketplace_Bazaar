@@ -298,8 +298,8 @@ test.describe('another time that was not sent', () => {
   test('a known spot kept in Chinese comes back in English after the language changed', async ({ page }) => {
     await openThread(page, 1, 'zh')
     await openSheet(page)
-    await sheet(page).locator('.os-quick-chip', { hasText: union.zh }).click()
-    await expect(sheet(page).locator('input').nth(0)).toHaveValue(union.zh)
+    await sheet(page).locator('.os-quick-chip', { hasText: grainger.zh }).click()
+    await expect(sheet(page).locator('input').nth(0)).toHaveValue(grainger.zh)
     await tapBeside(page)
     await page.goto('/#/pages/index/index')
     await page.locator('.mh-lang').first().click()
@@ -307,8 +307,8 @@ test.describe('another time that was not sent', () => {
     await page.goto(`/#/pages/chat/index?id=${CONV}`)
     await expect(page.locator('.meetup-card')).toBeVisible()
     await openSheet(page)
-    await expect(sheet(page).locator('input').nth(0)).toHaveValue(union.en)
-    await expect(sheet(page).locator('.os-quick-chip', { hasText: union.en })).toHaveAttribute('aria-pressed', 'true')
+    await expect(sheet(page).locator('input').nth(0)).toHaveValue(grainger.en)
+    await expect(sheet(page).locator('.os-quick-chip', { hasText: grainger.en })).toHaveAttribute('aria-pressed', 'true')
   })
 
   /* What was sent is no longer kept. */
