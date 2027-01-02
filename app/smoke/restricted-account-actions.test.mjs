@@ -901,19 +901,19 @@ function entryScope(rt, extra = {}) {
 const entries = [
   {
     name: 'chat offer sheet', path: 'components/ChatThread.vue', fn: 'openOfferSheet',
-    extra: () => ({ offerSheet: Vue.ref({ open: false }), offerPriceInput: Vue.ref(''), offerNoteInput: Vue.ref('') }),
+    extra: () => ({ offerSheet: Vue.ref({ open: false }), offerPriceInput: Vue.ref(''), offerNoteInput: Vue.ref(''), restoreOfferFields() {} }),
     opened: s => s.offerSheet.value.open === true,
   },
   {
     name: 'chat counter-offer sheet', path: 'components/ChatThread.vue', fn: 'openCounter', args: [{ id: 'offer-1' }],
-    extra: () => ({ offerSheet: Vue.ref({ open: false }), offerPriceInput: Vue.ref(''), offerNoteInput: Vue.ref('') }),
+    extra: () => ({ offerSheet: Vue.ref({ open: false }), offerPriceInput: Vue.ref(''), offerNoteInput: Vue.ref(''), restoreOfferFields() {} }),
     opened: s => s.offerSheet.value.open === true,
   },
   ...['openMeetupSheet', 'openReschedule', 'openRescheduleAccepted'].map(fn => ({
     name: `chat meetup sheet (${fn})`, path: 'components/ChatThread.vue', fn, args: [{ id: 'meet-1', spot: 'Union' }],
     extra: () => ({
       meetupSheet: Vue.ref({ open: false }), meetupSpotInput: Vue.ref(''), hasPendingMeetup: Vue.ref(false),
-      hasConfirmedMeetup: Vue.ref(false), matchSpot: () => null, itemInfo: Vue.ref(null),
+      hasConfirmedMeetup: Vue.ref(false), matchSpot: () => null, itemInfo: Vue.ref(null), restoreMeetupFields() {},
     }),
     opened: s => s.meetupSheet.value.open === true,
   })),
