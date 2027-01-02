@@ -145,7 +145,8 @@ test.describe('an offer that was not sent', () => {
       await expect(fields(page).nth(1)).toHaveValue('pickup after class')
 
       await tapBeside(page)
-      await page.goto('/#/pages/messages/index')
+      // Back: the chat was the first page, so its back control leads to the inbox.
+      await page.locator('.ch-back').click()
       await page.locator('.conv-item').click()
       await expect(page.locator('.offer-card')).toBeVisible()
       await openNew(page)

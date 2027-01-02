@@ -286,7 +286,8 @@ test.describe('another time that was not sent', () => {
           ? route.fallback()
           : route.fulfill({ json: new URL(route.request().url()).searchParams.get('id')?.startsWith('gt.') ? [] : [CONVERSATION] })
       ))
-      await page.goto('/#/pages/messages/index')
+      // Back: the chat was the first page, so its back control leads to the inbox.
+      await page.locator('.ch-back').click()
       await page.locator('.conv-item').click()
       await expect(page.locator('.meetup-card')).toBeVisible()
       await openSheet(page)
