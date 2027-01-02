@@ -765,7 +765,7 @@ function holdReturnRead(page: Page, server: ReplyServer) {
   }
 }
 // Wait for webfonts and the one-shot entrance animations, so boxes are final. The replies rise into place as they are
-// drawn, and a list scrolled to its end takes its last place once they have.
+// drawn and again when their page is shown on a return, and a list scrolled to its end takes its last place once they have.
 async function settle(page: Page) {
   await page.evaluate(async () => {
     await document.fonts.ready
@@ -796,11 +796,13 @@ for (const inSheet of [false, true]) {
     await expect(row).toHaveText(text('plaza.blockedUser'))
     await expect(bar).toHaveCount(0)
     await expect(box).toHaveValue(TYPED)
+    await settle(page)
     const place = Math.round((await row.boundingBox())!.y)
     await reread?.answer()
     await expect(row).toHaveText(text('plaza.blockedUser'))
     await expect(bar).toHaveCount(0)
     await expect(box).toHaveValue(TYPED)
+    await settle(page)
     expect(Math.round((await row.boundingBox())!.y)).toBe(place)
     await expect(send).toHaveAttribute('aria-disabled', 'false')
     await send.click()
@@ -1219,6 +1221,7 @@ test.describe('back on a topic, its replies are read again', () => {
     await row(page, 120).scrollIntoViewIfNeeded()
     // The same element after the return: the rows were not drawn anew.
     await row(page, 120).evaluate(element => { element.dataset.seen = 'before' })
+    await settle(page)
     const place = (await row(page, 120).boundingBox())!.y
     const count = await page.locator('.comments-section .cs-item').count()
     return { fixture, server, place, count }
@@ -1269,6 +1272,7 @@ test.describe('back on a topic, its replies are read again', () => {
     await expect(page.locator('.cs-error')).toHaveCount(0)
     await expect(page.locator('.input-wrapper textarea')).toHaveValue(TYPED)
     await expect(row(page, 120)).toHaveAttribute('data-seen', 'before')
+    await settle(page)
     expect(Math.round((await row(page, 120).boundingBox())!.y)).toBe(Math.round(place))
     expect(await announced(page)).toEqual([])
   })
