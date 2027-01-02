@@ -1628,3 +1628,36 @@ test.describe('a like given while the replies are read again on the return', () 
     })
   }
 })
+
+/*
+ * D-78 item 20 c: a topic found gone on the return opens anew, as on opening. A text left unsent in its box is offered
+ * once with a way to copy it, as a returned draft is.
+ */
+test.describe('back on a topic that is gone', () => {
+  for (const typed of [true, false]) {
+    test(`${typed ? 'the unsent text of the box is offered to copy' : 'control: with an empty box nothing is offered'}`, async ({ page }) => {
+      const fixture = await installTopicFixture(page)
+      fixture.topic.comment_count = 2
+      const server = await serveReplyPages(page, replies(TOPIC.id, 2))
+      await serveProfiles(page)
+      await page.goto(topicUrl(), { waitUntil: 'networkidle' })
+      if (typed) await page.locator('.input-wrapper textarea').fill(TYPED)
+      await navigateTo(page, `/pages/seller/index?id=${AUTHOR}`)
+      const theirs = page.locator('.secondary-page--seller')
+      await expect(theirs.locator('.back-btn')).toBeVisible()
+      fixture.topic.visible = false
+      fixture.state = 'missing'
+      await theirs.locator('.back-btn').click()
+      await expect(page.locator('.not-found')).toContainText(text('plaza.notFound'))
+      expect(server.reads[1]).toBe('newest')
+      const dialog = page.locator('uni-modal').filter({ visible: true })
+      if (typed) {
+        await expect(dialog.locator('.uni-modal__title')).toHaveText(text('plaza.replyDraftUnsent'))
+        await expect(dialog.locator('.uni-modal__bd')).toHaveText(TYPED)
+        await expect(dialog.locator('.uni-modal__btn_primary')).toHaveText(text('chat.copy'))
+      } else {
+        await expect(dialog).toHaveCount(0)
+      }
+    })
+  }
+})

@@ -981,7 +981,8 @@ const returnedReplyToId = ref('')
 // the existing manual send.
 const replyTargetPending = computed(() => !!returnedReplyToId.value
   && (loadingComments.value || !commentsError.value))
-// D-71 W6 f: onLoad has put a returned draft's text in the box. Where the page has no box (the
+// D-71 W6 f: onLoad has put a returned draft's text in the box, or the page came back to a topic that is gone with a text
+// in it (D-78 item 20 c). Where the page has no box (the
 // topic is not there, takes no replies, is by someone the reader has blocked, or the account is
 // restricted) the text is shown once with a way to copy it, as the list's reply sheet shows it.
 let returnedDraftWaits = false
@@ -1557,8 +1558,11 @@ onShow(() => {
     || submitting.value) return
   const shown = repliesShown()
   void rereadReplies(shown).then(read => {
-    // Removed or hidden meanwhile: the page says which, as on opening.
-    if (read === 'gone' && shown()) void loadPostForCurrentAccount()
+    if (read !== 'gone' || !shown()) return
+    // Removed or hidden meanwhile: the page says which, as on opening. The box goes with the topic, so a text left in it
+    // is offered once with a way to copy it, as a returned draft is.
+    if (commentText.value) returnedDraftWaits = true
+    void loadPostForCurrentAccount()
   })
 })
 
