@@ -1504,7 +1504,7 @@ async function retryComments() {
  * back in front (D-78 item 20). The count is the one read, never the larger of it and the local one. Only what was read
  * again is replaced: the earlier replies the page has read back to stay, and so do the rows drawn, the box, the reply it
  * answers and the threads unfolded. The topic's text and board follow editedTopic. Answers the epoch of the read once the
- * list is replaced, 'gone' when the topic is not there any more, else null.
+ * list is replaced, 'gone' when the topic is not there any more and no reply is being sent, else null.
  */
 async function rereadReplies(current: () => boolean): Promise<number | 'gone' | null> {
   const topicId = post.value?.id
@@ -1517,11 +1517,13 @@ async function rereadReplies(current: () => boolean): Promise<number | 'gone' | 
   } catch {
     return null
   }
-  if (!current()) return null
+  // A reply still being sent may already be in the two reads, and its answer comes to the page as it is: nothing changes
+  // while it is out, also when the topic is gone.
+  if (!current() || submitting.value) return null
   if (!fresh) return 'gone'
-  // The two reads are as old as their requests. A reply sent since then, or another one removed, is not in them, and a
-  // reply still being sent may already be: the list is newer than they are, and stays as shown.
-  if (reread !== commentListEpoch || submitting.value) return null
+  // The two reads are as old as their requests. A reply sent since then, or another one removed, is not in them: the list
+  // is newer than they are, and stays as shown.
+  if (reread !== commentListEpoch) return null
   showNewestComments({ comments, earlierComments }, rows, true)
   commentsError.value = false
   // The community list keeps its own copy of this topic.

@@ -1398,7 +1398,7 @@ test.describe('what the page itself does to the reply box', () => {
 
 /*
  * D-78 item 20: what the return to a topic does not read again. A topic whose author the reader has blocked shows none
- * of it.
+ * of it; a topic found gone while a reply is being sent stays as it is until that send has ended.
  */
 test.describe('back on a topic, what is not read again', () => {
   test('back on a topic after blocking its author on their profile, its replies are not read again', async ({ page }) => {
@@ -1412,6 +1412,37 @@ test.describe('back on a topic, what is not read again', () => {
     await unblock.click()
     await expect(box).toBeVisible()
     expect(server.reads).toEqual(['newest'])
+  })
+
+  test('a topic found gone by the read on the return is not opened anew while a reply is being sent', async ({ page }) => {
+    const fixture = await installTopicFixture(page)
+    fixture.topic.comment_count = 2
+    const server = await serveReplyPages(page, replies(TOPIC.id, 2))
+    await serveProfiles(page)
+    await page.goto(topicUrl(), { waitUntil: 'networkidle' })
+    const list = page.locator('.comments-section')
+    const box = page.locator('.input-wrapper textarea')
+    const likesRead = await countAnswersRead(page, 'post_comment_likes', 200)
+    await box.fill(TYPED)
+    await navigateTo(page, `/pages/seller/index?id=${AUTHOR}`)
+    const theirs = page.locator('.secondary-page--seller')
+    await expect(theirs.locator('.back-btn')).toBeVisible()
+    // Removed meanwhile: the read on the return finds no topic.
+    const reread = server.hold('newest')
+    fixture.topic.visible = false
+    fixture.state = 'missing'
+    await theirs.locator('.back-btn').click()
+    await reread.asked
+    const write = server.holdNextWrite('answered')
+    await page.locator('.send-btn').click()
+    await write.asked
+    reread.release()
+    // The replies read on the return come with the reader's likes of them: once those are read, the read has ended.
+    await expect(likesRead).toHaveAttribute('data-answers-read', '1')
+    write.release()
+    await expect.poll(() => announced(page)).toContain(text('plaza.commented'))
+    await expect(list.locator('.cs-item', { hasText: TYPED })).toHaveCount(1)
+    await expect(box).toHaveValue('')
   })
 })
 
