@@ -32,7 +32,15 @@ async function fixture(page: Page, stored: unknown = snapshot, kind = 'item', la
   await page.route('**/storage/v1/object/public/post-images/**', route => route.fulfill({
     contentType: 'image/png', body: readFileSync(resolve('src/static/banner-safety.png')),
   }))
+  const writes: Array<Record<string, unknown>> = []
   await page.route(url => url.pathname.startsWith('/api/'), async route => {
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON()
+      writes.push(body)
+      // What the report says once a restored reply is back.
+      if (body.action === 'restore_content' && report.target_reply) report.target_reply = { ...(report.target_reply as object), status: 'active' }
+      return route.fulfill({ json: { data: { ok: true, affected: 1 } } })
+    }
     const resource = new URL(route.request().url()).searchParams.get('resource')
     let data: unknown = []
     if (resource === 'whoami') data = {
@@ -67,7 +75,8 @@ async function fixture(page: Page, stored: unknown = snapshot, kind = 'item', la
   await page.locator('.gate-btn').click()
   await expect(page.locator('.card:has(.pill-count)')).toHaveCount(1)
   await page.locator('.card:has(.pill-count) .card-actions .mini-btn').first().click()
-  await expect(page.locator('.detail-body .d-actions')).toBeVisible()
+  await expect(page.locator('.detail-body .d-actions').first()).toBeVisible()
+  return writes
 }
 
 for (const width of [1280, 390]) {
@@ -158,12 +167,10 @@ for (const [width, height] of [[390, 844], [1280, 800]]) {
       await expect(photos).toHaveCount(4)
       await expect(photos.nth(3)).toHaveAttribute('aria-label', `${words[lang]['a11y.previewImage']} 4/4`)
 
-      const removal = detail.getByRole('button', { name: words[lang]['admin.takedownContent'], exact: true })
-      await removal.scrollIntoViewIfNeeded()
-      await expect(removal).toBeInViewport()
-      await expect(photos.nth(3)).toBeInViewport()
+      // Each in turn: the end of the stored text, the last photo, the removal button.
       // The last characters of the stored text are what a tap there would hit.
       const lastSeen = await content.locator('.snapshot-original').evaluate(element => {
+        element.scrollIntoView({ block: 'end', behavior: 'instant' })
         const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
         let node: Node | null
         let last: Text | null = null
@@ -176,6 +183,11 @@ for (const [width, height] of [[390, 844], [1280, 800]]) {
         return !!hit && element.contains(hit)
       })
       expect(lastSeen).toBe(true)
+      await photos.nth(3).scrollIntoViewIfNeeded()
+      await expect(photos.nth(3)).toBeInViewport()
+      const removal = detail.getByRole('button', { name: words[lang]['admin.takedownContent'], exact: true })
+      await removal.scrollIntoViewIfNeeded()
+      await expect(removal).toBeInViewport()
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
     })
   }
@@ -195,7 +207,7 @@ test('a stored photo opens the viewer with all of them and closing it keeps the 
   await viewer.click()
   await expect(page.locator('#u-a-p uni-swiper')).toHaveCount(0)
   await expect(page.locator('.detail-sheet')).toBeVisible()
-  await expect(page.locator('.detail-body .d-actions')).toBeVisible()
+  await expect(page.locator('.detail-body .d-actions').first()).toBeVisible()
 })
 
 for (const [kind, stored] of [
@@ -251,4 +263,121 @@ test('a present photo that was not stored with the report stays shown', async ({
   await fixture(page, longTopic, 'post', 'en', { target_image: PHOTO(5) })
   await expect(page.locator('.report-snapshot .d-thumb')).toHaveCount(4)
   await expect(page.locator('.detail-body .d-thumb')).toHaveCount(5)
+})
+
+test.describe('a reported reply opens its topic', () => {
+  const TOPIC = '71510000-0000-4000-8000-000000000003'
+  const REPLY_AT = '2026-12-22T08:30:00.123456+00:00'
+  const stored = { content: 'A reported reply' }
+  const address = async (page: Page) => {
+    const hash = new URL(page.url()).hash
+    const query = new URLSearchParams(hash.split('?')[1] || '')
+    return { path: hash.split('?')[0], id: query.get('id'), replyAt: query.get('reply_at') }
+  }
+
+  for (const lang of ['en', 'zh']) {
+    test(`an active reply opens the topic at that reply in ${lang}`, async ({ page }) => {
+      await fixture(page, stored, 'comment', lang, { target_reply: { post_id: TOPIC, created_at: REPLY_AT, status: 'active' } })
+      await page.locator('.detail-body').getByRole('button', { name: words[lang]['admin.openTarget'], exact: true }).click()
+      await expect.poll(() => address(page)).toEqual({ path: '#/pages/post/index', id: TOPIC, replyAt: REPLY_AT })
+    })
+  }
+
+  test('a hidden reply opens its topic without a place in it', async ({ page }) => {
+    await fixture(page, stored, 'comment', 'en', { target_reply: { post_id: TOPIC, created_at: REPLY_AT, status: 'hidden' } })
+    await page.locator('.detail-body').getByRole('button', { name: en['admin.openTarget'], exact: true }).click()
+    await expect.poll(() => address(page)).toEqual({ path: '#/pages/post/index', id: TOPIC, replyAt: null })
+  })
+
+  test('a reply that could not be found offers no way to open it', async ({ page }) => {
+    await fixture(page, stored, 'comment', 'en', { target_reply: null })
+    await expect(page.locator('.detail-body').getByRole('button', { name: en['admin.openAuthorProfile'], exact: true })).toBeVisible()
+    await expect(page.locator('.detail-body').getByRole('button', { name: en['admin.openTarget'], exact: true })).toHaveCount(0)
+  })
+})
+
+test('a reported reply names its kind and state in words on the card and in the detail', async ({ page }) => {
+  await fixture(page, { content: 'A reported reply' }, 'comment', 'zh')
+  const card = page.locator('.card:has(.pill-count)')
+  const detail = page.locator('.detail-body')
+  await expect(card.locator('.card-title')).toHaveText(`${zh['admin.kind.comment']} \u00b7 other`)
+  await expect(detail).toContainText(zh['admin.kind.comment'])
+  await expect(detail).toContainText(zh['admin.state.pending'])
+  for (const shown of [card, detail]) {
+    await expect(shown).not.toContainText('comment')
+    await expect(shown).not.toContainText('pending')
+  }
+})
+
+test.describe('a hidden reply can be shown again from its report', () => {
+  const POST = '71510000-0000-4000-8000-000000000003'
+  const button = (page: Page, key: string) => page.locator('.detail-body').getByRole('button', { name: en[key], exact: true })
+
+  test('a hidden reply offers restoring it with a reason, and then its removal again', async ({ page }) => {
+    const writes = await fixture(page, { content: 'A reported reply' }, 'comment', 'en', {
+      target_reply: { post_id: POST, created_at: TIME, status: 'hidden' },
+    })
+    await expect(button(page, 'admin.restoreContent')).toBeVisible()
+    await expect(button(page, 'admin.takedownContent')).toHaveCount(0)
+    await button(page, 'admin.restoreContent').click()
+    await page.locator('#admin-reason-input textarea').fill('Reviewed again')
+    await page.locator('.reason-confirm').click()
+    await expect(button(page, 'admin.takedownContent')).toBeVisible()
+    await expect(button(page, 'admin.restoreContent')).toHaveCount(0)
+    expect(writes).toEqual([{ action: 'restore_content', target_type: 'comment', target_id: ID, reason: 'Reviewed again' }])
+  })
+
+  test('a listing offers no restoring', async ({ page }) => {
+    await fixture(page, snapshot, 'item')
+    await expect(button(page, 'admin.takedownContent')).toBeVisible()
+    await expect(button(page, 'admin.restoreContent')).toHaveCount(0)
+  })
+})
+
+test.describe('after a reply is shown again its report keeps the focus', () => {
+  const button = (page: Page, key: string) => page.locator('.detail-body').getByRole('button', { name: en[key], exact: true })
+
+  test('the focus is inside the panel and Escape closes it', async ({ page }) => {
+    await fixture(page, { content: 'A reported reply' }, 'comment', 'en', {
+      target_reply: { post_id: '71510000-0000-4000-8000-000000000003', created_at: TIME, status: 'hidden' },
+    })
+    await button(page, 'admin.restoreContent').click()
+    await page.locator('#admin-reason-input textarea').fill('Reviewed again')
+    await page.locator('.reason-confirm').click()
+    await expect(page.locator('.reason-mask')).toHaveCount(0)
+    await expect(button(page, 'admin.takedownContent')).toBeVisible()
+    expect(await page.evaluate(() => !!document.activeElement?.closest('.detail-sheet'))).toBe(true)
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.detail-sheet')).toHaveCount(0)
+  })
+})
+
+test.describe('the report panel keeps focus after a refresh error', () => {
+  for (const [action, key, status] of [
+    ['restore_content', 'admin.restoreContent', 'hidden'],
+    ['takedown_content', 'admin.takedownContent', 'active'],
+  ] as const) {
+    test(`${action} keeps keyboard access to the panel`, async ({ page }) => {
+      const writes = await fixture(page, { content: 'A reported reply' }, 'comment', 'en', {
+        target_reply: { post_id: '71510000-0000-4000-8000-000000000003', created_at: TIME, status },
+      })
+      await page.route(url => url.pathname.startsWith('/api/'), route => {
+        const request = route.request()
+        if (request.method() === 'GET' && new URL(request.url()).searchParams.get('resource') === 'report') {
+          return route.fulfill({ status: 503, json: { error: 'unavailable' } })
+        }
+        return route.fallback()
+      })
+      await page.locator('.detail-body').getByRole('button', { name: en[key], exact: true }).click()
+      await page.locator('#admin-reason-input textarea').fill('Reviewed evidence')
+      await page.locator('.reason-confirm').click()
+      await expect(page.locator('.reason-mask')).toHaveCount(0)
+      await expect(page.locator('.detail-error')).toBeVisible()
+      expect(writes).toEqual([{ action, target_type: 'comment', target_id: ID, reason: 'Reviewed evidence' }])
+      await expect.poll(() => page.evaluate(() =>
+        !!document.activeElement?.closest('.detail-sheet'))).toBe(true)
+      await page.keyboard.press('Escape')
+      await expect(page.locator('.detail-sheet')).toHaveCount(0)
+    })
+  }
 })

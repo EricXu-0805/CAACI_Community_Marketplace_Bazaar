@@ -84,7 +84,7 @@ test('the pending queue keeps the order it is given and paints a wait over 24 ho
     waiting(2, 'Thirty hours', now - 30 * HOUR, now - 29 * HOUR, 3),
     waiting(3, 'One hour', now - HOUR, now - HOUR, 2),
   ] })
-  await expect(reportCards(page).locator('.card-title')).toHaveText(['post · Sixty hours', 'post · Thirty hours', 'post · One hour'])
+  await expect(reportCards(page).locator('.card-title')).toHaveText(['Sixty hours', 'Thirty hours', 'One hour'].map(reason => `${text('admin.kind.post')} \u00b7 ${reason}`))
 
   const card = (reason: string) => reportCards(page).filter({ hasText: reason })
   // What each surface token paints where the cards are, read from the page itself.
@@ -107,7 +107,7 @@ test('the pending queue keeps the order it is given and paints a wait over 24 ho
   // Settling one target reads the queue again: the rest keep their order and their marks.
   await card('Thirty hours').getByRole('button', { name: 'Resolve all', exact: true }).click()
   await page.locator('.uni-modal__btn_primary').click()
-  await expect(reportCards(page).locator('.card-title')).toHaveText(['post · Sixty hours', 'post · One hour'])
+  await expect(reportCards(page).locator('.card-title')).toHaveText(['Sixty hours', 'One hour'].map(reason => `${text('admin.kind.post')} \u00b7 ${reason}`))
   await expect.poll(() => paint(card('Sixty hours'))).toBe(danger)
   await expect(card('One hour').locator('.pill-wait')).toHaveCount(0)
 })
@@ -261,9 +261,11 @@ test('a topic somebody else has just removed says so and leaves the list', async
   await expect(page.locator('uni-toast')).toContainText(text('admin.toastContentGone'))
   await expect(card).toHaveCount(0)
   await expect(page.locator(`.card[data-topic-id="${kept.id}"]`)).toBeVisible()
-  // One write and one new read of the list, also after a moment in which another could have gone out.
+  // One write and one new read each of the list and its count (item 4), also after a moment in which another could have gone out.
+  const expected = ['takedown_content', 'community_posts', 'stats'].sort()
+  await expect.poll(() => seen.length).toBe(expected.length)
   await page.waitForTimeout(300)
-  expect(seen).toEqual(['takedown_content', 'community_posts'])
+  expect([...seen].sort()).toEqual(expected)
 })
 
 for (const role of ['operator', 'owner'] as const) {
@@ -280,3 +282,188 @@ for (const role of ['operator', 'owner'] as const) {
     await expect(actions).toHaveText([text('admin.restoreContent')])
   })
 }
+
+test.describe('an official topic in Start here', () => {
+  test('asks to take it out of Start here first and sends nothing', async ({ page }) => {
+    // Every notice the page shows is kept, so one shown before or after cannot hide this one.
+    await page.addInitScript(() => {
+      const shown: string[] = []
+      Object.assign(window, { shownToasts: shown })
+      new MutationObserver(() => {
+        const words = document.querySelector('.uni-simple-toast__text')?.textContent
+        if (words && shown[shown.length - 1] !== words) shown.push(words)
+      }).observe(document, { subtree: true, childList: true, characterData: true })
+    })
+    const featured = topic({ id: uuid(3), title: 'Read this first', is_official: true, is_featured: true })
+    const writes = await openConsole(page, { topics: status => (status === 'hidden' ? [] : [featured]) })
+    await page.getByRole('tab', { name: text('admin.tabTopics'), exact: true }).click()
+    const unset = page.locator(`.card[data-topic-id="${featured.id}"]`).getByRole('button', { name: text('admin.unsetOfficial'), exact: true })
+    await expect(unset).toHaveAttribute('aria-disabled', 'false')
+    await unset.click()
+    await expect.poll(() => page.evaluate(() => (window as unknown as { shownToasts: string[] }).shownToasts))
+      .toContain(text('admin.unfeatureFirst'))
+    await expect(page.getByRole('dialog', { name: text('admin.unsetOfficial') })).toHaveCount(0)
+    expect(writes).toHaveLength(0)
+  })
+})
+
+test.describe('a group without pending reports in the filter All', () => {
+  test('says it is closed and how its latest report ended', async ({ page }) => {
+    const now = Date.now()
+    // The list of all groups carries no time of waiting.
+    const closed = { ...waiting(1, 'Settled earlier', now - 30 * HOUR, now - 29 * HOUR, 2), pending_count: 0, last_status: 'dismissed' }
+    const open = waiting(2, 'Still open', now - HOUR, now - HOUR, 1)
+    for (const row of [closed, open]) delete row.oldest_pending_at
+    await openConsole(page, { queue: [waiting(2, 'Still open', now - HOUR, now - HOUR, 1)] })
+    await page.route(url => url.pathname.startsWith('/api/') && url.searchParams.get('resource') === 'reports_grouped',
+      route => route.fulfill({ json: { data: [closed, open] } }))
+    await page.getByRole('button', { name: text('admin.reportFilterAll'), exact: true }).click()
+    const card = (reason: string) => reportCards(page).filter({ hasText: reason }).locator('.card-meta')
+    await expect(card('Still open')).toHaveText(text('admin.reportGroupMeta')
+      .replace('{pending}', '1').replace('{name}', 'Test reporter'))
+    await expect(card('Settled earlier')).toHaveText(text('admin.closedMeta')
+      .replace('{status}', text('admin.state.dismissed')).replace('{name}', 'Test reporter'))
+  })
+})
+
+test.describe('the buttons of the reason dialog can be seen', () => {
+  // A button's own background, and the WCAG contrast of its text against the first opaque
+  // background behind it.
+  const buttonPaint = (button: Locator) => button.evaluate(node => {
+    const channels = (color: string) => (color.match(/[\d.]+/g) || []).map(Number)
+    const luminance = ([r, g, b]: number[]) => [r, g, b].map(value => {
+      const c = value / 255
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+    }).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0)
+    let behind: Element | null = node
+    let background = [255, 255, 255]
+    for (; behind; behind = behind.parentElement) {
+      const [r, g, b, alpha = 1] = channels(getComputedStyle(behind).backgroundColor)
+      if (alpha === 1) { background = [r, g, b]; break }
+    }
+    const style = getComputedStyle(node)
+    const [light, dark] = [luminance(channels(style.color)), luminance(background)].sort((a, b) => b - a)
+    return { own: style.backgroundColor, ratio: (light + 0.05) / (dark + 0.05) }
+  })
+
+  for (const theme of ['light', 'dark'] as const) {
+    test(`the confirm and cancel buttons stand out from the dialog, ${theme}`, async ({ page }) => {
+      await page.addInitScript(value => localStorage.setItem('theme_pref', value), theme)
+      const official = topic({ id: uuid(3), title: 'Read this first', is_official: true })
+      await openConsole(page, { topics: status => (status === 'hidden' ? [] : [official]) })
+      expect(await page.evaluate(() => document.documentElement.getAttribute('data-theme'))).toBe(theme)
+      await page.getByRole('tab', { name: text('admin.tabTopics'), exact: true }).click()
+      await page.locator(`.card[data-topic-id="${official.id}"]`).getByRole('button', { name: text('admin.lockReplies'), exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: text('admin.lockReplies') })
+      await expect(dialog).toBeVisible()
+      for (const selector of ['.reason-cancel', '.reason-confirm']) {
+        const paint = await buttonPaint(dialog.locator(selector))
+        expect(paint.own, selector).not.toBe('rgba(0, 0, 0, 0)')
+        expect(paint.ratio, selector).toBeGreaterThanOrEqual(4.5)
+      }
+    })
+  }
+})
+
+test.describe('a reason stays until the request has an answer', () => {
+  type Answer = { status: number; json: unknown }
+  const ok: Answer = { status: 200, json: { ok: true, data: TOKEN_ID } }
+
+  // Opens the reason dialog of admin.lockReplies. Each POST waits for the answer the test hands over,
+  // in the order the POSTs came; a route added after openConsole's is asked first.
+  async function openLockDialog(page: Page) {
+    const official = topic({ id: uuid(3), title: 'Read this first', is_official: true })
+    await openConsole(page, { topics: status => (status === 'hidden' ? [] : [official]) })
+    const posts: Array<{ body: Record<string, unknown>; answer: (value: Answer) => void }> = []
+    await page.route(url => url.pathname.startsWith('/api/'), async route => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      const answered = new Promise<Answer>(resolve => posts.push({ body: route.request().postDataJSON(), answer: resolve }))
+      const { status, json } = await answered
+      return route.fulfill({ status, json })
+    })
+    await page.getByRole('tab', { name: text('admin.tabTopics'), exact: true }).click()
+    await page.locator(`.card[data-topic-id="${official.id}"]`).getByRole('button', { name: text('admin.lockReplies'), exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: text('admin.lockReplies') })
+    await expect(dialog).toBeVisible()
+    return { dialog, posts, box: page.locator('#admin-reason-input textarea'), mask: page.locator('.reason-mask') }
+  }
+  const besideTheDialog = { position: { x: 4, y: 4 } }
+
+  test('a refused request leaves the dialog open with its reason, and a second press sends again', async ({ page }) => {
+    const { dialog, posts, box } = await openLockDialog(page)
+    await box.fill(REASON)
+    await dialog.locator('.reason-confirm').click()
+    await expect.poll(() => posts.length).toBe(1)
+    posts[0].answer({ status: 409, json: { error: 'admin_mutation_conflict' } })
+    await expect(page.locator('.uni-simple-toast__text').filter({ hasText: text('admin.toastMutationConflict') })).toBeVisible()
+    await expect(dialog).toBeVisible()
+    await expect(box).toHaveValue(REASON)
+    await expect(dialog.locator('.reason-confirm')).toHaveText(text('admin.lockReplies'))
+    await dialog.locator('.reason-confirm').click()
+    await expect.poll(() => posts.length).toBe(2)
+    expect(posts[1].body).toMatchObject({ action: 'set_post_locked', locked: true, reason: REASON })
+    posts[1].answer(ok)
+    await expect(dialog).toHaveCount(0)
+  })
+
+  test('while the request is out the reason and the dialog stay, and nothing closes it', async ({ page }) => {
+    const { dialog, posts, box, mask } = await openLockDialog(page)
+    await box.fill(REASON)
+    await dialog.locator('.reason-confirm').click()
+    await expect.poll(() => posts.length).toBe(1)
+    await expect(dialog.locator('.reason-confirm')).toHaveText(text('suspended.submitting'))
+    await expect(dialog.locator('.reason-confirm')).toHaveAttribute('aria-disabled', 'true')
+    await expect(dialog.locator('.reason-cancel')).toHaveAttribute('aria-disabled', 'true')
+    // uni draws a disabled box on Safari as a read-only one.
+    await expect(box).not.toBeEditable()
+    await dialog.locator('.reason-cancel').click({ force: true })
+    await mask.click(besideTheDialog)
+    await dialog.focus()
+    await page.keyboard.press('Escape')
+    await dialog.locator('.reason-confirm').click({ force: true })
+    await expect(dialog).toBeVisible()
+    await expect(box).toHaveValue(REASON)
+    expect(posts).toHaveLength(1)
+    posts[0].answer(ok)
+    await expect(dialog).toHaveCount(0)
+  })
+
+  test('a tap beside the dialog closes it while the box is empty', async ({ page }) => {
+    const { dialog, mask } = await openLockDialog(page)
+    await mask.click(besideTheDialog)
+    await expect(dialog).toHaveCount(0)
+  })
+
+  test('a tap beside the dialog keeps a typed reason', async ({ page }) => {
+    const { dialog, box, mask } = await openLockDialog(page)
+    await box.fill(REASON)
+    await mask.click(besideTheDialog)
+    await expect(dialog).toBeVisible()
+    await expect(box).toHaveValue(REASON)
+  })
+
+  test('a request the session no longer may send leaves no dialog behind', async ({ page }) => {
+    const { dialog, posts, box } = await openLockDialog(page)
+    await box.fill(REASON)
+    await dialog.locator('.reason-confirm').click()
+    await expect.poll(() => posts.length).toBe(1)
+    posts[0].answer({ status: 401, json: { error: 'unauthorized' } })
+    await expect(page.getByRole('button', { name: 'Unlock', exact: true })).toBeVisible()
+    await expect(dialog).toHaveCount(0)
+    await expect(page.locator('.reason-mask')).toHaveCount(0)
+  })
+
+  test('the notice of a refusal stands above the dialog that stays', async ({ page }) => {
+    const { dialog, posts, box, mask } = await openLockDialog(page)
+    await box.fill(REASON)
+    await dialog.locator('.reason-confirm').click()
+    await expect.poll(() => posts.length).toBe(1)
+    posts[0].answer({ status: 409, json: { error: 'admin_mutation_conflict' } })
+    const toast = page.locator('uni-toast').filter({ hasText: text('admin.toastMutationConflict') })
+    await expect(toast).toBeVisible()
+    await expect(dialog).toBeVisible()
+    const zIndex = (shown: Locator) => shown.evaluate(node => Number(getComputedStyle(node).zIndex))
+    expect(await zIndex(mask)).toBe(1200)
+    expect(await zIndex(toast)).toBeGreaterThan(1200)
+  })
+})
