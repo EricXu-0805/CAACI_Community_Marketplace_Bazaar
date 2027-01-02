@@ -223,3 +223,10 @@ test('pickup locations retain directions and never endorse a substring match', a
   assert.equal(pickupTier('Custom address', true), 'shared')
   assert.equal(CAMPUS_SPOTS.some(spot => spot.id === 'ugl'), false, 'closed library must not be suggested as a meetup spot')
 })
+
+test('every campus spot label is matched in both languages', async () => {
+  const { matchSpot, CAMPUS_SPOTS } = await loadTs('src/composables/useCampusSpots.ts')
+  for (const spot of CAMPUS_SPOTS) {
+    for (const label of [spot.en, spot.zh]) assert.equal(matchSpot(label)?.id, spot.id, `${spot.id}: ${label}`)
+  }
+})

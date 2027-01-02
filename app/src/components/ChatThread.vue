@@ -472,7 +472,7 @@ let reportingThread: object | null = null
 <script setup lang="ts">
 import { ref, shallowRef, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useAuth } from '../composables/useAuth'
-import { readChatDraft, writeChatDraft } from '../composables/chatDrafts'
+import { onProposalSent, proposalSent, readChatDraft, readProposal, sameSentProposal, writeChatDraft, writeProposal, type ProposalFields } from '../composables/chatDrafts'
 import { useTheme } from '../composables/useTheme'
 import { createClientMessageId, compareMessagesChronologically, comparePostgresTimestamps, useMessages } from '../composables/useMessages'
 import { useOffers } from '../composables/useOffers'
@@ -648,6 +648,11 @@ const moderationAccessFailed = ref(false)
 // link window where a fast tap could send before the asynchronous guard ended.
 const conversationAccessReady = ref(false)
 let conversationSetupStarted = false
+// The server refused this conversation; a block lifted since then owes it another try.
+let closedByServer = false
+let reopenOwed = false
+// Set while that retry runs: refused again, the conversation stays closed without a second notice.
+let quietRefusal = false
 const convPinned = ref(false)
 const convMuted = ref(false)
 let unsubscribe: (() => void) | null = null
@@ -723,6 +728,9 @@ function resetThreadPrivateState() {
   receiptOwed = false
   reportLoading.cancel()
   conversationSetupStarted = false
+  closedByServer = false
+  reopenOwed = false
+  quietRefusal = false
   teardownThreadSubscriptions()
   resetOffers()
   resetMeetups()
@@ -777,6 +785,24 @@ function reopenIfUnblocked(): boolean {
 watch(() => !!otherUserId.value && blockedIds.value.has(otherUserId.value), blocked => {
   if (blocked) showBlockedConversation()
   else if (threadPageInFront()) reopenIfUnblocked()
+})
+
+/* The server also refuses a conversation while a block of it still stands, so
+   a conversation it closed is asked for again once a block is lifted: at once
+   while this page is in front, else when it is shown (onPageShow). Refused
+   again, it stays closed and says nothing more. */
+function retryClosedByServer() {
+  closedByServer = false
+  reopenOwed = false
+  conversationSetupStarted = false
+  quietRefusal = true
+  void retryConversationAccess().finally(() => { quietRefusal = false })
+}
+
+watch(() => blockedIds.value.size, (size, before) => {
+  if (size >= before || !closedByServer) return
+  reopenOwed = true
+  if (threadPageInFront()) retryClosedByServer()
 })
 
 function isThreadEpochCurrent(expectedEpoch: number): boolean {
@@ -1070,6 +1096,7 @@ async function initializeConversationAfterGate() {
 
   if (options?.id) {
     conversationId.value = options.id
+    closedByServer = false
 
     // Resolve the peer before opening any realtime/presence channel. This is
     // intentionally client-side as well as DB-backed: until the new migration
@@ -1116,6 +1143,9 @@ async function initializeConversationAfterGate() {
         moderationAccessFailed.value = true
         conversationSetupStarted = false
         reportBackgroundFailure('chat.fetchConversationDetail', error)
+      } else {
+        closedByServer = true
+        if (quietRefusal) return
       }
       uni.showToast({ title: t('chat.unavailableTitle'), icon: 'none' })
       return
@@ -1388,9 +1418,9 @@ watch(conversationId, id => reportOpenConversation(id || null), { immediate: tru
  * for an arriving message. When the page above was no chat, the timeline is
  * still this thread's and the live thread kept it current: the same steps run
  * at once, and what arrived meanwhile is read now. A chat closed because the
- * reader blocked the other person opens again once that block is lifted. A
- * hidden browser tab hides and shows the page too: nothing is torn down for
- * that.
+ * reader blocked the other person opens again once that block is lifted, and
+ * so is one the server refused before a lifted block was stored. A hidden
+ * browser tab hides and shows the page too: nothing is torn down for that.
  */
 let shownBeforeHide: { rows: Message[]; scrollTop: number } | null = null
 
@@ -1412,6 +1442,10 @@ function onPageShow() {
   if (!mounted || !id) return
   reportOpenConversation(id)
   if (reopenIfUnblocked()) return
+  if (reopenOwed) {
+    retryClosedByServer()
+    return
+  }
   if (!conversationAccessReady.value || conversationUnavailable.value) return
   // The page on top may have been this listing's, where it was sold or its sale taken back.
   void refreshItemSnapshot(id)
@@ -1456,6 +1490,7 @@ onUnmounted(() => {
     setOpenConversation(null)
   }
   stopAccountTransitionListener()
+  stopProposalSentListener()
   teardownThreadSubscriptions()
   resetOffers()
   resetMeetups()
@@ -2093,9 +2128,9 @@ function confirmAcceptedOfferSale(offer: Offer) {
         // A read that is out may not know of this sale; a new one knows that, and what became of the listing since.
         itemReadShown = ++itemReads
         if (itemInfo.value) itemInfo.value.status = 'sold'
+        uni.showToast({ title: t('profile.markedSold'), icon: 'success' })
         void refreshItemSnapshot(conversationId.value)
-        await fetchOffers(conversationId.value)
-        if (isCurrent()) uni.showToast({ title: t('profile.markedSold'), icon: 'success' })
+        await refreshSentProposal(() => fetchOffers(conversationId.value), actionEpoch, 'offer', 'chat.doneRefreshPending')
       } catch (error: any) {
         if (!isCurrent()) return
         captureException(error, { tags: { source: 'chat.mark_item_sold' } })
@@ -2156,7 +2191,8 @@ function onComposerSheetKeydown(event: KeyboardEvent, kind: 'offer' | 'meetup') 
   }
 }
 
-const offerSheet = ref<{ open: boolean; mode: 'new' | 'counter'; targetId: string; error?: string }>({ open: false, mode: 'new', targetId: '' })
+// `blank`: the fields of this opening when nothing was kept for it.
+const offerSheet = ref<{ open: boolean; mode: 'new' | 'counter'; targetId: string; error?: string; blank?: ProposalFields }>({ open: false, mode: 'new', targetId: '' })
 const offerSheetEl = ref<unknown>(null)
 useDomKeydown(offerSheetEl, event => onComposerSheetKeydown(event, 'offer'))
 const offerPriceInput = ref('')
@@ -2175,18 +2211,23 @@ const quickAmounts = computed<number[]>(() => {
 function openOfferSheet() {
   if (stopIfRestricted()) return
   rememberComposerSheetFocus()
-  offerPriceInput.value = ''
-  offerNoteInput.value = ''
-  offerSheet.value = { open: true, mode: 'new', targetId: '' }
+  const sheet = { open: true, mode: 'new' as const, targetId: '', blank: { price: '', note: '' } }
+  restoreOfferFields(sheet)
+  offerSheet.value = sheet
   focusComposerSheetClose()
 }
 function openCounter(o: Offer) {
   if (stopIfRestricted()) return
   rememberComposerSheetFocus()
-  offerPriceInput.value = ''
-  offerNoteInput.value = ''
-  offerSheet.value = { open: true, mode: 'counter', targetId: o.id }
+  const sheet = { open: true, mode: 'counter' as const, targetId: o.id, blank: { price: '', note: '' } }
+  restoreOfferFields(sheet)
+  offerSheet.value = sheet
   focusComposerSheetClose()
+}
+function restoreOfferFields(sheet: { mode: string; targetId: string }) {
+  const kept = readProposal(draftAccountToken, proposalId('offer', sheet))
+  offerPriceInput.value = kept?.price ?? ''
+  offerNoteInput.value = kept?.note ?? ''
 }
 function closeOfferSheet() {
   offerSheet.value.open = false
@@ -2198,6 +2239,7 @@ async function submitOfferSheet() {
   const actionEpoch = threadEpoch
   const actionConversationId = conversationId.value
   const actionSheet = offerSheet.value
+  const sent = sentProposal('offer', actionSheet)
   actionSheet.error = ''
   offerPendingSheet.value = actionSheet
   offerSubmitting.value = true
@@ -2208,12 +2250,14 @@ async function submitOfferSheet() {
       await makeOffer(conversationId.value, price, offerNoteInput.value)
     }
     rereadIfArchived(actionConversationId)
+    forgetSentProposal(sent)
     if (!isThreadEpochCurrent(actionEpoch)) return
-    // A closed/reopened composer owns a new draft, even in the same thread.
+    // A closed/reopened composer owns a new draft, even in the same thread,
+    // unless it still holds what was just sent (closed by forgetSentProposal).
     if (offerSheet.value === actionSheet && actionSheet.open) {
       closeOfferSheet()
     }
-    await refreshSentProposal(() => fetchOffers(actionConversationId), actionEpoch, 'offer')
+    await refreshSentProposal(() => fetchOffers(actionConversationId), actionEpoch, 'offer', 'chat.sentRefreshPending')
     if (isThreadEpochCurrent(actionEpoch) && offerSheet.value === actionSheet && !offerSheet.value.open && !meetupSheet.value.open) {
       nextTick(() => scrollToBottom())
     }
@@ -2233,14 +2277,20 @@ async function submitOfferSheet() {
   }
 }
 // The write has already succeeded. A failed follow-up read must not turn it
-// into a send failure or leave the submitted form available for a duplicate.
-async function refreshSentProposal(refresh: () => Promise<unknown>, actionEpoch: number, kind: 'offer' | 'meetup') {
+// into a failure or leave the submitted form available for a duplicate; the
+// notice says what was done (sent, or an answer or a sale done).
+async function refreshSentProposal(
+  refresh: () => Promise<unknown>,
+  actionEpoch: number,
+  kind: 'offer' | 'meetup',
+  words: 'chat.sentRefreshPending' | 'chat.doneRefreshPending',
+) {
   try {
     await refresh()
   } catch (error) {
     if (!isThreadEpochCurrent(actionEpoch)) return
     captureException(error, { tags: { source: `chat.${kind}.refresh_after_send` } })
-    uni.showToast({ title: t('chat.sentRefreshPending'), icon: 'none', duration: 3500 })
+    uni.showToast({ title: t(words), icon: 'none', duration: 3500 })
   }
 }
 async function acceptOffer(o: Offer) { await respondOffer(o, 'accept') }
@@ -2253,7 +2303,10 @@ async function respondOffer(o: Offer, action: 'accept' | 'decline') {
     await respondToOffer(o.id, action)
     rereadIfArchived(actionConversationId)
     if (!isThreadEpochCurrent(actionEpoch)) return
-    await fetchOffers(actionConversationId)
+    // Stored: the card shows the answer before, and without, the read.
+    const row = offers.value.find(offer => offer.id === o.id)
+    if (row) row.status = action === 'accept' ? 'accepted' : 'declined'
+    await refreshSentProposal(() => fetchOffers(actionConversationId), actionEpoch, 'offer', 'chat.doneRefreshPending')
     if (!isThreadEpochCurrent(actionEpoch)) return
     nextTick(() => scrollToBottom())
   } catch (err: any) {
@@ -2296,7 +2349,7 @@ const safeSpots = computed(() => CAMPUS_SPOTS.filter(s => s.safe))
 // in Champaign for half the day, which put the picker's floor a day ahead.
 const todayStr = computed(() => campusDateStringNoIntl(new Date()))
 const maxDateStr = computed(() => campusDateStringNoIntl(new Date(Date.now() + 89 * 86400000)))
-const meetupSheet = ref<{ open: boolean; mode: 'new' | 'reschedule' | 'reschedule-accepted'; targetId: string }>({ open: false, mode: 'new', targetId: '' })
+const meetupSheet = ref<{ open: boolean; mode: 'new' | 'reschedule' | 'reschedule-accepted'; targetId: string; blank?: ProposalFields }>({ open: false, mode: 'new', targetId: '' })
 const meetupSheetEl = ref<unknown>(null)
 useDomKeydown(meetupSheetEl, event => onComposerSheetKeydown(event, 'meetup'))
 
@@ -2341,6 +2394,83 @@ function resetMeetupSheet() {
   meetupTimeInput.value = ''
   meetupNoteInput.value = ''
 }
+
+/* An offer or a meeting that was not sent stays in its sheet (chatDrafts), by
+   the sheet's id. Written while a sheet is open; nothing is kept once the
+   fields are those of an opening with nothing kept. */
+type ProposalKind = 'offer' | 'meetup'
+interface SentProposal { kind: ProposalKind; token: AccountRequestToken | null; id: string; fields: ProposalFields }
+function proposalId(kind: ProposalKind, sheet: { mode: string; targetId: string }): string {
+  return sheet.mode === 'new' ? `${conversationId.value}:${kind}` : `${conversationId.value}:${sheet.mode}:${sheet.targetId}`
+}
+function proposalFields(kind: ProposalKind): ProposalFields {
+  return kind === 'offer'
+    ? { price: offerPriceInput.value, note: offerNoteInput.value }
+    : { spot: meetupSpotInput.value, date: meetupDateInput.value, time: meetupTimeInput.value, note: meetupNoteInput.value }
+}
+function sameProposal(fields: ProposalFields, other: ProposalFields): boolean {
+  return Object.keys(fields).every(key => fields[key] === other[key])
+}
+watch([offerPriceInput, offerNoteInput, meetupSpotInput, meetupDateInput, meetupTimeInput, meetupNoteInput], () => {
+  for (const kind of ['offer', 'meetup'] as const) {
+    const sheet = kind === 'offer' ? offerSheet.value : meetupSheet.value
+    if (!sheet.open || !sheet.blank) continue
+    const fields = proposalFields(kind)
+    writeProposal(draftAccountToken, proposalId(kind, sheet), sameProposal(fields, sheet.blank) ? null : fields)
+  }
+}, { flush: 'sync' })
+function sentProposal(kind: ProposalKind, sheet: { mode: string; targetId: string }): SentProposal {
+  return { kind, token: draftAccountToken, id: proposalId(kind, sheet), fields: proposalFields(kind) }
+}
+// uni's inputs on the web hand what is typed to the page at most every 100 ms: take what the open sheet's boxes hold now.
+function takeSheetFields(kind: ProposalKind) {
+  // #ifdef H5
+  const sheet = resolveHtmlElement(kind === 'offer' ? offerSheetEl.value : meetupSheetEl.value)
+  const take = (selector: string, field: typeof offerNoteInput) => {
+    const native = sheet?.querySelector<HTMLInputElement>(`${selector} input`)
+    if (native) field.value = native.value
+  }
+  if (kind === 'offer') {
+    take('.os-input', offerPriceInput)
+    take('.os-note', offerNoteInput)
+  } else {
+    take('.mt-spot-input', meetupSpotInput)
+    take('.os-note:not(.mt-spot-input)', meetupNoteInput)
+  }
+  // #endif
+}
+// Stored: what was sent is no longer kept, unless a sheet, opened again meanwhile, holds other fields.
+function forgetSentProposal(sent: SentProposal) {
+  proposalSent(sent.token, sent.id, sent.fields)
+}
+// A sheet of that id open here closes while it still holds what was sent, also when this thread was mounted after the
+// send; with other fields it stays and they are kept.
+const stopProposalSentListener = onProposalSent((id, fields) => {
+  for (const kind of ['offer', 'meetup'] as const) {
+    const sheet = kind === 'offer' ? offerSheet.value : meetupSheet.value
+    if (!sheet.open || proposalId(kind, sheet) !== id) continue
+    takeSheetFields(kind)
+    if (!sameSentProposal(proposalFields(kind), fields)) continue
+    if (kind === 'offer') closeOfferSheet()
+    else closeMeetupSheet()
+  }
+})
+/* Opening a meeting sheet: the fields kept for it, else its blank ones. A kept
+   day before today comes back empty; a kept campus spot in the label of the
+   current language, as a new proposal prefills it. What is kept becomes what
+   the sheet shows, so a send of it unchanged is no longer kept. */
+function restoreMeetupFields(sheet: { mode: string; targetId: string; blank: ProposalFields }) {
+  const id = proposalId('meetup', sheet)
+  const kept = readProposal(draftAccountToken, id)
+  const spot = kept && matchSpot(kept.spot)
+  meetupSpotInput.value = !kept ? sheet.blank.spot : spot ? (lang.value === 'zh' ? spot.zh : spot.en) : kept.spot
+  meetupDateInput.value = kept && kept.date >= todayStr.value ? kept.date : ''
+  meetupTimeInput.value = kept?.time ?? ''
+  meetupNoteInput.value = kept?.note ?? ''
+  if (!kept) return
+  const fields = proposalFields('meetup')
+  writeProposal(draftAccountToken, id, sameProposal(fields, sheet.blank) ? null : fields)
+}
 function openMeetupSheet() {
   if (stopIfRestricted()) return
   if (hasPendingMeetup.value) {
@@ -2352,21 +2482,22 @@ function openMeetupSheet() {
     return
   }
   rememberComposerSheetFocus()
-  resetMeetupSheet()
   // Prefill from the item's pickup location only when it's a known safe spot,
   // using the localized chip label so the matching chip highlights (a raw
   // zh-stored value wouldn't match the en chips, and vice versa).
   const spot = matchSpot(itemInfo.value?.location)
-  if (spot && spot.safe) meetupSpotInput.value = lang.value === 'zh' ? spot.zh : spot.en
-  meetupSheet.value = { open: true, mode: 'new', targetId: '' }
+  const blankSpot = spot && spot.safe ? (lang.value === 'zh' ? spot.zh : spot.en) : ''
+  const sheet = { open: true, mode: 'new' as const, targetId: '', blank: { spot: blankSpot, date: '', time: '', note: '' } }
+  restoreMeetupFields(sheet)
+  meetupSheet.value = sheet
   focusComposerSheetClose()
 }
 function openReschedule(m: Meetup) {
   if (stopIfRestricted()) return
   rememberComposerSheetFocus()
-  resetMeetupSheet()
-  meetupSpotInput.value = m.spot
-  meetupSheet.value = { open: true, mode: 'reschedule', targetId: m.id }
+  const sheet = { open: true, mode: 'reschedule' as const, targetId: m.id, blank: { spot: m.spot, date: '', time: '', note: '' } }
+  restoreMeetupFields(sheet)
+  meetupSheet.value = sheet
   focusComposerSheetClose()
 }
 // #6a — either party reschedules an already-accepted meetup (new RPC).
@@ -2380,9 +2511,9 @@ function openRescheduleAccepted(m: Meetup) {
     return
   }
   rememberComposerSheetFocus()
-  resetMeetupSheet()
-  meetupSpotInput.value = m.spot
-  meetupSheet.value = { open: true, mode: 'reschedule-accepted', targetId: m.id }
+  const sheet = { open: true, mode: 'reschedule-accepted' as const, targetId: m.id, blank: { spot: m.spot, date: '', time: '', note: '' } }
+  restoreMeetupFields(sheet)
+  meetupSheet.value = sheet
   focusComposerSheetClose()
 }
 function closeMeetupSheet() {
@@ -2412,6 +2543,7 @@ async function submitMeetupSheet() {
     return
   }
   const actionSheet = meetupSheet.value
+  const sent = sentProposal('meetup', actionSheet)
   meetupPendingSheet.value = actionSheet
   meetupSubmitting.value = true
   try {
@@ -2423,11 +2555,12 @@ async function submitMeetupSheet() {
       await proposeMeetup(conversationId.value, meetupSpotInput.value, iso, meetupNoteInput.value)
     }
     rereadIfArchived(actionConversationId)
+    forgetSentProposal(sent)
     if (!isThreadEpochCurrent(actionEpoch)) return
     if (meetupSheet.value === actionSheet && actionSheet.open) {
       closeMeetupSheet()
     }
-    await refreshSentProposal(() => fetchMeetups(actionConversationId), actionEpoch, 'meetup')
+    await refreshSentProposal(() => fetchMeetups(actionConversationId), actionEpoch, 'meetup', 'chat.sentRefreshPending')
     if (isThreadEpochCurrent(actionEpoch) && meetupSheet.value === actionSheet && !meetupSheet.value.open && !offerSheet.value.open) {
       nextTick(() => scrollToBottom())
     }
@@ -2454,7 +2587,10 @@ async function respondMeetup(m: Meetup, action: 'accept' | 'decline') {
     await respondToMeetup(m.id, action)
     rereadIfArchived(actionConversationId)
     if (!isThreadEpochCurrent(actionEpoch)) return
-    await fetchMeetups(actionConversationId)
+    // Stored: the card shows the answer before, and without, the read.
+    const row = meetups.value.find(meetup => meetup.id === m.id)
+    if (row) row.status = action === 'accept' ? 'accepted' : 'declined'
+    await refreshSentProposal(() => fetchMeetups(actionConversationId), actionEpoch, 'meetup', 'chat.doneRefreshPending')
     if (!isThreadEpochCurrent(actionEpoch)) return
     nextTick(() => scrollToBottom())
   } catch (err: any) {

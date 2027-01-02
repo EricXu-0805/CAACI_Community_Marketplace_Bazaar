@@ -1283,6 +1283,7 @@ const en: Record<string, string> = {
 
   'chat.sending': 'Sending...',
   'chat.sentRefreshPending': 'Sent. The conversation will update when the connection recovers.',
+  'chat.doneRefreshPending': 'Done. The conversation will update when the connection recovers.',
   'chat.sendFailed': 'Failed - tap to retry',
   'chat.read': 'Read',
   'chat.unread': 'Unread',

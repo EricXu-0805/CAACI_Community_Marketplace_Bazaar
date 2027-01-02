@@ -43,6 +43,8 @@ const items = ref<Item[]>([])
 const loading = ref(false)
 const hasMore = ref(true)
 const fetchError = ref('')
+/** The listing as the last edit of this account stored it, for a page that shows that listing. */
+export const savedListing = ref<Item | null>(null)
 
 const PAGE_SIZE = 20
 const BROWSE_BATCH_LIMIT = 6
@@ -292,6 +294,7 @@ function resetItemState() {
   loading.value = false
   hasMore.value = true
   fetchError.value = ''
+  savedListing.value = null
   invalidateMyItems()
 }
 
@@ -1026,7 +1029,9 @@ export function useItems() {
       throw accountChangedError(true)
     }
     invalidateMyItems()
-    return sanitizeItemResources(data as unknown as Item)
+    const saved = sanitizeItemResources(data as unknown as Item)
+    savedListing.value = saved
+    return saved
   }
 
   /*

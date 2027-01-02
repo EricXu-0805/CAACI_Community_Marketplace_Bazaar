@@ -908,6 +908,7 @@ test('chat: of the reads of the listing the one asked for last counts, and none 
       return read.promise.then(answer => answer || Promise.reject(new TypeError('Load failed')))
     },
     markItemSold: async () => {}, fetchOffers: async () => {}, captureException: error => assert.fail(error),
+    refreshSentProposal: async refresh => { await refresh() },
     uni: { showModal: options => modals.push(options), showToast: options => toasts.push(options.title) },
   }
   const { refreshItemSnapshot, confirmAcceptedOfferSale } = bind(

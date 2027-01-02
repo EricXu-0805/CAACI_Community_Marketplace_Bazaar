@@ -149,9 +149,9 @@
     <view class="section" v-if="item.description">
       <text class="section-label">{{ t('detail.description') }}</text>
       <view class="desc-wrap">
-        <text :class="['desc-text', { clamped: !descExpanded }]">{{ displayDescription }}</text>
+        <text ref="descEl" :class="['desc-text', { clamped: !descExpanded }]">{{ displayDescription }}</text>
         <text
-          v-if="item.description.length > 100"
+          v-if="descExpanded || descClipped"
           class="expand-btn"
           role="button"
           :aria-label="descExpanded ? t('detail.showLess') : t('detail.showMore')"
@@ -437,8 +437,8 @@ const mpChrome = mpChromeVars()
 import AppToast from '../../components/AppToast.vue'
 // #endif
 import { ref } from 'vue'
-import { onLoad, onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app'
-import { useItems } from '../../composables/useItems'
+import { onLoad, onShareAppMessage, onShareTimeline, onShow } from '@dcloudio/uni-app'
+import { useItems, savedListing } from '../../composables/useItems'
 import { useHistory } from '../../composables/useHistory'
 import { useSupabase } from '../../composables/useSupabase'
 import { useAuth } from '../../composables/useAuth'
@@ -476,6 +476,7 @@ import {
   type AccountRequestToken,
 } from '../../composables/accountScope'
 import { readKept, writeKept } from '../../composables/keptInput'
+import { resolveHtmlElement } from '../../utils/domElement'
 
 const { t, tc, lang, localize } = useI18n()
 const { isDark } = useTheme()
@@ -576,9 +577,11 @@ function onGalleryChange(event: any) {
   prepareGalleryNeighbors(next)
 }
 
-watch(() => imgs.value.length, (length) => {
-  currentImg.value = 0
-  galleryReadyIndexes.value = neighboringGalleryIndexes(0, length)
+// The same listing with more or fewer photos (a saved edit) stays on the photo shown, or on its new last one;
+// another listing opens at its first photo.
+watch([() => item.value?.id, () => imgs.value.length], ([id, length], before) => {
+  currentImg.value = before && id === before[0] ? Math.min(currentImg.value, Math.max(0, length - 1)) : 0
+  galleryReadyIndexes.value = neighboringGalleryIndexes(currentImg.value, length)
 }, { immediate: true })
 
 /*
@@ -606,6 +609,26 @@ const displayDescription = computed(() => {
   if (translated.value && translatedDesc.value) return translatedDesc.value
   return localize(item.value.description_i18n, item.value.description)
 })
+
+// Whether the clamp cuts the description as it is shown: in the page's width, in its language.
+const descEl = ref<unknown>(null)
+const descClipped = ref(false)
+function measureDescription() {
+  // Read to its end, the description keeps its button, and the button its focus.
+  if (descExpanded.value) return
+  // #ifdef H5
+  const element = resolveHtmlElement(descEl.value)
+  descClipped.value = !!element && element.scrollHeight > element.clientHeight + 1
+  // #endif
+  // #ifndef H5
+  const text = displayDescription.value || ''
+  descClipped.value = text.length > 45 || text.split('\n').length > 3
+  // #endif
+}
+watch([displayDescription, descExpanded], () => { void nextTick(measureDescription) })
+// Under another page, as under the editor whose edit it shows, the description has no size to measure.
+onShow(() => { void nextTick(measureDescription) })
+watch(lang, () => { descExpanded.value = false })
 
 const displayLocation = computed(() =>
   localizeLocation(item.value?.location, lang.value as 'en' | 'zh')
@@ -977,6 +1000,40 @@ function resetDetailTranslation() {
 }
 watch(lang, resetDetailTranslation)
 
+// An edit of this listing that was stored shows here at once, without reading the listing again.
+// Only what an edit can change is taken from it: an edit never changes the status, so the status and
+// the sale or reservation stay as this page has them, also one confirmed here while the edit's answer
+// was still out. The answer of the edit carries no profile of the seller.
+watch(savedListing, (saved) => {
+  const shown = item.value
+  if (!saved || !shown || saved.id !== shown.id) return
+  const photosChanged = (saved.images || []).join('\n') !== (shown.images || []).join('\n')
+  item.value = {
+    ...shown,
+    title: saved.title,
+    description: saved.description,
+    price: saved.price,
+    category: saved.category,
+    condition: saved.condition,
+    location: saved.location,
+    location_verified: saved.location_verified,
+    location_checked_at: saved.location_checked_at,
+    images: saved.images,
+    image_dimensions: saved.image_dimensions,
+    negotiable: saved.negotiable,
+    listing_details: saved.listing_details,
+    title_i18n: saved.title_i18n,
+    description_i18n: saved.description_i18n,
+    source_lang: saved.source_lang,
+    updated_at: saved.updated_at,
+  }
+  resetDetailTranslation()
+  if (photosChanged || saved.description !== shown.description) descExpanded.value = false
+  if (!photosChanged) return
+  measuredDims.value = []
+  void nextTick(() => measureHero())
+})
+
 let alive = true
 function detailRequestIsCurrent(accountToken: AccountRequestToken | null, requestEpoch: number): boolean {
   return alive
@@ -1025,7 +1082,10 @@ onUnmounted(() => {
 
 // #ifdef H5
 /* Desktop window resize / rotation changes the hero column width. */
-const onHeroResize = () => measureHero()
+const onHeroResize = () => {
+  measureHero()
+  void nextTick(measureDescription)
+}
 if (typeof window !== 'undefined') window.addEventListener('resize', onHeroResize)
 onUnmounted(() => { if (typeof window !== 'undefined') window.removeEventListener('resize', onHeroResize) })
 // #endif
