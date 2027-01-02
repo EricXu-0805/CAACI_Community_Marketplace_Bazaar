@@ -2421,8 +2421,26 @@ watch([offerPriceInput, offerNoteInput, meetupSpotInput, meetupDateInput, meetup
 function sentProposal(kind: ProposalKind, sheet: { mode: string; targetId: string }): SentProposal {
   return { kind, token: draftAccountToken, id: proposalId(kind, sheet), fields: proposalFields(kind) }
 }
+// uni's inputs on the web hand what is typed to the page at most every 100 ms: take what the open sheet's boxes hold now.
+function takeSheetFields(kind: ProposalKind) {
+  // #ifdef H5
+  const sheet = resolveHtmlElement(kind === 'offer' ? offerSheetEl.value : meetupSheetEl.value)
+  const take = (selector: string, field: typeof offerNoteInput) => {
+    const native = sheet?.querySelector<HTMLInputElement>(`${selector} input`)
+    if (native) field.value = native.value
+  }
+  if (kind === 'offer') {
+    take('.os-input', offerPriceInput)
+    take('.os-note', offerNoteInput)
+  } else {
+    take('.mt-spot-input', meetupSpotInput)
+    take('.os-note:not(.mt-spot-input)', meetupNoteInput)
+  }
+  // #endif
+}
 // Stored: what was sent is no longer kept, unless the sheet, opened again meanwhile, holds other fields.
 function forgetSentProposal(sent: SentProposal) {
+  takeSheetFields(sent.kind)
   const kept = readProposal(sent.token, sent.id)
   if (!kept || sameProposal(kept, sent.fields)) writeProposal(sent.token, sent.id, null)
 }
