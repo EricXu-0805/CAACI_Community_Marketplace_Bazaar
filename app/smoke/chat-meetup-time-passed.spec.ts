@@ -187,8 +187,12 @@ test.describe('a meeting answer stored before the next read fails', () => {
   // The first read of the meetings asked for after the answer, with its status.
   async function readAfterAnswer(page: Page, thread: Thread, fails: boolean): Promise<number> {
     if (fails) {
+      // Retry-After 0, readable across origins: the client asks again at once, so the notice follows the failed read.
       await page.route('**/rest/v1/meetups?**', route => (thread.answers.length
-        ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'unavailable' }) })
+        ? route.fulfill({
+          status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'unavailable' }),
+          headers: { 'Retry-After': '0', 'Access-Control-Expose-Headers': 'Retry-After' },
+        })
         : route.fallback()))
     }
     const request = await page.waitForRequest(request => (

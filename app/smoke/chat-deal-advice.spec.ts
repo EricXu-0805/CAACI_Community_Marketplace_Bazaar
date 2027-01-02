@@ -114,7 +114,11 @@ for (const lang of ['zh', 'en'] as const) {
 /* An answer or a sale the server stored is shown as done, also when the read after it fails. */
 test.describe('an answer stored before the next read fails', () => {
   const OFFER = '55555555-5555-4555-8555-555555555555'
-  const unavailable = { status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'unavailable' }) }
+  // Retry-After 0, readable across origins: the client asks again at once, so the notice follows the failed read.
+  const unavailable = {
+    status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'unavailable' }),
+    headers: { 'Retry-After': '0', 'Access-Control-Expose-Headers': 'Retry-After' },
+  }
 
   async function answered(page: Page, lang: 'zh' | 'en', options: { refuse?: string; readFails?: boolean; accepted?: boolean } = {}) {
     const f = await dealFixture(page, { lang, owner: true, accepted: options.accepted ?? false })
