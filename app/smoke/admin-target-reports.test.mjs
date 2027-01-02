@@ -43,15 +43,18 @@ function harness(read) {
   const state = Object.fromEntries(Object.entries({
     detailOpen: false, detailLoading: false, detailKind: '', detailRow: null,
     detailError: false, detailReports: [], detailReportsError: false, detailTargetId: '',
+    detailSanctions: null, detailSanctionsError: false, detailSanctionsExpanded: false,
+    detailRemoved: false, reasonPrompt: null,
   }).map(([key, value]) => [key, { value }]))
   const script = [
     "const adminKey = { value: 'first' }; const unlocked = { value: true }; let adminSessionEpoch = 0;",
-    'let detailDialogOpener = null;',
+    'let detailDialogOpener = null; let reasonFocusHandOff = null;',
     source.slice(source.indexOf('let adminRequestEpoch = 0'), source.indexOf('\nfunction showAdminRequestError')),
     ...['ADMIN_UUID_PATTERN', 'ADMIN_ISO_TIMESTAMP_PATTERN'].map(name => source.match(new RegExp(`const ${name} = [^\\n]+`))[0]),
     ...[
       'hasExactAdminKeys', 'isAdminPlainObject', 'isAdminUuid', 'isNullableAdminString',
       'isAdminSafeInteger', 'isAdminIsoTimestamp', 'isStrictAdminRows', 'isStrictTargetReportRow',
+      'isNullableAdminTimestamp', 'isPermanentSuspensionEnd', 'isAdminSuspensionEnd', 'isStrictSanctionRow', 'readSanctions',
       'loadAdminDetail', 'closeDetail',
     ].map(functionSource),
   ].join('\n')

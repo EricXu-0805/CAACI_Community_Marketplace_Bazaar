@@ -615,6 +615,25 @@ const REPORT_SNAPSHOT_FIELDS = new Map([
   ['comment', ['content']],
   ['message', ['content', 'message_type']],
 ])
+/*
+ * Where a reported reply stands, so the console can open its topic at that reply.
+ * null when the reply is gone or cannot be read: the report itself still answers.
+ */
+async function readReportedReply(commentId) {
+  if (!isUuid(commentId)) return null
+  try {
+    const { response, text } = await adminFetch(
+      `${SUPABASE_URL}/rest/v1/post_comments?id=eq.${commentId}&select=post_id,created_at,status&limit=1`,
+      { headers: supabaseHeaders(SERVICE_KEY) },
+    )
+    if (!response.ok) return null
+    const row = parseUpstreamArray(text)[0]
+    if (!row || !isUuid(row.post_id) || !isIsoTimestamp(row.created_at) || !isBoundedString(row.status, 40)) return null
+    return { post_id: row.post_id, created_at: row.created_at, status: row.status }
+  } catch {
+    return null
+  }
+}
 const TAKEDOWN_TARGET_TYPES = new Set(['item', 'post', 'comment'])
 // P3.5. Only a topic or a reply can be hidden and brought back; a listing is closed, not hidden.
 const RESTORE_TARGET_TYPES = new Set(['post', 'comment'])
@@ -674,6 +693,54 @@ const TAKEDOWN_EVIDENCE_BUCKET = 'moderation-evidence'
 
 function takenDownObjectKeys(images, ownerId) {
   return moderationObjectKeys(images, ownerId, SUPABASE_URL)
+}
+
+/*
+ * Whoever decides on removed content still sees its photos: a key that is in the
+ * evidence bucket gets an address valid for five minutes. The address exists only
+ * in this no-store answer; it is never stored, logged or reported, and a key it
+ * does not cover keeps its public address.
+ */
+async function evidenceAddresses(keys) {
+  const addresses = new Map()
+  if (!keys.length) return addresses
+  try {
+    const { response, text } = await adminFetch(
+      `${SUPABASE_URL}/storage/v1/object/sign/${TAKEDOWN_EVIDENCE_BUCKET}`,
+      {
+        method: 'POST',
+        headers: supabaseHeaders(SERVICE_KEY, '', { 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ expiresIn: 300, paths: keys }),
+      },
+    )
+    if (!response.ok) return addresses
+    for (const entry of parseUpstreamArray(text)) {
+      if (!entry || entry.error || !keys.includes(entry.path)) continue
+      const address = evidenceAddress(entry.signedURL, entry.path)
+      if (address) addresses.set(entry.path, address)
+    }
+  } catch {
+    // The public addresses stay.
+  }
+  return addresses
+}
+
+function evidenceAddress(signedUrl, key) {
+  if (typeof signedUrl !== 'string' || signedUrl.length > 8192) return null
+  try {
+    const base = new URL(SUPABASE_URL)
+    const url = new URL(signedUrl, `${base.origin}/storage/v1/`)
+    // Storage's REST response is /object/sign/..., relative to /storage/v1.
+    if (signedUrl.startsWith('/object/sign/')) url.pathname = `/storage/v1${url.pathname}`
+    if (url.origin !== base.origin || url.username || url.password || url.hash
+      || decodeURIComponent(url.pathname) !== `/storage/v1/object/sign/${TAKEDOWN_EVIDENCE_BUCKET}/${key}`
+      || !url.searchParams.get('token')) return null
+    return url.href
+  } catch { return null }
+}
+
+function evidenceKey(image, ownerId) {
+  return takenDownObjectKeys([image], ownerId)[0]
 }
 
 /*
@@ -1516,6 +1583,7 @@ async function handleGet(request, auth) {
     const data = await rpc('admin_get_report_detail', { report_id_in: id })
     const detail = Array.isArray(data) ? data[0] : data
     if (!detail || typeof detail !== 'object') return json({ error: 'admin_detail_not_found' }, 404)
+    const reply = detail.target_type === 'comment' ? readReportedReply(detail.target_id) : null
     const snapshotFields = REPORT_SNAPSHOT_FIELDS.get(detail.target_type)
     if (snapshotFields) {
       const { response: r, text } = await adminFetch(
@@ -1534,6 +1602,17 @@ async function handleGet(request, auth) {
           .filter(key => Object.prototype.hasOwnProperty.call(snapshot, key))
           .map(key => [key, snapshot[key]]),
       )
+    }
+    if (detail.target_type === 'comment') detail.target_reply = await reply
+    if (detail.target_type === 'item' || detail.target_type === 'post') {
+      const images = Array.isArray(detail.target_snapshot?.images) ? detail.target_snapshot.images : []
+      const owner = detail.target_user_id
+      const addresses = await evidenceAddresses([
+        ...new Set([...images, detail.target_image].map(image => evidenceKey(image, owner)).filter(Boolean)),
+      ])
+      const address = image => addresses.get(evidenceKey(image, owner)) || image
+      if (images.length) detail.target_snapshot.images = images.map(address)
+      if (detail.target_image) detail.target_image = address(detail.target_image)
     }
     return json({ data: detail })
   }
@@ -1692,6 +1771,14 @@ async function handleGet(request, auth) {
     const data = await rpc('admin_list_community_posts', {
       limit_in: limit, offset_in: offset, status_in: status,
     })
+    if (status === 'hidden' && Array.isArray(data)) {
+      const thumbnailKey = row => evidenceKey(row?.thumbnail, row?.author_id)
+      const addresses = await evidenceAddresses([...new Set(data.map(thumbnailKey).filter(Boolean))])
+      for (const row of data) {
+        const address = addresses.get(thumbnailKey(row))
+        if (address) row.thumbnail = address
+      }
+    }
     return json({ data })
   }
 

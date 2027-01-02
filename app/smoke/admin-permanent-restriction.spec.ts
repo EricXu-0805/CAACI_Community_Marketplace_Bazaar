@@ -46,10 +46,11 @@ const FOUND: Row = {
   warning_count: 3, suspension_level: 5, suspended_until: 'infinity', shadow_banned: false, created_at: AT,
 }
 
-interface Api { answers: Record<string, unknown>; writes: Row[] }
+// refused: the code a write is answered with, once somebody else's write has landed instead.
+interface Api { answers: Record<string, unknown>; writes: Row[]; reads: string[]; refused?: string }
 
 async function unlock(page: Page, answers: Record<string, unknown>): Promise<Api> {
-  const api: Api = { answers, writes: [] }
+  const api: Api = { answers, writes: [], reads: [] }
   await page.addInitScript(() => {
     localStorage.setItem('welcomed', '1')
     localStorage.setItem('lang', 'en')
@@ -67,9 +68,11 @@ async function unlock(page: Page, answers: Record<string, unknown>): Promise<Api
         api.answers.suspensions = [restriction({ lifted_at: AT, lifted_by: ADMIN, lifted_by_nickname: 'Test administrator' })]
       }
       if (body.action === 'decide_appeal') api.answers.appeals = []
+      if (api.refused) return route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: api.refused }) })
       return answer({ success: true })
     }
     const resource = new URL(request.url()).searchParams.get('resource') || ''
+    api.reads.push(resource)
     if (resource === 'whoami') {
       return answer({ data: {
         admin_id: ADMIN, token_id: '44444444-4444-4444-8444-444444444444',
@@ -163,4 +166,20 @@ test('an end that only resembles infinity still rejects the whole list', async (
   await page.locator('#admin-tab-suspensions').click()
   await expect(page.locator('.admin-read-error')).toBeVisible()
   await expect(cards(page)).toHaveCount(0)
+})
+
+test('a lift somebody else already made says so and reads the list and its count again', async ({ page }) => {
+  const api = await unlock(page, { suspensions: [restriction()] })
+  api.refused = 'admin_mutation_not_found'
+  await page.locator('#admin-tab-suspensions').click()
+  await expect(cards(page)).toHaveCount(1)
+  const stats = () => api.reads.filter(resource => resource === 'stats').length
+  const before = stats()
+  await cards(page).getByRole('button', { name: copy['admin.lift'], exact: true }).click()
+  await confirmWithReason(page, 'Synthetic lift')
+  await expect(page.locator('.uni-simple-toast__text').filter({ hasText: copy['admin.goneMeanwhile'] })).toBeVisible()
+  await expect(cards(page).locator('.pill-lifted')).toBeVisible()
+  await expect(page.locator('.reason-mask')).toHaveCount(0)
+  await expect.poll(stats).toBeGreaterThan(before)
+  expect(api.writes).toEqual([{ action: 'lift_suspension', suspension_id: RESTRICTION, reason: 'Synthetic lift' }])
 })

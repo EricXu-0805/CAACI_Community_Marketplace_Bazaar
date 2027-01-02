@@ -218,11 +218,13 @@
               <view v-if="selectMode" :class="['select-box', { checked: isSelected(g), disabled: g.pending_count <= 0 }]">
                 <UIcon v-if="isSelected(g)" name="check" size="xs" color="#fff" />
               </view>
-              <text class="card-title">{{ g.target_type }} · {{ g.last_reason }}</text>
+              <text class="card-title">{{ reportKindWords(g.target_type) }} &middot; {{ g.last_reason }}</text>
               <text v-if="reportWait(g)" class="pill pill-wait">{{ t(reportWait(g) === 48 ? 'admin.waitOver48' : 'admin.waitOver24') }}</text>
               <text class="pill pill-count">{{ t('admin.reportGroupCount', { reports: g.report_count, people: g.reporter_count }) }}</text>
             </view>
-            <text class="card-meta">{{ t('admin.reportGroupMeta', { pending: g.pending_count, name: g.last_reporter_nickname || '—' }) }}</text>
+            <text class="card-meta">{{ g.pending_count > 0
+              ? t('admin.reportGroupMeta', { pending: g.pending_count, name: g.last_reporter_nickname || '\u2014' })
+              : t('admin.closedMeta', { status: reportStateWords(g.last_status), name: g.last_reporter_nickname || '\u2014' }) }}</text>
             <text v-if="g.last_note" class="card-note">“{{ g.last_note }}”</text>
             <text class="card-time">{{ t('admin.reportGroupAge', { time: fmtTime(g.first_created_at) }) }}</text>
             <view v-if="!selectMode" class="card-actions">
@@ -834,15 +836,15 @@
       </template>
     </view>
 
-    <view v-if="reasonPrompt" class="reason-mask" @click.self="closeReasonPrompt()">
+    <view v-if="reasonPrompt" id="admin-reason-mask" class="reason-mask" @click="onReasonMaskTap">
       <view ref="reasonDialogEl" class="reason-dialog" role="dialog" aria-modal="true" aria-labelledby="admin-reason-title" aria-describedby="admin-reason-impact" tabindex="-1">
         <text id="admin-reason-title" class="reason-title">{{ reasonPrompt.title }}</text>
         <text id="admin-reason-impact" class="reason-impact">{{ reasonPrompt.content }}</text>
         <label for="admin-reason-input" class="reason-label">{{ reasonPrompt.placeholderText }}</label>
-        <textarea id="admin-reason-input" v-model="reasonText" class="reason-input" :aria-label="reasonPrompt.placeholderText" :maxlength="1000" :auto-height="false" />
+        <textarea id="admin-reason-input" v-model="reasonText" class="reason-input" :aria-label="reasonPrompt.placeholderText" :maxlength="1000" :auto-height="false" :disabled="reasonSending" />
         <view class="reason-actions">
-          <button class="reason-cancel" @click="closeReasonPrompt()">{{ t('filter.cancel') }}</button>
-          <button class="reason-confirm" @click="confirmReasonPrompt">{{ reasonPrompt.confirmText || t('admin.confirmAction') }}</button>
+          <button :class="['reason-cancel', { disabled: reasonSending }]" :disabled="reasonSending" :aria-disabled="reasonSending ? 'true' : 'false'" @click="reasonSending || closeReasonPrompt()">{{ t('filter.cancel') }}</button>
+          <button :class="['reason-confirm', { disabled: reasonSending }]" :disabled="reasonSending" :aria-disabled="reasonSending ? 'true' : 'false'" @click="confirmReasonPrompt">{{ reasonSending ? t('suspended.submitting') : (reasonPrompt.confirmText || t('admin.confirmAction')) }}</button>
         </view>
       </view>
     </view>
@@ -852,7 +854,7 @@
       v-if="detailOpen"
       ref="detailDialogEl"
       class="detail-sheet open"
-      :class="{ 'detail-sheet-reports': detailReports.length > 1 || detailSnapshotFields.length > 0 }"
+      :class="{ 'detail-sheet-reports': detailReports.length > 1 || detailSnapshotFields.length > 0 || (detailSanctions && detailSanctions.length > 0) }"
       role="dialog"
       aria-modal="true"
       aria-labelledby="admin-detail-title"
@@ -871,8 +873,24 @@
         </view>
         <view v-else-if="detailKind === 'report' && detailRow">
           <text class="d-row"><text class="d-key">{{ t('admin.dReporter') }}</text>{{ detailRow.reporter_nickname }} ({{ detailRow.reporter_email || '—' }})</text>
-          <text class="d-row"><text class="d-key">{{ t('admin.dTarget') }}</text>{{ detailRow.target_type }} {{ detailRow.target_id }}</text>
+          <text class="d-row"><text class="d-key">{{ t('admin.dTarget') }}</text>{{ reportKindWords(detailRow.target_type) }} {{ detailRow.target_id }}</text>
           <text class="d-row"><text class="d-key">{{ t('admin.dAuthor') }}</text>{{ detailRow.target_user_nickname || detailRow.target_user_id || '—' }}</text>
+          <view v-if="detailRow.target_user_id" class="past-sanctions">
+            <text class="d-row d-key">{{ t('admin.pastSanctions') }}</text>
+            <text v-if="detailSanctionsError" class="d-row" role="status">{{ t('admin.sanctionsFailed') }}</text>
+            <text v-else-if="!detailSanctions" class="d-row" role="status">{{ t('admin.loading') }}</text>
+            <text v-else-if="!detailSanctions.length" class="d-row">{{ t('admin.noSanctions') }}</text>
+            <template v-else>
+              <view v-for="s in shownSanctions" :key="s.id" class="d-row past-sanction" :data-sanction-id="s.id">
+                <text>{{ sanctionLine(s) }}</text>
+                <text v-if="s.lifted_at" class="pill pill-lifted">{{ t('admin.pillLifted') }} {{ fmtTime(s.lifted_at) }}</text>
+                <text v-else-if="s.level === 1" class="pill pill-expired">{{ t('suspended.l1Name') }}</text>
+                <text v-else-if="isExpired(s.ends_at)" class="pill pill-expired">{{ t('admin.pillExpired') }}</text>
+                <text v-else class="pill pill-active">{{ t('admin.pillActive') }}</text>
+              </view>
+              <view v-if="!detailSanctionsExpanded && detailSanctions.length > 5" class="mini-btn" role="button" tabindex="0" @click="detailSanctionsExpanded = true">{{ t('detail.showMore') }}</view>
+            </template>
+          </view>
           <view v-if="detailSnapshotFields.length" class="report-snapshot">
             <text class="d-row d-key">{{ t('admin.reportSnapshot') }}</text>
             <view v-for="field in detailSnapshotFields" :key="field.name" :data-snapshot-field="field.name" class="d-row">
@@ -902,18 +920,27 @@
               <text class="d-row target-report-reporter"><text class="d-key">{{ t('admin.dReporter') }}</text>{{ report.reporter_nickname }}</text>
               <text class="d-row target-report-reason"><text class="d-key">{{ t('admin.dReason') }}</text>{{ report.reason }}</text>
               <text v-if="report.note" class="d-row target-report-note"><text class="d-key">{{ t('admin.dNote') }}</text>{{ report.note }}</text>
-              <text class="d-row target-report-status"><text class="d-key">{{ t('admin.dStatus') }}</text>{{ report.status }}</text>
+              <text class="d-row target-report-status"><text class="d-key">{{ t('admin.dStatus') }}</text>{{ reportStateWords(report.status) }}</text>
               <text class="d-row target-report-time"><text class="d-key">{{ t('admin.dFiled') }}</text>{{ fmtTime(report.created_at) }}</text>
             </view>
           </view>
-          <text class="d-row"><text class="d-key">{{ t('admin.dStatus') }}</text>{{ detailRow.status }}</text>
+          <text class="d-row"><text class="d-key">{{ t('admin.dStatus') }}</text>{{ reportStateWords(detailRow.status) }}</text>
           <text class="d-row"><text class="d-key">{{ t('admin.dFiled') }}</text>{{ fmtTime(detailRow.created_at) }}</text>
+          <view v-if="detailRemoved" ref="detailRemovedLineEl" class="d-removed" role="status" tabindex="-1"><text>{{ t(detailGroup.pending_count > 0 ? 'admin.removedNext' : 'admin.toastTakedownDone') }}</text></view>
           <view class="d-actions">
-            <view v-if="canOpenTarget(detailRow)" class="mini-btn" role="button" tabindex="0" @click="openTarget(detailRow)">{{ t('admin.openTarget') }}</view>
-            <view v-if="canTakedown(detailRow)" :class="['mini-btn', 'danger', { disabled: takedownMutationBusy(detailRow) }]" role="button" :tabindex="takedownMutationBusy(detailRow) ? -1 : 0" :aria-disabled="takedownMutationBusy(detailRow) ? 'true' : 'false'" @click="onTakedownContent(detailRow)">{{ t('admin.takedownContent') }}</view>
-            <view v-if="detailRow.target_user_id" class="mini-btn" role="button" tabindex="0" @click="openUser(detailRow.target_user_id)">{{ t('admin.openAuthorProfile') }}</view>
+            <view v-if="detailGroup.pending_count > 0" :class="['mini-btn', 'primary', { disabled: reportMutationBusy(detailGroup) }]" role="button" :tabindex="reportMutationBusy(detailGroup) ? -1 : 0" :aria-disabled="reportMutationBusy(detailGroup) ? 'true' : 'false'" @click="resolveTargetReports(detailGroup, 'resolved')">{{ t('admin.resolveAll') }}</view>
+            <view v-if="detailGroup.pending_count > 0" :class="['mini-btn', 'danger', { disabled: reportMutationBusy(detailGroup) }]" role="button" :tabindex="reportMutationBusy(detailGroup) ? -1 : 0" :aria-disabled="reportMutationBusy(detailGroup) ? 'true' : 'false'" @click="resolveTargetReports(detailGroup, 'dismissed')">{{ t('admin.dismissAll') }}</view>
+            <view v-if="detailRow.target_type === 'comment' && detailRow.target_reply?.status === 'hidden'" :class="['mini-btn', 'primary', { disabled: takedownMutationBusy(detailRow) }]" role="button" :tabindex="takedownMutationBusy(detailRow) ? -1 : 0" :aria-disabled="takedownMutationBusy(detailRow) ? 'true' : 'false'" @click="onRestoreReply(detailRow)">{{ t('admin.restoreContent') }}</view>
+            <view v-else-if="canTakedown(detailRow) && !detailRemoved" :class="['mini-btn', 'danger', { disabled: takedownMutationBusy(detailRow) }]" role="button" :tabindex="takedownMutationBusy(detailRow) ? -1 : 0" :aria-disabled="takedownMutationBusy(detailRow) ? 'true' : 'false'" @click="onTakedownContent(detailRow)">{{ t('admin.takedownContent') }}</view>
             <view v-if="detailRow.target_user_id" :class="['mini-btn', 'danger', { disabled: banMutationBusy(detailRow.target_user_id) }]" role="button" :tabindex="banMutationBusy(detailRow.target_user_id) ? -1 : 0" :aria-disabled="banMutationBusy(detailRow.target_user_id) ? 'true' : 'false'" @click="onBanPrompt(detailRow.target_user_id, detailRow.target_user_nickname)">{{ t('admin.banAuthor') }}</view>
           </view>
+          <template v-if="canOpenTarget(detailRow) || detailRow.target_user_id">
+            <text class="card-meta">{{ t('admin.leaveLocks') }}</text>
+            <view class="d-actions">
+              <view v-if="canOpenTarget(detailRow)" class="mini-btn" role="button" tabindex="0" @click="openTarget(detailRow)">{{ t('admin.openTarget') }}</view>
+              <view v-if="detailRow.target_user_id" class="mini-btn" role="button" tabindex="0" @click="openUser(detailRow.target_user_id)">{{ t('admin.openAuthorProfile') }}</view>
+            </view>
+          </template>
         </view>
         <view v-else-if="detailKind === 'suspension' && detailRow">
           <text class="d-row"><text class="d-key">{{ t('admin.dUser') }}</text>{{ detailRow.profile_nickname }} ({{ detailRow.profile_email || '—' }})</text>
@@ -930,8 +957,11 @@
             <text class="d-key">{{ t('admin.dLifted') }}</text>{{ fmtTime(detailRow.lifted_at) }} {{ t('admin.byName', { name: detailRow.lifted_by_nickname || t('admin.system') }) }} ({{ detailRow.lift_reason || '—' }})
           </text>
           <view class="d-actions">
-            <view class="mini-btn" role="button" tabindex="0" @click="openUser(detailRow.profile_id)">{{ t('admin.openProfile') }}</view>
             <view v-if="!detailRow.lifted_at && !isExpired(detailRow.ends_at)" :class="['mini-btn', 'primary', { disabled: liftMutationBusy(detailRow) }]" role="button" :tabindex="liftMutationBusy(detailRow) ? -1 : 0" :aria-disabled="liftMutationBusy(detailRow) ? 'true' : 'false'" @click="onLiftSuspension(detailRow)">{{ t('admin.lift') }}</view>
+          </view>
+          <text class="card-meta">{{ t('admin.leaveLocks') }}</text>
+          <view class="d-actions">
+            <view class="mini-btn" role="button" tabindex="0" @click="openUser(detailRow.profile_id)">{{ t('admin.openProfile') }}</view>
           </view>
         </view>
       </scroll-view>
@@ -970,6 +1000,7 @@ import {
 import { BASE_URL } from '../../config/runtime'
 import { useTheme } from '../../composables/useTheme'
 import { useI18n } from '../../composables/useI18n'
+import { createOwnedLoading } from '../../composables/ownedLoading'
 import UAvatar from '../../components/UAvatar.vue'
 import UIcon from '../../components/UIcon.vue'
 // #ifdef H5
@@ -1055,6 +1086,12 @@ interface SuspensionRow {
   issued_by: string | null; issued_by_nickname: string | null
   lifted_by: string | null; lifted_by_nickname: string | null
 }
+// One earlier sanction of a person, as resource profile_suspensions answers it.
+interface SanctionRow {
+  id: string; level: number; reason: string; category: string
+  started_at: string; ends_at: string | null; lifted_at: string | null
+  appeal_note: string | null; created_at: string
+}
 interface AppealRow {
   id: string; profile_id: string; profile_nickname: string; profile_avatar_url: string | null
   level: number; reason: string; ends_at: string | null; appeal_note: string
@@ -1110,7 +1147,7 @@ interface AdminSessionOwner {
   readonly key: string
 }
 
-type AdminRequestScope = 'tab-load' | 'stats' | 'reports' | 'plaza' | 'tokens' | 'search-users' | 'linked-accounts' | 'detail' | 'banner-upload'
+type AdminRequestScope = 'tab-load' | 'stats' | 'reports' | 'plaza' | 'tokens' | 'search-users' | 'linked-accounts' | 'detail' | 'banner-upload' | 'sanctions'
 
 interface AdminRequestOwner extends AdminSessionOwner {
   readonly requestScope: AdminRequestScope
@@ -1805,6 +1842,21 @@ function isStrictSuspensionRow(value: unknown): value is SuspensionRow {
     && isNullableAdminString(value.issued_by_nickname)
     && isNullableAdminUuid(value.lifted_by)
     && isNullableAdminString(value.lifted_by_nickname)
+}
+
+function isStrictSanctionRow(value: unknown): value is SanctionRow {
+  if (!hasExactAdminKeys(value, [
+    'id', 'level', 'reason', 'category', 'started_at', 'ends_at', 'lifted_at', 'appeal_note', 'created_at',
+  ])) return false
+  return isAdminUuid(value.id)
+    && isAdminSafeInteger(value.level, 1, 5)
+    && typeof value.reason === 'string'
+    && typeof value.category === 'string'
+    && isAdminIsoTimestamp(value.started_at)
+    && isAdminSuspensionEnd(value.ends_at)
+    && isNullableAdminTimestamp(value.lifted_at)
+    && isNullableAdminString(value.appeal_note)
+    && isAdminIsoTimestamp(value.created_at)
 }
 
 function isStrictAppealRow(value: unknown): value is AppealRow {
@@ -2934,6 +2986,14 @@ const detailRow = ref<any>(null)
 const detailError = ref(false)
 const detailReports = ref<TargetReportRow[]>([])
 const detailReportsError = ref(false)
+// The author's earlier sanctions: null until their read answers.
+const detailSanctions = ref<SanctionRow[] | null>(null)
+const detailSanctionsError = ref(false)
+const detailSanctionsExpanded = ref(false)
+const shownSanctions = computed(() => (detailSanctions.value || []).slice(0, detailSanctionsExpanded.value ? undefined : 5))
+// The panel keeps a report whose content it removed: the report itself is still open.
+const detailRemoved = ref(false)
+const detailRemovedLineEl = ref<unknown>(null)
 // The content stored with a report, as far as the API passes it on for its kind.
 const detailSnapshot = computed(() => {
   const snapshot = detailRow.value?.target_snapshot
@@ -2987,6 +3047,15 @@ const detailReportReasons = computed(() => {
   for (const report of detailReports.value) counts.set(report.reason, (counts.get(report.reason) || 0) + 1)
   return Array.from(counts, ([reason, count]) => ({ reason, count }))
 })
+// What the panel's resolve buttons close: the queue's group of this target, else the pending reports the panel read.
+const detailGroup = computed<Pick<ReportGroup, 'target_type' | 'target_id' | 'pending_count'>>(() => {
+  const row = detailKind.value === 'report' ? detailRow.value : null
+  if (!row) return { target_type: '', target_id: '', pending_count: 0 }
+  const group = reportGroups.value.find(g => g.target_type === row.target_type && g.target_id === row.target_id)
+  if (group) return group
+  const pending = detailReports.value.filter(report => report.status === 'pending').length
+  return { target_type: row.target_type, target_id: row.target_id, pending_count: Math.max(pending, row.status === 'pending' ? 1 : 0) }
+})
 const detailTargetId = ref('')
 let detailDialogOpener: HTMLElement | null = null
 const detailTitle = computed(() =>
@@ -3014,12 +3083,28 @@ function closeDetail(restoreFocus = true) {
   detailError.value = false
   detailReports.value = []
   detailReportsError.value = false
+  detailSanctions.value = null
+  detailSanctionsError.value = false
+  detailSanctionsExpanded.value = false
+  detailRemoved.value = false
   detailTargetId.value = ''
   detailDialogOpener = null
   if (!restoreFocus || !opener || typeof opener.focus !== 'function') return
-  nextTick(() => {
+  const giveBack = () => {
     if (typeof document === 'undefined' || document.contains(opener)) opener.focus()
-  })
+  }
+  // A reason dialog still in front keeps the focus until it closes, and then hands it on here.
+  if (reasonPrompt.value) reasonFocusHandOff = giveBack
+  else nextTick(giveBack)
+}
+
+// Which panel is open, '' when none: an answer that arrives with nothing in front of the page closes only the
+// panel that was open when its action was confirmed.
+function shownPanel(): string {
+  return detailOpen.value ? `${detailKind.value}:${detailTargetId.value}` : ''
+}
+function closeDetailIfStill(panel: string) {
+  if (shownPanel() === panel) closeDetail()
 }
 
 function onDetailDialogKeydown(event: KeyboardEvent) {
@@ -3843,11 +3928,18 @@ function resetAdminPrivateState() {
   detailError.value = false
   detailReports.value = []
   detailReportsError.value = false
+  detailSanctions.value = null
+  detailSanctionsError.value = false
+  detailSanctionsExpanded.value = false
+  detailRemoved.value = false
   detailTargetId.value = ''
   detailDialogOpener = null
   loading.value = false
   resetBannerForm()
 }
+
+// The page's own loading mask (bulk resolving, the read of earlier sanctions): a lock hides it, and only it.
+const adminLoading = createOwnedLoading()
 
 function onLogout(expectedOwner?: AdminSessionOwner): boolean {
   if (expectedOwner && !isAdminSessionOwnerCurrent(expectedOwner, false)) return false
@@ -3857,7 +3949,7 @@ function onLogout(expectedOwner?: AdminSessionOwner): boolean {
   keyInput.value = ''
   unlocked.value = false
   checking.value = false
-  try { uni.hideLoading() } catch {}
+  adminLoading.cancel()
   resetAdminPrivateState()
   return true
 }
@@ -4206,6 +4298,34 @@ function withAuditEvidence(summary: string, evidence: string): string {
   return evidence ? `${summary} · ${evidence}` : summary
 }
 
+// Kinds and states of reports are shown in words; a value the page does not know keeps its bounded code.
+const REPORT_TARGET_KINDS: readonly string[] = ['item', 'user', 'message', 'post', 'comment']
+const REPORT_STATES: readonly string[] = ['pending', 'reviewed', 'resolved', 'dismissed']
+
+function reportKindWords(value: unknown): string {
+  const kind = boundedAuditField(value)
+  return kind && REPORT_TARGET_KINDS.includes(kind) ? t(`admin.kind.${kind}`) : kind || '\u2014'
+}
+
+function reportStateWords(value: unknown): string {
+  const state = boundedAuditField(value)
+  return state && REPORT_STATES.includes(state) ? t(`admin.state.${state}`) : state || '\u2014'
+}
+
+// The short id of an audit entry: the first of the ids it names.
+function auditShortId(...values: unknown[]): string {
+  for (const value of values) {
+    const id = boundedAuditField(value)
+    if (id) return id.slice(0, 8)
+  }
+  return '\u2014'
+}
+
+function auditBoardWords(value: unknown): string {
+  const board = boundedAuditField(value)
+  return board && (POST_CATEGORIES as readonly string[]).includes(board) ? t(`plaza.category.${board}`) : board || '\u2014'
+}
+
 function fmtAuditEvent(r: AuditRow): string {
   const actor = boundedAuditField(r.actor_nickname)
     || boundedAuditField(r.actor_id)?.slice(0, 8)
@@ -4214,8 +4334,12 @@ function fmtAuditEvent(r: AuditRow): string {
     || boundedAuditField(r.target_id)?.slice(0, 8)
     || '—'
   const details = auditDetails(r)
+  const reason = auditEvidence(details, ['reason'])
   switch (r.event_kind) {
     case 'ban_applied':
+      if (boundedAuditField(details.level) === '1') {
+        return t('admin.audit.warned', { actor, target, reason: boundedAuditField(details.reason) || '\u2014' })
+      }
       return t('admin.auditBanApplied', {
         actor,
         target,
@@ -4225,18 +4349,56 @@ function fmtAuditEvent(r: AuditRow): string {
     case 'suspension_lifted':
       return t('admin.auditLifted', { actor, target, reason: boundedAuditField(details.reason) || '—' })
     case 'report_status_changed':
+      // Closing a whole group records no earlier state.
+      if (!boundedAuditField(details.from)) {
+        return t('admin.audit.reportsClosed', { actor, id: auditShortId(r.target_id), to: reportStateWords(details.to) })
+      }
       return t('admin.auditReportStatus', {
         actor,
         id: boundedAuditField(r.target_id)?.slice(0, 8) || '—',
-        from: boundedAuditField(details.from) || '—',
-        to: boundedAuditField(details.to) || '—',
+        from: reportStateWords(details.from),
+        to: reportStateWords(details.to),
       })
     case 'content_takedown':
       return withAuditEvidence(t('admin.auditTakedown', {
         actor,
-        type: boundedAuditField(details.target_type) || '—',
+        type: reportKindWords(details.target_type),
         target: boundedAuditField(r.target_id)?.slice(0, 8) || '—',
-      }), auditEvidence(details, ['reason']))
+      }), reason)
+    case 'content_restored':
+      return withAuditEvidence(t('admin.audit.content_restored', {
+        actor,
+        type: reportKindWords(details.target_type),
+        id: auditShortId(details.post_id, details.event_id, r.target_id),
+      }), reason)
+    case 'post_lock_changed':
+    case 'post_official_changed':
+    case 'post_featured_changed': {
+      const on = r.event_kind === 'post_lock_changed' ? details.locked
+        : r.event_kind === 'post_official_changed' ? details.official
+          : details.featured
+      // Details that do not say which way it went get the general line.
+      if (typeof on !== 'boolean') break
+      return withAuditEvidence(t(`admin.audit.${r.event_kind}${on ? '' : '.off'}`, {
+        actor,
+        id: auditShortId(details.post_id, details.event_id, r.target_id),
+      }), reason)
+    }
+    case 'post_category_changed':
+      return withAuditEvidence(t('admin.audit.post_category_changed', {
+        actor,
+        id: auditShortId(details.post_id, details.event_id, r.target_id),
+        from: auditBoardWords(details.from),
+        to: auditBoardWords(details.to),
+      }), reason)
+    // A discussion also names its topic; the sentence is about the event.
+    case 'event_hidden':
+    case 'event_unhidden':
+    case 'event_discussion_created':
+      return withAuditEvidence(t(`admin.audit.${r.event_kind}`, {
+        actor,
+        id: auditShortId(details.event_id, r.target_id),
+      }), reason)
     case 'actor_blocked':
       return t('admin.auditActorBlocked', {
         actor,
@@ -4301,9 +4463,8 @@ function fmtAuditEvent(r: AuditRow): string {
       )
     case 'admin_unauthorized':
       return t('admin.auditUnauthorized')
-    default:
-      return t('admin.auditDefault', { kind: boundedAuditField(r.event_kind) || '—', actor })
   }
+  return t('admin.auditDefault', { kind: boundedAuditField(r.event_kind) || '\u2014', actor })
 }
 
 async function setTab(id: TabId) {
@@ -4332,6 +4493,17 @@ async function refreshAll() {
   ])
 }
 
+async function readSanctions(profileId: string, request: AdminRequestOwner): Promise<SanctionRow[]> {
+  const rows = await apiGet<unknown>({ resource: 'profile_suspensions', profile_id: profileId }, request)
+  if (!isStrictAdminRows(rows, isStrictSanctionRow)) throw new Error('admin_response_invalid')
+  return rows
+}
+
+function sanctionLine(s: SanctionRow): string {
+  const span = s.level === 1 ? fmtTime(s.started_at) : `${fmtTime(s.started_at)} \u2013 ${fmtSuspensionEnd(s.ends_at)}`
+  return `L${s.level} \u00b7 ${s.reason} \u00b7 ${span}`
+}
+
 async function loadAdminDetail(
   kind: 'report' | 'suspension',
   id: string,
@@ -4344,12 +4516,16 @@ async function loadAdminDetail(
     && detailKind.value === kind
     && detailTargetId.value === id
   if (captureOpener) detailDialogOpener = activeAdminElement()
+  if (detailKind.value !== kind || detailTargetId.value !== id) detailRemoved.value = false
   detailKind.value = kind
   detailTargetId.value = id
   detailRow.value = null
   detailError.value = false
   detailReports.value = []
   detailReportsError.value = false
+  detailSanctions.value = null
+  detailSanctionsError.value = false
+  detailSanctionsExpanded.value = false
   detailLoading.value = true
   detailOpen.value = true
   try {
@@ -4366,6 +4542,13 @@ async function loadAdminDetail(
   }
   if (kind !== 'report' || !requestIsCurrent() || !detailRow.value) return
   const row = detailRow.value
+  // Beside the report list, not after it.
+  const sanctionsRead = row.target_user_id
+    ? readSanctions(row.target_user_id, request).then(
+      rows => { if (requestIsCurrent()) detailSanctions.value = rows },
+      () => { if (requestIsCurrent()) detailSanctionsError.value = true },
+    )
+    : undefined
   try {
     const rows = await apiGet<unknown>({
       resource: 'target_reports', target_type: row.target_type, target_id: row.target_id, limit: '100',
@@ -4375,6 +4558,7 @@ async function loadAdminDetail(
   } catch {
     if (requestIsCurrent()) detailReportsError.value = true
   }
+  await sanctionsRead
 }
 
 function retryDetail() {
@@ -4423,7 +4607,7 @@ function bulkResolve(status: 'resolved' | 'dismissed') {
     success: async (r) => {
       if (!r.confirm || !isAdminSessionOwnerCurrent(owner) || bulkResolving.value) return
       bulkResolving.value = true
-      uni.showLoading({ title: t('admin.loading'), mask: true })
+      const loadingOwner = adminLoading.show(t('admin.loading'))
       try {
         const outcomes = await apiPostBatch(groups.map(g => ({
           action: 'resolve_target_reports',
@@ -4436,13 +4620,16 @@ function bulkResolve(status: 'resolved' | 'dismissed') {
           if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
         })
         const failed = outcomes.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
-        if (failed.length > 0) {
+        // What failed only because somebody else had already closed it is done as well.
+        const gone = failed.length > 0 && failed.every(result =>
+          result.reason instanceof Error && result.reason.message === 'admin_mutation_not_found')
+        if (failed.length > 0 && !gone) {
           selectedKeys.value = selectedKeys.value.filter(key =>
             reportGroups.value.some(group => gKey(group) === key && group.pending_count > 0))
           selectMode.value = selectedKeys.value.length > 0
           showAdminRequestError(failed[0].reason, t('admin.toastUpdateFailed'))
         } else {
-          uni.showToast({ title: t('admin.toastUpdated'), icon: 'success' })
+          uni.showToast(gone ? { title: t('admin.goneSome'), icon: 'none' } : { title: t('admin.toastUpdated'), icon: 'success' })
           selectMode.value = false
           selectedKeys.value = []
         }
@@ -4451,14 +4638,14 @@ function bulkResolve(status: 'resolved' | 'dismissed') {
       } finally {
         if (isAdminSessionOwnerCurrent(owner)) {
           bulkResolving.value = false
-          uni.hideLoading()
+          adminLoading.hide(loadingOwner)
         }
       }
     },
   })
 }
 
-function resolveTargetReports(g: ReportGroup, status: 'resolved' | 'dismissed') {
+function resolveTargetReports(g: Pick<ReportGroup, 'target_type' | 'target_id' | 'pending_count'>, status: 'resolved' | 'dismissed') {
   const owner = captureAdminSessionOwner()
   const mutationKey = reportMutationKey(g)
   if (!owner || moderationMutationBusy(mutationKey)) return
@@ -4471,6 +4658,13 @@ function resolveTargetReports(g: ReportGroup, status: 'resolved' | 'dismissed') 
     confirmText: status === 'resolved' ? t('admin.resolve') : t('admin.dismiss'),
     success: async (r) => {
       if (!r.confirm || !isAdminSessionOwnerCurrent(owner) || !beginModerationMutation(mutationKey)) return
+      // The target's report can open while this runs; a different target keeps its panel.
+      const panel = shownPanel()
+      // At the answer, a report panel still being read (its target not known yet) reads again and shows the state
+      // after it; else the panel of this target closes, or the one open at the confirm.
+      const settleDetail = () => detailOpen.value && detailKind.value === 'report' && detailLoading.value && !detailRow.value
+        ? loadAdminDetail('report', detailTargetId.value, false)
+        : closeDetailIfStill(detailReportFor(g) ? shownPanel() : panel)
       try {
         await apiPost({
           action: 'resolve_target_reports',
@@ -4479,13 +4673,15 @@ function resolveTargetReports(g: ReportGroup, status: 'resolved' | 'dismissed') 
           status,
         }, owner, async () => {
           if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
-          await Promise.all([loadTab('reports', owner, true), loadStats(owner, true)])
+          const detailSettled = settleDetail()
+          await Promise.all([loadTab('reports', owner, true), loadStats(owner, true), detailSettled])
           if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
         })
         if (isAdminSessionOwnerCurrent(owner)) {
           uni.showToast({ title: t('admin.toastUpdated'), icon: 'success' })
         }
       } catch (err: any) {
+        if (await goneMeanwhile(err, owner, undefined, undefined, settleDetail)) return
         showAdminRequestError(err, t('admin.toastUpdateFailed'))
       } finally {
         if (isAdminSessionOwnerCurrent(owner)) endModerationMutation(mutationKey)
@@ -4529,7 +4725,7 @@ function adminPostTarget(post: PlazaPostRow): string {
 
 function adminReportTarget(report: Pick<ReportGroup, 'target_type' | 'target_id'>): string {
   return t('admin.reportTarget', {
-    type: boundedAuditField(report.target_type) || '—',
+    type: reportKindWords(report.target_type),
     targetId: boundedAuditField(report.target_id) || '—',
   })
 }
@@ -4606,38 +4802,67 @@ async function setTopicStatus(status: 'active' | 'hidden') {
   await loadTab('community_posts', owner)
 }
 
-// Every governance action asks for a reason, goes through the journaled POST and then re-reads the list.
-function governTopic(p: CommunityPostRow, label: string, change: Record<string, unknown>) {
+// Every governance action asks for a reason, goes through the journaled POST and then re-reads what it changed.
+// readsGone: a target somebody else already handled is told as such and read again.
+function governWithReason(
+  mutationKey: string,
+  label: string,
+  content: string,
+  change: Record<string, unknown>,
+  reread: (owner: AdminSessionOwner) => Promise<unknown>,
+  readsGone = false,
+) {
   const owner = captureAdminSessionOwner()
-  const mutationKey = topicMutationKey(p)
   if (!owner || moderationMutationBusy(mutationKey)) return
   showModerationReason({
     title: label,
-    content: topicLine(p),
+    content,
     placeholderText: t('admin.governReasonPh'),
     confirmText: label,
     success: async (r) => {
-      if (!r.confirm || !isAdminSessionOwnerCurrent(owner) || moderationMutationBusy(mutationKey)) return
+      if (!r.confirm || !isAdminSessionOwnerCurrent(owner) || moderationMutationBusy(mutationKey)) return false
       const reason = moderationReasonOrNotify(r.content)
-      if (reason === null) return
-      if (!beginModerationMutation(mutationKey)) return
+      if (reason === null) return false
+      if (!beginModerationMutation(mutationKey)) return false
       try {
         const result = await apiPost<{ media_restore_pending?: boolean }>({ ...change, reason }, owner, async () => {
           if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
-          await loadTab('community_posts', owner, true)
+          await reread(owner)
           if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
         })
-        if (!isAdminSessionOwnerCurrent(owner)) return
+        if (!isAdminSessionOwnerCurrent(owner)) return false
         // The topic is back either way; its photos may still be on their way.
         if (result.media_restore_pending) uni.showModal({ title: label, content: t('admin.mediaRestorePending'), showCancel: false })
         else uni.showToast({ title: t('admin.toastGovernDone'), icon: 'success' })
+        return true
       } catch (err: any) {
+        if (readsGone && await goneMeanwhile(err, owner)) return true
         showAdminRequestError(err, t('admin.toastGovernFailed'))
+        return false
       } finally {
         if (isAdminSessionOwnerCurrent(owner)) endModerationMutation(mutationKey)
       }
     },
   })
+}
+function governTopic(p: CommunityPostRow, label: string, change: Record<string, unknown>) {
+  governWithReason(topicMutationKey(p), label, topicLine(p), change, owner => loadTab('community_posts', owner, true))
+}
+// A hidden reply is shown again from its report, under the same lock as its removal; tab, counts and report are
+// read again.
+function onRestoreReply(row: any) {
+  governWithReason(takedownMutationKey(row), t('admin.restoreContent'), adminReportTarget(row),
+    { action: 'restore_content', target_type: 'comment', target_id: row.target_id },
+    async owner => {
+      if (detailReportFor(row)) detailRemoved.value = false
+      await Promise.all([
+        loadTab(activeTab.value, owner, true),
+        loadStats(owner, true),
+        detailReportFor(row) && loadAdminDetail('report', row.id, false),
+      ])
+      // Restore went with the hidden reply: the panel, still open, takes the focus once the dialog closes.
+      if (detailReportFor(row)) reasonFocusHandOff = focusDetailDialog
+    }, true)
 }
 // P4.9: the events list. The discussion topic is the owner's to open, once per
 // organization's event; a member's event already has its own topic.
@@ -4655,20 +4880,22 @@ function governEvent(e: CommunityEventRow, label: string, action: 'create_event_
     placeholderText: t('admin.governReasonPh'),
     confirmText: label,
     success: async (r) => {
-      if (!r.confirm || !isAdminSessionOwnerCurrent(owner) || moderationMutationBusy(mutationKey)) return
+      if (!r.confirm || !isAdminSessionOwnerCurrent(owner) || moderationMutationBusy(mutationKey)) return false
       const reason = moderationReasonOrNotify(r.content)
-      if (reason === null) return
-      if (!beginModerationMutation(mutationKey)) return
+      if (reason === null) return false
+      if (!beginModerationMutation(mutationKey)) return false
       try {
         await apiPost({ action, event_id: e.id, reason }, owner, async () => {
           if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
           await loadTab('community_events', owner, true)
           if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
         })
-        if (!isAdminSessionOwnerCurrent(owner)) return
+        if (!isAdminSessionOwnerCurrent(owner)) return false
         uni.showToast({ title: t('admin.toastGovernDone'), icon: 'success' })
+        return true
       } catch (err: any) {
         showAdminRequestError(err, t('admin.toastGovernFailed'))
+        return false
       } finally {
         if (isAdminSessionOwnerCurrent(owner)) endModerationMutation(mutationKey)
       }
@@ -4831,6 +5058,11 @@ function onLockTopic(p: CommunityPostRow) {
     { action: 'set_post_locked', post_id: p.id, locked: !p.locked_at })
 }
 function onOfficialTopic(p: CommunityPostRow) {
+  // A topic in "Start here" must stay official, so it leaves Start here first.
+  if (p.is_official && p.is_featured) {
+    uni.showToast({ title: t('admin.unfeatureFirst'), icon: 'none' })
+    return
+  }
   governTopic(p, t(p.is_official ? 'admin.unsetOfficial' : 'admin.setOfficial'),
     { action: 'set_post_official', post_id: p.id, official: !p.is_official })
 }
@@ -4858,12 +5090,16 @@ interface ModerationReasonPrompt {
   placeholderText: string
   confirmText?: string
   confirmColor?: string
-  success: (result: { confirm: boolean; content: string }) => void | Promise<void>
+  // true when the request is done and the dialog may close; false keeps the dialog and its reason.
+  success: (result: { confirm: boolean; content: string }) => Promise<boolean>
 }
 const reasonPrompt = ref<ModerationReasonPrompt | null>(null)
 const reasonText = ref('')
+const reasonSending = ref(false)
 const reasonDialogEl = ref<unknown>(null)
 let reasonOpener: HTMLElement | null = null
+// Where the focus goes when the dialog closes and its opener went away with what the answer changed.
+let reasonFocusHandOff: (() => void) | null = null
 let reasonFocusEpoch = 0
 function showModerationReason(prompt: ModerationReasonPrompt) {
   if (reasonPrompt.value) return
@@ -4881,26 +5117,45 @@ function showModerationReason(prompt: ModerationReasonPrompt) {
 function closeReasonPrompt(restoreFocus = true) {
   reasonPrompt.value = null
   reasonText.value = ''
+  reasonSending.value = false
   const opener = reasonOpener
+  const handOff = reasonFocusHandOff
   reasonOpener = null
+  reasonFocusHandOff = null
   const epoch = ++reasonFocusEpoch
   nextTick(() => {
-    if (restoreFocus && epoch === reasonFocusEpoch && typeof document !== 'undefined' && opener && document.contains(opener)) opener.focus()
+    if (!restoreFocus || epoch !== reasonFocusEpoch || typeof document === 'undefined') return
+    if (opener && document.contains(opener)) opener.focus()
+    else if (handOff) handOff()
+    else if (detailOpen.value) focusDetailDialog()
   })
 }
-function confirmReasonPrompt() {
+// A tap beside the dialog closes it only while nothing is typed. uni-h5 hands the handler copies of target and
+// currentTarget, so `.self` never matches there: the tap counts when the element it hit is the mask itself.
+function onReasonMaskTap(event: { target?: unknown }) {
+  const hit = event.target as { id?: unknown } | null | undefined
+  if (hit?.id !== 'admin-reason-mask' || reasonSending.value) return
+  if (!reasonText.value.trim()) closeReasonPrompt()
+}
+async function confirmReasonPrompt() {
   const prompt = reasonPrompt.value
-  if (!prompt) return
+  if (!prompt || reasonSending.value) return
   const content = moderationReasonOrNotify(reasonText.value)
   if (content === null) return
-  closeReasonPrompt()
-  void prompt.success({ confirm: true, content })
+  reasonSending.value = true
+  // Its buttons are disabled while it sends: the dialog itself keeps the focus, not the page behind it.
+  resolveHtmlElement(reasonDialogEl.value)?.focus()
+  try {
+    if (await prompt.success({ confirm: true, content }) && reasonPrompt.value === prompt) closeReasonPrompt()
+  } finally {
+    if (reasonPrompt.value === prompt) reasonSending.value = false
+  }
 }
 useDomKeydown(reasonDialogEl, event => {
   if (event.key === 'Escape') {
     event.preventDefault()
     event.stopPropagation()
-    closeReasonPrompt()
+    if (!reasonSending.value) closeReasonPrompt()
   } else if (event.key === 'Tab' && typeof document !== 'undefined') {
     const dialog = resolveHtmlElement(reasonDialogEl.value)
     const focusables = Array.from(dialog?.querySelectorAll<HTMLElement>('textarea, button') || [])
@@ -4912,6 +5167,50 @@ useDomKeydown(reasonDialogEl, event => {
       event.preventDefault(); focusables[0].focus()
     }
   }
+})
+
+// The report the panel shows, when it is about this target.
+function detailReportFor(target: { target_type?: string; target_id?: string }) {
+  return detailOpen.value && detailKind.value === 'report'
+    && detailRow.value?.target_type === target.target_type && detailRow.value?.target_id === target.target_id
+    ? detailRow.value : null
+}
+// Somebody else was faster: the target is already handled or gone. Say so and read again. A report about the
+// target stays open where it is read, as after a removal; any other panel is left to settleDetail (by default
+// the one open now closes).
+async function goneMeanwhile(
+  err: unknown,
+  owner: AdminSessionOwner,
+  title = t('admin.goneMeanwhile'),
+  target?: { target_type?: string; target_id?: string },
+  settleDetail: () => Promise<void> | void = () => closeDetailIfStill(shownPanel()),
+): Promise<boolean> {
+  if (!(err instanceof Error) || err.message !== 'admin_mutation_not_found' || !isAdminSessionOwnerCurrent(owner)) return false
+  const report = target ? detailReportFor(target) : null
+  const detailSettled = report ? undefined : settleDetail()
+  uni.showToast({ title, icon: 'none' })
+  await Promise.all([loadTab(activeTab.value, owner), loadStats(owner), report && showRemovedInDetail(report), detailSettled])
+  return true
+}
+// After a removal, or a sanction given while it is shown, the panel reads its report again and keeps it open.
+let removedLineFocusOwed = false
+async function showRemovedInDetail(row: { id: string } | null) {
+  if (!row || !detailOpen.value || detailKind.value !== 'report' || detailTargetId.value !== row.id) return
+  detailRemoved.value = true
+  removedLineFocusOwed = true
+  await loadAdminDetail('report', row.id, false)
+}
+// Once that report stands again and no reason is asked for, the line saying what is left takes the focus, once
+// per removal or sanction: a dialog closed later gives the focus back to its opener.
+watch(() => detailRemoved.value && !!detailRow.value && !detailLoading.value && !reasonPrompt.value, ready => {
+  if (!ready || !removedLineFocusOwed) return
+  removedLineFocusOwed = false
+  nextTick(() => {
+    const line = resolveHtmlElement(detailRemovedLineEl.value)
+    if (!line) return
+    line.scrollIntoView({ block: 'center' })
+    line.focus({ preventScroll: true })
+  })
 })
 
 function onDecideAppeal(a: AppealRow, decision: AppealDecision) {
@@ -4945,9 +5244,9 @@ function onDecideAppeal(a: AppealRow, decision: AppealDecision) {
         ? '#c0392b'
         : '#4A6178',
     success: async (r) => {
-      if (!r.confirm || !isAdminSessionOwnerCurrent(owner) || appealDecisionIds.value.includes(a.id)) return
+      if (!r.confirm || !isAdminSessionOwnerCurrent(owner) || appealDecisionIds.value.includes(a.id)) return false
       const reason = moderationReasonOrNotify(r.content)
-      if (reason === null) return
+      if (reason === null) return false
       appealDecisionIds.value = [...appealDecisionIds.value, a.id]
       try {
         await apiPost(
@@ -4975,8 +5274,10 @@ function onDecideAppeal(a: AppealRow, decision: AppealDecision) {
             duration: decision === 'more_information_required' ? 5000 : 2000,
           })
         }
+        return true
       } catch (err) {
-        if (!isAdminSessionOwnerCurrent(owner)) return
+        if (!isAdminSessionOwnerCurrent(owner)) return false
+        // Somebody else decided first: the reason has nothing left to decide.
         if (err instanceof Error && err.message === 'appeal_already_decided') {
           try {
             await refreshAppealDecisionState(owner)
@@ -4986,9 +5287,10 @@ function onDecideAppeal(a: AppealRow, decision: AppealDecision) {
           } catch (refreshError) {
             showAdminRequestError(refreshError, t('admin.appealAlreadyDecidedRefreshFailed'))
           }
-        } else {
-          showAdminRequestError(err, t('admin.appealDecisionFailed'))
+          return true
         }
+        showAdminRequestError(err, t('admin.appealDecisionFailed'))
+        return false
       } finally {
         if (isAdminSessionOwnerCurrent(owner)) {
           appealDecisionIds.value = appealDecisionIds.value.filter(id => id !== a.id)
@@ -5000,14 +5302,14 @@ function onDecideAppeal(a: AppealRow, decision: AppealDecision) {
 
 /* Open-target navigation from report detail. Map each target_type to the
    page that renders it in the consumer app. comment + message have no
-   dedicated viewer, so we degrade gracefully: comments jump to the parent
-   post page, messages are labelled not-viewable (admin can still see the
-   preview in the report detail sheet). */
+   dedicated viewer: a reply opens its topic, at the reply while it is shown,
+   and messages are labelled not-viewable (admin can still see the preview
+   in the report detail sheet). */
 function canOpenTarget(row: any): boolean {
   if (!row) return false
   if (row.target_type === 'item' || row.target_type === 'post') return !!row.target_id
   if (row.target_type === 'user') return !!row.target_id
-  if (row.target_type === 'comment') return !!row.target_user_id
+  if (row.target_type === 'comment') return !!row.target_reply
   return false
 }
 
@@ -5024,13 +5326,11 @@ function openTarget(row: any) {
     uni.navigateTo({ url: `/pages/post/index?id=${row.target_id}` })
   } else if (row.target_type === 'user') {
     uni.navigateTo({ url: `/pages/seller/index?id=${row.target_id}` })
-  } else if (row.target_type === 'comment' && row.target_user_id) {
-    uni.showToast({
-      title: t('admin.commentNoPage'),
-      icon: 'none',
-      duration: 2000,
-    })
-    uni.navigateTo({ url: `/pages/seller/index?id=${row.target_user_id}` })
+  } else if (row.target_type === 'comment' && row.target_reply) {
+    const reply = row.target_reply.status === 'active'
+      ? `&reply_at=${encodeURIComponent(row.target_reply.created_at)}`
+      : ''
+    uni.navigateTo({ url: `/pages/post/index?id=${encodeURIComponent(row.target_reply.post_id)}${reply}` })
   } else {
     uni.showToast({ title: t('admin.cannotOpenTarget'), icon: 'none' })
   }
@@ -5051,17 +5351,17 @@ function onTakedownContent(row: any) {
     title: t('admin.takedownConfirmTitle'),
     // In a list of cards an id alone does not say which one is meant.
     content: (row.title ? `${row.title}\n` : '') + t('admin.takedownConfirmBody', {
-      type: boundedAuditField(row.target_type) || '—',
+      type: reportKindWords(row.target_type),
       id: boundedAuditField(row.target_id) || '—',
     }),
     placeholderText: t('admin.takedownReasonPh'),
     confirmText: t('admin.takedownConfirm'),
     confirmColor: '#c0392b',
     success: async (r) => {
-      if (!r.confirm || !isAdminSessionOwnerCurrent(owner) || moderationMutationBusy(mutationKey)) return
+      if (!r.confirm || !isAdminSessionOwnerCurrent(owner) || moderationMutationBusy(mutationKey)) return false
       const reason = moderationReasonOrNotify(r.content)
-      if (reason === null) return
-      if (!beginModerationMutation(mutationKey)) return
+      if (reason === null) return false
+      if (!beginModerationMutation(mutationKey)) return false
       try {
         const result = await apiPost<{ media_cleanup_pending?: boolean; media_cache_pending?: boolean }>({
           action: 'takedown_content',
@@ -5070,7 +5370,10 @@ function onTakedownContent(row: any) {
           reason,
         }, owner, async () => {
           if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
-          closeDetail()
+          // A report whose content this was stays open where it is read: it still has to be resolved.
+          const report = detailReportFor(row)
+          if (report) await showRemovedInDetail(report)
+          else closeDetail()
           await Promise.all([loadTab(activeTab.value, owner, true), loadStats(owner, true)])
           if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
         })
@@ -5091,13 +5394,12 @@ function onTakedownContent(row: any) {
             uni.showToast({ title: t('admin.toastTakedownDone'), icon: 'success' })
           }
         }
+        return true
       } catch (err: any) {
-        if (err?.message === 'admin_mutation_not_found' && isAdminSessionOwnerCurrent(owner)) {
-          // Somebody else has removed it since the list was read.
-          closeDetail()
-          uni.showToast({ title: t('admin.toastContentGone'), icon: 'none' })
-          await loadTab(activeTab.value, owner)
-        } else showAdminRequestError(err, t('admin.toastTakedownFailed'))
+        // Somebody else has removed it since the list was read: a report about it stays open where it is read.
+        if (await goneMeanwhile(err, owner, t('admin.toastContentGone'), row)) return true
+        showAdminRequestError(err, t('admin.toastTakedownFailed'))
+        return false
       } finally {
         if (isAdminSessionOwnerCurrent(owner)) endModerationMutation(mutationKey)
       }
@@ -5127,10 +5429,10 @@ function onLiftSuspension(s: {
     placeholderText: t('admin.liftReasonPh'),
     confirmText: t('admin.liftConfirm'),
     success: async (r) => {
-      if (!r.confirm || !isAdminSessionOwnerCurrent(owner) || moderationMutationBusy(mutationKey)) return
+      if (!r.confirm || !isAdminSessionOwnerCurrent(owner) || moderationMutationBusy(mutationKey)) return false
       const reason = moderationReasonOrNotify(r.content)
-      if (reason === null) return
-      if (!beginModerationMutation(mutationKey)) return
+      if (reason === null) return false
+      if (!beginModerationMutation(mutationKey)) return false
       try {
         await apiPost(
           { action: 'lift_suspension', suspension_id: s.id, reason },
@@ -5145,8 +5447,11 @@ function onLiftSuspension(s: {
         if (isAdminSessionOwnerCurrent(owner)) {
           uni.showToast({ title: t('admin.toastLifted'), icon: 'success' })
         }
+        return true
       } catch (err: any) {
+        if (await goneMeanwhile(err, owner)) return true
         showAdminRequestError(err, t('admin.toastLiftFailed'))
+        return false
       } finally {
         if (isAdminSessionOwnerCurrent(owner)) endModerationMutation(mutationKey)
       }
@@ -5166,22 +5471,40 @@ function onBanPrompt(targetId: string, nickname?: string) {
       t('admin.banL4'),
       t('admin.banL5'),
     ],
-    success: (a) => {
+    success: async (a) => {
       if (!isAdminSessionOwnerCurrent(owner)) return
       const level = a.tapIndex + 1
+      const warning = level === 1
       const target = adminProfileTarget(nickname, targetId)
+      // A scope of its own: this read cancels none of the panel's.
+      const request = beginAdminRequest('sanctions', owner)
+      if (!request) return
+      let restriction = ''
+      const loadingOwner = adminLoading.show(t('admin.loading'))
+      try {
+        const inForce = (await readSanctions(targetId, request))
+          .find(s => s.level >= 2 && !s.lifted_at && !isExpired(s.ends_at))
+        if (inForce) restriction = t('admin.alreadyRestricted', { level: inForce.level, time: fmtSuspensionEnd(inForce.ends_at) })
+      } catch {
+        restriction = `\n${t('admin.sanctionsFailed')}`
+      } finally {
+        // The dialog opens once the mask is gone; opened under it, it could not be reached.
+        await adminLoading.hide(loadingOwner)
+      }
+      if (!isAdminRequestCurrent(request)) return
       showModerationReason({
-        title: t('admin.banConfirmTitle'),
+        title: t(warning ? 'admin.warnConfirmTitle' : 'admin.banConfirmTitle'),
         content: t('admin.banConfirmBody', {
           target,
           impact: t(`admin.banL${level}`),
-        }),
-            placeholderText: t('admin.banReasonPh'),
+        }) + restriction,
+        placeholderText: t(warning ? 'admin.warnReasonPh' : 'admin.banReasonPh'),
+        confirmText: warning ? t('admin.warnConfirm') : undefined,
         success: async (r) => {
-          if (!r.confirm || !isAdminSessionOwnerCurrent(owner) || moderationMutationBusy(mutationKey)) return
+          if (!r.confirm || !isAdminSessionOwnerCurrent(owner) || moderationMutationBusy(mutationKey)) return false
           const reason = moderationReasonOrNotify(r.content)
-          if (reason === null) return
-          if (!beginModerationMutation(mutationKey)) return
+          if (reason === null) return false
+          if (!beginModerationMutation(mutationKey)) return false
           try {
             await apiPost({
               action: 'apply_ban',
@@ -5191,15 +5514,18 @@ function onBanPrompt(targetId: string, nickname?: string) {
               category: 'admin',
             }, owner, async () => {
               if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
-              closeDetail()
+              if (detailRemoved.value) await showRemovedInDetail(detailRow.value)
+              else closeDetail()
               await Promise.all([loadTab(activeTab.value, owner, true), loadStats(owner, true)])
               if (!isAdminSessionOwnerCurrent(owner)) throw new AdminSessionChangedError()
             })
             if (isAdminSessionOwnerCurrent(owner)) {
-              uni.showToast({ title: t('admin.toastBanApplied'), icon: 'success' })
+              uni.showToast({ title: t(warning ? 'admin.toastWarned' : 'admin.toastBanApplied'), icon: 'success' })
             }
+            return true
           } catch (err: any) {
-            showAdminRequestError(err, t('admin.toastBanFailed'))
+            showAdminRequestError(err, t(warning ? 'admin.toastWarnFailed' : 'admin.toastBanFailed'))
+            return false
           } finally {
             if (isAdminSessionOwnerCurrent(owner)) endModerationMutation(mutationKey)
           }
@@ -5238,7 +5564,10 @@ function isExpired(endsAt: string | null): boolean {
 .reason-actions { display: flex; gap: 12px; margin-top: 20px; }
 .reason-cancel, .reason-confirm { flex: 1; margin: 0; min-height: 44px; border-radius: 12px; font-size: 15px; }
 .reason-cancel { background: var(--bg-subtle); color: var(--ink); }
-.reason-confirm { background: var(--accent); color: var(--on-accent, #fff); }
+.reason-confirm { background: var(--accent-action); color: var(--ink-inverse); }
+// uni paints a disabled button grey; while a reason is being sent both keep their colours, dimmed.
+.reason-cancel.disabled { background: var(--bg-subtle); color: var(--ink); opacity: .6; }
+.reason-confirm.disabled { background: var(--accent-action); color: var(--ink-inverse); opacity: .6; }
 @keyframes reasonEnter { from { opacity: .65; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .reason-dialog { animation: none; } }
 
@@ -5610,13 +5939,18 @@ function isExpired(endsAt: string | null): boolean {
 .snapshot-original, .snapshot-translation { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
 .target-reports { margin: 12px 0; }
 .target-report { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 10px; }
+.past-sanctions { margin: 12px 0; }
+.past-sanction { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; overflow-wrap: anywhere; }
 .d-key { color: var(--text-secondary); font-weight: 600; }
 .d-preview { background: var(--bg-subtle); padding: 8px 10px; border-radius: 6px; margin: 8px 0; font-style: italic; }
 .d-thumb { width: 120px; height: 120px; border-radius: 8px; margin: 4px 0 10px; background: var(--bg-inset); cursor: pointer; }
 .snapshot-images { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; }
 .snapshot-images .d-thumb { margin: 0; }
+.d-removed { margin-top: 14px; padding: 10px; border-radius: 6px; border-left: 3px solid var(--accent-good); background: var(--success-soft); font-size: 13px; color: var(--text-primary); line-height: 1.6; }
 .d-appeal { background: var(--warning-soft); padding: 10px; border-radius: 6px; border-left: 3px solid var(--accent-warn); margin: 10px 0; }
 .d-actions { margin-top: 14px; display: flex; gap: 8px; flex-wrap: wrap; }
+.d-actions + .card-meta { display: block; margin-top: 14px; }
+.card-meta + .d-actions { margin-top: 6px; }
 
 /* #ifdef H5 */
 @media (prefers-reduced-motion: reduce) {
