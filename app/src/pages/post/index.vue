@@ -1240,6 +1240,11 @@ const displayContent = computed(() => {
   if (translated.value && translatedContent.value) return translatedContent.value
   return localize(post.value.content_i18n, post.value.content)
 })
+// The line and Retry stand only while the author's words show. A translation the page asked for by itself that arrives
+// after the button's one failed, or before, is shown, and the failure is over.
+watch(() => translationFailed.value && !!post.value && displayContent.value !== post.value.content, over => {
+  if (over) translationFailed.value = false
+})
 const officialContent = computed(() => post.value?.is_official ? splitOfficialTopicLinks(displayContent.value) : [])
 
 // #ifdef MP-WEIXIN

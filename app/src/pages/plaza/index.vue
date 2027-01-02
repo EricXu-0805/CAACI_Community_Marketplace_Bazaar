@@ -1659,6 +1659,14 @@ let translationEpoch = 0
 function displayPostContent(post: Post) {
   return originalPosts.has(post.id) ? post.content : translations[post.id] || localize(post.content_i18n, post.content)
 }
+// An update's line and Retry stand only while its author's words show. A translation the page asked for by itself that
+// arrives after the button's one failed, or before, is shown, and the failure is over.
+watch(() => [...failedTranslations].filter(id => {
+  const post = posts.value.find(shown => shown.id === id)
+  return !!post && displayPostContent(post) !== post.content
+}), over => {
+  for (const id of over) failedTranslations.delete(id)
+})
 watch(lang, () => {
   translationEpoch += 1
   originalPosts.clear()
