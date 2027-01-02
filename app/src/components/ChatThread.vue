@@ -2457,14 +2457,19 @@ const stopProposalSentListener = onProposalSent((id, fields) => {
 })
 /* Opening a meeting sheet: the fields kept for it, else its blank ones. A kept
    day before today comes back empty; a kept campus spot in the label of the
-   current language, as a new proposal prefills it. */
+   current language, as a new proposal prefills it. What is kept becomes what
+   the sheet shows, so a send of it unchanged is no longer kept. */
 function restoreMeetupFields(sheet: { mode: string; targetId: string; blank: ProposalFields }) {
-  const kept = readProposal(draftAccountToken, proposalId('meetup', sheet))
+  const id = proposalId('meetup', sheet)
+  const kept = readProposal(draftAccountToken, id)
   const spot = kept && matchSpot(kept.spot)
   meetupSpotInput.value = !kept ? sheet.blank.spot : spot ? (lang.value === 'zh' ? spot.zh : spot.en) : kept.spot
   meetupDateInput.value = kept && kept.date >= todayStr.value ? kept.date : ''
   meetupTimeInput.value = kept?.time ?? ''
   meetupNoteInput.value = kept?.note ?? ''
+  if (!kept) return
+  const fields = proposalFields('meetup')
+  writeProposal(draftAccountToken, id, sameProposal(fields, sheet.blank) ? null : fields)
 }
 function openMeetupSheet() {
   if (stopIfRestricted()) return

@@ -422,5 +422,35 @@ test.describe('another time that was not sent', () => {
       await expect.poll(() => shown(page)).toEqual(blank)
     })
 
+    test('a known spot kept in Chinese and sent unchanged in English opens as it did before anything was kept', async ({ page }) => {
+      await rescheduleThread(page)
+      await openSheet(page)
+      const blank = await shown(page)
+      await tapBeside(page)
+      const switchLanguage = async (lang: Lang) => {
+        await page.goto('/#/pages/index/index')
+        await page.locator('.mh-lang').first().click()
+        await expect(page.locator('html')).toHaveAttribute('lang', lang)
+        await page.goto(`/#/pages/chat/index?id=${CONV}`)
+        await expect(page.locator('.meetup-card')).toBeVisible()
+      }
+      await switchLanguage('zh')
+      await openSheet(page)
+      await sheet(page).locator('.os-quick-chip', { hasText: union.zh }).click()
+      await sheet(page).locator('input').nth(1).fill('by the north door')
+      await confirmPicker(page, sheet(page).locator('.mt-picker').nth(0))
+      await confirmPicker(page, sheet(page).locator('.mt-picker').nth(1))
+      await tapBeside(page)
+      await switchLanguage('en')
+      await openSheet(page)
+      await expect(sheet(page).locator('input').nth(0)).toHaveValue(union.en)
+
+      const stored = answered(page)
+      await sheet(page).locator('.os-submit').click()
+      await stored
+      await expect(sheet(page)).toHaveCount(0)
+      await openSheet(page)
+      await expect.poll(() => shown(page)).toEqual(blank)
+    })
   })
 })
