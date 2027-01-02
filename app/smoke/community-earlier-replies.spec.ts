@@ -764,6 +764,16 @@ function holdReturnRead(page: Page, server: ReplyServer) {
     },
   }
 }
+// Wait for webfonts and the one-shot entrance animations, so boxes are final. The replies rise into place as they are
+// drawn, and a list scrolled to its end takes its last place once they have.
+async function settle(page: Page) {
+  await page.evaluate(async () => {
+    await document.fonts.ready
+    await Promise.all(document.getAnimations()
+      .filter(animation => Number.isFinite(Number(animation.effect?.getComputedTiming().endTime)))
+      .map(animation => animation.finished.catch(() => undefined)))
+  })
+}
 
 for (const inSheet of [false, true]) {
   const where = inSheet ? 'in the reply sheet' : 'on the topic page'
@@ -1102,10 +1112,12 @@ test('a link to a reply opens on it after its topic author is unblocked in the l
   const target = page.locator(`[id="reply-${replyId(55)}"]`)
   await expect(target).toHaveClass(/cs-item--anchor/)
   await expect(target).toBeInViewport()
+  await settle(page)
   const place = Math.round((await target.boundingBox())!.y)
   await reread.answer()
   await expect(target).toHaveClass(/cs-item--anchor/)
   await expect(target).toBeInViewport()
+  await settle(page)
   expect(Math.round((await target.boundingBox())!.y)).toBe(place)
   expect(server.reads).toEqual(['newest', 'newest'])
 })
