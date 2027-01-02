@@ -41,6 +41,10 @@ D-60已完成：FINAL第十四批与STATUS同提交6fa22a3，L551收尾9720953�
 
 D-58已完成：FINAL与STATUS同提交baa2695，L369收尾7ecac74；目标已结束、提醒已取消。第十二批FINAL不改，第十三批另写更正。第十二批P4基线fe80882c的门禁、SQL与终审结果仍见L358–L369。
 
+## 第三十一批开工背景（D-79 第 0 项，逐字照录）
+
+The owner agreed to notices for removed content and cancelled events, English topic titles, and five minutes away from the console. Three more changes waited for a migration.
+
 ## 第三十批开工背景（D-78 第 0 项，逐字照录）
 
 This batch comes from a reading of the code on 2027-01-01 and from what earlier reports left open. Nothing was tried in a browser, a phone, the mini-program or a real store. No stored data is repaired.

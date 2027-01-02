@@ -11815,3 +11815,13 @@ REJECTED | anon posts a topic | 42501 | permission denied for table posts
 - 三个 PR 的 CI：K run 53246742396 全绿（supervisor 合并，main 45c9768b）；M run 53264093386 全绿（supervisor 合并，main 0919745e）；T run 53301526970（c39250a2）全部通过，合并由 supervisor 定。
 - 工作树：K、M 合并后删掉 21 个（都不带 --force，分支都留；d78-kci 里 :51 的插桩没提交过，先存成补丁再还原）；T 的 illini-talk 与 d78-tmp 等 T 合并后再删。
 - 续跑提醒：D-78 的 sch_7abe960e25d8 已取消；supervisor 要求续跑改成两批一起，只留 sch_08fd3882af25（3600 秒）。子任务：agents.json 记 32 个。D-79 已开工（L1017）。
+
+### L1017 · 2027-01-02 04:20 CT · D-79 开工：开工背景、P 与 R 分支、并行起草
+- task_id: D-79.0；D-79 在材料分支 d5fd0db7 上（DECISIONS.md:5791–5943，153 行，41,268 字节），逐字存进证据目录。main = 0919745e（第三十批的 K #435、M #438 已合并，T #439 还差第三推）。T0 = 2027-01-02T10:20:25Z（supervisor 开工消息到达），软限 T0 + 72 h，硬限 T0 + 96 h。
+- 开工背景（D-79 第 0 项，逐字照录）：The owner agreed to notices for removed content and cancelled events, English topic titles, and five minutes away from the console. Three more changes waited for a migration.
+- md5（裁定 5）：在 0919745e 的迁移文件上量 prosrc，五个都对得上：process_listing_notification_job（20261229171725:62）、admin_list_warnings（20260718160000:974）、admin_search_users（20260720035037:863）、admin_get_suspension_detail（20260718160000:847）、search_community_posts（20261120100354:529）。第一次量搜索函数时没认出小写的 `as $$`，读数不对，改正后重量对得上，没有上报。
+- P codex/community-told-20270105（~/work/illini-told）与 R codex/community-console-away-20270105（~/work/illini-console-away）从 0919745e 建（裁定 1：R 等第三十批的后台分支进 main，已满足）；Q codex/community-titles-english-20270105 等 T 进 main 后 supervisor 给出的 main 再建，之前只读代码、写草稿。
+- 并行起草用 ~/work/d79-pdb、d79-pui、d79-rui、d79-rdb（本地 wip 分支，不推送），提交由主会话 cherry-pick：P 的迁移、_ops、RUNBOOK 与计数和 scripts 测试一份（第 1、2 项先做，第 3 项单独成段以便软限时整段砍）；P 的客户端一份（第 1 项 e–j、第 2 项 g–i、第 3 项 e）；R 第 4 项一份；R 第 5、6 项一份（第 5 项单独成段）。依赖从锁文件相同的工作树拷贝，回执在子任务开工前写好。
+- 容器锁先给 T：T 第三推推出去之前，P、R 的子任务不跑任何容器命令，只读代码、写迁移和测试。R 的 PRECHECK 要求迁移账本里有 P，R 分支不带 P 的文件，R 的整套重放由主会话在带 P 迁移的树上跑。
+- 门禁照 supervisor 的 rulings.md：全量公开 smoke 由 PR 的 CI 跑；推送前跑类型检查、两个构建、node 三组、本分支改过或新加的 spec、全部迁移的整套重放（带本分支的 PRECHECK、VERIFY、REGRESSION），再加旧网站对新库。
+- 续跑提醒只留一个 3600 秒的，覆盖两批（旧的 D-78 提醒已取消）。下一条：T 第三推与第三十批收尾；P、R 各项先红后绿。
