@@ -357,6 +357,47 @@ test.describe('the listing page after its editor saved',()=>{
   await expect(undo).toBeVisible()
   await expect(markSold).toHaveCount(0)
  })
+ // The photo shown stays after a Save, or becomes the new last one.
+ const side=`https://${REF}.supabase.co/storage/v1/object/public/item-images/items/${UID}/side.png`
+ const threePhotos={images:[...photos,side],image_dimensions:[...dims,{w:640,h:640}]}
+ const counter=(page:Page)=>page.locator('.img-counter')
+ // The photo shown is drawn, not left as a placeholder.
+ const shownPhoto=(page:Page)=>page.locator('.img-area [aria-hidden="false"] .swiper-img img')
+ const onThirdPhoto=async(page:Page)=>{
+  await page.goto(listingRoute);await expect(counter(page)).toHaveText('1/3')
+  // The arrows beside the photos stand from 768px; the gallery's own keys work at every width.
+  await page.locator('.img-swiper').press('ArrowRight');await expect(counter(page)).toHaveText('2/3')
+  await page.locator('.img-swiper').press('ArrowRight');await expect(counter(page)).toHaveText('3/3')
+ }
+ test('a photo added by a Save leaves the listing page on the photo it showed',async({page})=>{
+  await fixture(page,threePhotos)
+  await page.route('**/storage/v1/object/item-images/**',route=>route.request().method()==='POST'?route.fulfill({contentType:'application/json',body:'{"Key":"synthetic"}'}):route.fallback())
+  await onThirdPhoto(page)
+  await openEditor(page,'en');await expect(editTitle(page)).toHaveValue(base.title)
+  const chooser=page.waitForEvent('filechooser');await page.getByRole('button',{name:'Add Photo',exact:true}).click()
+  await(await chooser).setFiles({name:'extra.png',mimeType:'image/png',buffer:coverPhoto})
+  await expect(page.locator('.image-item')).toHaveCount(4)
+  await saveEdit(page)
+  await expect(page).toHaveURL(onListing)
+  await expect(counter(page)).toHaveText('3/4')
+  await expect(shownPhoto(page)).toHaveCount(1)
+ })
+ test('the first photo removed by a Save leaves the listing page on the new last photo',async({page})=>{
+  await fixture(page,threePhotos)
+  await onThirdPhoto(page)
+  await openEditor(page,'en');await expect(editTitle(page)).toHaveValue(base.title)
+  await page.locator('.image-item .remove-btn').first().click();await expect(page.locator('.image-item')).toHaveCount(2)
+  await saveEdit(page)
+  await expect(page).toHaveURL(onListing)
+  await expect(counter(page)).toHaveText('2/2')
+  await expect(shownPhoto(page)).toHaveCount(1)
+ })
+ test('the listing opened again starts at its first photo',async({page})=>{
+  await fixture(page,threePhotos)
+  await onThirdPhoto(page)
+  await page.evaluate(id=>(window as any).uni.navigateTo({url:`/pages/detail/index?id=${id}`}),base.id)
+  await expect(page.locator('.img-counter:visible')).toHaveText('1/3')
+ })
 })
 test('leaving the listing editor by browser Back keeps a checked address and its receipt',async({page})=>{
  const requests=await fixture(page),token='33333333-3333-4333-8333-333333333333',now=Date.now()

@@ -577,9 +577,11 @@ function onGalleryChange(event: any) {
   prepareGalleryNeighbors(next)
 }
 
-watch(() => imgs.value.length, (length) => {
-  currentImg.value = 0
-  galleryReadyIndexes.value = neighboringGalleryIndexes(0, length)
+// The same listing with more or fewer photos (a saved edit) stays on the photo shown, or on its new last one;
+// another listing opens at its first photo.
+watch([() => item.value?.id, () => imgs.value.length], ([id, length], before) => {
+  currentImg.value = before && id === before[0] ? Math.min(currentImg.value, Math.max(0, length - 1)) : 0
+  galleryReadyIndexes.value = neighboringGalleryIndexes(currentImg.value, length)
 }, { immediate: true })
 
 /*
@@ -1026,7 +1028,6 @@ watch(savedListing, (saved) => {
     updated_at: saved.updated_at,
   }
   resetDetailTranslation()
-  currentImg.value = Math.min(currentImg.value, Math.max(0, imgs.value.length - 1))
   if (photosChanged || saved.description !== shown.description) descExpanded.value = false
   if (!photosChanged) return
   measuredDims.value = []
