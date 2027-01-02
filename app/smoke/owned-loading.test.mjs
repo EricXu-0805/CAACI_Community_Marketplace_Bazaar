@@ -89,6 +89,33 @@ test('cancel keeps the same 300 ms, and a new show makes it void too', t => {
   assert.equal(state.shown, 'loading')
 })
 
+test('a hide put off by one loader leaves the mask another loader showed meanwhile', async t => {
+  const state = popup(t)
+  const first = createOwnedLoading()
+  const second = createOwnedLoading()
+  const owner = first.show('Loading')
+  t.mock.timers.tick(10)
+  const hidden = first.hide(owner)
+  t.mock.timers.tick(90)
+  second.show('Loading')
+  t.mock.timers.tick(200)
+  assert.equal(state.shown, 'loading')
+  assert.equal(await hidden, false)
+})
+
+test('a cancel put off by one loader leaves the mask another loader showed meanwhile', t => {
+  const state = popup(t)
+  const first = createOwnedLoading()
+  const second = createOwnedLoading()
+  first.show('Loading')
+  t.mock.timers.tick(10)
+  first.cancel()
+  t.mock.timers.tick(90)
+  second.show('Loading')
+  t.mock.timers.tick(200)
+  assert.equal(state.shown, 'loading')
+})
+
 test('a notice shown while a hide waits is not hidden by it', t => {
   const state = popup(t)
   const loading = createOwnedLoading()
