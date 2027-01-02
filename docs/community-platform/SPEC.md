@@ -491,7 +491,7 @@ slug 不改。卡片说明用于首页板块卡（≤16 字）；板块页说明
 | 9 | 关联商品卡 | ≤3 张，6.6 节 |
 | 10 | 操作行 | 订阅话题（下方小字「有新回复时通知你」，P3.2）／收藏（P3.2）／点赞（现有）／分享 |
 | 11 | 回复区 | 标题「{n} 条回复」；每条：24px 头像、昵称 13px/600、时间、正文 15px；嵌套回复写「回复 @{昵称}」；登录后每条末尾有 ⋯：别人的回复能举报，自己的能删除（D-72 第 9 项 g）；读者屏蔽的人的回复折成一行「已屏蔽的用户」，点不开，别人接着它写的回复和条数照旧，解除屏蔽就恢复（D-77）；条间 1px 分隔。没有回复写「还没有回复」 |
-| 12 | 回复框 | 手机底部固定，一行高，写多行时长高，最多 100px；占位「写一条回复…」；桌面在回复区末尾（D-75） |
+| 12 | 回复框 | 手机底部固定，一行高，写多行时长高，最多 100px；占位「写一条回复…」；桌面在回复区末尾（D-75）；剩 100 字起框下一行写「{n} 字剩余」；回复别人时「@昵称 」连同正文共 1000 字，超出时这一行写「超出 {n} 字，删短后才能发送」，发送键不可用（D-78） |
 
 桌面：单列阅读宽 680px，左侧 AppSidebar 照旧，右侧不加栏。判断：680px 参照 Discourse 的 690px 阅读列。
 
@@ -847,9 +847,9 @@ P7 之前不出现会员、积分（玉米粒）、Local Pass 的任何一行；
 | 动作 | 适用对象 | 任务 |
 |---|---|---|
 | 隐藏（takedown_content） | 帖子、回复；「话题」tab 的每条话题上也有「移除内容」（D-73） | 现有 |
-| 恢复显示（restore_content） | 已隐藏的帖子；图片移回失败时提示「内容已恢复，图片还在恢复中」 | P3.5 |
+| 恢复显示（restore_content） | 已隐藏的帖子；已隐藏的回复在它的举报里恢复（D-78）；图片移回失败时提示「内容已恢复，图片还在恢复中」 | P3.5 |
 | 驳回举报、警告作者 | 举报 | 现有 |
-| 封禁作者（apply_ban） | 举报；「话题」tab 的每条话题，官方帖除外（D-73） | 现有 |
+| 警告或封禁作者（apply_ban，L1 是警告）（D-78） | 举报；「话题」tab 的每条话题，官方帖除外（D-73） | 现有 |
 | 置顶 / 取消置顶（set_post_pinned） | 帖子 | 现有 |
 | 改板块（set_post_category） | 话题 | P3.5 |
 | 关闭回复 / 重新开放回复（set_post_locked） | 话题 | P3.5 |
@@ -1074,7 +1074,7 @@ key 名不改，只改值的标「改」；新 key 标「新」。zh.ts 与 en.t
 | notif.titleCommentLiked | 改 | 你的回复收到点赞 | Reply liked |
 | suspended.sub | 改 | 限制期间你仍可登录和浏览，但无法发帖、发商品、回复或私信，直到限制解除。 | You can still sign in and read, but you can't post, list items, reply, or send messages until the restriction ends. |
 | suspended.whatHappensBody | 改 | 原文「评论」改「回复」，其余不变 | "comment" → "reply"; rest unchanged |
-| admin.commentNoPage | 改 | 回复没有独立页面，改为打开作者 | Replies have no page of their own — opening the author |
+| admin.commentNoPage | 删 | 不再使用：回复的举报打开它所在的话题，回复还在时停在那条回复（D-78） | Removed: a reply's report opens its topic, at that reply while it is there |
 
 **P2.3 社区**
 

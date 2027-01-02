@@ -2,8 +2,16 @@
 
 写于 2026-11-27 16:00 CT · 作者：OMO（tony-ws）。OMO 每完成一个任务改写本文件，并在 [STATUS_LOG.md](STATUS_LOG.md) 末尾追加一条。证据标签定义见 [README.md](README.md#证据标签)。
 
-`next_task_id: D-78（进行中：K codex/community-console-20270101 从 main cab54496 起；M codex/market-repairs-20270101、T codex/community-talk-20270101 等 supervisor 说四条分支都进了 main 再从当时的 main 起；三个草稿 PR，base main；无迁移；本批不接 BACKLOG）`
+`next_task_id: D-79（进行中：P codex/community-told-20270105、R codex/community-console-away-20270105 从 main 0919745e 起，Q codex/community-titles-english-20270105 等 T 进 main 后的 main；三个草稿 PR，base main；三条迁移；本批不接 BACKLOG）。D-78 已收尾：第三十批 #435、#438 已合并，#439 待 supervisor 合并；合并后受监督的 H5；无迁移`
 `latest_batch: appendix/batch/FINAL.md`
+
+D-78 第三十批：第 0 至 32 项完成（第 32 项收尾见 STATUS_LOG L1016），没有【跳过】；软限内没有砍（第 29、28、11、23 项都做了）。裁定 9 的各项不在本批。K、M、T 各一个草稿 PR（base main），没有迁移、没有 SQL、没有新依赖，服务端只有 K 改 api/admin/index.js；范围外由 supervisor 点名放行的两个文件：app/src/composables/ownedLoading.ts（K 修 admin-feedback-journeys :51，T 把 300 毫秒限在 H5）、app/src/composables/useCampusSpots.ts（M，m1 裁定第 4 点）。K 从 main cab54496 起，第 2 推前并入带 b1 的 main 并做第 4 项 c；M、T 在 supervisor 说四条分支进了 main 后从 bc14b729 起。推送前检查照 supervisor 在 #436 之后的改动：类型检查、两个构建、node 三组和本分支改过的 spec，全量公开 smoke 由 PR 的 CI 跑。号池复审：K 四轮（k1 3 个 major、k2 0、k3 0、k4 的 2 个 major 照 supervisor 裁定不成立，supervisor 定 K 收尾）；M 三轮（m1 4 个、m2 2 个成立 1 个不成立、m3 唯一的 major 照裁定不成立，supervisor 定 M 收尾）；T 四轮（t1 5 个、4 个成立；t2、t3、t4 唯一的 major 都是 t1 translate[1] 重提，照 t1 裁定不成立；t2 后 supervisor 定 T 收尾，CI 的 390px 对照红后照他的指示推第三次，CI 第 1 段一条位置断言偶发红后只改测试补推一次、不计数）。
+
+| 分支 | 起点 | head | PR | PR CI | 合并顺序与之后的发布 |
+|---|---|---|---|---|---|
+| K codex/community-console-20270101 | cab54496（之后并入带 b1 的 main 60cb9db3、05787777、bc14b729、6a94af70） | 0cb04475 | #435 已合并（main 45c9768b） | 53246742396：全部通过 | 已合并；合并后受监督的 H5 |
+| M codex/market-repairs-20270101 | bc14b729（之后并入 main 6a94af70、45c9768b） | b596a167 | #438 已合并（main 0919745e） | 53264093386：全部通过 | 已合并；合并后受监督的 H5 |
+| T codex/community-talk-20270101 | bc14b729（之后并入 main 45c9768b、0919745e） | c39250a2 | #439 草稿，合并由 supervisor 定 | 53301526970：全部通过 | 合并由 supervisor 定；合并后受监督的 H5 |
 
 D-75 第二十九批：第 0 至 35 项完成（第 35 项收尾见 STATUS_LOG L1000），没有【跳过】；软限内没有砍。第 5、6、11、13、14、15、16、30、31 项照裁定 9 不在本批。A、C、B 各一个草稿 PR（base main），没有迁移、没有 SQL、没有新依赖，服务端只改 api/share.js 与 api/share-post.js。A、C 从 main 8c2667be 起，第一次推送前并入 main 30abb3cb（含 #420、#419）、d8c28cc1（#426）与 9427bf02（#427）；B 在 A、C 各推一次后从 9427bf02 起（L953、L955）。号池复审：A 第 1 轮 1 条 major、C 第 1 轮 1 条 major，A 共五轮（a1 至 a4 有 major，a5 0 个 major；另有推送前只读审查五遍），C 两轮（c2 0 个 major），B 三轮（b3 0 个 major）。代码推送：A 5 次（supervisor 把上限加两次，L989），C 2 次，B 3 次；最后一次并 main 由 supervisor 用 update-branch 做。
 
@@ -36,6 +44,20 @@ D-58已完成：FINAL与STATUS同提交baa2695，L369收尾7ecac74；目标已�
 ## 第三十批开工背景（D-78 第 0 项，逐字照录）
 
 This batch comes from a reading of the code on 2027-01-01 and from what earlier reports left open. Nothing was tried in a browser, a phone, the mini-program or a real store. No stored data is repaired.
+
+## D-78 本批不做与已知限制（D-78 第 32 项要求写明）
+
+- 第 8 项 a：接口不回结案的时间；「全部」里已结案的卡片写最近一条举报的状态和举报人，不是结案的时间或处理人。
+- 第 12 项 b：会员读不到通知里写明处罚的键，受限页从「申诉被驳回」的通知和本人其他带申诉说明的处罚推出来；两次读取有一次失败就照旧显示今天的文字；同一处罚已知被驳回后，页面开着时不再重读，换账号才清。
+- 第 15 项 a（号池 m3 minor，supervisor 定 M 收尾）：出价或约见已接受、拒绝并写进去以后，写入之前发出的读取更晚回来、后来那次读取又失败时，卡片暂时回到待处理，直到下一次读取；main 上也一样。
+- 第 19 项（号池 m1、m2、m3 minor，supervisor 裁定不改）：解除屏蔽的答复先到、之前一次读取的拒绝后到时，右栏仍停在不可用。
+- 第 20 项（号池 t1 minor，supervisor 裁定不改）：答复丢了、其实已存下的回复，回来重读后会出现在列表里，框下面仍写着没发出；点重试会认出它，不会重发。
+- 第 29 项：窄于 390px 的手机上，名字、校园标记和 Edit 放不下时挪到头像下面；上限 389px 照 supervisor 在 WebKit 上量的数。
+- App.vue 的登录中、设置页、恢复资料页仍自己直接调加载遮罩（设置页收起遮罩后立刻弹对话框，300 毫秒的遮罩会压住它）。
+- 从链接打开话题末尾附近的一条回复，约 220 毫秒后那一行下移 6px（入场动画结束时列表变短；与本批的改动无关）。
+- 第 29 项：从 390px 起，字体比手机自带的宽出一成左右时，校园标记和 Edit 仍可能碰到，和 main 现在一样（supervisor）。
+- 第 28 项：浏览器拒写 UNI_LOCALE 时，uni 自带的文字（菜单里的「取消」）保持 uni 自己选的语言（supervisor t1 裁定）。
+- 裁定 9：等下一次数据库改动的、等负责人定的、搜索词和收藏超过一百条、回复面板后面的菜单与几处注释（原因见 FINAL 第三十批 ⑦）。
 
 ## 第二十九批开工背景（D-75 第 0 项，逐字照录）
 
