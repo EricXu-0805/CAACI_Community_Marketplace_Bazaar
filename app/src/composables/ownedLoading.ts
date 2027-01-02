@@ -3,15 +3,20 @@
  * continuation dismiss a newer operation's overlay. Pages must call cancel()
  * from account-transition and unmount cleanup.
  *
- * The mask stays up at least MIN_SHOWN_MS from show to hide: uni's toast and
- * loading share one popup that closes through a fade, and a mask shown and
+ * On H5 the mask stays up at least MIN_SHOWN_MS from show to hide: uni's toast
+ * and loading share one popup that closes through a fade, and a mask shown and
  * hidden while a notice is still fading out can be left over the page. A hide
  * that comes sooner waits until then; a show in the meantime, by this loader
  * or any other, makes it void: uni.hideLoading is global, and the mask is then
- * someone else's. hide() answers true once the mask is hidden, false when it
- * was not this owner's or a newer show took over.
+ * someone else's. In the mini-program hide() and cancel() hide at once: there
+ * uni.hideLoading closes a toast as well, and a hide put off would close the
+ * notice a page shows right after it. hide() answers true once the mask is
+ * hidden, false when it was not this owner's or a newer show took over.
  */
-const MIN_SHOWN_MS = 300
+let MIN_SHOWN_MS = 0
+// #ifdef H5
+MIN_SHOWN_MS = 300
+// #endif
 // Every show of every loader takes the next number.
 let lastShow = 0
 
@@ -49,7 +54,7 @@ export function createOwnedLoading() {
     void hideShownMask()
   }
 
-  // uni.hideLoading leaves alone a toast shown in the meantime.
+  // On H5 uni.hideLoading leaves alone a toast shown in the meantime.
   function hideShownMask(): Promise<boolean> {
     return new Promise(resolve => {
       const hideNow = () => {

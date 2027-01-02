@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { supabaseRefForBuild } from './supabase-ref'
 import { CURRENT_CONSENT_VERSION } from '../src/legal'
+import { installTopicFixture, text, topicUrl } from './community-topic-fixture'
 
 // Mocked HTTP sessions must never reach the hosted Realtime service.
 test.beforeEach(async ({ page }) => {
@@ -192,4 +193,152 @@ test('translation failure remains visible and can be retried before showing the 
  await expect(page.locator('.title')).toHaveText(ZH_TITLE)
  await page.getByRole('button',{name:'Translation',exact:true}).click()
  await expect(page.locator('.title')).toHaveText(EN_TITLE)
+})
+
+/*
+ * D-78 item 21: on a topic and on an update in the community list, a translation that could not finish leaves the
+ * author's words as they are, says so under them, and the button offers to try again. An English translation may keep
+ * a Chinese name.
+ */
+test.describe('a translation of a topic or an update that could not finish', () => {
+  const AUTHORED = '\u5b66\u6821\u9644\u8fd1\u7684\u516c\u5bd3\u8fd8\u6709\u7a7a\u623f\u5417'
+  const ENGLISH = 'Are there still rooms in the apartments near campus?'
+  const WITH_A_NAME = 'Is the apartment above \u5c0f\u80a5\u7f8a still free?'
+  const MOSTLY_CHINESE = '\u5b66\u6821\u9644\u8fd1\u7684\u516c\u5bd3 ok'
+  type Answer = 'skipped' | 503 | { translated: string }
+
+  async function open(page: Page, where: 'topic' | 'list', stored?: string) {
+    const fixture = await installTopicFixture(page)
+    Object.assign(fixture.topic, {
+      title: null, category: null, content: AUTHORED, source_lang: 'zh', content_i18n: stored ? { zh: AUTHORED, en: stored } : null,
+    })
+    const endpoint = { answer: 'skipped' as Answer, calls: 0, held: null as Promise<void> | null }
+    await page.route('**/api/translate', async route => {
+      endpoint.calls += 1
+      if (endpoint.held) await endpoint.held
+      if (endpoint.answer === 503) return route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"unavailable"}' })
+      return route.fulfill({ json: endpoint.answer === 'skipped' ? { skipped: true, reason: 'upstream_503' } : endpoint.answer })
+    })
+    // The page asks for a translation of a text in the other language by itself once, as it opens.
+    const firstAsked = stored ? null : page.waitForResponse('**/api/translate')
+    await page.goto(where === 'topic' ? topicUrl() : '/#/pages/plaza/index?view=all')
+    await firstAsked
+    const card = where === 'topic' ? page.locator('.post-card') : page.locator('.post-card').first()
+    const parts = where === 'topic'
+      ? { content: card.locator('.content-wrap .content'), button: card.locator('.translate-btn') }
+      : { content: card.locator('.post-content'), button: card.locator('.pc-translate') }
+    const line = card.getByRole('status').filter({ hasText: text('detail.translationFailed') })
+    const tap = async () => {
+      const answered = page.waitForResponse('**/api/translate')
+      await parts.button.click()
+      await answered
+    }
+    return { endpoint, ...parts, line, tap }
+  }
+
+  for (const where of ['topic', 'list'] as const) {
+    test(`the author's words stay, a line says so and the button tries again (${where})`, async ({ page }) => {
+      const { endpoint, content, button, line, tap } = await open(page, where)
+      await expect(content).toHaveText(AUTHORED)
+      await tap()
+      await expect(content).toHaveText(AUTHORED)
+      await expect(line).toBeVisible()
+      await expect(button).toHaveText(text('home.retry'))
+
+      endpoint.answer = 503
+      let release!: () => void
+      endpoint.held = new Promise<void>(resolve => { release = resolve })
+      const asked = page.waitForRequest('**/api/translate')
+      const answered = page.waitForResponse('**/api/translate')
+      await button.click()
+      await asked
+      await expect(button).toHaveText(text('detail.translating'))
+      release()
+      await answered
+      endpoint.held = null
+      await expect(content).toHaveText(AUTHORED)
+      await expect(line).toBeVisible()
+      await expect(button).toHaveText(text('home.retry'))
+
+      endpoint.answer = { translated: ENGLISH }
+      await tap()
+      await expect(content).toHaveText(ENGLISH)
+      await expect(line).toHaveCount(0)
+      await expect(button).toHaveText(text('detail.showOriginal'))
+    })
+
+    test(`an English translation that keeps a Chinese name is shown (${where})`, async ({ page }) => {
+      const { endpoint, content, button, line, tap } = await open(page, where)
+      endpoint.answer = { translated: WITH_A_NAME }
+      await tap()
+      await expect(content).toHaveText(WITH_A_NAME)
+      await expect(line).toHaveCount(0)
+      await expect(button).toHaveText(text('detail.showOriginal'))
+    })
+
+    test(`an answer mostly in Chinese is no translation: the author's words stay, with the line and the retry (${where})`, async ({ page }) => {
+      const { endpoint, content, button, line, tap } = await open(page, where)
+      endpoint.answer = { translated: MOSTLY_CHINESE }
+      await tap()
+      await expect(content).toHaveText(AUTHORED)
+      await expect(line).toBeVisible()
+      await expect(button).toHaveText(text('home.retry'))
+    })
+
+    test(`a stored English version is shown without asking for a translation (${where})`, async ({ page }) => {
+      const { endpoint, content, button } = await open(page, where, ENGLISH)
+      await expect(content).toHaveText(ENGLISH)
+      await button.click()
+      await expect(content).toHaveText(AUTHORED)
+      await button.click()
+      await expect(content).toHaveText(ENGLISH)
+      expect(endpoint.calls).toBe(0)
+    })
+  }
+
+  // The text, the line and the button follow one outcome: a translation the page asked for by itself that arrives after
+  // the button's failed is shown, and the failure is over.
+  for (const where of ['topic', 'list'] as const) {
+    test(`a translation asked for by the page that arrives after a failed one is shown without the failure (${where})`, async ({ page }) => {
+      const fixture = await installTopicFixture(page)
+      Object.assign(fixture.topic, { title: null, category: null, content: AUTHORED, source_lang: 'zh', content_i18n: null })
+      // The page's own request waits for release(); the button's answers 503 at once.
+      let release!: () => void
+      const held = new Promise<void>(resolve => { release = resolve })
+      let calls = 0
+      await page.route('**/api/translate', async route => {
+        calls += 1
+        if (calls > 1) return route.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"unavailable"}' })
+        await held
+        return route.fulfill({ json: { translated: ENGLISH } })
+      })
+      const firstAsked = page.waitForRequest('**/api/translate')
+      await page.goto(where === 'topic' ? topicUrl() : '/#/pages/plaza/index?view=all')
+      await firstAsked
+      const card = where === 'topic' ? page.locator('.post-card') : page.locator('.post-card').first()
+      const content = where === 'topic' ? card.locator('.content-wrap .content') : card.locator('.post-content')
+      const button = where === 'topic' ? card.locator('.translate-btn') : card.locator('.pc-translate')
+      const line = card.getByRole('status').filter({ hasText: text('detail.translationFailed') })
+      await expect(content).toHaveText(AUTHORED)
+
+      const failed = page.waitForResponse(response => response.url().includes('/api/translate') && response.status() === 503)
+      await button.click()
+      await failed
+      await expect(content).toHaveText(AUTHORED)
+      await expect(line).toBeVisible()
+      await expect(button).toHaveText(text('home.retry'))
+
+      const late = page.waitForResponse(response => response.url().includes('/api/translate') && response.status() === 200)
+      release()
+      await late
+      await expect(content).toHaveText(ENGLISH)
+      await expect(line).toHaveCount(0)
+      await expect(button).toHaveText(text('detail.showOriginal'))
+      await button.click()
+      await expect(content).toHaveText(AUTHORED)
+      await expect(line).toHaveCount(0)
+      await expect(button).toHaveText(text('detail.showTranslation'))
+      expect(calls).toBe(2)
+    })
+  }
 })

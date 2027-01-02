@@ -57,6 +57,19 @@ function replyState(path, currentUser) {
     ),
   }
 }
+// The limit of what a reply sends, as shipped, and the page's own name in front of a reply and its count against it.
+const MAX_COMMENT = Number(source('utils/contentSafety.ts').match(/export const MAX_COMMENT = (\d+)/)[1])
+function replyLength(path, scope) {
+  const ast = ts.createSourceFile(path, script(path), ts.ScriptTarget.Latest, true)
+  const text = ['replyPrefix', 'replyOver'].map(name => {
+    const node = ast.statements.find(node => ts.isVariableStatement(node)
+      && node.declarationList.declarations.some(declaration => declaration.name.getText(ast) === name))
+    assert.ok(node, `${path}: missing ${name}`)
+    return node.getText(ast)
+  }).join('\n')
+  return new Function('computed', 'replyTo', 'commentText', 't', 'MAX_COMMENT',
+    `${compile(text)}\nreturn { replyPrefix, replyOver }`)(Vue.computed, scope.replyTo, scope.commentText, scope.t, MAX_COMMENT)
+}
 // The page's own test for a reply that is in the list but not saved yet; only the reply sheet has one.
 function pendingState(path) {
   const ast = ts.createSourceFile(path, script(path), ts.ScriptTarget.Latest, true)
@@ -112,13 +125,13 @@ function replyFixture(path, user, lang) {
     commentingPost: Vue.ref({ id: 'post-1' }),
     comments: Vue.ref([]), commentSubmitting: Vue.ref(false), submitting: Vue.ref(false),
     replyFailed: Vue.ref(false),
-    inputFocused: Vue.ref(false), commentSheetEpoch: 1, commentListEpoch: 0, authorBlocked: Vue.ref(false), blockedIds: Vue.ref(new Set()),
+    inputFocused: Vue.ref(false), commentSheetEpoch: 1, commentListEpoch: 0, pageMounted: true, authorBlocked: Vue.ref(false), blockedIds: Vue.ref(new Set()),
     // The reply a draft that came back with a sign-in still waits for, and the mark that holds Send
     // meanwhile (D-70 V4). No draft came back here.
     returnedReplyTo: Vue.ref(null), returnedReplyToId: Vue.ref(''), replyTargetPending: Vue.ref(false),
     captureAccountRequest: () => token, isAccountRequestCurrent: candidate => candidate === token,
     // A reply kept in this browser (D-75 item 2): nothing is kept here.
-    keepToken: null, sendingText: null, keptReplyId: () => '', readKept: () => null, writeKept() {},
+    keepToken: null, sendingText: null, keptReplyId: () => '', readKept: () => null, writeKept() {}, boxChangedBy: null,
     uni: { showToast: toast => state.toasts.push(toast) },
     createComment: async (...args) => {
       state.writes.push(args)
@@ -126,6 +139,7 @@ function replyFixture(path, user, lang) {
     },
     friendlyErrorMessage: error => { throw error },
   }
+  Object.assign(scope, replyLength(path, scope))
   return {
     ...state, scope,
     submit: bind(functionSource(path, 'onSubmitComment'), 'onSubmitComment', scope),
@@ -156,7 +170,7 @@ function renderedReply(path, user, lang, extra = {}) {
     ...Object.fromEntries(Object.entries(bindings).map(([key, value]) => [key, Vue.unref(value)])),
     t: translate(lang), post: { id: 'post-1' }, commentingPost: { id: 'post-1' },
     comments: [], commentThreads: [], commentText: 'A preserved reply',
-    replyTo: { profile: { nickname: 'Bob' } }, loadingComments: false,
+    replyTo: { profile: { nickname: 'Bob' } }, replyOver: '@Bob A preserved reply'.length - MAX_COMMENT, loadingComments: false,
     commentsError: false, expandedReplies: new Set(),
     authorBlocked: false, replyFailed: false, replyTargetPending: false, edit: null, ...extra,
   }

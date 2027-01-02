@@ -55,6 +55,12 @@ let feedCursor: { pinned: boolean; at: string; id: string } | null = null
 // rapid double-tap would otherwise double-apply the optimistic count and
 // desync from the DB. Mirrors the useFavorites loading guard.
 const likeInFlight = new Map<string, AccountRequestToken>()
+// Each like or unlike of a reply, numbered in order as it ends, by reply (D-78 item 20). A read of the replies that began
+// before one keeps what the page shows of that reply's like and count.
+let commentLikeMoves = 0
+const commentLikeMovedAt = new Map<string, number>()
+/** The mark to give showNewestComments with a read of the replies that starts now. */
+export const commentLikesMark = () => commentLikeMoves
 
 // Race guard for fetchPosts(): posts/loading/hasMore above are module-scoped,
 // so every consumer of usePlaza() shares one race surface. Mirrors the same
@@ -207,6 +213,7 @@ function resetPlazaState() {
   hasMore.value = true
   fetchError.value = ''
   likeInFlight.clear()
+  commentLikeMovedAt.clear()
   clearAllPendingPostItems()
 }
 
@@ -369,9 +376,21 @@ function mergeComments(shown: PostComment[], read: PostComment[]): PostComment[]
  * The newest replies have been read. A page's first read shows them as its whole list. A later read
  * (after a reply was removed, or to look for one whose send got no answer) takes the place of what
  * it read only: earlier replies stay, and any interval between them and this read is paged next.
+ * A reply still shown keeps its object, so that a like answered later lands on the row drawn. Its like and its count stay
+ * as the page shows them while a like of it is out, and when one ended after `likesSince`, the mark taken as the read began.
  */
-export function showNewestComments(list: CommentList, rows: PostComment[], reread = false) {
+export function showNewestComments(list: CommentList, rows: PostComment[], reread = false, likesSince?: number) {
   const shown = list.comments.value
+  if (reread) {
+    const byId = new Map(shown.map(comment => [comment.id, comment]))
+    rows = rows.map(row => {
+      const kept = byId.get(row.id)
+      if (!kept) return row
+      const ownLike = likeInFlight.has(row.id)
+        || (likesSince !== undefined && (commentLikeMovedAt.get(row.id) ?? 0) > likesSince)
+      return Object.assign(kept, row, ownLike ? { liked_by_me: kept.liked_by_me, like_count: kept.like_count } : {})
+    })
+  }
   const full = rows.length >= COMMENT_PAGE
   const older = reread && full ? shown.filter(comment => compareComments(comment, rows[0]) < 0) : []
   let gap: CommentGap | null = null
@@ -424,6 +443,8 @@ export interface ReplyBox extends CommentList {
   commentsError: Ref<boolean>
   commentText: Ref<string>
   replyTo: Ref<PostComment | null>
+  /** Told right before the box is emptied here, so that the page takes the change as its own (D-78 item 30 e 3). */
+  ownChange?: () => void
 }
 
 /*
@@ -458,6 +479,7 @@ export async function findFailedReply(
     return false
   }
   if (box.commentText.value === failed.typed && (box.replyTo.value?.id ?? null) === failed.replyToId) {
+    box.ownChange?.()
     box.commentText.value = ''
     box.replyTo.value = null
   }
@@ -1315,6 +1337,7 @@ export function usePlaza() {
         if (!error) comment.like_count = (comment.like_count ?? 0) + 1
       }
     } finally {
+      commentLikeMovedAt.set(comment.id, ++commentLikeMoves)
       if (likeInFlight.get(comment.id) === accountToken) likeInFlight.delete(comment.id)
     }
   }

@@ -5,22 +5,37 @@ import ts from 'typescript'
 import { moduleUrl } from './postgrest-double.mjs'
 
 /*
- * A page's loading mask stays up at least 300 ms from show to hide, so that a notice still fading out has ended
+ * On H5 a page's loading mask stays up at least 300 ms from show to hide, so that a notice still fading out has ended
  * when it goes. The uni here keeps one popup as uni-h5 does: a toast takes the place of the loading, and
- * hideLoading leaves a toast alone.
+ * hideLoading leaves a toast alone. In the mini-program a hide goes at once: there hideLoading closes a toast too.
  */
-const { createOwnedLoading } = await import(moduleUrl(ts.transpileModule(
-  readFileSync(new URL('../src/composables/ownedLoading.ts', import.meta.url), 'utf8'),
+function forPlatform(input, platform) {
+  const enabled = [true]
+  return input.split('\n').filter(line => {
+    const start = line.match(/^\s*\/\/\s*#(ifdef|ifndef)\s+(.+)$/)
+    if (start) {
+      const matches = start[2].split(/\s*\|\|\s*/).includes(platform)
+      enabled.push(enabled.at(-1) && (start[1] === 'ifdef' ? matches : !matches))
+      return false
+    }
+    if (/^\s*\/\/\s*#endif/.test(line)) { enabled.pop(); return false }
+    return enabled.at(-1)
+  }).join('\n')
+}
+const load = platform => import(moduleUrl(ts.transpileModule(
+  forPlatform(readFileSync(new URL('../src/composables/ownedLoading.ts', import.meta.url), 'utf8'), platform),
   { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } },
 ).outputText))
+const { createOwnedLoading } = await load('H5')
+const miniProgram = await load('MP-WEIXIN')
 
-function popup(t) {
+function popup(t, oneSurface = false) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 })
   const state = { shown: '' }
   globalThis.uni = {
     showLoading: () => { state.shown = 'loading' },
     showToast: () => { state.shown = 'toast' },
-    hideLoading: () => { if (state.shown === 'loading') state.shown = '' },
+    hideLoading: () => { if (oneSurface || state.shown === 'loading') state.shown = '' },
     hideToast: () => { if (state.shown === 'toast') state.shown = '' },
   }
   return state
@@ -114,6 +129,33 @@ test('a cancel put off by one loader leaves the mask another loader showed meanw
   second.show('Loading')
   t.mock.timers.tick(200)
   assert.equal(state.shown, 'loading')
+})
+
+test('in the mini-program a notice shown right after a hide stays', async t => {
+  const state = popup(t, true)
+  const loading = miniProgram.createOwnedLoading()
+  const owner = loading.show('Loading')
+  t.mock.timers.tick(10)
+  const hidden = loading.hide(owner)
+  globalThis.uni.showToast({ title: 'Updated', icon: 'none' })
+  t.mock.timers.tick(300)
+  assert.equal(state.shown, 'toast')
+  assert.equal(await hidden, true)
+})
+
+test('in the mini-program hide and cancel take the mask away at once', async t => {
+  const state = popup(t, true)
+  const loading = miniProgram.createOwnedLoading()
+  const owner = loading.show('Loading')
+  t.mock.timers.tick(10)
+  const hidden = loading.hide(owner)
+  assert.equal(state.shown, '')
+  assert.equal(await hidden, true)
+
+  loading.show('Loading')
+  t.mock.timers.tick(10)
+  loading.cancel()
+  assert.equal(state.shown, '')
 })
 
 test('a notice shown while a hide waits is not hidden by it', t => {

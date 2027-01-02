@@ -1,5 +1,4 @@
 import { ref } from 'vue'
-import { quickTranslate } from '../utils'
 import { detectsAsForeign } from './i18n/format'
 import { platformFetch, useSupabase } from './useSupabase'
 import { addBreadcrumb } from '../utils/sentry'
@@ -146,7 +145,16 @@ export function useTranslate() {
   const pending = ref(false)
   let pendingRequests = 0
 
-  function getCached(text: string, target: Lang): string | null {
+  /*
+   * An answer reads as a translation into `target`. An English one may keep a Chinese name (keepNames, topics and
+   * updates): it counts when it is another text than the one given and mostly written in English.
+   */
+  function readsAsTranslation(translated: string, text: string, target: Lang, keepNames: boolean): boolean {
+    if (!detectsAsForeign(translated, target)) return true
+    return keepNames && translated !== text && scriptMatchesTarget(translated, target)
+  }
+
+  function getCached(text: string, target: Lang, keepNames = false): string | null {
     // Disk entries are account-owned. During cold-start authority is still
     // null even if the backing storage contains a prior user's cache; callers
     // must not render a hit until useAuth has reconciled that owner.
@@ -154,7 +162,7 @@ export function useTranslate() {
     loadDisk()
     const key = cacheKey(text, target)
     const hit = mem.get(key)
-    if (!hit || detectsAsForeign(hit.translated, target)) return null
+    if (!hit || !readsAsTranslation(hit.translated, text, target, keepNames)) return null
     if (Date.now() - hit.at > CACHE_TTL_MS) {
       mem.delete(key)
       return null
@@ -164,13 +172,14 @@ export function useTranslate() {
     return hit.translated
   }
 
-  async function translateResult(text: string, target: Lang): Promise<TranslationResult> {
+  // Where nothing was translated the answer is the text given, not verified: the page shows the author's words.
+  async function translateResult(text: string, target: Lang, keepNames = false): Promise<TranslationResult> {
     if (!text || !text.trim()) return { text, verified: true }
     const entryUserId = getActiveAccountId()
-    if (!entryUserId) return { text: quickTranslate(text, target), verified: false }
+    if (!entryUserId) return { text, verified: false }
     const accountToken = captureAccountRequest(entryUserId)
     if (!isAccountRequestCurrent(accountToken)) {
-      return { text: quickTranslate(text, target), verified: false }
+      return { text, verified: false }
     }
 
     pendingRequests += 1
@@ -178,23 +187,23 @@ export function useTranslate() {
     try {
       /* /api/translate requires a Supabase JWT (abuse control — the
          endpoint fronts paid OpenAI calls). Logged-out users skip the
-         round trip entirely and get the static dictionary. */
+         round trip entirely. */
       const { supabase } = useSupabase()
       const { data: sess } = await supabase.auth.getSession()
       const session = sess.session
       const jwt = session?.access_token
-      if (!jwt || !session?.user) return { text: quickTranslate(text, target), verified: false }
+      if (!jwt || !session?.user) return { text, verified: false }
       if (
         session.user.id !== accountToken.userId
         || !isAccountRequestCurrent(accountToken)
       ) {
-        return { text: quickTranslate(text, target), verified: false }
+        return { text, verified: false }
       }
 
       // Translation cache entries can contain unpublished copy and are owned
       // by the authenticated storage owner. Never expose a disk/memory hit
       // before the session has been bound to the active account generation.
-      const cached = getCached(text, target)
+      const cached = getCached(text, target, keepNames)
       if (cached) return { text: cached, verified: true }
 
       const ctrl = new AbortController()
@@ -211,15 +220,15 @@ export function useTranslate() {
         })
 
         if (!isAccountRequestCurrent(accountToken)) {
-          return { text: quickTranslate(text, target), verified: false }
+          return { text, verified: false }
         }
-        if (!r.ok) return { text: quickTranslate(text, target), verified: false }
+        if (!r.ok) return { text, verified: false }
         json = await readBoundedJson(r, {
           maxBytes: MAX_TRANSLATION_RESPONSE_BYTES,
           timeoutMs: 8000,
         })
         if (!isAccountRequestCurrent(accountToken)) {
-          return { text: quickTranslate(text, target), verified: false }
+          return { text, verified: false }
         }
       } finally {
         // Keep both the caller signal and its total 8 s budget active until
@@ -253,7 +262,7 @@ export function useTranslate() {
       }
 
       const translated = typeof json?.translated === 'string' ? json.translated.trim() : ''
-      if (!translated || detectsAsForeign(translated, target)) return { text: quickTranslate(text, target), verified: false }
+      if (!translated || !readsAsTranslation(translated, text, target, keepNames)) return { text, verified: false }
 
       // A settings-triggered clear may abort this request after the upstream
       // already responded. Return the useful result to its caller, but never
@@ -268,17 +277,13 @@ export function useTranslate() {
       }
       return isAccountRequestCurrent(accountToken)
         ? { text: translated, verified: true }
-        : { text: quickTranslate(text, target), verified: false }
+        : { text, verified: false }
     } catch {
-      return { text: quickTranslate(text, target), verified: false }
+      return { text, verified: false }
     } finally {
       pendingRequests = Math.max(0, pendingRequests - 1)
       pending.value = pendingRequests > 0
     }
-  }
-
-  async function translate(text: string, target: Lang): Promise<string> {
-    return (await translateResult(text, target)).text
   }
 
   /*
@@ -331,9 +336,7 @@ export function useTranslate() {
     await Promise.all(
       targets.map(async (target) => {
         try {
-          // Publish-time persistence is stricter than the on-screen helper:
-          // dictionary fallback is useful for immediate display, but it is not
-          // a verified full translation and must never become durable i18n data.
+          // Only a verified full translation becomes durable i18n data.
           const result = await translateResult(text, target)
           if (
             result.verified
@@ -371,7 +374,6 @@ export function useTranslate() {
   }
 
   return {
-    translate,
     translateResult,
     getCached,
     pending,

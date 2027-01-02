@@ -7,6 +7,7 @@
     <view class="header">
       <view class="back-btn" role="button" :aria-label="t('a11y.back')" @click="goBack"><UIcon name="chevron-left" size="xs" color="accent-primary" /></view>
       <text class="header-title" role="heading" aria-level="1">{{ title }}</text>
+      <LanguageToggle class="header-language" />
     </view>
     <view class="tabs" role="tablist" :aria-label="t('legal.terms')">
       <view
@@ -60,6 +61,7 @@ import {
 import { SUPPORT_EMAIL } from '../../config/runtime'
 import { navigateBackOr } from '../../utils'
 import UIcon from '../../components/UIcon.vue'
+import LanguageToggle from '../../components/LanguageToggle.vue'
 
 const { t, lang } = useI18n()
 const docType = ref<LegalDocType>('terms')
@@ -144,6 +146,13 @@ function onContactEmail() {
 }
 .back-btn { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .header-title { font-size: 17px; font-weight: 600; color: var(--text-primary); }
+/* From 768px the sidebar has the language button; the sidebar is H5 only. */
+.header .header-language { margin-left: auto; padding: 0; }
+/* #ifdef H5 */
+@media (min-width: 768px) {
+  .header .header-language { display: none; }
+}
+/* #endif */
 
 .tabs {
   display: flex; gap: 4px;

@@ -76,6 +76,13 @@ function pageParts(path) {
       assert.ok(node, `${path}: missing ${name}`)
       return node.getText(ast)
     },
+    initializer(name) {
+      const declaration = ast.statements.filter(ts.isVariableStatement)
+        .flatMap(node => [...node.declarationList.declarations])
+        .find(node => node.name.getText(ast) === name)
+      assert.ok(declaration, `${path}: missing ${name}`)
+      return declaration.initializer.getText(ast)
+    },
     retryLine: line && {
       shownWhen: directive('if'),
       tap: directive('on'),
@@ -127,7 +134,7 @@ function page(path) {
     ...api, ...account, ...mutation, currentUser, lang: Vue.ref('en'), t: key => key, blockedIds: Vue.ref(new Set()),
     awaitAuthReady: async () => {}, requireAuth: () => true,
     post: Vue.ref(post()), commentingPost: Vue.ref(api.posts.value[0]),
-    plazaAccountEpoch: 0, commentSheetEpoch: 0, commentListEpoch: 0, postLoadEpoch: 0,
+    plazaAccountEpoch: 0, commentSheetEpoch: 0, commentListEpoch: 0, postLoadEpoch: 0, pageMounted: true,
     comments: Vue.ref([]), commentsError: Vue.ref(false), loadingComments: Vue.ref(false),
     // How far back the list goes (D-71 W1). These lists are shorter than a page, so nothing is earlier.
     earlierComments: Vue.ref('end'),
@@ -153,17 +160,23 @@ function page(path) {
     commentDialogOpener: null, activeElement: () => null, addPostToHistory() {},
     translationEpoch: 0, originalPosts: new Map(), resetComposer() {}, myActiveItems: Vue.ref([]),
     searchText: Vue.ref(''), searchDebounce: null, refreshing: Vue.ref(false), translatingId: Vue.ref(''),
-    translations: {}, reportLoading: { cancel() {} }, clearHome() {}, pageIdx: Vue.ref(0),
+    translations: {}, failedTranslations: new Set(), reportLoading: { cancel() {} }, clearHome() {}, pageIdx: Vue.ref(0),
     // Send during a retry hands the shared check a box of its own.
     ref: Vue.ref,
+    // The limit of what a reply sends, as shipped.
+    computed: Vue.computed, MAX_COMMENT: Number(source('utils/contentSafety.ts').match(/export const MAX_COMMENT = (\d+)/)[1]),
     // A reply kept in this browser (D-75 item 2): nothing is kept here.
-    keepToken: null, sendingText: null, keptReplyId: () => '', readKept: () => null, writeKept() {},
+    keepToken: null, sendingText: null, keptReplyId: () => '', readKept: () => null, writeKept() {}, boxChangedBy: null,
+    // The mark a read of the replies takes for the likes given meanwhile (D-78 item 20); no like is given here.
+    commentLikesMark: () => 0,
   }
   // The page's own handlers, in one scope, so that they share what the page keeps between them.
   const names = ['onSubmitComment', 'onCommentLongPress', ...(cut.retryLine ? [cut.retryLine.tap] : []),
-    ...(sheet ? ['closeComments', 'openComments', 'loadCommentSheet', 'restoreReplyTarget', 'resetPlazaAccountState'] : [])]
+    ...(sheet ? ['closeComments', 'openComments', 'loadCommentSheet', 'restoreReplyTarget', 'resetPlazaAccountState'] : ['rereadReplies'])]
+  // With the page's own name in front of a reply and its count against the limit.
+  const counted = ['replyPrefix', 'replyOver'].map(name => `const ${name} = ${compile(cut.initializer(name))}`).join('\n')
   const handlers = new Function(...Object.keys(scope),
-    `${names.map(name => compile(cut.fn(name))).join('\n')}\nreturn { ${names.join(', ')}, kept: () => failedReply }`)(...Object.values(scope))
+    `${counted}\n${names.map(name => compile(cut.fn(name))).join('\n')}\nreturn { ${names.join(', ')}, kept: () => failedReply }`)(...Object.values(scope))
 
   // Type a reply, to the topic or to one of its replies, and send it. Resolves when the page has finished.
   h.send = (text, replyTo = null) => {

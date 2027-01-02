@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test'
 import { announced, installTopicFixture, text, topicUrl, READER, TOPIC } from './community-topic-fixture'
 import { supabaseRefForBuild } from './supabase-ref'
 import { CURRENT_CONSENT_VERSION } from '../src/legal'
+import { serveSignIn, signInWithPassword } from './sign-in-fixture'
 
 /*
  * P3.2: a member watches and saves a topic on its page, and both lists under
@@ -227,3 +228,63 @@ test('a signed-out visitor is sent to sign in and nothing is written', async ({ 
   await expect(page).toHaveURL(/pages\/login\/index/)
   expect(fixture.writes).toEqual([])
 })
+
+// D-78 item 22: a signed-out visitor who opens a topic list comes back to that list after signing in.
+test('a signed-out visitor who opens the saved topics signs in and is back on the saved topics', async ({ page }) => {
+  const fixture = await installTopicFixture(page, { user: null })
+  fixture.marks.post_bookmarks.add(TOPIC.id)
+  await serveSignIn(page)
+  await page.goto('/#/pages/my-topics/index?view=saved', { waitUntil: 'networkidle' })
+  await expect(page).toHaveURL(/pages\/login\/index/)
+  await signInWithPassword(page)
+  await expect(page).toHaveURL(/pages\/my-topics\/index\?view=saved/)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(text('profile.savedSection'))
+  await expect(page.locator('[data-test=topic-rows] .row-title')).toHaveText([TOPIC.title])
+})
+
+// D-78 item 29: on a narrow phone the Edit button and the campus mark of a verified member both stand whole.
+for (const lang of ['en', 'zh'] as const) for (const width of [320, 360, 375]) {
+  test(`at ${width}px the Edit button does not cover the campus mark of a verified member (${lang})`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 640 })
+    await installTopicFixture(page, { verified: true, lang })
+    await page.goto('/#/pages/profile/index', { waitUntil: 'networkidle' })
+    const mark = page.locator('.user-row .u-badge--illini')
+    const edit = page.locator('.user-row .edit-btn')
+    await expect(mark).toBeVisible()
+    await expect(edit).toBeVisible()
+    const [a, b] = [await mark.boundingBox(), await edit.boundingBox()]
+    if (!a || !b) throw new Error('both boxes are drawn')
+    const meet = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+    expect(meet, `campus mark ${JSON.stringify(a)} and Edit ${JSON.stringify(b)}`).toBe(false)
+    // Both stay inside the window.
+    for (const box of [a, b]) {
+      expect(box.x).toBeGreaterThanOrEqual(0)
+      expect(box.x + box.width).toBeLessThanOrEqual(width)
+    }
+    // The name stays beside the avatar, not on a line below it.
+    const [avatar, name] = [await page.locator('.user-row .avatar-big').boundingBox(), await page.locator('.user-row .nickname').boundingBox()]
+    if (!avatar || !name) throw new Error('avatar and name are drawn')
+    expect(name.x, 'the name starts right of the avatar').toBeGreaterThanOrEqual(avatar.x + avatar.width)
+    expect(name.y, 'the name starts above the bottom of the avatar').toBeLessThan(avatar.y + avatar.height)
+    // Below 390px Edit has a line of its own, under the avatar, whatever the width of the mark in the fonts at hand.
+    expect(b.y, 'Edit starts below the avatar').toBeGreaterThanOrEqual(avatar.y + avatar.height)
+  })
+}
+
+// Control: at 390px, the batch's phone, Edit stays on the line of the name. Only its place is checked here: whether the
+// campus mark and Edit meet at this width depends on the fonts of the machine that draws them.
+for (const lang of ['en', 'zh'] as const) {
+  test(`at 390px the Edit button stays on the line of the name of a verified member (${lang})`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await installTopicFixture(page, { verified: true, lang })
+    await page.goto('/#/pages/profile/index', { waitUntil: 'networkidle' })
+    await expect(page.locator('.user-row .u-badge--illini')).toBeVisible()
+    const [name, edit, avatar] = [await page.locator('.user-row .nickname').boundingBox(), await page.locator('.user-row .edit-btn').boundingBox(), await page.locator('.user-row .avatar-big').boundingBox()]
+    if (!name || !edit || !avatar) throw new Error('name, Edit and avatar are drawn')
+    expect(edit.x, 'Edit stands right of the avatar').toBeGreaterThanOrEqual(avatar.x + avatar.width)
+    expect(edit.y, 'Edit starts above the bottom of the avatar').toBeLessThan(avatar.y + avatar.height)
+    expect(edit.y < name.y + name.height && name.y < edit.y + edit.height, `name ${JSON.stringify(name)} and Edit ${JSON.stringify(edit)} share a line`).toBe(true)
+    expect(edit.x).toBeGreaterThanOrEqual(0)
+    expect(edit.x + edit.width).toBeLessThanOrEqual(390)
+  })
+}

@@ -62,7 +62,7 @@ const MIN_POST_LEN = 1
 const MAX_POST_LEN = 2000
 const MAX_ITEM_TITLE = 120
 const MAX_ITEM_DESC = 3000
-const MAX_COMMENT = 1000
+export const MAX_COMMENT = 1000
 const MAX_MESSAGE = 4000
 
 /* ---------- 2. Normalization ---------- */

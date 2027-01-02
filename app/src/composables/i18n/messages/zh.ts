@@ -1033,6 +1033,7 @@ const zh: Record<string, string> = {
   'plaza.noMoreComments': '没有更多回复',
   'plaza.earlierReplies': '查看更早的回复',
   'plaza.charsLeft': '字剩余',
+  'plaza.replyTooLong': '超出 {n} 字，删短后才能发送',
   'plaza.attachItem': '关联商品',
   'plaza.pickItem': '选一件你在售的商品',
   'plaza.noMyItems': '你目前没有在售商品',

@@ -60,6 +60,8 @@ interface Feed {
   follows: string[] | null
   /** The user_id filter of each posts read, '' when it had none. */
   authors: string[]
+  /** Whom the signed-in reader has blocked. */
+  blocked?: string[]
 }
 const feed = (rows: Row[]): Feed => ({ rows, failFrom: Infinity, hold: null, requests: [], searches: [], follows: [], authors: [] })
 
@@ -96,6 +98,7 @@ async function serve(page: Page, state: Feed, profile?: Record<string, unknown>)
       if (!state.follows) return route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"boom"}' })
       return json(state.follows.map(followee_id => ({ followee_id })))
     }
+    if (url.pathname.endsWith('/rest/v1/blocks')) return json((state.blocked || []).map(blocked_id => ({ blocked_id })))
     return json(url.pathname.endsWith('/rest/v1/rpc/get_my_profile') && profile ? profile : [])
   })
 }
@@ -413,3 +416,125 @@ for (const size of [PHONE, DESKTOP]) {
     }
   })
 }
+
+// Whether the rows reach past the bottom of the list's window, measured as the page does before it asks for more.
+const feedFilled = (page: Page) => page.locator('#plaza-feed-panel').evaluate(root =>
+  root.querySelector('.posts')!.getBoundingClientRect().bottom > root.getBoundingClientRect().bottom + 50)
+
+// The page looks at the end of the list 250 ms after each page has arrived (loadAtEnd). With the clock installed
+// before the page opens, listSettled runs that look at once and waits until what it asked for has been answered.
+// A read of the list waits for the auth client's lock before it is sent, so a lock held or waited for counts too.
+async function watchListReads(page: Page) {
+  await page.clock.install()
+  await page.addInitScript(() => {
+    const host = window as unknown as { __listReads: number }
+    const send = window.fetch
+    host.__listReads = 0
+    window.fetch = (input, init) => {
+      if (!String(input instanceof Request ? input.url : input).includes('/rest/v1/posts?')) return send.call(window, input, init)
+      host.__listReads += 1
+      return send.call(window, input, init).finally(() => { host.__listReads -= 1 })
+    }
+  })
+}
+async function listSettled(page: Page) {
+  await page.clock.runFor(300)
+  await expect.poll(() => page.evaluate(async () => {
+    const { held = [], pending = [] } = await navigator.locks.query()
+    return held.length + pending.length + (window as unknown as { __listReads: number }).__listReads
+  })).toBe(0)
+}
+
+test.describe('a first page that does not fill a tall window', () => {
+  test.use({
+    viewport: { width: 1280, height: 2400 }, screen: { width: 1280, height: 2400 },
+    deviceScaleFactor: 1, isMobile: false, hasTouch: false,
+  })
+
+  test('the list reads on until the window is full, and a scroll reads the rest', async ({ page }) => {
+    const state = feed(MANY)
+    // A read past the second page would fail and leave the rows as they are: only the reads show it.
+    state.failFrom = 40
+    await watchListReads(page)
+    await open(page, '?view=all', state)
+    await expect(page.locator('.topic-row')).toHaveCount(40)
+    expect(await feedFilled(page)).toBe(true)
+    await listSettled(page)
+    expect(state.requests).toEqual([0, 20])
+    state.failFrom = Infinity
+    await expect.poll(async () => {
+      await scrollFeedToEnd(page)
+      return page.locator('.topic-row').count()
+    }, { timeout: 15_000 }).toBe(45)
+    expect(state.requests).toEqual([0, 20, 40])
+  })
+
+  test('a first page only by someone the reader blocked goes on to the topics of the next', async ({ page }) => {
+    // Newer than every topic of MANY, so they are the whole first page; MANY then fills the window with more to come.
+    const hidden = Array.from({ length: 20 }, (_, i) => topic(50 + i, 'campus-life', `Topic ${i + 1}`, { user_id: STRANGER.id, profile: STRANGER }))
+    const state = feed([...hidden, ...MANY])
+    state.blocked = [STRANGER.id]
+    state.failFrom = 60
+    await watchListReads(page)
+    await open(page, '?view=all', state, { signedIn: true })
+    await expect(page.locator('.topic-row')).toHaveCount(40)
+    await expect(page.locator('.topic-row .tr-author')).toHaveText(Array(40).fill(AUTHOR.nickname))
+    await listSettled(page)
+    expect(state.requests).toEqual([0, 20, 40])
+  })
+})
+
+test.describe('a first page that fills the phone window', () => {
+  test.use({
+    viewport: { width: PHONE.width, height: PHONE.height }, screen: { width: PHONE.width, height: PHONE.height },
+    deviceScaleFactor: PHONE.scale, isMobile: PHONE.mobile, hasTouch: PHONE.mobile,
+  })
+
+  test('control: the list reads one page', async ({ page }) => {
+    const state = feed(MANY)
+    state.failFrom = 20
+    await watchListReads(page)
+    await open(page, '?view=all', state)
+    await expect(page.locator('.topic-row')).toHaveCount(20)
+    expect(await feedFilled(page)).toBe(true)
+    await listSettled(page)
+    expect(state.requests).toEqual([0])
+  })
+})
+
+// D-78 item 26 b: without a scroll the list reads at most ten pages in a row, the first one counted.
+test.describe('a list whose pages never fill a tall window', () => {
+  test.use({
+    viewport: { width: 1280, height: 2400 }, screen: { width: 1280, height: 2400 },
+    deviceScaleFactor: 1, isMobile: false, hasTouch: false,
+  })
+
+  test('it stops after ten pages, and a scroll reads on', async ({ page }) => {
+    // Fifteen pages, each with two topics the reader sees and the rest by someone the reader blocked.
+    const rows = Array.from({ length: 300 }, (_, i) => topic(200 + i, 'campus-life', `Topic ${i + 1}`,
+      i % 20 < 2 ? {} : { user_id: STRANGER.id, profile: STRANGER }))
+    const state = feed(rows)
+    state.blocked = [STRANGER.id]
+    await watchListReads(page)
+    await open(page, '?view=all', state, { signedIn: true })
+    await expect(page.locator('.topic-row').first()).toBeVisible()
+    // Each look at the end of the list starts one more read: settle until a few looks in a row start none.
+    let reads = -1, quiet = 0
+    for (let round = 0; round < 40 && quiet < 3; round += 1) {
+      await listSettled(page)
+      quiet = state.requests.length === reads ? quiet + 1 : 0
+      reads = state.requests.length
+    }
+    expect(state.requests).toEqual(Array.from({ length: 10 }, (_, i) => i * 20))
+    await expect(page.locator('.topic-row')).toHaveCount(20)
+    expect(await feedFilled(page)).toBe(false)
+    // A shorter window the rows now overflow: a scroll to its end reads the next page.
+    await page.setViewportSize({ width: 1280, height: 700 })
+    await expect.poll(async () => {
+      await scrollFeedToEnd(page)
+      await listSettled(page)
+      return state.requests.length
+    }, { timeout: 15_000 }).toBeGreaterThan(10)
+    expect(state.requests[10]).toBe(200)
+  })
+})

@@ -106,6 +106,7 @@
             </template>
           </view>
           <text v-else class="content">{{ displayContent }}</text>
+          <text v-if="translationFailed" class="translate-failed" role="status">{{ t('detail.translationFailed') }}</text>
           <view
             v-if="post.content && post.content.trim().length > 0"
             :class="['translate-btn', { loading: translatePending }]"
@@ -113,8 +114,8 @@
             :aria-label="t('a11y.translate')"
             @click.stop="toggleTranslate"
           >
-            <text v-if="!translatePending" class="translate-btn-label">{{ t(displayContent !== post.content ? 'detail.showOriginal' : 'detail.showTranslation') }}</text>
-            <text v-else class="translate-btn-label">···</text>
+            <text v-if="!translatePending" class="translate-btn-label">{{ t(translationFailed ? 'home.retry' : displayContent !== post.content ? 'detail.showOriginal' : 'detail.showTranslation') }}</text>
+            <text v-else class="translate-btn-label">{{ t('detail.translating') }}</text>
           </view>
         </view>
 
@@ -396,7 +397,7 @@
     <view v-if="post && !authorBlocked && !edit" class="input-wrapper" :style="kbLift">
       <view v-if="replyTo && !replyRestricted && !post.locked_at" class="reply-bar">
         <text class="reply-label">{{ t('plaza.replyingTo') }} {{ blockedIds.has(replyTo.user_id) ? t('plaza.blockedUser') : '@' + (replyTo.profile?.nickname || t('app.user')) }}</text>
-        <view class="reply-x" role="button" :aria-label="t('a11y.close')" @click="replyTo = null">
+        <view class="reply-x" role="button" :aria-label="t('a11y.close')" @click="dropReplyTarget">
           <view class="rx-inner"></view>
         </view>
       </view>
@@ -407,7 +408,7 @@
       <view v-else-if="post.locked_at" class="input-bar reply-restricted" role="status" data-test="reply-locked">
         <text>{{ t('plaza.locked') }}</text>
       </view>
-      <view v-else :class="['input-bar', { 'has-note': replyFailed }]">
+      <view v-else :class="['input-bar', { 'has-note': replyFailed || replyOver >= -100 }]">
         <textarea
           v-model="commentText"
           :placeholder="replyTo ? t('plaza.replyHint') : t('plaza.commentHint')"
@@ -423,14 +424,21 @@
           maxlength="1000"
         />
         <view
-          :class="['send-btn', { disabled: !hasVisibleText(commentText) || submitting || replyTargetPending }]"
+          :class="['send-btn', { disabled: !hasVisibleText(commentText) || 0 < replyOver || submitting || replyTargetPending }]"
           role="button"
           :aria-label="replyTo ? t('plaza.reply') : t('plaza.comment')"
-          :aria-disabled="!hasVisibleText(commentText) || submitting || replyTargetPending ? 'true' : 'false'"
+          :aria-disabled="!hasVisibleText(commentText) || 0 < replyOver || submitting || replyTargetPending ? 'true' : 'false'"
           @click="onSubmitComment()"
         >
           <text class="send-btn-label">{{ replyTo ? t('plaza.reply') : t('plaza.comment') }}</text>
         </view>
+      </view>
+      <!-- What is sent, the name of a reply to somebody included, has a limit: from 100 left the line says how much, then how much over. -->
+      <view v-if="replyOver > 0 && !replyRestricted && !post.locked_at" :class="['reply-count', 'over', { 'has-note': replyFailed }]" role="alert">
+        <text class="reply-count-t">{{ t('plaza.replyTooLong', { n: replyOver }) }}</text>
+      </view>
+      <view v-else-if="replyOver >= -100 && !replyRestricted && !post.locked_at" :class="['reply-count', { 'has-note': replyFailed }]">
+        <text class="reply-count-t">{{ -replyOver }} {{ tc('plaza.charsLeft', -replyOver) }}</text>
       </view>
       <!-- SPEC 6.4: a reply that did not go out stays in the box, and this line sends it again.
            Not while the account is restricted: the notice above replaces the input, and a retry would only be refused. -->
@@ -459,7 +467,7 @@ import { useI18n } from '../../composables/useI18n'
 import { authoredLang } from '../../composables/i18n/format'
 import { useAuth } from '../../composables/useAuth'
 import { useTheme } from '../../composables/useTheme'
-import { usePlaza, editedTopic, applyTopicEdit, storesTopicEdit, groupCommentsByParent, findFailedReply, showNewestComments, removeShownComment, readPendingPostItems, rememberPendingPostItems, type EarlierComments, type FailedReply, type SentTopicEdit, type TopicEdit } from '../../composables/usePlaza'
+import { usePlaza, editedTopic, applyTopicEdit, storesTopicEdit, groupCommentsByParent, findFailedReply, showNewestComments, commentLikesMark, removeShownComment, readPendingPostItems, rememberPendingPostItems, type EarlierComments, type FailedReply, type SentTopicEdit, type TopicEdit } from '../../composables/usePlaza'
 import { useSupabase } from '../../composables/useSupabase'
 import { useModeration } from '../../composables/useModeration'
 import { askReportNote } from '../../utils/reportNote'
@@ -482,7 +490,7 @@ import {
 import { leaveForm, readKept, takeLeftForm, writeKept } from '../../composables/keptInput'
 import { stopIfRestricted } from '../../composables/useRestriction'
 import { mutationCommitState } from '../../api/mutationCommit'
-import { formatTime, friendlyErrorMessage, navigateBackOr, quickTranslate, thumbUrl, listingPriceLabel, shareListing } from '../../utils'
+import { formatTime, friendlyErrorMessage, navigateBackOr, thumbUrl, listingPriceLabel, shareListing } from '../../utils'
 import { DIALOG_DANGER, DIALOG_INK, DIALOG_WARN } from '../../utils/dialogColors'
 import { createLeaveDialog } from '../../utils/leaveDialog'
 import { isSuspensionActive } from '../../utils/suspension'
@@ -492,6 +500,7 @@ import { splitOfficialTopicLinks } from '../../utils/eventLinks'
 import { useTopicLists, type TopicListRow, type TopicMark } from '../../composables/useTopicLists'
 import { useCommunityEvents } from '../../composables/useCommunityEvents'
 import { hasVisibleText, type CommunityEvent } from '../../utils/communityEvents'
+import { MAX_COMMENT } from '../../utils/contentSafety'
 import { dimsToAspectStyle, readNaturalDims } from '../../utils/imgStyle'
 import { resolveHtmlElement } from '../../utils/domElement'
 import type { ImageDim, Post, PostComment } from '../../types'
@@ -961,6 +970,10 @@ const loadError = ref(false)
 const commentsError = ref(false)
 const commentText = ref('')
 const replyTo = ref<PostComment | null>(null)
+// A reply to somebody is sent with their name in front, and the two together have the limit of a reply.
+const replyPrefix = computed(() => (replyTo.value ? `@${replyTo.value.profile?.nickname || t('app.user')} ` : ''))
+// How far what would be sent is over that limit; below 0, how much is left.
+const replyOver = computed(() => (replyPrefix.value + commentText.value).trim().length - MAX_COMMENT)
 // D-70 V4: the reply a returning reader was answering when they went to sign in, by its id,
 // until the replies have been read and it can be looked up in them, or until they send.
 const returnedReplyToId = ref('')
@@ -968,7 +981,8 @@ const returnedReplyToId = ref('')
 // the existing manual send.
 const replyTargetPending = computed(() => !!returnedReplyToId.value
   && (loadingComments.value || !commentsError.value))
-// D-71 W6 f: onLoad has put a returned draft's text in the box. Where the page has no box (the
+// D-71 W6 f: onLoad has put a returned draft's text in the box, or the page came back to a topic that is gone with a text
+// in it (D-78 item 20 c). Where the page has no box (the
 // topic is not there, takes no replies, is by someone the reader has blocked, or the account is
 // restricted) the text is shown once with a way to copy it, as the list's reply sheet shows it.
 let returnedDraftWaits = false
@@ -1009,19 +1023,31 @@ watch(() => !submitting.value && !replyFailed.value && !authorBlocked.value
 // keepToken is taken when the page reads the topic; signed out nothing is kept.
 let keepToken: AccountRequestToken | null = null
 let sendingText: string | null = null
+// The page empties the box itself once its send is answered or a retry finds it stored (D-78 item 30 e 3), and the x on
+// the bar over the box is the reader letting the reply go (e 4). Set right before that change, and read once by the watch below.
+let boxChangedBy: 'page' | 'reader' | null = null
+function dropReplyTarget() {
+  boxChangedBy = 'reader'
+  replyTo.value = null
+}
 const keptReplyId = () => `reply:${postId.value}`
 watch([commentText, () => replyTo.value?.id || returnedReplyToId.value], ([typed, replyToId], [typedBefore, answeredBefore]) => {
+  const changedBy = boxChangedBy
+  boxChangedBy = null
   // The text of a send that is out is not kept again: the topic opened meanwhile has an empty box.
   if (submitting.value && typed === sendingText) return
   // Locked, or a restricted account: the lookup of the reply answered is given up, and what is kept
   // for later stays as it is.
   if (replyRestricted.value || post.value?.locked_at) return
+  const kept = readKept(keepToken, keptReplyId())
+  // Emptied by the page: the same topic open on a page above may have kept another text since, and that stays.
+  if (changedBy === 'page' && kept && kept.text !== typedBefore) return
   // Only the reply answered has changed. The same topic open on a page above may have kept something since: a text typed
   // later stays. And when the page let the reply go by itself (its person was blocked, or it is gone), only what this box
-  // kept goes on without it: not a text sent from there, nor one that answers another reply by now.
+  // kept goes on without it: not a text sent from there, nor one that answers another reply by now. The x on the bar is the
+  // reader's own.
   if (typed === typedBefore) {
-    const kept = readKept(keepToken, keptReplyId())
-    const letGo = !replyToId && !comments.value.some(comment => comment.id === answeredBefore && !blockedIds.value.has(comment.user_id))
+    const letGo = changedBy !== 'reader' && !replyToId && !comments.value.some(comment => comment.id === answeredBefore && !blockedIds.value.has(comment.user_id))
     if (letGo ? kept?.text !== typed || kept.replyToId !== answeredBefore : !!kept && kept.text !== typed) return
   }
   writeKept(keepToken, keptReplyId(), typed ? { text: typed, replyToId: replyToId || null } : null)
@@ -1046,6 +1072,7 @@ function resetPostAccountState() {
   failedReply = null
   translated.value = false
   originalShown.value = false
+  translationFailed.value = false
   translationEpoch += 1
   translatedContent.value = ''
   dropEditor()
@@ -1191,12 +1218,13 @@ function onImgLoad(e: any, idx: number) {
 }
 
 /* ---------- AI translation (post content)
-   Mirrors the detail-page pattern: cache-first, A文/文A toggle,
-   static-dictionary fallback when /api/translate is unavailable or the
-   OPENAI_API_KEY isn't set on the edge function. */
-const { translate: translateText, getCached, pending: translatePending } = useTranslate()
+   Mirrors the detail-page pattern: cache-first, one button between the translation
+   and the original. A translation that could not finish leaves the author's words, with a line that says so
+   (D-78 item 21). */
+const { translateResult, getCached, pending: translatePending } = useTranslate()
 const translated = ref(false)
 const originalShown = ref(false)
+const translationFailed = ref(false)
 let translationEpoch = 0
 const translatedContent = ref('')
 
@@ -1212,6 +1240,11 @@ const displayContent = computed(() => {
   if (originalShown.value) return post.value.content
   if (translated.value && translatedContent.value) return translatedContent.value
   return localize(post.value.content_i18n, post.value.content)
+})
+// The line and Retry stand only while the author's words show. A translation the page asked for by itself that arrives
+// after the button's one failed, or before, is shown, and the failure is over.
+watch(() => translationFailed.value && !!post.value && displayContent.value !== post.value.content, over => {
+  if (over) translationFailed.value = false
 })
 const officialContent = computed(() => post.value?.is_official ? splitOfficialTopicLinks(displayContent.value) : [])
 
@@ -1230,13 +1263,21 @@ async function ensureTranslation() {
   const target = lang.value as 'en' | 'zh'
   const epoch = translationEpoch
   const loadEpoch = postLoadEpoch
-  const cached = getCached(source.content, target)
-  translatedContent.value = cached || quickTranslate(source.content, target)
-  if (cached) return
-  const result = await translateText(source.content, target)
+  translationFailed.value = false
+  // An English translation of a topic may keep a Chinese name.
+  const cached = getCached(source.content, target, true)
+  if (cached) {
+    translatedContent.value = cached
+    return
+  }
+  const result = await translateResult(source.content, target, true)
   if (pageMounted && epoch === translationEpoch && loadEpoch === postLoadEpoch
-    && lang.value === target && post.value?.id === source.id && post.value.content === source.content && result) {
-    translatedContent.value = result
+    && lang.value === target && post.value?.id === source.id && post.value.content === source.content) {
+    if (result.verified) translatedContent.value = result.text
+    else {
+      translated.value = false
+      translationFailed.value = true
+    }
   }
 }
 
@@ -1259,6 +1300,7 @@ function resetTranslation() {
   translationEpoch += 1
   originalShown.value = false
   translated.value = false
+  translationFailed.value = false
   translatedContent.value = ''
 }
 watch(lang, resetTranslation)
@@ -1374,7 +1416,7 @@ async function loadPostForCurrentAccount() {
       commentText.value = kept.text
       returnedReplyToId.value = kept.replyToId ?? ''
     } else if (commentText.value) {
-      writeKept(keepToken, keptReplyId(), { text: commentText.value, replyToId: returnedReplyToId.value || null })
+      writeKept(keepToken, keptReplyId(), { text: commentText.value, replyToId: replyTo.value?.id || returnedReplyToId.value || null })
     }
     // The replies are asked for along with the topic, not after it, so opening a topic does not
     // wait on two requests in a row. Their answer is read further down, under a topic that is
@@ -1462,6 +1504,67 @@ async function retryComments() {
     if (isCurrent()) loadingComments.value = false
   }
 }
+
+/*
+ * The replies and the topic read again, and what the server has is shown: after a reply is removed, and when the page is
+ * back in front (D-78 item 20). The count is the one read, never the larger of it and the local one. Only what was read
+ * again is replaced: the earlier replies the page has read back to stay, and so do the rows drawn, the box, the reply it
+ * answers and the threads unfolded. The topic's text and board follow editedTopic. Answers the epoch of the read once the
+ * list is replaced, 'gone' when the topic is not there any more and no reply is being sent, else null.
+ */
+async function rereadReplies(current: () => boolean): Promise<number | 'gone' | null> {
+  const topicId = post.value?.id
+  if (!topicId) return null
+  const reread = ++commentListEpoch
+  // A like given meanwhile stays as the reader left it.
+  const likes = commentLikesMark()
+  let rows: PostComment[]
+  let fresh: Post | null
+  try {
+    [rows, fresh] = await Promise.all([fetchComments(topicId), fetchPost(topicId)])
+  } catch {
+    return null
+  }
+  // A reply still being sent may already be in the two reads, and its answer comes to the page as it is: nothing changes
+  // while it is out, also when the topic is gone.
+  if (!current() || submitting.value) return null
+  if (!fresh) return 'gone'
+  // The two reads are as old as their requests. A reply sent since then, or another one removed, is not in them: the list
+  // is newer than they are, and stays as shown.
+  if (reread !== commentListEpoch) return null
+  showNewestComments({ comments, earlierComments }, rows, true, likes)
+  commentsError.value = false
+  // The community list keeps its own copy of this topic.
+  for (const topic of [post.value, posts.value.find(p => p.id === topicId)]) {
+    if (!topic) continue
+    topic.comment_count = fresh.comment_count
+    topic.locked_at = fresh.locked_at
+  }
+  // The reply a returned draft answers may be among the replies read again.
+  if (returnedReplyToId.value) void findNamedReplies()
+  return reread
+}
+
+// Back on the topic from another page, what was written and changed meanwhile is shown (D-78 item 20). Not the first time
+// the page shows, when it reads the topic itself, nor while it loads, after a read that failed (that has its retry), for a
+// topic whose author the reader has blocked (the page shows none of it), or while a reply is being sent or looked for.
+let shownBefore = false
+onShow(() => {
+  if (!shownBefore) {
+    shownBefore = true
+    return
+  }
+  if (!post.value || loading.value || loadingComments.value || loadError.value || commentsError.value || authorBlocked.value
+    || submitting.value) return
+  const shown = repliesShown()
+  void rereadReplies(shown).then(read => {
+    if (read !== 'gone' || !shown()) return
+    // Removed or hidden meanwhile: the page says which, as on opening. The box goes with the topic, so a text left in it
+    // is offered once with a way to copy it, as a returned draft is.
+    if (commentText.value) returnedDraftWaits = true
+    void loadPostForCurrentAccount()
+  })
+})
 
 function goBack() { navigateBackOr(goPlaza) }
 function onBack() { leaveEditor(goBack) }
@@ -1699,26 +1802,10 @@ async function onCommentLongPress(c: PostComment) {
         // so the header count would otherwise go stale.
         if (post.value) post.value.comment_count = Math.max(0, (post.value.comment_count || 0) - 1)
         // What else changed is the server's to say: the replies under this one are removed with
-        // it, or kept as replies to the topic. Read the list and the count again and show what
-        // the server has; the count is the one read, never the larger of it and the local one.
-        // If either cannot be read, the removal above stays as shown and nothing is reported.
-        const reread = ++commentListEpoch
-        const [rows, fresh] = await Promise.all([fetchComments(actionPostId), fetchPost(actionPostId)])
-          .catch(() => [null, null] as const)
-        if (!rows || !fresh || !actionIsCurrent()) return
-        // The two reads are as old as their requests. A reply sent since then, or another one
-        // removed, is not in them, and a reply still being sent may already be: the list is newer
-        // than they are, and the removal above stays as shown.
-        if (reread !== commentListEpoch || submitting.value) return
-        // Only what was read again is replaced: the earlier replies the page has read back to stay.
-        showNewestComments({ comments, earlierComments }, rows, true)
-        commentsError.value = false
-        if (post.value) post.value.comment_count = fresh.comment_count
-        // The community list keeps its own copy of this topic, which deleteComment took one off.
-        const listed = posts.value.find(p => p.id === actionPostId)
-        if (listed) listed.comment_count = fresh.comment_count
-        // The reply a returned draft answers may be among the replies read again.
-        if (returnedReplyToId.value) void findNamedReplies()
+        // it, or kept as replies to the topic. If the list or the count cannot be read again, the
+        // removal above stays as shown and nothing is reported.
+        const reread = await rereadReplies(actionIsCurrent)
+        if (typeof reread !== 'number') return
         // Replies under the removed one that lie further back than that read are asked for themselves.
         await rereadCommentsUnder({ comments, earlierComments }, actionPostId, c.id,
           () => actionIsCurrent() && reread === commentListEpoch && !submitting.value)
@@ -1815,6 +1902,7 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply, pressed?: 
   }) || !currentUser.value) return
   if (replyRestricted.value || authorBlocked.value) return
   if (!hasVisibleText(commentText.value) || !post.value) return
+  if (replyOver.value > 0) return
   if (submitting.value) return
   // D-70 V4: the box holds a reply that came back with a sign-in, and the reply it answered is
   // looked up once the replies have been read. They are still on their way: sent now, the text
@@ -1828,18 +1916,14 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply, pressed?: 
   const commentAccountToken = captureAccountRequest(currentUser.value.id)
   const submittedText = commentText.value
   const submittedReply = replyTo.value
+  const text = replyPrefix.value + submittedText
   // D-75 item 2: what is sent is no longer kept; a send that fails writes it back below.
   sendingText = submittedText
   writeKept(commentAccountToken, keptReplyId(), null)
   const knownIds = comments.value.map(comment => comment.id)
   submitting.value = true
   replyFailed.value = false
-  let text = submittedText
   try {
-    if (submittedReply) {
-      const name = submittedReply.profile?.nickname || t('app.user')
-      text = `@${name} ${text}`
-    }
     // 单层缩进语义：parent 永远指向顶层祖先。若 replyTo 是子评论，跳一级；
     // 否则就是它自己。groupCommentsByParent 渲染时也会做 walk-up 防御。
     const parentId = submittedReply
@@ -1856,6 +1940,7 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply, pressed?: 
     comments.value.push(c)
     // A slow submission must not erase a new draft or a newly selected reply.
     if (commentText.value === submittedText && replyTo.value === submittedReply) {
+      boxChangedBy = 'page'
       commentText.value = ''
       replyTo.value = null
     }
@@ -1896,7 +1981,19 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply, pressed?: 
     }
   } finally {
     commentListEpoch += 1
-    if (isAccountRequestCurrent(commentAccountToken)) submitting.value = false
+    if (isAccountRequestCurrent(commentAccountToken)) {
+      submitting.value = false
+      // What is typed or picked from now on is kept again, also while a retry reads the replies (D-78 item 30).
+      sendingText = null
+      // A reply picked or dropped while the send was out is kept now that it has ended, over nothing kept since but this
+      // text.
+      const answering = replyTo.value?.id || returnedReplyToId.value || null
+      const kept = readKept(commentAccountToken, keptReplyId())
+      if (commentText.value && answering !== keptReplyToId && (!kept || kept.text === commentText.value)
+        && !replyRestricted.value && !post.value?.locked_at) {
+        writeKept(commentAccountToken, keptReplyId(), { text: commentText.value, replyToId: answering })
+      }
+    }
   }
 }
 
@@ -1910,7 +2007,8 @@ async function retryReply(sendChangedBox?: unknown) {
   const target = post.value
   if (!failed || !target || submitting.value || !isAccountRequestCurrent(failed.token)) return
   const pressed = { text: commentText.value, answering: replyTo.value?.id || returnedReplyToId.value || null }
-  const asPressed = () => isAccountRequestCurrent(failed.token) && post.value?.id === target.id
+  // Once the page is gone nothing goes on: what is kept for the topic stays as it is (D-78 item 30).
+  const asPressed = () => pageMounted && isAccountRequestCurrent(failed.token) && post.value?.id === target.id
     && commentText.value === pressed.text && (replyTo.value?.id || returnedReplyToId.value || null) === pressed.answering
   const listEpoch = commentListEpoch
   submitting.value = true
@@ -1921,8 +2019,9 @@ async function retryReply(sendChangedBox?: unknown) {
     // one that is not is sent again.
     // Pressed with Send, the box is emptied below only as it was at the press; the shared check gets a
     // box of its own to leave alone.
-    const found = await findFailedReply(failed, target, { comments, earlierComments, commentsError, commentText: sendBox ? ref('') : commentText, replyTo }, fetchComments,
-      () => isAccountRequestCurrent(failed.token) && post.value?.id === target.id && listEpoch === commentListEpoch)
+    const found = await findFailedReply(failed, target, { comments, earlierComments, commentsError, commentText: sendBox ? ref('') : commentText, replyTo,
+      ownChange: () => { boxChangedBy = 'page' } }, fetchComments,
+      () => pageMounted && isAccountRequestCurrent(failed.token) && post.value?.id === target.id && listEpoch === commentListEpoch)
     if (found === null) return
     if (found) {
       failedReply = null
@@ -1932,6 +2031,7 @@ async function retryReply(sendChangedBox?: unknown) {
       // a box the reader has changed stays as it is.
       const answering = replyTo.value?.id || returnedReplyToId.value || null
       if ((!sendBox || asPressed()) && commentText.value === failed.typed && (answering === failedReplyTarget || answering === failed.replyToId)) {
+        boxChangedBy = 'page'
         commentText.value = ''
         replyTo.value = null
       }
@@ -1942,7 +2042,7 @@ async function retryReply(sendChangedBox?: unknown) {
     }
   } catch {
     // The thread cannot be read either. The line stays, to be tapped again; a press of Send says so.
-    if (sendBox && isAccountRequestCurrent(failed.token) && post.value?.id === target.id) uni.showToast({ title: t('error.loadFailed'), icon: 'none' })
+    if (sendBox && pageMounted && isAccountRequestCurrent(failed.token) && post.value?.id === target.id) uni.showToast({ title: t('error.loadFailed'), icon: 'none' })
     return
   } finally {
     if (isAccountRequestCurrent(failed.token)) submitting.value = false
@@ -1965,6 +2065,7 @@ async function retryReply(sendChangedBox?: unknown) {
   }
   // The reply the text answers is looked up in the replies just read, so the send goes to it.
   await restoreReplyTarget()
+  if (!pageMounted) return
   // Changed while the thread was read or the reply looked up: nothing is sent, the box stays as it is.
   if (sendBox && !asPressed()) return
   // Not known yet (a read of the replies still out, or an earlier page that could not be read): the
@@ -1986,6 +2087,7 @@ async function retryReply(sendChangedBox?: unknown) {
     if (sendBox) await onSubmitComment(undefined, undefined, asPressed)
     return
   }
+  if (!pageMounted) return
   await onSubmitComment(undefined, failed)
 }
 </script>
@@ -2060,6 +2162,7 @@ async function retryReply(sendChangedBox?: unknown) {
 }
 
 .content-wrap { display: flex; flex-direction: column; align-items: flex-start; }
+.translate-failed { display: block; margin-top: 6px; font-size: 13px; line-height: 1.45; color: var(--text-secondary); }
 .content {
   font-size: 15px; color: var(--text-primary); line-height: 1.55;
   white-space: pre-wrap; word-break: break-word; display: block;
@@ -2305,6 +2408,11 @@ async function retryReply(sendChangedBox?: unknown) {
 }
 /* The line under the box takes over the bottom inset while it is shown. */
 .input-bar.has-note { padding-bottom: var(--space-1); }
+/* The count under the box; it gives the bottom inset to the line for a failed send when that follows. */
+.reply-count { padding: 0 var(--space-4) calc(var(--space-2) + env(safe-area-inset-bottom)); }
+.reply-count.has-note { padding-bottom: var(--space-1); }
+.reply-count-t { font-size: var(--t-caption); line-height: var(--lh-caption); color: var(--text-muted); }
+.reply-count.over .reply-count-t { color: var(--danger); }
 .reply-failed { padding: 0 var(--space-4) calc(var(--space-2) + env(safe-area-inset-bottom)); cursor: pointer; }
 .reply-failed-t { font-size: var(--t-caption); line-height: var(--lh-caption); color: var(--danger); }
 .reply-restricted {

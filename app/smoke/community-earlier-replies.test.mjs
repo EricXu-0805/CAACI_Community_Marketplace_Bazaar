@@ -231,6 +231,8 @@ function shared(server, h) {
     expandedReplies: Vue.ref(new Set()), commentText: Vue.ref(''), replyTo: Vue.ref(null), replyRestricted: Vue.ref(false),
     replyFailed: Vue.ref(false), failedReply: null, submitting: Vue.ref(false), commentListEpoch: 0,
     hasVisibleText: text => text.trim() !== '', friendlyErrorMessage: error => String(error?.message),
+    // The limit of what a reply sends, as shipped.
+    MAX_COMMENT: Number(source('utils/contentSafety.ts').match(/export const MAX_COMMENT = (\d+)/)[1]),
     addPostToHistory() {}, promptReport() {}, promptReportUser() {}, DIALOG_DANGER: '', DIALOG_INK: '',
     reportLoading: { cancel() {} },
     uni: {
@@ -301,16 +303,18 @@ function topicPage(server) {
     anchorQuery: { at: '', id: '' }, anchorId: Vue.ref(''), anchorTarget: Vue.ref(''), returnedReplyToId: Vue.ref(''),
     fetchGoneTopic: async () => ({ state: 'missing', own: null }),
     loadAttachPending: async () => {}, loadMarks: async () => {}, loadTopicEvent() {}, reopenEditor() {}, dropEditor() {},
-    translated: Vue.ref(false), originalShown: Vue.ref(false), translationEpoch: 0, translatedContent: Vue.ref(''),
+    translated: Vue.ref(false), originalShown: Vue.ref(false), translationFailed: Vue.ref(false), translationEpoch: 0, translatedContent: Vue.ref(''),
     marks: Vue.ref({ watch: false, save: false }),
     unblocking: Vue.ref(false),
     unblockUser: async userId => { scope.blockedIds.value.delete(userId) },
     // A reply kept in this browser (D-75 item 2): nothing is kept here.
-    keepToken: null, sendingText: null, keptReplyId: () => '', readKept: () => null, writeKept() {},
+    keepToken: null, sendingText: null, keptReplyId: () => '', readKept: () => null, writeKept() {}, boxChangedBy: null,
+    // The mark a read of the replies takes for the likes given meanwhile (D-78 item 20); no like is given here.
+    commentLikesMark: () => 0,
   }
-  const page = cut.assemble(scope, ['authorBlocked', 'replyTargetPending', 'returnedDraftWaits', 'commentThreads'], [
+  const page = cut.assemble(scope, ['authorBlocked', 'replyTargetPending', 'returnedDraftWaits', 'commentThreads', 'replyPrefix', 'replyOver'], [
     'loadPostForCurrentAccount', 'retryComments', 'applyReplyAnchor', 'restoreReplyTarget', 'findNamedReplies',
-    'repliesShown', 'findEarlierReply', 'offerReturnedDraft', 'onUnblockAuthor', cut.earlier?.tap, 'onCommentLongPress', 'onSubmitComment', 'retryReply', 'resetPostAccountState',
+    'repliesShown', 'findEarlierReply', 'offerReturnedDraft', 'onUnblockAuthor', cut.earlier?.tap, 'onCommentLongPress', 'rereadReplies', 'onSubmitComment', 'retryReply', 'resetPostAccountState',
   ].filter(Boolean))
   return Object.assign(controls(h, scope, page, cut, path), {
     open: () => page.loadPostForCurrentAccount(),
@@ -347,12 +351,12 @@ function replySheet(server) {
     inputFocused: Vue.ref(false), commentDialogOpener: null, activeElement: () => null,
     translationEpoch: 0, originalPosts: new Map(), resetComposer() {}, myActiveItems: Vue.ref([]),
     searchText: Vue.ref(''), searchDebounce: null, refreshing: Vue.ref(false), translatingId: Vue.ref(''),
-    translations: {}, clearHome() {}, pageIdx: Vue.ref(0),
+    translations: {}, failedTranslations: new Set(), clearHome() {}, pageIdx: Vue.ref(0),
     // A reply kept in this browser (D-75 item 2): nothing is kept here.
-    keepToken: null, readKept: () => null, writeKept() {},
+    keepToken: null, readKept: () => null, writeKept() {}, boxChangedBy: null,
   }
   scope.posts.value = [server.topic()]
-  const page = cut.assemble(scope, ['isPendingComment', 'returnedReplyTo', 'replyTargetPending', 'commentThreads'], [
+  const page = cut.assemble(scope, ['isPendingComment', 'returnedReplyTo', 'replyTargetPending', 'commentThreads', 'replyPrefix', 'replyOver'], [
     'openComments', 'loadCommentSheet', 'retryComments', 'restoreReplyTarget', 'reopenReplySheet', 'closeComments',
     'commentSheetShown', cut.earlier?.tap, 'onCommentLongPress', 'onSubmitComment', 'retryReply', 'resetPlazaAccountState',
   ].filter(Boolean))

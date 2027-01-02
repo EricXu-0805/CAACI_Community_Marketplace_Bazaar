@@ -869,8 +869,8 @@ test.describe('a reply a signed-in reader did not send', () => {
     await expect(page.locator('.send-btn')).not.toHaveClass(/disabled/)
   })
 
-  // Every send the page starts, as it starts it: its moderation check or its write. The count is read
-  // after the page has run what it had queued.
+  // Every send the page starts, as it starts it: its moderation check or its write. A case reads the count once the
+  // retry has ended: every read it makes answered and Send free again.
   async function spySends(page: Page) {
     await page.addInitScript(() => {
       const started: string[] = []
@@ -890,12 +890,10 @@ test.describe('a reply a signed-in reader did not send', () => {
         return (openBefore as (...args: unknown[]) => void).call(this, method, url, ...rest)
       } as typeof XMLHttpRequest.prototype.open
     })
-    // Twenty turns of the page's task queue: a send the page had started by then has made its first request.
-    return () => page.evaluate(async () => {
-      for (let turn = 0; turn < 20; turn += 1) await new Promise(resolve => setTimeout(resolve, 0))
-      return (window as unknown as { __sendsStarted: string[] }).__sendsStarted.length
-    })
+    return () => page.evaluate(() => (window as unknown as { __sendsStarted: string[] }).__sendsStarted.length)
   }
+  // The retry has ended: Send is free again.
+  const sendFree = (send: Locator) => expect(send).not.toHaveClass(/disabled/)
   const loadFailedSaid = async (page: Page) => (await announced(page)).filter(said => said === text('error.loadFailed')).length
   const TYPED_ON = `${KEPT} and a few more words`
 
@@ -968,6 +966,7 @@ test.describe('a reply a signed-in reader did not send', () => {
       // Done reading: a stored send says so; a lost one finds the reply it answers, or keeps the one picked.
       if (written) await expect.poll(async () => (await announced(page)).includes(text('plaza.commented'))).toBe(true)
       else await expect(page.locator('.reply-bar')).toContainText(change === 'typed on' ? 'Nested Author' : 'Thread Starter')
+      await sendFree(page.locator('.send-btn'))
       expect(await started()).toBe(before)
       await expect(box(page)).toHaveValue(change === 'typed on' ? TYPED_ON : KEPT)
       expect(replies.writes).toEqual([])
@@ -1022,6 +1021,7 @@ test.describe('a reply a signed-in reader did not send', () => {
     const answered = thread.answered()
     thread.release()
     await answered
+    await sendFree(page.locator('.send-btn'))
     expect(await started()).toBe(before)
     await expect(box(page)).toHaveValue(KEPT)
     await expect(page.locator('.reply-bar')).toContainText('Thread Starter')
@@ -1057,6 +1057,7 @@ test.describe('a reply a signed-in reader did not send', () => {
     const before = await started()
     unread.answer('rows')
     await expect.poll(async () => (await announced(page)).includes(text('plaza.commented'))).toBe(true)
+    await sendFree(page.locator('.send-btn'))
     expect(await started()).toBe(before)
     await expect(box(page)).toHaveValue(KEPT)
     await expect(page.locator('.reply-bar')).toHaveCount(0)
@@ -1325,6 +1326,7 @@ test.describe('a reply a signed-in reader did not send', () => {
         unread.answer('rows')
         if (written) await expect.poll(async () => (await announced(page)).includes(text('plaza.commented'))).toBe(true)
         else await expect(sheet.locator('.ci-reply-bar')).toContainText(change === 'typed on' ? 'Nested Author' : 'Thread Starter')
+        await sendFree(sheet.locator('.ci-send'))
         expect(await started()).toBe(before)
         await expect(sheet.locator('textarea')).toHaveValue(change === 'typed on' ? TYPED_ON : KEPT)
         expect(replies.writes).toEqual([])
@@ -1403,6 +1405,7 @@ test.describe('a reply a signed-in reader did not send', () => {
       const answered = thread.answered()
       thread.release()
       await answered
+      await sendFree(sheet.locator('.ci-send'))
       expect(await started()).toBe(before)
       await expect(sheet.locator('textarea')).toHaveValue('A draft under the other update, typed on')
       expect(replies.writes).toEqual([])
@@ -1434,6 +1437,7 @@ test.describe('a reply a signed-in reader did not send', () => {
       const answered = thread.answered()
       thread.release()
       await answered
+      await sendFree(sheet.locator('.ci-send'))
       expect(await started()).toBe(before)
       await expect(sheet.locator('textarea')).toHaveValue(KEPT)
       await expect(sheet.locator('.ci-reply-bar')).toContainText('Thread Starter')
@@ -1469,9 +1473,128 @@ test.describe('a reply a signed-in reader did not send', () => {
       const before = await started()
       unread.answer('rows')
       await expect.poll(async () => (await announced(page)).includes(text('plaza.commented'))).toBe(true)
+      await sendFree(sheet.locator('.ci-send'))
       expect(await started()).toBe(before)
       await expect(sheet.locator('textarea')).toHaveValue(KEPT)
       await expect(sheet.locator('.ci-reply-bar')).toHaveCount(0)
+      expect(replies.writes).toEqual([])
+    })
+  })
+
+  /*
+   * D-78 item 30: a retry whose reads are still out when the reader leaves the topic does nothing more once they are
+   * answered. What is kept for the topic is what the reader typed and picked last, there or on the topic opened again.
+   */
+  test.describe('a retry still out when the topic is left', () => {
+    const CHANGED = 'Changed on the topic opened again'
+    // From the community list, as a reader opens a topic: Back then leaves that page.
+    const openFromList = async (page: Page) => {
+      await page.evaluate(url => { (window as unknown as { uni: { navigateTo(to: { url: string }): void } }).uni.navigateTo({ url }) },
+        `/pages/post/index?id=${TOPIC.id}`)
+      await expect(page).toHaveURL(TOPIC_PAGE)
+    }
+    // The next read of the replies waits until release(), which resolves once its answer has been read whole.
+    async function holdNextRead(page: Page) {
+      let arrive!: () => void
+      let open!: () => void
+      const asked = new Promise<void>(resolve => { arrive = resolve })
+      const gate = new Promise<void>(resolve => { open = resolve })
+      let holding = true
+      await page.route('**/rest/v1/post_comments?**', async route => {
+        if (route.request().method() !== 'GET' || !holding) return route.fallback()
+        holding = false
+        arrive()
+        await gate
+        return route.fallback()
+      })
+      return {
+        asked,
+        release: async () => {
+          const answered = page.waitForResponse(response => response.request().method() === 'GET' && response.url().includes('/rest/v1/post_comments'))
+          open()
+          await (await answered).finished()
+        },
+      }
+    }
+    // An answer to the reply in the thread, sent while the replies can be read, whose answer was lost.
+    async function lostAnswer(page: Page) {
+      const replies = await openTopicSignedIn(page)
+      await page.locator('.cs-item-child .cs-reply-btn').click()
+      await box(page).fill(KEPT)
+      await expect.poll(() => keptInStorage(page)).toContain(replies.nested.id)
+      const sends = await loseSends(page, replies)
+      await page.locator('.send-btn').click()
+      await expect(page.locator('.reply-failed')).toBeVisible()
+      sends.set('answer')
+      return replies
+    }
+
+    test('the text changed on the topic opened again stays kept, and nothing is sent', async ({ page }) => {
+      const replies = await lostAnswer(page)
+      const read = await holdNextRead(page)
+      await page.locator('.reply-failed').click()
+      await read.asked
+      await leaveTopic(page)
+      await openTopicAgain(page)
+      await expect(page.locator('.reply-bar')).toContainText('Nested Author')
+      await box(page).fill(CHANGED)
+      await expect.poll(() => keptInStorage(page)).toContain(CHANGED)
+      await read.release()
+      await expect(page.locator('.send-btn')).not.toHaveClass(/disabled/)
+      await expect.poll(() => keptInStorage(page)).toContain(CHANGED)
+      await expect(box(page)).toHaveValue(CHANGED)
+      expect(replies.writes).toEqual([])
+      expect(await announced(page)).not.toContain(text('plaza.commented'))
+    })
+
+    test('another reply picked while the retry reads is the one answered on the topic opened again', async ({ page }) => {
+      const replies = await lostAnswer(page)
+      const read = await holdNextRead(page)
+      await page.locator('.reply-failed').click()
+      await read.asked
+      await page.locator('.cs-item').filter({ hasText: replies.top.content }).first().locator('.cs-reply-btn').first().click()
+      await expect(page.locator('.reply-bar')).toContainText('Thread Starter')
+      await leaveTopic(page)
+      await openTopicAgain(page)
+      await expect(box(page)).toHaveValue(KEPT)
+      await expect(page.locator('.reply-bar')).toContainText('Thread Starter')
+      await read.release()
+      expect(replies.writes).toEqual([])
+    })
+
+    test('a retry that looks up an earlier reply once the topic is left says nothing on the page in front and sends nothing', async ({ page }) => {
+      const replies = await openTopicSignedIn(page)
+      await page.locator('.cs-item-child .cs-reply-btn').click()
+      await box(page).fill(KEPT)
+      await expect.poll(() => keptInStorage(page)).toContain(replies.nested.id)
+      await leaveTopic(page)
+      const unread = await holdReplies(page)
+      unread.answer('failure')
+      const sends = await loseSends(page, replies)
+      await openFromList(page)
+      await expect(page.locator('.cs-error')).toBeVisible()
+      await page.locator('.send-btn').click()
+      await expect(page.locator('.reply-failed')).toBeVisible()
+      unread.holdAgain()
+      unread.answer('rows')
+      sends.set('answer')
+      const thread = await lengthenThread(page, replies, TOPIC.id)
+      let lookupsAnswered = 0
+      page.on('requestfinished', request => { if (request.url().includes(`id=eq.${replies.nested.id}`)) lookupsAnswered += 1 })
+      await page.locator('.reply-failed').click()
+      await thread.lookupOut
+      await leaveTopic(page)
+      await openFromList(page)
+      await expect(box(page)).toHaveValue(KEPT)
+      const before = await loadFailedSaid(page)
+      thread.release()
+      // The lookup of the retry left behind, and the one of the topic opened again.
+      await expect.poll(() => lookupsAnswered).toBe(2)
+      await expect(page.locator('.reply-bar')).toContainText('Nested Author')
+      await expect(page.locator('.send-btn')).not.toHaveClass(/disabled/)
+      expect(await loadFailedSaid(page)).toBe(before)
+      await expect(box(page)).toHaveValue(KEPT)
+      expect(await keptInStorage(page)).toContain(replies.nested.id)
       expect(replies.writes).toEqual([])
     })
   })

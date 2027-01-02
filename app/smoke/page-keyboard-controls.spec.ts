@@ -225,6 +225,7 @@ test('Reply in the menu of a reply leaves the cursor in the reply box', async ({
 test('community reply keeps modified Enter in the draft and sends plain Enter', async ({ page }) => {
   await plaza(page, true)
   const input = page.locator('.comment-sheet textarea')
+  await expect(input).toHaveAttribute('enterkeyhint', 'send')
   const writes: unknown[] = []
   await input.evaluate(element => {
     document.addEventListener('keydown', event => {
