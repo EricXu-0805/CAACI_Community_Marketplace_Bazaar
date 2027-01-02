@@ -1022,8 +1022,8 @@ watch(() => !submitting.value && !replyFailed.value && !authorBlocked.value
 // keepToken is taken when the page reads the topic; signed out nothing is kept.
 let keepToken: AccountRequestToken | null = null
 let sendingText: string | null = null
-// The page empties the box itself once its send is answered (D-78 item 30 e 3), and the x on the bar over the box is the
-// reader letting the reply go (e 4). Set right before that change, and read once by the watch below.
+// The page empties the box itself once its send is answered or a retry finds it stored (D-78 item 30 e 3), and the x on
+// the bar over the box is the reader letting the reply go (e 4). Set right before that change, and read once by the watch below.
 let boxChangedBy: 'page' | 'reader' | null = null
 function dropReplyTarget() {
   boxChangedBy = 'reader'
@@ -2008,7 +2008,8 @@ async function retryReply(sendChangedBox?: unknown) {
     // one that is not is sent again.
     // Pressed with Send, the box is emptied below only as it was at the press; the shared check gets a
     // box of its own to leave alone.
-    const found = await findFailedReply(failed, target, { comments, earlierComments, commentsError, commentText: sendBox ? ref('') : commentText, replyTo }, fetchComments,
+    const found = await findFailedReply(failed, target, { comments, earlierComments, commentsError, commentText: sendBox ? ref('') : commentText, replyTo,
+      ownChange: () => { boxChangedBy = 'page' } }, fetchComments,
       () => pageMounted && isAccountRequestCurrent(failed.token) && post.value?.id === target.id && listEpoch === commentListEpoch)
     if (found === null) return
     if (found) {
@@ -2019,6 +2020,7 @@ async function retryReply(sendChangedBox?: unknown) {
       // a box the reader has changed stays as it is.
       const answering = replyTo.value?.id || returnedReplyToId.value || null
       if ((!sendBox || asPressed()) && commentText.value === failed.typed && (answering === failedReplyTarget || answering === failed.replyToId)) {
+        boxChangedBy = 'page'
         commentText.value = ''
         replyTo.value = null
       }

@@ -1393,6 +1393,39 @@ test.describe('what the page itself does to the reply box', () => {
       await expect(list.locator('.cs-item')).toHaveCount(1)
       await expect(bar).toHaveCount(0)
     })
+
+    for (const by of ['the line', 'Send'] as const) {
+      test(`a retry by ${by} that finds its reply stored keeps the text the topic opened above kept since ${where}`, async ({ page }) => {
+        const { server, box, send, line } = await openReplies(page, inSheet, postId => replies(postId, 2), async () => {})
+        await box.fill(TYPED)
+        const write = server.holdNextWrite('stored, answer lost')
+        await send.click()
+        await write.asked
+        write.release()
+        await expect(line).toBeVisible()
+        await navigateTo(page, `/pages/post/index?id=${(inSheet ? UPDATE : TOPIC).id}`)
+        await expect.poll(() => pagesOpen(page)).toBe(2)
+        const above = page.locator('.input-wrapper textarea')
+        await expect(above).toHaveValue(TYPED)
+        await above.fill(LATER)
+        await expect.poll(() => kept(page)).toContain(LATER)
+        const readsBefore = server.reads.length
+        await page.goBack()
+        await expect(box).toHaveValue(TYPED)
+        // The topic page reads its replies again on the return; the retry comes after that read.
+        if (!inSheet) await expect.poll(() => server.reads.length).toBe(readsBefore + 1)
+
+        if (by === 'the line') await line.click()
+        else await send.click()
+        await expect.poll(() => announced(page)).toContain(text('plaza.commented'))
+        await expect(line).toHaveCount(0)
+        await expect(box).toHaveValue('')
+        expect(server.writes).toHaveLength(1)
+        expect(await kept(page)).toContain(LATER)
+        await openAgain(page, inSheet)
+        await expect(box).toHaveValue(LATER)
+      })
+    }
   }
 })
 

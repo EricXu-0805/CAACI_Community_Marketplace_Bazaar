@@ -424,6 +424,8 @@ export interface ReplyBox extends CommentList {
   commentsError: Ref<boolean>
   commentText: Ref<string>
   replyTo: Ref<PostComment | null>
+  /** Told right before the box is emptied here, so that the page takes the change as its own (D-78 item 30 e 3). */
+  ownChange?: () => void
 }
 
 /*
@@ -458,6 +460,7 @@ export async function findFailedReply(
     return false
   }
   if (box.commentText.value === failed.typed && (box.replyTo.value?.id ?? null) === failed.replyToId) {
+    box.ownChange?.()
     box.commentText.value = ''
     box.replyTo.value = null
   }
