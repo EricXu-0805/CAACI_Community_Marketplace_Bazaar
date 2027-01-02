@@ -149,7 +149,7 @@ function reply(path, text, replyTo) {
     returnedReplyTo: ref(null), returnedReplyToId: ref(''), replyTargetPending: ref(false),
     captureAccountRequest: () => token, isAccountRequestCurrent: candidate => candidate === token,
     // A reply kept in this browser (D-75 item 2): nothing is kept here.
-    keepToken: null, sendingText: null, keptReplyId: () => '', readKept: () => null, writeKept() {},
+    keepToken: null, sendingText: null, keptReplyId: () => '', readKept: () => null, writeKept() {}, boxChangedBy: null,
     uni: { showToast() {} }, t, friendlyErrorMessage,
     createComment: async (...args) => { writes.push(args); return { id: 'reply-1', content: args[1] } },
     computed: get => ({ get value() { return get() } }), MAX_COMMENT,

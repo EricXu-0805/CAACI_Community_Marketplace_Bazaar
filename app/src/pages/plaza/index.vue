@@ -2456,16 +2456,23 @@ const replyTargetPending = computed(() => !!commentingPost.value
 // update, as on its topic page. keepToken is taken when the sheet opens; signed out nothing is kept.
 // Closing the sheet empties the box only once no sheet is open, so what was typed stays kept.
 let keepToken: AccountRequestToken | null = null
+// The sheet fills its box again itself after a send that failed (D-78 item 30 e 3). Set right before that change, and read
+// once by the watch below.
+let boxChangedBy: 'page' | null = null
 watch([commentText, () => replyTo.value?.id || returnedReplyTo.value?.id || null], ([typed, replyToId], [typedBefore, answeredBefore]) => {
+  const changedBy = boxChangedBy
+  boxChangedBy = null
   const post = commentingPost.value
   // Locked, or a restricted account: the lookup of the reply answered is given up, and what is kept
   // for later stays as it is.
   if (!post || post.locked_at || replyRestricted.value) return
+  const kept = readKept(keepToken, `reply:${post.id}`)
+  // Filled again by the sheet: the topic page open above may have kept another text since, and that stays.
+  if (changedBy === 'page' && kept && kept.text !== typedBefore) return
   // Only the reply answered has changed. The topic page open above may have kept something since: a text typed later
   // stays. And when the sheet let the reply go by itself (its person was blocked, or it is gone), only what this box kept
   // goes on without it: not a text sent from there, nor one that answers another reply by now.
   if (typed === typedBefore) {
-    const kept = readKept(keepToken, `reply:${post.id}`)
     const letGo = !replyToId && !comments.value.some(comment => comment.id === answeredBefore && !blockedIds.value.has(comment.user_id))
     if (letGo ? kept?.text !== typed || kept.replyToId !== answeredBefore : !!kept && kept.text !== typed) return
   }
@@ -2842,6 +2849,7 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply, pressed?: 
     // user and must never be replaced by a failed earlier submission.
     const restored = !commentText.value && !replyTo.value
     if (restored) {
+      boxChangedBy = 'page'
       commentText.value = rawText
       replyTo.value = reply
       // The reply still to be looked up comes back with the text, and is searched at once in

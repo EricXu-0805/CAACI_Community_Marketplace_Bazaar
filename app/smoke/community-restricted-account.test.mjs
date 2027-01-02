@@ -131,7 +131,7 @@ function replyFixture(path, user, lang) {
     returnedReplyTo: Vue.ref(null), returnedReplyToId: Vue.ref(''), replyTargetPending: Vue.ref(false),
     captureAccountRequest: () => token, isAccountRequestCurrent: candidate => candidate === token,
     // A reply kept in this browser (D-75 item 2): nothing is kept here.
-    keepToken: null, sendingText: null, keptReplyId: () => '', readKept: () => null, writeKept() {},
+    keepToken: null, sendingText: null, keptReplyId: () => '', readKept: () => null, writeKept() {}, boxChangedBy: null,
     uni: { showToast: toast => state.toasts.push(toast) },
     createComment: async (...args) => {
       state.writes.push(args)

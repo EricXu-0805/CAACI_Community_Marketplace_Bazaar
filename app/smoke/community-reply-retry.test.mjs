@@ -166,7 +166,7 @@ function page(path) {
     // The limit of what a reply sends, as shipped.
     computed: Vue.computed, MAX_COMMENT: Number(source('utils/contentSafety.ts').match(/export const MAX_COMMENT = (\d+)/)[1]),
     // A reply kept in this browser (D-75 item 2): nothing is kept here.
-    keepToken: null, sendingText: null, keptReplyId: () => '', readKept: () => null, writeKept() {},
+    keepToken: null, sendingText: null, keptReplyId: () => '', readKept: () => null, writeKept() {}, boxChangedBy: null,
   }
   // The page's own handlers, in one scope, so that they share what the page keeps between them.
   const names = ['onSubmitComment', 'onCommentLongPress', ...(cut.retryLine ? [cut.retryLine.tap] : []),

@@ -1304,3 +1304,49 @@ test.describe('what the reply box keeps around a send', () => {
     expect(server.writes).toHaveLength(1)
   })
 })
+
+/*
+ * D-78 item 30 e 3: where the page itself empties or fills the reply box again, what the same topic open on another page
+ * has kept since stays kept.
+ */
+test.describe('what the page itself does to the reply box', () => {
+  const kept = (page: Page) => page.evaluate(() => localStorage.getItem('kept_input_v1') || '')
+  const pagesOpen = (page: Page) => page.evaluate(() => (window as unknown as { getCurrentPages(): unknown[] }).getCurrentPages().length)
+  async function openAgain(page: Page, inSheet: boolean) {
+    await page.reload({ waitUntil: 'networkidle' })
+    if (inSheet) await page.locator('.post-card').getByRole('button', { name: text('a11y.comment'), exact: true }).click()
+  }
+
+  for (const inSheet of [false, true]) {
+    const where = inSheet ? 'in the reply sheet' : 'on the topic page'
+    // The topic page empties its box once the send is answered. The sheet empties it when the send starts, and fills it
+    // again when the send fails.
+    const outcome = inSheet ? 'not stored' : 'answered'
+
+    test(`a text kept by the topic opened above while a send is out below stays kept when that send ends ${where}`, async ({ page }) => {
+      const { server, box, send, line } = await openReplies(page, inSheet, postId => replies(postId, 2), async () => {})
+      await box.fill(TYPED)
+      const write = server.holdNextWrite(outcome)
+      await send.click()
+      await write.asked
+      await navigateTo(page, `/pages/post/index?id=${(inSheet ? UPDATE : TOPIC).id}`)
+      await expect.poll(() => pagesOpen(page)).toBe(2)
+      const above = page.locator('.input-wrapper textarea')
+      await expect(above).toHaveValue('')
+      await above.fill(LATER)
+      await expect.poll(() => kept(page)).toContain(LATER)
+
+      write.release()
+      if (!inSheet) await expect.poll(() => announced(page)).toContain(text('plaza.commented'))
+      await page.goBack()
+      if (inSheet) {
+        await expect(line).toBeVisible()
+        await expect(box).toHaveValue(TYPED)
+      } else await expect(box).toHaveValue('')
+      expect(await kept(page)).toContain(LATER)
+      await openAgain(page, inSheet)
+      await expect(box).toHaveValue(LATER)
+    })
+
+  }
+})

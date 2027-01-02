@@ -124,7 +124,7 @@ function page(path, replies = [OWN, ...UNDER, OTHER]) {
     returnedReplyTo: Vue.ref(null), returnedReplyToId: Vue.ref(''), replyTargetPending: Vue.ref(false),
     commentListEpoch: 0,
     // A reply kept in this browser (D-75 item 2): nothing is kept here.
-    keepToken: null, sendingText: null, keptReplyId: () => '', readKept: () => null, writeKept() {},
+    keepToken: null, sendingText: null, keptReplyId: () => '', readKept: () => null, writeKept() {}, boxChangedBy: null,
     replyRestricted: Vue.ref(false), authorBlocked: Vue.ref(false), blockedIds: Vue.ref(new Set()), replyTo: Vue.ref(null), inputFocused: Vue.ref(false),
     isPendingComment: () => false, promptReport() {}, promptReportUser() {},
     DIALOG_DANGER: '', DIALOG_INK: '',

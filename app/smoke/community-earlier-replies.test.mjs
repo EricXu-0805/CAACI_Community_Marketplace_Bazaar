@@ -308,7 +308,7 @@ function topicPage(server) {
     unblocking: Vue.ref(false),
     unblockUser: async userId => { scope.blockedIds.value.delete(userId) },
     // A reply kept in this browser (D-75 item 2): nothing is kept here.
-    keepToken: null, sendingText: null, keptReplyId: () => '', readKept: () => null, writeKept() {},
+    keepToken: null, sendingText: null, keptReplyId: () => '', readKept: () => null, writeKept() {}, boxChangedBy: null,
   }
   const page = cut.assemble(scope, ['authorBlocked', 'replyTargetPending', 'returnedDraftWaits', 'commentThreads', 'replyPrefix', 'replyOver'], [
     'loadPostForCurrentAccount', 'retryComments', 'applyReplyAnchor', 'restoreReplyTarget', 'findNamedReplies',
@@ -351,7 +351,7 @@ function replySheet(server) {
     searchText: Vue.ref(''), searchDebounce: null, refreshing: Vue.ref(false), translatingId: Vue.ref(''),
     translations: {}, failedTranslations: new Set(), clearHome() {}, pageIdx: Vue.ref(0),
     // A reply kept in this browser (D-75 item 2): nothing is kept here.
-    keepToken: null, readKept: () => null, writeKept() {},
+    keepToken: null, readKept: () => null, writeKept() {}, boxChangedBy: null,
   }
   scope.posts.value = [server.topic()]
   const page = cut.assemble(scope, ['isPendingComment', 'returnedReplyTo', 'replyTargetPending', 'commentThreads', 'replyPrefix', 'replyOver'], [

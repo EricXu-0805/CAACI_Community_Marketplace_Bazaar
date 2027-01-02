@@ -1022,18 +1022,25 @@ watch(() => !submitting.value && !replyFailed.value && !authorBlocked.value
 // keepToken is taken when the page reads the topic; signed out nothing is kept.
 let keepToken: AccountRequestToken | null = null
 let sendingText: string | null = null
+// The page empties the box itself once its send is answered (D-78 item 30 e 3). Set right before that change, and read
+// once by the watch below.
+let boxChangedBy: 'page' | null = null
 const keptReplyId = () => `reply:${postId.value}`
 watch([commentText, () => replyTo.value?.id || returnedReplyToId.value], ([typed, replyToId], [typedBefore, answeredBefore]) => {
+  const changedBy = boxChangedBy
+  boxChangedBy = null
   // The text of a send that is out is not kept again: the topic opened meanwhile has an empty box.
   if (submitting.value && typed === sendingText) return
   // Locked, or a restricted account: the lookup of the reply answered is given up, and what is kept
   // for later stays as it is.
   if (replyRestricted.value || post.value?.locked_at) return
+  const kept = readKept(keepToken, keptReplyId())
+  // Emptied by the page: the same topic open on a page above may have kept another text since, and that stays.
+  if (changedBy === 'page' && kept && kept.text !== typedBefore) return
   // Only the reply answered has changed. The same topic open on a page above may have kept something since: a text typed
   // later stays. And when the page let the reply go by itself (its person was blocked, or it is gone), only what this box
   // kept goes on without it: not a text sent from there, nor one that answers another reply by now.
   if (typed === typedBefore) {
-    const kept = readKept(keepToken, keptReplyId())
     const letGo = !replyToId && !comments.value.some(comment => comment.id === answeredBefore && !blockedIds.value.has(comment.user_id))
     if (letGo ? kept?.text !== typed || kept.replyToId !== answeredBefore : !!kept && kept.text !== typed) return
   }
@@ -1914,6 +1921,7 @@ async function onSubmitComment(_event?: unknown, retry?: FailedReply, pressed?: 
     comments.value.push(c)
     // A slow submission must not erase a new draft or a newly selected reply.
     if (commentText.value === submittedText && replyTo.value === submittedReply) {
+      boxChangedBy = 'page'
       commentText.value = ''
       replyTo.value = null
     }
